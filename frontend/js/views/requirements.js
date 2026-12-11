@@ -37,7 +37,7 @@ import { loadProjectMembers } from "../lib/member-labels.js";
 import * as textDiff from "../lib/text-diff.js";
 import { loadReqs, render } from "./board.js";
 import { openDemandDetailById } from "./demands.js";
-import { ensureVendor, fitHtmlImageSizes, openDocView, onEditorLoadProgress, prewarmDocWorker } from "../core/doc-editor.js";
+import { ensureVendor, fitHtmlImageSizes, openDocView, onEditorLoadProgress, prefetchDocEditorAssets, prewarmDocWorker } from "../core/doc-editor.js";
 import { htmlToSnapshot, parseSnapshot, snapshotHeadings, snapshotToHtml, snapshotToText } from "../core/univer-doc-io.js";
 import { openSheetView, sheetSnapshotText, sheetSnapshotToHtml } from "../core/sheet-editor.js";
 import { blankSnapshot, excelToSnapshot, ensureExcelJs, snapshotToExcel } from "../core/xlsx-fidelity.js";
@@ -5051,6 +5051,10 @@ var rrdInlineWarmSeq = 0;
 var rrdInlineWarmTimer = 0;
 /* { idle: true|false, id }：分别对应 requestIdleCallback / setTimeout */
 var rrdInlineWarmIdle = null;
+/* 点击时预热还在构建：{ id, landing, opts, timer }，等它就绪直接换装 */
+var rrdInlineWarmWait = null;
+/* 「编辑」按钮被临时改文案前的原 innerHTML */
+var rrdInlineWarmBtnLabel = null;
 
 function rrdInlineWarmCancelIdle(){
   var h = rrdInlineWarmIdle;
@@ -5067,6 +5071,7 @@ function rrdInlineWarmCancel(){
 }
 function rrdInlineWarmStop(){
   rrdInlineWarmCancel();
+  rrdInlineWarmWaitRestore();
   var w = rrdInlineWarm;
   rrdInlineWarm = null;
   if(!w) return null;
@@ -5075,6 +5080,67 @@ function rrdInlineWarmStop(){
   if(w.mount && w.mount.parentNode) w.mount.parentNode.removeChild(w.mount);
   w.mount = null;
   return w;
+}
+/* 点击后等预热的可见反馈：按钮临时改「正在准备…」，完成或回退时还原 */
+function rrdInlineWarmWaitLabel(busy){
+  var b = document.querySelector("#reqDocReader [data-rrd-edit-inline]");
+  if(!b) return;
+  if(busy){
+    if(rrdInlineWarmBtnLabel != null) return;
+    rrdInlineWarmBtnLabel = b.innerHTML;
+    b.innerHTML = "正在准备…";
+    b.classList.add("is-preparing");
+    b.setAttribute("aria-busy", "true");
+  }else if(rrdInlineWarmBtnLabel != null){
+    b.innerHTML = rrdInlineWarmBtnLabel;
+    b.classList.remove("is-preparing");
+    b.removeAttribute("aria-busy");
+    rrdInlineWarmBtnLabel = null;
+  }
+}
+function rrdInlineWarmWaitRestore(){
+  var st = rrdInlineWarmWait;
+  rrdInlineWarmWait = null;
+  if(st && st.timer) clearTimeout(st.timer);
+  rrdInlineWarmWaitLabel(false);
+}
+/* 预热正在构建时不取消重来：等它完成（最多 1.8 秒）直接换装；
+   超时或构建失败再停掉预热，回退到原来的加载层路径 */
+function rrdInlineWarmAwait(doc, landing, opts){
+  var w = rrdInlineWarm;
+  if(rrdInlineWarmWait || !w || w.id !== doc.id || !w.prep) return;
+  var st = { id: doc.id, landing: landing || null, opts: opts || null, timer: 0 };
+  rrdInlineWarmWait = st;
+  rrdInlineWarmWaitLabel(true);
+  toast("正在准备编辑器…");
+  function finish(ok){
+    if(rrdInlineWarmWait !== st) return;
+    rrdInlineWarmWaitRestore();
+    if(!ok) rrdInlineWarmStop();
+    if(rrdInline) return;
+    var d = rrdDocDetail;
+    if(!d || d.id !== doc.id || splitDocId !== doc.id) return;
+    rrdInlineEnter(st.landing, st.opts);
+  }
+  st.timer = setTimeout(function(){ st.timer = 0; finish(false); }, 1800);
+  w.prep.then(function(view){
+    if(rrdInlineWarmWait !== st) return;
+    finish(!!view && rrdInlineWarm === w);
+  }, function(){ finish(false); });
+}
+/* 文档列表/看板悬停：稍等片刻再后台预取编辑器 vendor 字节（只拉不执行），
+   真的点开文档时组件已进本机缓存；命中缓存后 ensureVendor / 预热都不会再等下载 */
+var rrdAssetPrefetchTimer = 0;
+function rrdAssetPrefetchSoon(){
+  if(rrdAssetPrefetchTimer) return;
+  rrdAssetPrefetchTimer = setTimeout(function(){
+    rrdAssetPrefetchTimer = 0;
+    if(typeof window.requestIdleCallback === "function"){
+      window.requestIdleCallback(function(){ prefetchDocEditorAssets(); }, { timeout: 1500 });
+    }else{
+      prefetchDocEditorAssets();
+    }
+  }, 200);
 }
 function rrdInlineDraftAlive(id){
   try{
@@ -5104,15 +5170,26 @@ function rrdInlineWarmSchedule(doc){
     if(rrdInlineWarm) return;
     rrdInlineWarmBuild(doc, seq);
   }
-  /* 让正文首帧与图片解码先跑完，再开始占主线程/内存 */
+  /* 正文首帧一画完就排进空闲；空闲被占时最多等 1.2 秒就建，
+     不留原来 800ms+3s 的长窗口——「打开就点」也能撞上预热 */
   rrdInlineWarmTimer = setTimeout(function(){
     rrdInlineWarmTimer = 0;
     if(typeof window.requestIdleCallback === "function"){
-      rrdInlineWarmIdle = { idle: true, id: window.requestIdleCallback(start, { timeout: 3000 }) };
+      rrdInlineWarmIdle = { idle: true, id: window.requestIdleCallback(start, { timeout: 1200 }) };
     }else{
-      rrdInlineWarmIdle = { idle: false, id: setTimeout(start, 300) };
+      rrdInlineWarmIdle = { idle: false, id: setTimeout(start, 120) };
     }
-  }, 800);
+  }, 0);
+}
+/* 意图预热：鼠标移到「编辑」或正文上时不再等空闲，立刻开始建只读实例。
+   已建/在建时直接返回，重复触发无副作用。 */
+function rrdInlineWarmKick(){
+  var doc = rrdDocDetail;
+  if(!doc || rrdInline || rrdInlineWarm) return;
+  if(!splitDocId || splitDocId !== doc.id) return;
+  if(!rrdInlineWarmAllowed(doc)) return;
+  rrdInlineWarmCancel();
+  rrdInlineWarmBuild(doc, ++rrdInlineWarmSeq);
 }
 function rrdInlineWarmBuild(doc, seq){
   var body = $("reqDocReaderBody");
@@ -5127,7 +5204,7 @@ function rrdInlineWarmBuild(doc, seq){
   mount.setAttribute("inert", "");
   rrdInlinePinMount(mount, body);
   body.appendChild(mount);
-  var w = { id: doc.id, seq: seq, mount: mount, view: null, cancelled: false };
+  var w = { id: doc.id, seq: seq, mount: mount, view: null, cancelled: false, prep: null };
   rrdInlineWarm = w;
   var isCancelled = function(){ return w.cancelled; };
   var prevFocus = document.activeElement;
@@ -5144,10 +5221,11 @@ function rrdInlineWarmBuild(doc, seq){
   }else{
     prep = rrdInlineOpenView(doc, null, reqDocHtmlPadImg(doc.content || "<p></p>"), mount, { isCancelled: isCancelled });
   }
-  prep.then(function(view){
+  /* prep 在「实例就绪 + 只读锁定」后 resolve 出 view：点击等待靠它判定能否直接换装 */
+  w.prep = prep.then(function(view){
     if(!view || w.cancelled || rrdInlineWarm !== w){
       if(view) try{ view.dispose(); }catch(e){ /* 已销毁 */ }
-      return;
+      return null;
     }
     w.view = view;
     try{ if(typeof view.setReadOnly === "function") view.setReadOnly(true); }catch(e){ /* 忽略 */ }
@@ -5155,8 +5233,11 @@ function rrdInlineWarmBuild(doc, seq){
     if(prevFocus && prevFocus !== document.body && typeof prevFocus.focus === "function"){
       try{ prevFocus.focus({ preventScroll: true }); }catch(e){ /* 忽略 */ }
     }
-  }, function(){
-    if(rrdInlineWarm === w) rrdInlineWarmStop();
+    return view;
+  });
+  w.prep.catch(function(){
+    /* 有点击正在等它：交给等待方停预热并回退加载层，避免这里先清掉等待状态 */
+    if(rrdInlineWarm === w && !rrdInlineWarmWait) rrdInlineWarmStop();
   });
 }
 /* 把离屏画布固定到「换装后」的屏幕位置：编辑器装配会聚焦画布，
@@ -5639,6 +5720,20 @@ function rrdInlineEnter(landing, opts){
   }
   var box = $("reqDocReader"), body = $("reqDocReaderBody");
   if(!box || !body) return;
+  /* 已经在等预热：重复点击只更新落点，不重开一轮 */
+  if(rrdInlineWarmWait){
+    if(rrdInlineWarmWait.id === doc.id){
+      if(landing) rrdInlineWarmWait.landing = landing;
+      if(opts) rrdInlineWarmWait.opts = opts;
+      return;
+    }
+    rrdInlineWarmWaitRestore();
+  }
+  /* 预热还在构建：不取消重来，等它就绪直接换装（最多 1.8 秒），超时再回退加载层 */
+  if(rrdInlineWarm && rrdInlineWarm.id === doc.id && !rrdInlineWarm.view && !rrdInlineWarm.cancelled && rrdInlineWarm.prep){
+    rrdInlineWarmAwait(doc, landing, opts);
+    return;
+  }
   /* 空文档没有正文可滚：进入编辑保持标题行可见，不做「滚到正文首段/滚到底」 */
   var emptyDoc = !!(opts && opts.empty) || box.classList.contains("is-empty-doc");
   closeRrdPermPop();
@@ -12763,6 +12858,7 @@ function reqDocSaveStateLabel(){
     case "saved":
       return "已自动保存 · " + reqDocSavedClock(reqDocLastSavedTs);
     case "typing": return "有未保存的修改";
+    case "restored": return "草稿已恢复 · 未保存到服务器";
     case "saving": return "保存中…";
     case "error": return "自动保存失败 · 自动重试中";
     case "offline": return "网络断开 · 恢复后自动保存";
@@ -12779,6 +12875,8 @@ function reqDocSaveBtnPlan(){
   if(reqDocReadOnly) return { show: false };
   if(reqDocSaveState === "conflict") return { show: true, label: "查看最新内容" };
   if(reqDocSaveState === "error" || reqDocSaveState === "offline") return { show: true, label: "重试保存" };
+  /* 草稿恢复后不会自动保存：把保存按钮递出来，由用户确认内容后再落库 */
+  if(reqDocSaveState === "restored") return { show: true, label: "保存" };
   if(reqDocSaveState === "noTitle" || reqDocSaveState === "new") return { show: true, label: "保存" };
   return { show: false };
 }
@@ -12826,6 +12924,8 @@ function scheduleReqDocAutoRetry(){
 function runReqDocAutoSave(){
   if(reqDocReadOnly || reqDocAutoBlocked || reqDocSaving) return;
   if(!editingDocId || !reqDocDirty) return;
+  /* 草稿恢复确认框还开着：先别落库，用户还没决定用哪一版 */
+  if(reqDocDraftPromptDocId === editingDocId) return;
   if(!navigator.onLine){ setReqDocSaveState("offline"); return; }
   if(reqDocAutoRetryTimer){ clearTimeout(reqDocAutoRetryTimer); reqDocAutoRetryTimer = null; }
   saveReqDoc({ autosave: true });
@@ -14806,6 +14906,9 @@ function fmtDraftClock(ts){
 /* localStorage 每源约 5MB，内嵌图片的大正文存不下，序列化本身也拖慢编辑 */
 var REQ_DOC_DRAFT_MAX_CHARS = 1500000;
 var reqDocDraftSkipWarnedId = null;
+/* 草稿恢复确认框还开着的时候，任何保存 / 草稿写入都不许动这份草稿：
+   用户还没决定「恢复还是放弃」，先删或先覆盖都等于替他做了决定。 */
+var reqDocDraftPromptDocId = null;
 function warnReqDocDraftSkipped(){
   if(reqDocDraftSkipWarnedId === editingDocId) return;
   reqDocDraftSkipWarnedId = editingDocId;
@@ -14815,6 +14918,8 @@ function scheduleDraftSave(){
   if(reqDocDraftTimer) clearTimeout(reqDocDraftTimer);
   reqDocDraftTimer = setTimeout(function(){
     if(!editingDocId || reqDocReadOnly || !reqDocDirty) return;
+    /* 恢复确认框还开着：不能拿当前正文盖掉用户那份草稿 */
+    if(reqDocDraftPromptDocId === editingDocId) return;
     var key = draftKey(editingDocId);
     try{
       var content = getEditorContent();
@@ -14838,6 +14943,34 @@ function scheduleDraftSave(){
     }
   }, 3000);
 }
+/* 草稿正文前 N 字预览：让用户在确认框里就能判断「这是不是我要的那一版」，而不是恢复完才发现内容不对 */
+var REQ_DOC_DRAFT_PREVIEW_CHARS = 80;
+function draftPreviewText(draft){
+  var raw = String((draft && draft.content) || "");
+  var text = raw;
+  try{
+    if(draft && draft.format === "univer"){
+      var snap = parseSnapshot(raw);
+      if(snap) text = snapshotToText(snap);
+    }else if(draft && draft.format === "sheet"){
+      var sheetSnap = parseSheetSnapshot(raw);
+      if(sheetSnap) text = sheetSnapshotText(sheetSnap);
+    }
+  }catch(e){ text = raw; }
+  text = String(text || "").replace(/\s+/g, " ").trim();
+  if(text.length > REQ_DOC_DRAFT_PREVIEW_CHARS) text = text.slice(0, REQ_DOC_DRAFT_PREVIEW_CHARS) + "…";
+  return text;
+}
+/* 恢复草稿后先不自动保存：把正文交给用户确认，避免一恢复就把服务器上更新的内容顶掉。
+   草稿本身留在 localStorage，直到用户真的保存（或主动放弃）才清。 */
+function markReqDocDraftRestored(){
+  if(reqDocReadOnly) return;
+  clearReqDocAutoTimers();
+  reqDocDirty = true;
+  reqDocSaveState = "restored";
+  renderReqDocSaveState();
+  updateReqDocCount();
+}
 function checkDraftRecovery(docId){
   try{
     var raw = localStorage.getItem(draftKey(docId));
@@ -14846,37 +14979,63 @@ function checkDraftRecovery(docId){
     if(!draft || !draft.content || Date.now() - draft.ts > 7 * 86400000){ localStorage.removeItem(draftKey(docId)); return; }
     var ago = Math.round((Date.now() - draft.ts) / 60000);
     var label = ago < 60 ? ago + " 分钟前" : Math.round(ago / 60) + " 小时前";
-    UI.showConfirm({ title: "恢复未保存的草稿", msg: "检测到 " + label + " 的自动保存草稿，是否恢复？（放弃则删除草稿）", okText: "恢复草稿", cancelText: "放弃" }).then(function(ok){
-      if(ok){
-        /* 读时升级可能还在挂载：等它完成再恢复，否则两边各挂一次会互相覆盖 */
-        Promise.resolve(reqDocUpgradePromise).then(function(){
-          if(draft.format === "univer" && !isUniverDoc()){
-            toast("新编辑器尚未就绪，草稿暂时无法恢复，请刷新后重试", "warn");
-            return;
-          }
-          /* 在线文档是异步挂载：要等挂载完成再置脏，否则会被 mountReqUniver 里的复位清掉 */
-          return Promise.resolve(setEditorContent(draft.content, draft.format || editingMeta.format)).then(function(){
-            if(isUniverDoc() && !reqUniverView) return;
-            /* 草稿里带了未保存的标题（旧草稿没有该字段）：一并恢复，保存时随正文落库 */
-            if(draft.title && draft.title !== editingMeta.title){
-              var titleInput = $("reqDocTitle");
-              if(titleInput && !titleInput.disabled){
-                titleInput.value = draft.title;
-                editingMeta.title = draft.title;
-                syncRrdDocTitle();
-                syncReqDocPageHead();
-              }
+    /* 服务器版本比草稿新：恢复会顶掉别人（或自己在别处）刚保存的内容，必须让用户明确知道 */
+    var serverTs = Date.parse(editingMeta.updatedAt) || reqDocLastSavedTs || 0;
+    var serverNewer = serverTs > draft.ts;
+    var preview = draftPreviewText(draft);
+    var msg = "检测到 " + label + "（" + fmtDraftClock(draft.ts) + "）的自动保存草稿，是否恢复？"
+      + (preview ? '<div class="draft-preview">' + esc(preview) + '</div>' : "")
+      + (serverNewer
+          ? '<div class="draft-warn">服务器版本更新于 ' + esc(fmtTs(editingMeta.updatedAt))
+            + '，恢复草稿会覆盖它。覆盖前的版本仍可在「历史版本」里找回。</div>'
+          : "")
+      + "<div>恢复后不会自动保存：确认内容无误，再按 Ctrl/⌘+S 或点「保存」落库。</div>";
+    reqDocDraftPromptDocId = docId;
+    UI.showConfirm({
+      title: serverNewer ? "服务器版本比草稿新" : "恢复未保存的草稿",
+      msg: msg,
+      okText: serverNewer ? "仍然恢复" : "恢复草稿",
+      cancelText: "放弃"
+    }).then(function(ok){
+      reqDocDraftPromptDocId = null;
+      if(!ok){ localStorage.removeItem(draftKey(docId)); return; }
+      /* 草稿只在真正写进编辑器之后才删：编辑器没就绪 / 写入失败都要留着，刷新后还能再试 */
+      Promise.resolve(reqDocUpgradePromise).then(function(){
+        if(draft.format === "univer" && !isUniverDoc()){
+          toast("新编辑器尚未就绪，草稿暂时无法恢复，请刷新后重试", "warn");
+          return false;
+        }
+        /* 在线文档是异步挂载：要等挂载完成再置脏，否则会被 mountReqUniver 里的复位清掉 */
+        return Promise.resolve(setEditorContent(draft.content, draft.format || editingMeta.format)).then(function(){
+          if(isUniverDoc() && !reqUniverView) return false;
+          /* 草稿里带了未保存的标题（旧草稿没有该字段）：一并恢复，保存时随正文落库 */
+          if(draft.title && draft.title !== editingMeta.title){
+            var titleInput = $("reqDocTitle");
+            if(titleInput && !titleInput.disabled){
+              titleInput.value = draft.title;
+              editingMeta.title = draft.title;
+              syncRrdDocTitle();
+              syncReqDocPageHead();
             }
-            markReqDocDirty();
-            toast("已恢复草稿，将自动保存", "fs");
-          });
+          }
+          markReqDocDraftRestored();
+          toast("已恢复草稿，确认内容后按 Ctrl/⌘+S 保存", "fs");
+          return true;
         });
-      }
-      localStorage.removeItem(draftKey(docId));
+      }).then(function(restored){
+        if(restored) localStorage.removeItem(draftKey(docId));
+      }).catch(function(ex){
+        toast((ex && ex.message) || "草稿恢复失败，草稿已保留，刷新后可重试", "bad");
+      });
+    }).catch(function(){
+      /* 确认框本身出错：别让「待答复」标记一直挂着，否则草稿永远清不掉 */
+      reqDocDraftPromptDocId = null;
     });
-  }catch(e){ /* 解析失败忽略 */ }
+  }catch(e){ reqDocDraftPromptDocId = null; }
 }
 function clearDraftOnSave(docId){
+  /* 确认框未答复前不删草稿：这次保存可能是挂载期的伪自动保存，删了用户就没得选了 */
+  if(reqDocDraftPromptDocId === docId) return;
   try{ localStorage.removeItem(draftKey(docId)); }catch(e){ /* 忽略 */ }
 }
 function getEditorContent(){
@@ -17999,6 +18158,24 @@ function populateReqDocSelect(keep){
     st.addEventListener("contextmenu", reqDocTreeContextMenu);
   }
   var rd = $("reqDocReader"), split = $("reqDocSplit");
+  /* 意图预热：鼠标移到阅读正文或「编辑」按钮上就开始建只读实例，不再等空闲窗口 */
+  if(split){
+    split.addEventListener("pointerover", function(e){
+      if(rrdInline || rrdInlineWarm) return;
+      var t = e.target;
+      if(!t || !t.closest) return;
+      if(t.closest("#reqDocReaderBody") || t.closest("[data-rrd-edit-inline]")) rrdInlineWarmKick();
+    }, { passive: true });
+  }
+  /* 列表/看板行悬停：预取编辑器组件字节（不执行），点开文档与双击进编辑都更快 */
+  var rdl = $("reqDocListPage");
+  if(rdl){
+    rdl.addEventListener("pointerover", function(e){
+      var t = e.target;
+      if(!t || !t.closest) return;
+      if(t.closest("[data-reqdoc],[data-rkdoc],[data-rs-doc]")) rrdAssetPrefetchSoon();
+    }, { passive: true });
+  }
   /* 工具条已脱离正文放到顶部横条、大纲在左栏页签里，动作委托挂到分栏容器上统一收口 */
   if(split){
     split.addEventListener("click", function(e){

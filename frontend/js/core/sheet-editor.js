@@ -276,16 +276,55 @@ export async function openSheetView(opts){
   }catch(e){ /* 版本差异时退回插件自带的 onSteady 注册 */ }
 
   var dirtySub = null;
+  var dirtyTimer = null;
+  var userInputEvents = ["pointerdown", "mousedown", "keydown", "paste", "beforeinput", "input", "compositionend"];
+  var noteUserInput = function(){ userTouched = true; };
+  /* 挂载期噪声窗口：这段时间内、用户还没碰过表格时，快照变化只更新基线、不置脏。
+     Univer 挂载后会跑一批初始化 / 归一化命令（渲染、设快照、补默认值、公式重算），
+     旧写法一律置脏，结果是「打开表格文档就自动保存一次」，还会顺手清掉本机草稿。 */
+  var MOUNT_NOISE_MS = 30000;
+  var mountAt = Date.now();
+  var userTouched = false;
+  var lastSig = null;
+  /* 只比数据层：选区 / 滚动 / 视图状态本来就不进快照，再排除掉也省得将来 save() 带上别的易变字段 */
+  function sheetDataSig(){
+    try{
+      var snap = wb.save();
+      var sheets = (snap && snap.sheets) || {};
+      var parts = [JSON.stringify((snap && snap.styles) || {})];
+      Object.keys(sheets).sort().forEach(function(id){
+        var s = sheets[id] || {};
+        parts.push(id, String(s.name || ""),
+          JSON.stringify(s.cellData || {}), JSON.stringify(s.mergeData || {}),
+          JSON.stringify(s.rowData || {}), JSON.stringify(s.columnData || {}),
+          JSON.stringify(s.freeze || {}));
+      });
+      return parts.join("\u0001");
+    }catch(e){ return null; }
+  }
   if(!opts.readOnly && typeof opts.onDirty === "function"){
     /* 实例本身没有 onCommandExecuted：命令事件在 ICommandService 上，旧写法恒为 undefined（改动不置脏） */
     var cmdInjector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
     var UC = window.UniverCore;
     var cmdService = cmdInjector && UC && UC.ICommandService ? cmdInjector.get(UC.ICommandService) : null;
     if(cmdService && typeof cmdService.onCommandExecuted === "function"){
+      userInputEvents.forEach(function(ev){ container.addEventListener(ev, noteUserInput, true); });
+      lastSig = sheetDataSig();
       dirtySub = cmdService.onCommandExecuted(function(command){
         var id = command && command.id ? String(command.id) : "";
         if(/selection|Selection|cursor|Cursor|focus|Focus|scroll|Scroll|activate|Activate|hover|Hover/.test(id)) return;
-        opts.onDirty();
+        /* 命令是批量来的（一次输入可能触发多条），合并到停顿后再比一次快照 */
+        if(dirtyTimer) clearTimeout(dirtyTimer);
+        dirtyTimer = setTimeout(function(){
+          dirtyTimer = null;
+          var sig = sheetDataSig();
+          if(sig === null){ opts.onDirty(); return; } /* 取不到快照时保守置脏，不能漏掉真实改动 */
+          if(sig === lastSig) return;                  /* 数据没变：挂载 / 渲染命令，不算用户编辑 */
+          var mountNoise = !userTouched && Date.now() - mountAt < MOUNT_NOISE_MS;
+          lastSig = sig;
+          if(mountNoise) return;
+          opts.onDirty();
+        }, 120);
       });
     }
   }
@@ -342,7 +381,11 @@ export async function openSheetView(opts){
     },
     setReadOnly: function(on){
       host.classList.toggle("univer-sheet-readonly", !!on);
-      return setWorkbookMode(wb, !!on);
+      return Promise.resolve(setWorkbookMode(wb, !!on)).then(function(res){
+        /* 权限切换本身不是用户编辑：切换后重设基线，别把模式切换当成改动 */
+        lastSig = sheetDataSig();
+        return res;
+      });
     },
     /* 查找替换：用 Univer 原生面板，范围覆盖当前工作表 / 整个工作簿 */
     openFind: function(){ focusUniverCanvas(host); return runUniverCommand(univer, "ui.operation.open-find-dialog"); },
@@ -351,6 +394,8 @@ export async function openSheetView(opts){
       disposed = true;
       if(mention){ try{ mention.dispose(); }catch(e){ /* 忽略 */ } }
       mention = null;
+      if(dirtyTimer){ clearTimeout(dirtyTimer); dirtyTimer = null; }
+      userInputEvents.forEach(function(ev){ container.removeEventListener(ev, noteUserInput, true); });
       if(dirtySub){
         if(typeof dirtySub === "function"){ try{ dirtySub(); }catch(e){ /* 忽略 */ } }
         else if(typeof dirtySub.dispose === "function"){ try{ dirtySub.dispose(); }catch(e){ /* 忽略 */ } }

@@ -6,7 +6,9 @@ import com.openhtmltopdf.outputdevice.helper.ExternalResourceControlPriority;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Entities;
+import org.jsoup.nodes.TextNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -14,6 +16,9 @@ import org.springframework.stereotype.Service;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 服务端 PDF 导出：把已清洗的文档 HTML 包成 A4 版式，用 openhtmltopdf 渲染。
@@ -27,6 +32,12 @@ public class HtmlPdfService {
 
     private static final String FONT_RESOURCE = "/fonts/NotoSansSC-Regular.ttf";
     private static final String FONT_FAMILY = "NotoSansSC";
+
+    /** 内联 font-family 声明（值到分号或行尾为止） */
+    private static final Pattern INLINE_FONT_FAMILY = Pattern.compile("(?i)font-family\\s*:[^;]*");
+    /** CSS url() 引用（内联样式与 background 属性里的外链都要拦） */
+    private static final Pattern URL_REF = Pattern.compile("(?i)url\\s*\\(([^)]*)\\)");
+    private static final String FONT_DECL = "font-family: '" + FONT_FAMILY + "'";
 
     private static final String PRINT_CSS =
             "@page { size: A4; margin: 18mm 16mm 20mm 16mm; }"
@@ -65,7 +76,8 @@ public class HtmlPdfService {
             builder.useFastMode();
             builder.useDefaultPageSize(210, 297, BaseRendererBuilder.PageSizeUnits.MM);
             builder.useFont(this::fontStream, FONT_FAMILY);
-            /* 只允许内联 data: 资源，正文里的外链图片 / 远程 CSS 不会被服务端抓取（防 SSRF） */
+            /* 外链资源的第二道闸：只放行内联 data:，样式表等走 core 路径的资源由它拦。
+               注意它拦不住图片——图片路径见 stripExternalImages() 的说明。 */
             builder.useExternalResourceAccessControl(
                     (uri, type) -> uri != null && uri.startsWith("data:"),
                     ExternalResourceControlPriority.RUN_BEFORE_RESOLVING_URI);
@@ -93,6 +105,9 @@ public class HtmlPdfService {
      */
     private String toXhtml(String html) {
         Document body = Jsoup.parseBodyFragment(html == null ? "" : html);
+        normalizeInlineFontFamily(body.body());
+        stripExternalImages(body.body());
+        stripExternalResourceUrls(body.body());
         body.outputSettings()
                 .syntax(Document.OutputSettings.Syntax.xml)
                 .escapeMode(Entities.EscapeMode.xhtml)
@@ -103,5 +118,111 @@ public class HtmlPdfService {
                 + "<style>" + PRINT_CSS + "</style></head><body>"
                 + body.body().html()
                 + "</body></html>";
+    }
+
+    /**
+     * 导出 HTML 给每一个文字片段都内联了 font-family（默认 Arial，代码块 Consolas，手工设置的中文字体等），
+     * 而这里只注册了 NotoSansSC 一款字体。openhtmltopdf 解析不到这些字体族就回退到内置标准 14 字体，
+     * 标准 14 字体没有 CJK 字形，中文会被编码成 #。渲染前统一改写成 NotoSansSC。
+     */
+    private void normalizeInlineFontFamily(Element root) {
+        if (root == null) return;
+        for (Element el : root.getAllElements()) {
+            String style = el.attr("style");
+            if (style.isEmpty() || !style.toLowerCase(Locale.ROOT).contains("font-family")) continue;
+            el.attr("style", INLINE_FONT_FAMILY.matcher(style).replaceAll(FONT_DECL));
+        }
+    }
+
+    /**
+     * 正文里的图片只认内联 data URI，外链与相对地址一律不渲染。
+     *
+     * <p>openhtmltopdf 1.0.10 的 PDF 渲染走 {@code PdfBoxUserAgent.getImageResource()}，它覆盖了
+     * {@code NaiveUserAgent} 的同名方法且不调用 {@code checkAccessAllowed()}，所以
+     * {@code useExternalResourceAccessControl} 回调在图片路径上完全不生效——服务端会照着正文里的
+     * 地址发请求（SSRF）；相对地址在 baseUri 为空时还可能被解析到本机文件。渲染前直接摘掉 src，
+     * 口径与 Word 导出（{@code HtmlDocxService.image()}）一致：按 alt 文本给可见提示。
+     */
+    private void stripExternalImages(Element root) {
+        if (root == null) return;
+        int stripped = 0;
+        for (Element img : root.select("img")) {
+            String src = img.attr("src");
+            if (src != null && src.trim().toLowerCase(Locale.ROOT).startsWith("data:image/")) continue;
+            String alt = img.attr("alt");
+            if (alt != null && !alt.trim().isEmpty()) {
+                img.replaceWith(new TextNode("[" + alt.trim() + "]"));
+            } else {
+                img.remove();
+            }
+            stripped++;
+        }
+        if (stripped > 0) {
+            log.warn("PDF 导出摘掉 {} 张非内联图片（外链 / 相对地址不渲染）", stripped);
+        }
+    }
+
+    /**
+     * 内联样式与老式 {@code background} 属性里的外链地址同样不渲染。
+     *
+     * <p>实测 openhtmltopdf 1.0.10 下 {@code style="background-image:url(http://…)"}、
+     * {@code style="background:url(http://…) …"} 简写、以及 {@code <td background="http://…">}
+     * 都会走到同一个 {@code PdfBoxUserAgent} 图片路径，同样绕过
+     * {@code useExternalResourceAccessControl}——服务端会照着正文里的地址发请求。
+     * 渲染前把含非 {@code data:} 地址的整条声明摘掉，其余声明保持原样；
+     * {@code data:} 地址不会产生网络访问，予以保留。
+     */
+    private void stripExternalResourceUrls(Element root) {
+        if (root == null) return;
+        int stripped = 0;
+        for (Element el : root.getAllElements()) {
+            if (el.hasAttr("background") && !isInlineData(el.attr("background"))) {
+                el.removeAttr("background");
+                stripped++;
+            }
+            String style = el.attr("style");
+            if (style.isEmpty() || style.toLowerCase(Locale.ROOT).indexOf("url(") < 0) continue;
+            String kept = dropExternalUrlDeclarations(style);
+            if (!kept.equals(style)) {
+                el.attr("style", kept);
+                stripped++;
+            }
+        }
+        if (stripped > 0) {
+            log.warn("PDF 导出摘掉 {} 处外链背景地址（内联样式 url() / background 属性）", stripped);
+        }
+    }
+
+    /** 逐条声明判断：只要含一个非 data: 的 url() 就整条丢掉，避免留下半截声明 */
+    private String dropExternalUrlDeclarations(String style) {
+        StringBuilder kept = new StringBuilder();
+        boolean changed = false;
+        for (String decl : style.split(";", -1)) {
+            if (decl.trim().isEmpty()) continue;
+            if (hasExternalUrl(decl)) {
+                changed = true;
+                continue;
+            }
+            if (kept.length() > 0) kept.append(';');
+            kept.append(decl.trim());
+        }
+        return changed ? kept.toString() : style;
+    }
+
+    private boolean hasExternalUrl(String decl) {
+        Matcher m = URL_REF.matcher(decl);
+        while (m.find()) {
+            if (!isInlineData(m.group(1))) return true;
+        }
+        return false;
+    }
+
+    private boolean isInlineData(String ref) {
+        if (ref == null) return false;
+        String v = ref.trim();
+        if (v.length() >= 2 && (v.charAt(0) == '"' || v.charAt(0) == '\'') && v.charAt(v.length() - 1) == v.charAt(0)) {
+            v = v.substring(1, v.length() - 1).trim();
+        }
+        return v.toLowerCase(Locale.ROOT).startsWith("data:");
     }
 }

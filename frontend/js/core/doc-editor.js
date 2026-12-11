@@ -135,6 +135,21 @@ export function prewarmDocWorker(){
   return docsWorkerUrl();
 }
 
+/** 文档列表/看板悬停时预取编辑器资产（只拉字节，不执行）：
+ *  vendor 带 immutable 缓存头，命中后打开编辑或阅读预热都省一轮下载。
+ *  与 ensureVendor 共用同一张字节表，正式加载时直接复用，不会重复请求。 */
+export function prefetchDocEditorAssets(){
+  try{
+    if(window.UniverDocsFacade && window.UniverDocsUi && window.UniverCore) return;
+    /* 触屏 / 窄屏不预取：一次悬停就拉 19MB 不值得，移动端点开时按需加载 */
+    if(window.innerWidth <= 760) return;
+    try{ if(window.matchMedia && !window.matchMedia("(pointer: fine)").matches) return; }catch(e){ /* 老浏览器忽略 */ }
+    CSS_FILES.forEach(function(f){ fetchVendorBytes(f); });
+    ["react.min.js", "react-dom.min.js"].concat(SCRIPT_FILES).forEach(function(f){ fetchVendorBytes(f); });
+    docsWorkerUrl();
+  }catch(e){ /* 预取失败静默，正式打开还会再拉一次 */ }
+}
+
 function loadTag(tag, url){
   return new Promise(function(resolve, reject){
     var el = document.createElement(tag);
@@ -186,12 +201,21 @@ function cancelLoadError(){
    （慢链路实测单连接 15–25KB/s，整条链要几分钟）。这里先把字节并行拉进
    SW / HTTP 缓存，执行仍按依赖顺序：总字节不变，但能用满可用连接。 */
 var vendorPrefetch = Object.create(null);
-function prefetchVendor(file){
-  if(vendorPrefetch[file]) return vendorPrefetch[file];
-  vendorPrefetch[file] = fetch(VENDOR_BASE + file, { credentials: "same-origin" }).then(function(res){
+/* 原始字节请求单独一张表：列表悬停的预取只拉字节、不参与加载进度计数；
+   ensureVendor 之后仍按自己的进度表逐项计数，不会因提前预取把进度条算乱 */
+var vendorBytes = Object.create(null);
+function fetchVendorBytes(file){
+  if(vendorBytes[file]) return vendorBytes[file];
+  /* 只把字节拉进 HTTP 缓存：解析完就丢引用，不把 19MB vendor 常驻内存 */
+  vendorBytes[file] = fetch(VENDOR_BASE + file, { credentials: "same-origin" }).then(function(res){
     if(!res.ok) throw new Error("HTTP " + res.status);
     return res.arrayBuffer();
-  }).then(function(){}, function(){ /* 预取失败不阻断，正式加载还会再试一次 */ }).then(function(){
+  }).then(function(){}, function(){ /* 预取失败静默，正式加载还会再拉一次 */ });
+  return vendorBytes[file];
+}
+function prefetchVendor(file){
+  if(vendorPrefetch[file]) return vendorPrefetch[file];
+  vendorPrefetch[file] = fetchVendorBytes(file).then(function(){
     countLoaded("f:" + file);
   });
   return vendorPrefetch[file];
