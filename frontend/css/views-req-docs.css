@@ -1811,6 +1811,10 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
   display:flex;flex-direction:column;resize:vertical;height:400px;min-height:200px;max-height:min(72vh,680px);}
 .doc-import-inline[hidden]{display:none;}
 .doc-import-inline-bar{display:flex;align-items:center;gap:var(--space-2);padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-2);}
+/* 文件名一长，元信息就按内容宽度顶住，把「重新选择」压成两行（390 实测按钮只剩 29px 宽、35px 高）。
+   元信息改成可收缩的单行省略，按钮固定不换行；完整文案靠 title 悬停/长按看。 */
+.doc-import-inline-bar > #newReqDocPreviewMeta{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.doc-import-inline-bar > .link-btn{flex:0 0 auto;white-space:nowrap;}
 .doc-import-inline-sp{flex:1;}
 .doc-import-inline iframe{display:block;width:100%;flex:1 1 auto;min-height:0;height:auto;border:0;background:#fff;}
 .doc-import-preview{height:min(56vh,520px);border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:#fff;}
@@ -2068,8 +2072,11 @@ mark.rh-cmt.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
 }
 .rt-filter input:focus{outline:none;border-color:var(--border-strong);}
 
-/* 标题锚点：悬停标题左侧浮出复制按钮 */
-.rrd-body h1,.rrd-body h2,.rrd-body h3,.rrd-body h4,.rrd-body h5,.rrd-body h6{position:relative;}
+/* 标题锚点：悬停标题左侧浮出复制按钮。
+   univer 文档阅读态的标题是 p.UniverHeading（不是 hN），定位与悬停必须一起覆盖：
+   少了 position:relative，按钮会按 main#views 定位、落到视口左上角外，永远点不到也不显示 */
+.rrd-body h1,.rrd-body h2,.rrd-body h3,.rrd-body h4,.rrd-body h5,.rrd-body h6,
+.rrd-body p.UniverHeading{position:relative;}
 .rrd-anchor{
   position:absolute;left:-22px;top:.16em;display:grid;place-items:center;width:18px;height:18px;padding:0;
   border:none;border-radius:var(--r-micro);background:none;color:var(--text-3);opacity:0;cursor:pointer;
@@ -2077,6 +2084,7 @@ mark.rh-cmt.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
 }
 .rrd-body h1:hover>.rrd-anchor,.rrd-body h2:hover>.rrd-anchor,.rrd-body h3:hover>.rrd-anchor,
 .rrd-body h4:hover>.rrd-anchor,.rrd-body h5:hover>.rrd-anchor,.rrd-body h6:hover>.rrd-anchor,
+.rrd-body p.UniverHeading:hover>.rrd-anchor,
 .rrd-anchor:focus-visible{opacity:1;}
 .rrd-anchor:hover{color:var(--primary-fg);background:var(--primary-soft);}
 .rrd-anchor.is-copied{opacity:1;color:var(--success-fg);}

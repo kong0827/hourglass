@@ -10781,7 +10781,11 @@ function fetchWordImport(file){
   });
 }
 function showNewReqDocPreview(meta, html){
-  if($("newReqDocPreviewMeta")) $("newReqDocPreviewMeta").textContent = meta;
+  /* 窄视口下元信息会单行省略，完整文案挂 title，别让文件名彻底看不到 */
+  if($("newReqDocPreviewMeta")){
+    $("newReqDocPreviewMeta").textContent = meta;
+    $("newReqDocPreviewMeta").title = meta;
+  }
   if($("newReqDocPreviewFrame")) $("newReqDocPreviewFrame").srcdoc = docPreviewDocument(html);
   if($("newReqDocPreview")) $("newReqDocPreview").hidden = false;
 }
@@ -13865,6 +13869,17 @@ function reqDocSelHide(){
   if(reqDocSelbar) reqDocSelbar.hidden = true;
   reqDocSelSnap = null;
 }
+/* 浮条定位用的编辑面：整页编辑是 #reqDocUniverBody，阅读页就地编辑是 .univer-doc-host。
+   两者都不可见（预热中的只读编辑器）时返回 null，退回视口夹取 */
+function reqDocSelHost(){
+  var host = reqDocCanvasHost();
+  if(host && host.getBoundingClientRect().width > 0) return host;
+  var hosts = document.querySelectorAll(".univer-doc-host");
+  for(var i = 0; i < hosts.length; i++){
+    if(hosts[i].getBoundingClientRect().width > 0) return hosts[i];
+  }
+  return null;
+}
 function reqDocSelShow(snap, x, y){
   var b = reqDocSelbarEl();
   reqDocSelSnap = snap;
@@ -13877,7 +13892,17 @@ function reqDocSelShow(snap, x, y){
   var rect = view && typeof view.getCaretRect === "function" ? view.getCaretRect() : null;
   var ax = rect ? rect.left : x;
   var ay = rect ? rect.top : y;
-  var left = Math.max(8, Math.min(ax - w / 2, vw - w - 8));
+  /* 夹在编辑面内：选区靠左时浮条不该飘到左侧导航上（原先按视口夹，会贴到视口左缘） */
+  var lo = 8, hi = vw - w - 8;
+  var host = reqDocSelHost();
+  if(host){
+    var hr = host.getBoundingClientRect();
+    lo = Math.max(lo, Math.round(hr.left) + 8);
+    hi = Math.min(hi, Math.round(hr.right) - w - 8);
+    if(hi < lo) hi = lo;
+  }
+  var left = Math.max(lo, Math.min(ax - w / 2, hi));
+  left = Math.max(8, Math.min(left, vw - w - 8));
   /* 挂在选区上方；上方空间不足时翻到光标下方 */
   var top = ay - h - 10;
   if(top < 8) top = ay + 22;
