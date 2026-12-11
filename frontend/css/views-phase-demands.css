@@ -865,6 +865,7 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 .dem-log-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0;flex:1 1 auto;}
 .dem-log-main b{font-weight:600;color:var(--text-2);}
 .dem-log-op{color:var(--text-3);}
+.dem-log-merged{color:var(--text-3);font-size:12px;white-space:nowrap;}
 .dem-log-note{color:var(--text-3);flex:1 1 100%;margin:0;}
 /* 需求池滚动加载：列内与列表页脚共用虚线按钮样式 */
 .bkl-more{

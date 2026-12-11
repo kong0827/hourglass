@@ -4963,6 +4963,25 @@
                   <span class="foot-note">默认开启。宜忌按日期轮换，具体内容按你的待办与本机时间计算；一条签每天只选一次，次日 00:00 换新。</span>
                 </div>
               </div>
+
+              <div class="ss-sec" id="me-demlog">
+                <div class="ss-sec-head">
+                  <h4>需求记录</h4>
+                  <span>只影响时间轴展示 · 保存在本机</span>
+                </div>
+                <p class="set-hint">同一人在短时间内连续保存需求（含上传附件）会合并成一条「连续编辑 N 次」，描述和验收分几次写也不会刷屏；日志本身与其他人看到的记录不受影响。</p>
+                <div class="ss-row">
+                  <div class="ss-lb">合并时间间隔<small>相邻两次保存的间隔不超过该值才合并；0 表示不合并</small></div>
+                  <div class="ss-ctl">
+                    <input class="ss-time" type="number" id="meDemLogMin" min="0" max="60" step="1" inputmode="numeric" aria-label="记录合并时间间隔（分钟）" />
+                    <span class="ss-time-hint">分钟 · 默认 1</span>
+                  </div>
+                </div>
+                <div class="set-actions">
+                  <button class="btn ghost" type="button" id="meDemLogReset">恢复默认</button>
+                  <span class="foot-note">只在本机保存，换设备或清缓存后回到 1 分钟；记录的时间点取合并后的最新一次保存。</span>
+                </div>
+              </div>
             </div>
 
             <div class="panel" id="me-ai">

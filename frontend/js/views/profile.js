@@ -18,6 +18,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { avatarColor, avatarColorIndex, fmtTs, initial, pad2 } from "../lib/format.js";
 import { loadMemberLabelOptions } from "../lib/member-labels.js";
 import { peopleGroupMode, setPeopleGroupMode } from "../lib/people-prefs.js";
+import { DEM_LOG_MERGE_DEFAULT_MIN, demLogMergeMinutes, setDemLogMergeMinutes } from "../lib/dem-log-prefs.js";
 import { renderProfile as renderWeComProfile } from "../lib/wecom.js";
 import { loadBoard } from "./board.js";
 import { saveWorkspaceHandoff, clearWorkspaceHandoff } from "./mine.js";
@@ -70,6 +71,7 @@ function enterProfileView(){
   renderWeComProfile();
   syncAssistantPref();
   if($("mePeopleGroup")) $("mePeopleGroup").checked = peopleGroupMode() === "company";
+  if($("meDemLogMin")) $("meDemLogMin").value = String(demLogMergeMinutes());
 }
 /* 公司与岗位：空间级展示属性。个人空间不展示；查看者只读；非查看者可改自己。 */
 var meOrgBaseline = { companyName: "", jobTitle: "" };
@@ -516,6 +518,16 @@ $("meNameSave") && $("meNameSave").addEventListener("click", function(){
 if($("mePeopleGroup")) $("mePeopleGroup").addEventListener("change", function(e){
   var mode = setPeopleGroupMode(e.target.checked ? "company" : "flat");
   toast(mode === "company" ? "人员浮层已改为按公司分组" : "人员浮层已改为平铺显示", "fs");
+});
+if($("meDemLogMin")) $("meDemLogMin").addEventListener("change", function(e){
+  var min = setDemLogMergeMinutes(e.target.value);
+  e.target.value = String(min);
+  toast(min === 0 ? "需求记录不再合并，逐条显示" : "需求记录合并间隔已改为 " + min + " 分钟", "fs");
+});
+if($("meDemLogReset")) $("meDemLogReset").addEventListener("click", function(){
+  var min = setDemLogMergeMinutes(DEM_LOG_MERGE_DEFAULT_MIN);
+  if($("meDemLogMin")) $("meDemLogMin").value = String(min);
+  toast("已恢复默认：合并间隔 " + min + " 分钟", "fs");
 });
 $("meTimerSave") && $("meTimerSave").addEventListener("click", function(){
   if(!rt.currentUser) return;
