@@ -757,7 +757,7 @@ function versionsTableHTML(rows){
   var mainRows = rows.filter(function(v){ return !isEmptyVersion(v); });
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:16%"><col style="width:13%"><col style="width:7%"><col style="width:9%"><col style="width:14%"><col style="width:10%"><col style="width:12%"><col style="width:8%"><col style="width:11%">'
-    + '</colgroup><thead><tr><th>版本</th><th>覆盖项目</th><th>状态</th><th>范围</th><th>就绪</th><th title="版本级提测最近一轮与测试计划进度：未提测 / 已提测 / 测试中 / 待回归 / 测试完成；单条工作项拖进待测试不计入此列，提测与测试都不卡发布">提测</th><th>计划发布</th><th>发布记录</th><th class="r">操作</th></tr></thead><tbody>';
+    + '</colgroup><thead><tr><th>版本</th><th>覆盖项目</th><th>状态</th><th>范围</th><th>就绪</th><th title="版本级提测最近一轮与测试计划进度：未提测 / 已提测 / 测试中 / 待回归 / 测试完成；单条工作项拖进待测试不计入此列，提测与测试都不卡发布">提测</th><th>计划发布</th><th>发布记录</th><th>操作</th></tr></thead><tbody>';
   mainRows.forEach(function(v){
     var cov = coverageOf(v);
     var tasks = covTaskCount(v), done = covDoneCount(v);
@@ -801,7 +801,7 @@ function versionsTableHTML(rows){
           : v.targetDate ? esc(v.targetDate) : '<span class="muted">—</span>')
       + '<div class="sv-sub">' + planSub + '</div></td>'
       + '<td class="nowrap">' + recHTML + '</td>'
-      + '<td class="r"><span class="sv-row-acts">'
+      + '<td><span class="sv-row-acts">'
       + (fullyReleased || v.versionStatus === "closed" || v.versionStatus === "canceled"
           ? '<button class="btn sm" type="button" data-sv-open-version="' + esc(v.versionId) + '">详情</button>'
           : '<button class="btn sm soft" type="button" data-sv-release="' + esc(v.versionId) + '"'
@@ -824,7 +824,7 @@ function versionsTableHTML(rows){
         + '<td>' + chipsHTML(v) + '</td>'
         + '<td>' + statusPill(v) + '</td>'
         + '<td colspan="5"><span class="sv-empty-hint">尚未开始 · 未挂工作项、未排发布计划</span></td>'
-        + '<td class="r"><span class="sv-row-acts">'
+        + '<td><span class="sv-row-acts">'
         + '<button class="btn sm" type="button" data-sv-open-version="' + esc(v.versionId) + '">详情</button>'
         + '<button class="btn sm ghost" type="button" data-sv-detail="' + esc(v.versionId) + '" title="覆盖范围与发布记录速览">覆盖</button>'
         + '</span></td></tr>';
@@ -854,7 +854,7 @@ function plansTableHTML(rows){
   }
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:22%"><col style="width:23%"><col style="width:18%"><col style="width:14%"><col style="width:11%"><col style="width:8%"><col style="width:4%">'
-    + '</colgroup><thead><tr><th>发布计划</th><th>对应版本</th><th>覆盖项目</th><th>发布窗口</th><th>检查</th><th>状态</th><th class="r">操作</th></tr></thead><tbody>';
+    + '</colgroup><thead><tr><th>发布计划</th><th>对应版本</th><th>覆盖项目</th><th>发布窗口</th><th>检查</th><th>状态</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(function(p){
     var v = versionById(p.versionId);
     var no = releasePlanNo(p);
@@ -878,7 +878,7 @@ function plansTableHTML(rows){
       + '<td class="nowrap">' + esc(windowText) + '</td>'
       + '<td>' + verdict + '</td>'
       + '<td>' + planStatusTagHTML(p.status) + '</td>'
-      + '<td class="r"><button class="btn sm" type="button" data-sv-plan="' + esc(p.id) + '">查看</button></td>'
+      + '<td><button class="btn sm" type="button" data-sv-plan="' + esc(p.id) + '">查看</button></td>'
       + '</tr>';
   });
   return html + '</tbody></table></div>';
@@ -888,7 +888,7 @@ function recordsTableHTML(rows){
   if(!rows.length) return emptyHTML("没有匹配的发布记录", "调整环境或搜索词后重试", "reset");
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:17%"><col style="width:21%"><col style="width:18%"><col style="width:12%"><col style="width:14%"><col style="width:10%"><col style="width:8%">'
-    + '</colgroup><thead><tr><th>发布记录</th><th>版本</th><th>覆盖项目</th><th>执行人</th><th>发布时间</th><th>偏差</th><th class="r">操作</th></tr></thead><tbody>';
+    + '</colgroup><thead><tr><th>发布记录</th><th>版本</th><th>覆盖项目</th><th>执行人</th><th>发布时间</th><th>偏差</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(function(pair){
     var r = pair.record, v = pair.version;
     var names = recordProjects(r);
@@ -904,7 +904,7 @@ function recordsTableHTML(rows){
       + '<td class="nowrap">' + esc(r.executorName || r.executorUserId || "—") + '</td>'
       + '<td class="nowrap">' + esc(fmtReleaseTime(r.occurredAt)) + '</td>'
       + '<td>' + (deviated ? '<span class="tag tag-warning">含偏差</span>' : '<span class="tag tag-success">无偏差</span>') + '</td>'
-      + '<td class="r"><button class="btn sm" type="button" data-sv-record="' + esc(r.id) + '" data-sv-record-version="' + esc(v.versionId) + '">查看</button></td>'
+      + '<td><button class="btn sm" type="button" data-sv-record="' + esc(r.id) + '" data-sv-record-version="' + esc(v.versionId) + '">查看</button></td>'
       + '</tr>';
   });
   return html + '</tbody></table></div>';

@@ -64,7 +64,6 @@
 
 /* ---- 表格（复用 .phase-tbl 的密度） ---- */
 .sv-tbl-wrap{overflow-x:auto;}
-.sv-tbl thead th.r,.sv-tbl tbody td.r{text-align:right;}
 .sv-tbl tbody tr.data:hover{background:var(--surface-hover);}
 .sv-tbl tbody tr[data-sv-row]{cursor:pointer;}
 .sv-row-acts{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;}
