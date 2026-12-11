@@ -2548,8 +2548,6 @@ body.doc-cmt-open .ai-fab{display:none;}
 /* 草稿的「发布」主按钮：与标题行「编辑」同色，阅读页不再只有状态没有动作 */
 #rrdBar .rrd-acts .rrd-pubbtn{height:28px;padding:0 11px;border-radius:7px;font-size:12px;gap:4px;
   box-shadow:0 1px 2px rgba(37,99,235,.18);}
-#rrdBar .rrd-more-menu .menu-item.is-fav{color:var(--primary-fg);}
-#rrdBar .rrd-more-menu .menu-item.is-fav svg{fill:currentColor;}
 
 /* 评论侧栏：独立圆角卡片 → 正文右侧的一条分隔栏（与正文同一张纸），顶部让出工具条 */
 #reqDocReader .rrd-comments{border:0;border-left:1px solid var(--border);border-radius:0;
@@ -2723,13 +2721,9 @@ body.doc-cmt-open .ai-fab{display:none;}
 
 @media (max-width:760px){
   #reqDocReader .rrd-comments{border-left:0;border-top:1px solid var(--border);padding:12px 0 0;margin-top:14px;}
-  /* 工具条在窄屏隐藏面包屑，动作区横向滚动，不再挤成两行 */
-  .rrd-bar{gap:6px;padding:0 2px;}
+  /* 工具条在窄屏隐藏面包屑；动作区可换行，缩放 / 版心 / 沉浸等常用控件不再隐藏 */
+  .rrd-bar{gap:6px;padding:4px 2px;height:auto;min-height:var(--rrd-bar-h);flex-wrap:wrap;row-gap:4px;}
   .rrd-bar .rrd-crumb{display:none;}
-  /* 窄屏不需要正文缩放、版心宽度与宽屏（左目录在正文上方），其余动作一屏放得下 */
-  .rrd-bar .doc-zoom{display:none;}
-  .rrd-bar .dw-wrap{display:none;}
-  .rrd-bar [data-rrd-wide]{display:none;}
   /* 窄屏面板在正文上方：页头按钮改为「折叠目录内容」，默认只留一行页头，先看正文 */
   .rsp-rail{display:none !important;}
   .rsp-collapse{display:grid;}
@@ -2744,10 +2738,9 @@ body.doc-cmt-open .ai-fab{display:none;}
   .reqdoc-split.wide{grid-template-columns:minmax(0,1fr);}
   .reqdoc-split-tree{height:auto;max-height:44vh;position:static;}
   .rs-tree-resizer{display:none;}
-  /* 窄屏动作区横向滚动；「编辑」在标题行右侧常驻，不在动作区抢位 */
+  /* 窄屏动作区换行而非横向滚动：常用动作全部露出，不靠滚动找按钮 */
   .rrd-bar .rrd-acts{margin-left:0;flex:1 1 auto;min-width:0;justify-content:flex-start;
-    overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;}
-  .rrd-bar .rrd-acts::-webkit-scrollbar{display:none;}
+    flex-wrap:wrap;row-gap:4px;overflow:visible;}
   /* 标题区在窄屏让出左右留白给正文 */
   .rrd-head{padding:18px 16px 4px;}
 }

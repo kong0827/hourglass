@@ -2684,8 +2684,6 @@ function syncDocZoomUI(){
     b.setAttribute("data-tip", tip);
     b.setAttribute("aria-label", tip);
     if(b.classList.contains("ibtn")) b.innerHTML = icon(wide ? "compress" : "expand", 15);
-    var wl = b.querySelector("[data-rrd-wide-label]");
-    if(wl) wl.textContent = wide ? "展开目录" : "沉浸阅读";
   });
 }
 function setDocZoom(next){
@@ -4886,8 +4884,9 @@ function renderReqDocReader(doc){
   document.body.classList.toggle("doc-cmt-open", rrdCommentsOpen);
   /* 阅读态隐藏窄屏右下「新建」悬浮球：固定定位会压在正文结尾上 */
   document.body.classList.add("doc-reader-open");
-  /* 工具条保留原型 04 组合：缩放 / 版心 / 大纲 / 宽屏 / 评论 / 历史 / 收藏 / 导出 / AI / 更多；
-     关注、定时提醒、Word / PDF 导出属于低频动作，收进「更多」；编辑入口回到标题行右侧 */
+  /* 工具条保留原型 04 组合，并把高频的「沉浸阅读 / 关注 / 收藏」放回工具条：
+     缩放 / 版心 / AI / 大纲 / 沉浸 / 评论 / 关注 / 收藏 / 状态与发布 / 更多；
+     定时提醒、Word / PDF 导出属于低频动作，收进「更多」；编辑入口回到标题行右侧 */
   box.classList.remove("no-toc");
   var rrdBtnText = rrdToolbarTextNew();
   box.innerHTML =
@@ -4917,18 +4916,17 @@ function renderReqDocReader(doc){
           '</span>' +
           (doc.format === "sheet" ? '' :
             '<button class="btn sm ghost ibtn" type="button" data-rrd-toc aria-pressed="' + (rspTabPref() === "toc" ? "true" : "false") + '" data-tip="查看文档大纲" aria-label="查看文档大纲">' + icon("listUl", 15) + '</button>') +
+          '<button class="btn sm ghost ibtn" type="button" data-rrd-wide aria-pressed="false" data-tip="沉浸阅读（收起左侧文档树）" aria-label="沉浸阅读（收起左侧文档树）">' + icon("expand", 15) + '</button>' +
           '<button class="btn sm ghost ibtn' + (rrdBtnText ? " has-tx" : "") + '" type="button" data-rrd-comments="' + esc(doc.id) + '" id="rrdCommentsBtn" aria-pressed="' + (rrdCommentsOpen ? "true" : "false") + '" data-tip="评论 · ' + rrdActTip + '" aria-label="评论">' + icon("comment", 15) + (rrdBtnText ? '<span class="ibtn-tx">评论</span>' : '') + '<span class="rrd-cnt" id="rrdCommentsBadge" hidden></span></button>' +
+          '<button class="btn sm ghost ibtn' + (doc.following ? " is-follow" : "") + '" type="button" data-rrd-watch="' + esc(doc.id) + '" aria-pressed="' + (doc.following ? "true" : "false") + '" data-tip="' + (doc.following ? "取消关注" : "关注：新评论会在通知里提醒你") + '" aria-label="' + (doc.following ? "取消关注" : "关注这篇文档") + '">' + icon("bell", 15) + '</button>' +
+          '<button class="btn sm ghost ibtn' + (doc.favored ? " is-fav" : "") + '" type="button" data-rrd-fav="' + esc(doc.id) + '" aria-pressed="' + (doc.favored ? "true" : "false") + '" data-tip="' + (doc.favored ? "取消收藏" : "收藏这篇文档") + '" aria-label="' + (doc.favored ? "取消收藏" : "收藏这篇文档") + '">' + icon("star", 15) + '</button>' +
           stateChip +
           pubBtn +
           '<span class="rrd-more">' +
             '<button class="btn sm ghost ibtn" type="button" data-rrd-more aria-haspopup="true" aria-expanded="false" data-tip="更多" aria-label="更多操作">' + icon("more", 15) + '</button>' +
             '<div class="menu rrd-more-menu" id="rrdMoreMenu" hidden>' +
-              '<button class="menu-item" type="button" data-rrd-watch="' + esc(doc.id) + '" aria-pressed="' + (doc.following ? "true" : "false") + '" data-tip="' + (doc.following ? "取消关注" : "关注：新评论会在通知里提醒你") + '">' + icon("bell", 14) + '<span data-rrd-watch-label>' + (doc.following ? "取消关注" : "关注文档") + '</span></button>' +
               '<button class="menu-item" type="button" data-rrd-remind="' + esc(doc.id) + '" data-tip="在这篇文档上设个定时提醒">' + icon("calSmall", 14) + '定时提醒</button>' +
-              '<div class="menu-sep"></div>' +
-              '<button class="menu-item' + (doc.favored ? " is-fav" : "") + '" type="button" data-rrd-fav="' + esc(doc.id) + '" aria-pressed="' + (doc.favored ? "true" : "false") + '" data-tip="' + (doc.favored ? "取消收藏" : "收藏这篇文档") + '">' + icon("star", 14) + '<span data-rrd-fav-label>' + (doc.favored ? "取消收藏" : "收藏文档") + '</span></button>' +
               '<button class="menu-item" type="button" data-rrd-history="' + esc(doc.id) + '" data-can-restore="' + (canBody ? "1" : "0") + '">' + icon("clock", 14) + '历史版本</button>' +
-              '<button class="menu-item" type="button" data-rrd-wide aria-pressed="false" data-tip="收起左侧文档树，正文独占整屏">' + icon("expand", 14) + '<span data-rrd-wide-label>沉浸阅读</span></button>' +
               '<div class="menu-sep"></div>' +
               '<button class="menu-item" type="button" data-rrd-export-word="' + esc(doc.id) + '">' + icon("docW", 14) + '导出 Word（.docx）</button>' +
               '<button class="menu-item" type="button" data-rrd-export-pdf="' + esc(doc.id) + '">' + icon("print", 14) + '导出 PDF（服务端，A4）</button>' +
@@ -18556,8 +18554,6 @@ function populateReqDocSelect(keep){
             rf.classList.toggle("is-fav", favOn);
             rf.setAttribute("data-tip", tip);
             rf.setAttribute("aria-label", tip);
-            var fl = rf.querySelector("[data-rrd-fav-label]");
-            if(fl) fl.textContent = favOn ? "取消收藏" : "收藏文档";
             toast(favOn ? "已收藏，可在「我的」里找到" : "已取消收藏", "fs");
             if(reqDocMode === "mine") renderReqDocMine();
           })
@@ -18578,8 +18574,7 @@ function populateReqDocSelect(keep){
             rw.setAttribute("aria-pressed", val ? "true" : "false");
             rw.classList.toggle("is-follow", val);
             rw.setAttribute("data-tip", tip);
-            var wl = rw.querySelector("[data-rrd-watch-label]");
-            if(wl) wl.textContent = val ? "取消关注" : "关注文档";
+            rw.setAttribute("aria-label", val ? "取消关注" : "关注这篇文档");
             toast(val ? "已关注，新评论会在通知里提醒你" : "已取消关注", "fs");
           })
           .catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
