@@ -49,8 +49,6 @@ var PHASE_SCOPE = {
 };
 /* 版本列表范围：全部项目（默认）/ 项目集 / 单项目；分析口径从同一个范围菜单进入 */
 var listUi = { scopeType:"all", scopeId:"", status:"all", sort:"smart", q:"" };
-/* 首次进入列表落到可写范围，避免停在「全部项目 + 新建版本禁用」；一次加载只判断一次 */
-var vlistDefaultDone = false;
 function phaseModeFromHash(){
   var raw = String(window.location.hash || "").replace(/^#\/?/, "");
   var qi = raw.indexOf("?");
@@ -1018,29 +1016,9 @@ function openVlistAi(){
   if(!prompt){ toast("当前范围内还没有可汇总的版本", "warn"); return; }
   openAssistantWith(prompt, { replace: true });
 }
-/* 首次进入版本列表落到可写项目（其次可写项目集），避免停在「全部项目 + 新建版本禁用」 */
-function vlistApplyDefaultScope(){
-  if(vlistDefaultDone) return;
-  vlistDefaultDone = true;
-  if(viewMode !== "list" || listUi.scopeType !== "all") return;
-  var projects = vlistAllProjects();
-  var own = projects.filter(function(p){ return canEditReq(p.id); });
-  if(own.length){
-    listUi.scopeType = "proj";
-    listUi.scopeId = own[0].id;
-    rt.phaseReqId = own[0].id;
-    return;
-  }
-  if(roleReadOnly()) return;
-  var hit = (rt.projectSets || []).filter(function(s){
-    return projects.some(function(p){ return reqSetId(p.id) === s.id; });
-  })[0];
-  if(hit){ listUi.scopeType = "set"; listUi.scopeId = hit.id; }
-}
 function loadVersionList(){
-  /* 深链 ?pmode=allversions 直接落全部项目；项目集范围在菜单里已写入 scopeType，保持不动 */
+  /* 默认停在「全部项目」，项目 / 项目集由范围下拉自行选择；深链 ?pmode=allversions 也落全部 */
   if(viewMode === "allversions" && listUi.scopeType === "proj"){ listUi.scopeType = "all"; listUi.scopeId = ""; }
-  vlistApplyDefaultScope();
   if(listUi.scopeType === "proj" && !listUi.scopeId) listUi.scopeId = rt.phaseReqId || ((rt.reqList || [])[0] || {}).id || "";
   var current = ++allVersionsSeq;
   rt.phaseProjectName = listUi.scopeType === "proj" ? (reqNameById(listUi.scopeId) || "") : "";
