@@ -167,31 +167,30 @@ async function main(){
       const b = document.getElementById("setVersionsBody");
       const sort = b.querySelector('[data-sv-filter="sort"]');
       return { sorts: sort ? [...sort.options].map(o => o.value) : [],
-        risk: !!b.querySelector("[data-sv-risk]"),
+        risk: !!b.querySelector('[data-sv-chip="attention"]'),
         guide: !!b.querySelector("[data-sv-guide]") };
     })()`);
-    ok(tools.sorts.length === 4 && tools.sorts.indexOf("smart") >= 0, "版本页签有 4 种排序（" + tools.sorts.join(" / ") + "）");
-    ok(tools.risk && tools.guide, "版本页签有「只看待处理」与引导入口");
+    ok(tools.sorts.length === 5 && ["created_desc","created_asc","recent","target","name"].every(k => tools.sorts.indexOf(k) >= 0),
+      "版本页签有 5 种排序（" + tools.sorts.join(" / ") + "）");
+    ok(tools.risk && tools.guide, "版本页签有「待处理」快捷筛选与引导入口");
 
     /* 2b. 排序与只看待处理 */
     await evaluate(`(() => { const s = document.querySelector('#setVersionsBody [data-sv-filter="sort"]');
       s.value = "target"; s.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
     await waitFor(`document.querySelector('#setVersionsBody [data-sv-filter="sort"]').value === "target"`, "排序切到计划发布日");
     ok(true, "排序切到计划发布日");
-    await evaluate(`(() => { const cb = document.querySelector("#setVersionsBody [data-sv-risk]");
-      cb.checked = true; cb.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    await evaluate(`(() => { document.querySelector('#setVersionsBody [data-sv-chip="attention"]').click(); return true; })()`);
     await sleep(300);
     const riskRows = await evaluate(`document.querySelectorAll("#setVersionsBody .sv-tbl tbody tr.data").length`);
-    const riskOn = await evaluate(`(document.querySelector("#setVersionsBody [data-sv-risk]") || {}).checked === true`);
-    ok(riskOn, "只看待处理已勾选");
-    ok(riskRows <= page.rows, "只看待处理不增加行（" + riskRows + " ≤ " + page.rows + "）");
-    await evaluate(`(() => { const cb = document.querySelector("#setVersionsBody [data-sv-risk]");
-      cb.checked = false; cb.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    const riskOn = await evaluate(`document.querySelector('#setVersionsBody [data-sv-chip="attention"]').getAttribute("aria-pressed") === "true"`);
+    ok(riskOn, "待处理快捷筛选已选中");
+    ok(riskRows <= page.rows, "待处理筛选不增加行（" + riskRows + " ≤ " + page.rows + "）");
+    await evaluate(`(() => { document.querySelector('#setVersionsBody [data-sv-chip="all"]').click(); return true; })()`);
     await evaluate(`(() => { const s = document.querySelector('#setVersionsBody [data-sv-filter="sort"]');
-      s.value = "smart"; s.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+      s.value = "created_desc"; s.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
     await sleep(300);
     ok((await evaluate(`document.querySelectorAll("#setVersionsBody .sv-tbl tbody tr.data").length`)) === page.rows,
-      "取消只看待处理与排序后恢复全部行");
+      "取消待处理筛选与排序后恢复全部行");
     await shot("set-versions-1440.png");
 
     /* 3. 为什么弹层 */
@@ -355,8 +354,10 @@ async function main(){
     await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(page.setId) });
     await waitFor(`document.body.dataset.view === "set-versions" && document.querySelectorAll("#setVersionsBody .sv-kpi").length === 4`, "回到集级版本页");
     await evaluate(`(() => { document.querySelector('#setVersionsBody [data-sv-kpi="pending"]').click(); return true; })()`);
-    await waitFor(`document.querySelector('#setVersionsBody [data-sv-filter="sort"]').value === "readiness"`, "待完成工作项按就绪排序");
-    ok(true, "待完成工作项卡片下钻为就绪排序");
+    await waitFor(`!!document.querySelector("#setVerLayer [data-sv-pending-list] .sv-section")`, "待完成工作项下钻清单");
+    ok(true, "待完成工作项卡片下钻为待补发清单");
+    await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-close]").click(); return true; })()`);
+    await sleep(300);
     await evaluate(`(() => { document.querySelector('#setVersionsBody [data-sv-kpi="records"]').click(); return true; })()`);
     await waitFor(`document.body.dataset.view === "set-versions" && location.hash.indexOf("tab=records") >= 0`, "发布记录卡片切到记录页签");
     ok(true, "发布记录卡片下钻到发布记录页签");
@@ -426,7 +427,8 @@ async function main(){
         head: [...b.querySelectorAll(".sv-tbl thead th")].map(t => t.textContent).join(","),
         firstView: !!b.querySelector("[data-sv-record]") }; })()`);
     ok(recs.rows > 0 || recs.empty, "记录页签有行或空态（" + recs.rows + " 行）");
-    if(recs.rows) ok(/执行人/.test(recs.head) && !/环境,/.test(recs.head + ","), "记录表含执行人且不再重复环境列");
+    if(recs.rows) ok(/环境 · 结果/.test(recs.head) && /上线需求/.test(recs.head) && !/(^|,)环境(,|$)/.test(recs.head),
+      "记录表环境·结果合并列、上线需求列，无重复环境列（执行人在记录详情）");
     if(recs.firstView){
       await evaluate(`(() => { document.querySelector("[data-sv-record]").click(); return true; })()`);
       await waitFor(`!!document.querySelector("#setVerLayer .sv-meta-grid")`, "发布记录详情");
@@ -440,18 +442,15 @@ async function main(){
 
     /* 8. 菜单顺序：「项目集版本」在版本区首位，版本列表保留引导页别名 */
     const nav = await evaluate(`(() => {
-      const want = ["set-versions", "phase", "release", "record", "delivery"];
+      const want = ["set-versions", "release", "release-feed"];
       const subs = [...document.querySelectorAll(".nav-sub-item")]
         .filter(b => want.indexOf(b.dataset.view) >= 0);
       return { order: subs.map(b => b.dataset.view),
         labels: subs.map(b => b.textContent.trim()),
         aliases: subs.map(b => b.dataset.subAlias || "") };
     })()`);
-    ok(nav.order[0] === "set-versions" && /项目集版本/.test(nav.labels[0]), "「项目集版本」是版本区第一个菜单");
-    ok(nav.order[1] === "phase" && /版本列表/.test(nav.labels[1])
-      && /version-guide/.test(nav.aliases[1]) && !/set-versions/.test(nav.aliases[1]),
-      "版本列表排第二，只兼容引导页高亮");
-    ok(nav.order.slice(2).join(",") === "release,record,delivery", "发布计划 / 记录发布 / 交付报告顺序不变");
+    ok(nav.order[0] === "set-versions" && /版本总览/.test(nav.labels[0]), "「版本总览」是版本区第一个菜单");
+    ok(nav.order.slice(1).join(",") === "release,release-feed", "发布计划 / 发布记录顺序不变");
     const setId = page.setId;
     ok(!!setId, "取到当前项目集 id");
     await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(setId) });
@@ -461,7 +460,7 @@ async function main(){
       const list = document.querySelector('.nav-sub-item[data-view="phase"].on');
       return { setOn: !!on, listOn: !!list };
     })()`);
-    ok(navState.setOn && !navState.listOn, "集级版本页高亮「项目集版本」菜单");
+    ok(navState.setOn && !navState.listOn, "集级版本页高亮「版本总览」菜单");
 
     /* 8b. 版本引导页仍可直达（菜单入口已收敛）：结论、目录、六段说明、FAQ、跳转入口 */
     await call("Page.navigate", { url:BASE + "/#/version-guide" });
@@ -481,8 +480,9 @@ async function main(){
     ok(guide.bulletText && !guide.hasNaN, "引导页列表文案正常渲染（无 NaN）");
     const guideNav = await evaluate(`(() => ({
       listOn: !!document.querySelector('.nav-sub-item[data-view="phase"].on'),
-      setOn: !!document.querySelector('.nav-sub-item[data-view="set-versions"].on') }))()`);
-    ok(guideNav.listOn && !guideNav.setOn, "引导页高亮「版本列表」菜单（别名）");
+      setOn: !!document.querySelector('.nav-sub-item[data-view="set-versions"].on'),
+      groupOn: !!document.querySelector('.nav-item[data-view="phase"].on') }))()`);
+    ok(!guideNav.listOn && !guideNav.setOn && guideNav.groupOn, "引导页高亮版本组、不冒充子菜单");
     await shot("version-guide-1440.png");
     await call("Emulation.setDeviceMetricsOverride", { width:390, height:844, deviceScaleFactor:2, mobile:true });
     await sleep(600);
@@ -525,8 +525,14 @@ async function main(){
         ai: !!document.querySelector("[data-vlist-ai]"),
         covChip: !!document.querySelector(".vlist-cov-count") };
     })()`);
-    ok(vl.scope && vl.scope !== "__all", "默认范围落到具体项目（" + vl.scopeText + "）");
-    ok(vl.newDisabled === false, "默认落地后「新建版本」可用");
+    ok(vl.scope === "__all" && /全部项目/.test(vl.scopeText), "版本列表默认全部项目汇总（" + vl.scopeText + "）");
+    ok(vl.newDisabled === true, "全部项目范围下「新建版本」禁用（需先选具体项目）");
+    await evaluate(`(() => { const s = document.querySelector("[data-vlist-scope]");
+      const opt = [...s.options].find(o => o.value.indexOf("__") !== 0);
+      s.value = opt.value; s.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    await sleep(700);
+    ok(await evaluate(`(() => { const b = document.querySelector("#pageActions [data-vlist-new]"); return !!b && !b.disabled; })()`),
+      "选定具体项目后「新建版本」可用");
     ok(vl.sorts[0].indexOf("smart:待处理优先") === 0
       && vl.sorts.some(s => s.indexOf("target:计划发布日") === 0), "排序为待处理优先 / 计划发布日");
     ok(["partial", "closed", "canceled"].every(k => vl.sts.indexOf(k) >= 0), "状态筛选含部分发布 / 已关闭 / 已取消");

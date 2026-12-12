@@ -177,6 +177,10 @@ button.sv-chip.is-link.is-released:hover{background:var(--success-border);color:
 .sv-alert.ok{background:var(--success-soft);border-color:var(--success-border);}
 .sv-alert.warn{background:var(--warning-soft);border-color:var(--warning-border);}
 .sv-alert.bad{background:var(--danger-soft);border-color:var(--danger-border);}
+/* 发布记录拉取失败：行内/页签提示与重试入口 */
+.sv-rec-err{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:10px;}
+.sv-rec-retry{font-size:12px;}
+.sv-alert .link-btn{font-size:12px;}
 
 .sv-note{font-size:11.5px;line-height:18px;color:var(--text-3);}
 

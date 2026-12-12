@@ -317,7 +317,8 @@ public class ProjectVersionService {
         if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
             throw AppException.notFound("版本不存在：" + versionId);
         }
-        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        /* 读口径与版本详情一致：任一覆盖项目可见即可读；主项目为容器时覆盖项目成员不应 404 */
+        assertViewVersion(workspaceId, userId, version);
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
         java.util.List<com.hourglass.dto.ReqDocView> docs =

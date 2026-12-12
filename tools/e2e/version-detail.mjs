@@ -146,7 +146,8 @@ async function main(){
       await sleep(450);
     };
     /* 演示库缺 project_repo / 分支看板数据导致的 500（2026-11-15 08:39 前已存在），与本页无关 */
-    const BASELINE_FAIL = /\/api\/(branches\/options|branches\/board|repos)/;
+    /* __not_exist__ 是故意的负向探针：详情 404 时 watch 侧拉随之 404，属预期噪声 */
+    const BASELINE_FAIL = /\/api\/(branches\/options|branches\/board|repos|versions\/__not_exist__\/)/;
     const noExceptions = label => {
       const bad = cdp.takeExceptions().filter(e => !BASELINE_FAIL.test(JSON.stringify(e)));
       assert(!bad.length, label + " 出现脚本异常：" + JSON.stringify(bad.slice(0, 2)));

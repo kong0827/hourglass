@@ -17,6 +17,8 @@ import { buildUnitIndex, loadRepos } from "../lib/release-units.js";
 
 var host = null, layer = null, seq = 0, busy = false;
 var data = null, versions = [], records = [], recordsByVersion = {};
+/* 发布记录拉取失败的版本：不能把「拉不到」当「没有」，legacy 全量已发兜底对这些版本禁用 */
+var recordErrors = {}, recRetrying = {};
 var detail = null, detailEdit = false, detailCov = {}, detailMembers = null;
 var unitIdx = null, unitIdxWait = null, openingNew = false;
 var nv = null;
@@ -265,20 +267,22 @@ function loadSet(silent){
     data = res || {};
     versions = dedupe((data.versions || []).slice());
     recordsByVersion = {};
-    var pairs = [];
+    recordErrors = {};
     return mapLimit(versions, 8, function(v){
-      return API.get("/api/versions/" + encodeURIComponent(v.versionId) + "/release-records").catch(function(){ return []; });
+      /* null=拉取失败，[]=成功且无记录；失败版本行内给「暂不可用·重试」，不静默当空 */
+      return API.get("/api/versions/" + encodeURIComponent(v.versionId) + "/release-records").catch(function(){ return null; });
     }).then(function(lists){
       if(current !== seq) return;
       versions.forEach(function(v, i){
-        var list = lists[i] || [];
+        var list = lists[i];
+        if(list === null){
+          recordErrors[v.versionId] = 1;
+          recordsByVersion[v.versionId] = [];
+          return;
+        }
         recordsByVersion[v.versionId] = list;
-        list.forEach(function(r){ pairs.push({ record:r, version:v }); });
       });
-      pairs.sort(function(a, b){
-        return String(b.record.occurredAt || b.record.recordedAt || "").localeCompare(String(a.record.occurredAt || a.record.recordedAt || ""));
-      });
-      records = pairs;
+      rebuildRecordPairs();
       render();
       revealCreatedVersion();
     });
@@ -289,6 +293,44 @@ function loadSet(silent){
   });
 }
 
+function rebuildRecordPairs(){
+  var pairs = [];
+  versions.forEach(function(v){
+    (recordsByVersion[v.versionId] || []).forEach(function(r){ pairs.push({ record:r, version:v }); });
+  });
+  pairs.sort(function(a, b){
+    return String(b.record.occurredAt || b.record.recordedAt || "").localeCompare(String(a.record.occurredAt || a.record.recordedAt || ""));
+  });
+  records = pairs;
+}
+/* 行内/抽屉「重试」：只补拉该版本的发布记录，成功后重算派生口径并刷新当前视图 */
+function retryRecords(versionId){
+  if(!versionId || recRetrying[versionId]) return;
+  recRetrying[versionId] = 1;
+  var current = seq;
+  API.get("/api/versions/" + encodeURIComponent(versionId) + "/release-records").then(function(list){
+    delete recRetrying[versionId];
+    if(current !== seq) return;
+    recordsByVersion[versionId] = list || [];
+    delete recordErrors[versionId];
+    rebuildRecordPairs();
+    render();
+    if(detail && detail.id === versionId && layer && layer.querySelector(".sheet-body")){
+      detail.coverageProjects = (detail.coverageProjects && detail.coverageProjects.length)
+        ? normalizedCoverage(detail, detail.coverageProjects)
+        : coverageOf(versionById(versionId) || {});
+      renderDetailSheet();
+    }
+  }).catch(function(){
+    delete recRetrying[versionId];
+    if(current !== seq) return;
+    toast("发布记录仍拉取失败，请稍后重试", "warn");
+  });
+}
+function recErrorHTML(versionId){
+  return '<span class="sv-sub warn">发布记录暂不可用</span> '
+    + '<button class="link-btn sv-rec-retry" type="button" data-sv-rec-retry="' + esc(versionId) + '">重试</button>';
+}
 function dedupe(rows){
   var seen = {}, out = [];
   rows.forEach(function(r){ if(r && r.versionId && !seen[r.versionId]){ seen[r.versionId] = 1; out.push(r); } });
@@ -303,7 +345,10 @@ function dedupe(rows){
 /* 历史版本的发布记录早于覆盖项目表，没有 releaseProjectIds：
    版本级「已发布」即代表覆盖项目整体上线，不能显示成「部分发布 0/N」。 */
 function legacyReleasedScope(v){
-  var list = recordsByVersion[(v && (v.versionId || v.id)) || ""] || [];
+  var key = (v && (v.versionId || v.id)) || "";
+  /* 兜底只在「接口成功且确无逐项目记录」时生效：拉取失败不能反推成全量已发布 */
+  if(recordErrors[key]) return false;
+  var list = recordsByVersion[key] || [];
   var scoped = list.some(function(r){
     return r.result === "success" && r.environment === "production"
       && (r.operation === "deploy" || r.operation === "redeploy")
@@ -380,7 +425,9 @@ function isEmptyVersion(v){
   var key = statusKey(v);
   if(key === "released" || key === "closed" || key === "canceled" || key === "partial") return false;
   return !covTaskCount(v) && !covDemandCount(v) && !covBlockedCount(v)
-    && !v.nextPlanAt && !(recordsByVersion[v.versionId] || []).length;
+    && !v.nextPlanAt && !(recordsByVersion[v.versionId] || []).length
+    /* 记录拉取失败时不判空：避免把可能有发布事实的版本收进折叠组 */
+    && !recordErrors[v.versionId];
 }
 /* 待处理：还没收口（进行中/计划中/部分发布），且确实有卡点或已过期；
    已发布/已关闭/已取消与全空版本不再占「需要处理」的位置。 */
@@ -926,7 +973,9 @@ function versionsTableHTML(rows){
     var latest = latestRecord(v), prod = latestProd(v);
     var recTotal = (recordsByVersion[v.versionId] || []).length;
     /* 「发了什么、哪天发的」直接写在列表里：生产发布日优先，其次提示最近一次是回滚 */
-    var recHTML = prod
+    var recHTML = recordErrors[v.versionId]
+      ? recErrorHTML(v.versionId)
+      : prod
       ? '<span class="mono" title="共 ' + recTotal + ' 条发布记录">' + esc(recordNo(prod)) + '</span>'
         + '<div class="sv-sub ok">生产成功 ' + esc(monthDay(prod.occurredAt)) + '</div>'
       : latest && latest.operation === "rollback"
@@ -938,7 +987,10 @@ function versionsTableHTML(rows){
       : "记录一次生产发布";
     /* 就绪列只留一个信号：已发布给结论，未挂工作项给提示，其余才画进度条 */
     var readyCell;
-    if(hasRelease){
+    if(hasRelease && recordErrors[v.versionId]){
+      /* 记录缺失时不画「0/N 已发布·待补发」：已发范围要等记录恢复后才能确认 */
+      readyCell = '<span class="sv-sub warn">已发范围待记录恢复后确认</span>';
+    }else if(hasRelease){
       readyCell = '<span class="sv-progress-num">' + released + '/' + cov.length + ' 项目已发布</span>'
         + (released < cov.length ? '<div class="sv-sub warn">待补发 ' + (cov.length - released) + ' 个</div>' : "");
     }else if(!tasks){
@@ -950,6 +1002,7 @@ function versionsTableHTML(rows){
     }
     var planSub = v.nextPlanEnvironment ? esc(releaseEnvironmentName(v.nextPlanEnvironment))
       : fullyReleased ? "已发布"
+      : hasRelease && recordErrors[v.versionId] ? "发布记录待恢复"
       : hasRelease ? "待补发剩余项目"
       : v.targetDate ? "未排发布计划" : "未排计划";
     html += '<tr class="data" data-sv-row="' + esc(v.versionId) + '">'
@@ -966,6 +1019,7 @@ function versionsTableHTML(rows){
       + '<td class="nowrap">' + recHTML + '</td>'
       + '<td><span class="sv-row-acts">'
       + (fullyReleased || v.versionStatus === "closed" || v.versionStatus === "canceled"
+          || (recordErrors[v.versionId] && v.versionStatus === "released" && !released)
           ? '<button class="btn sm" type="button" data-sv-open-version="' + esc(v.versionId) + '">详情</button>'
           : '<button class="btn sm soft" type="button" data-sv-release="' + esc(v.versionId) + '" title="' + esc(releaseTitle) + '">' + (released ? "补发" : "记录发布") + '</button>')
       + '<button class="btn sm ghost" type="button" data-sv-detail="' + esc(v.versionId) + '" title="覆盖范围与发布记录速览">覆盖</button>'
@@ -1063,13 +1117,26 @@ function recordDemands(r){
   return out;
 }
 var RECORD_OP = { deploy:"发布", publish:"发布", redeploy:"重部署", rollback:"回滚" };
+/* 记录页签明示缺口：哪些版本的记录没拉到，可逐个重试，不让列表假装完整 */
+function recErrNoticeHTML(){
+  var ids = Object.keys(recordErrors);
+  if(!ids.length) return "";
+  return '<div class="alert warn sv-alert sv-rec-err"><span><b>' + ids.length + ' 个版本的发布记录拉取失败</b>：下方列表不含这些版本的记录。</span>'
+    + ids.slice(0, 5).map(function(id){
+        var v = versionById(id);
+        return '<button class="link-btn" type="button" data-sv-rec-retry="' + esc(id) + '">重试 ' + esc(v ? v.versionName : id) + '</button>';
+      }).join("")
+    + (ids.length > 5 ? '<span class="sv-sub">等 ' + ids.length + ' 个版本，可用工具条「刷新」全部重试</span>' : "")
+    + '</div>';
+}
 function recordsTableHTML(rows){
+  var notice = recErrNoticeHTML();
   if(!rows.length){
-    return records.length
+    return notice + (records.length
       ? emptyHTML("没有匹配的发布记录", "调整环境或搜索词后重试", "reset")
-      : emptyHTML("还没有发布记录", "在版本里记录一次生产发布后，这里会按发布时间倒序汇总", "");
+      : emptyHTML("还没有发布记录", "在版本里记录一次生产发布后，这里会按发布时间倒序汇总", ""));
   }
-  var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
+  var html = notice + '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:14%"><col style="width:24%"><col style="width:15%"><col style="width:17%"><col style="width:18%"><col style="width:12%">'
     + '</colgroup><thead><tr><th>发布记录</th><th>版本</th><th>环境 · 结果</th><th>发布时间</th><th>上线需求</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(function(pair){
@@ -1455,6 +1522,7 @@ function renderDetailSheet(){
   var ready = cov.filter(covReady).length;
   var st = detailStatus();
   var list = recordsByVersion[v.id] || [];
+  var recErr = !!recordErrors[v.id];
   var canEdit = canEditReq(v.reqId) && !v.contentLocked && (v.status === "planned" || v.status === "active") && !detailEdit;
   var banner;
   if(cov.length && released >= cov.length){
@@ -1475,6 +1543,11 @@ function renderDetailSheet(){
   }
   var covByPid = {};
   cov.forEach(function(c){ covByPid[c.projectId] = c; });
+  if(recErr){
+    /* 记录缺失时不给「已发布/整体就绪」结论，避免把拉取失败当发布事实 */
+    banner = '<div class="alert warn sv-alert"><span><b>发布记录暂不可用</b>：已发布范围待记录恢复后确认。</span>'
+      + '<button class="link-btn" type="button" data-sv-rec-retry="' + esc(v.id) + '">重试</button></div>';
+  }
   /* 调整范围时列出集内全部可交付项目：未覆盖的项目显示「将加入/不包含」，不必先退出再加。 */
   var editList = detailEdit
     ? setProjects(versionSetId(v)).filter(function(p){ return !isContainer(p); }).map(function(p){ return { projectId:p.id }; })
@@ -1531,7 +1604,11 @@ function renderDetailSheet(){
       ? '<button class="btn primary" type="button" data-sv-release="' + esc(v.id) + '">' + (released ? "补记发布" : "记录发布") + '</button>'
       : '<button class="btn" type="button" disabled title="先在版本里挂入工作项">记录发布</button>');
   }
-  var recHTML = list.length
+  var recHTML = recErr && !list.length
+    ? '<div class="sv-section"><div class="sv-section-title">发布记录</div>'
+      + '<div class="sv-sub warn">发布记录暂不可用 '
+      + '<button class="link-btn sv-rec-retry" type="button" data-sv-rec-retry="' + esc(v.id) + '">重试</button></div></div>'
+    : list.length
     ? '<div class="sv-section"><div class="sv-section-title">发布记录 · ' + list.length + ' 条</div>'
       + list.slice(0, 5).map(function(r){
           return '<button class="sv-rec-row" type="button" data-sv-record="' + esc(r.id) + '" data-sv-record-version="' + esc(v.id) + '">'
@@ -1554,7 +1631,7 @@ function renderDetailSheet(){
     + '<div><div class="sv-meta-k">覆盖项目</div><div class="sv-meta-v">' + cov.length + ' 个</div></div>'
     + '<div><div class="sv-meta-k">版本范围</div><div class="sv-meta-v">' + tasks + ' 工作项 · ' + demands + ' 需求</div></div>'
     + '<div><div class="sv-meta-k">就绪</div><div class="sv-meta-v">' + ready + '/' + cov.length + ' 项目</div></div>'
-    + '<div><div class="sv-meta-k">发布记录</div><div class="sv-meta-v mono">' + esc(latestNo || "—") + '</div></div>'
+    + '<div><div class="sv-meta-k">发布记录</div><div class="sv-meta-v mono">' + (recErr ? '<span class="sv-sub warn">暂不可用</span>' : esc(latestNo || "—")) + '</div></div>'
     + '</div>'
     + banner
     + '<div class="sv-section"><div class="sv-section-title">覆盖项目 · ' + cov.length + '</div>'
@@ -1762,6 +1839,8 @@ function openPlan(planId){
 
 function onLayerClick(e){
   if(e.target.closest("[data-sv-close]") || e.target === layer){ closeSheet(); return; }
+  var recRetry = e.target.closest("[data-sv-rec-retry]");
+  if(recRetry){ retryRecords(recRetry.dataset.svRecRetry); return; }
   var nvSet = e.target.closest("[data-sv-nv-set]");
   if(nvSet){ startNewVersionInSet(nvSet.dataset.svNvSet); return; }
   var nvProj = e.target.closest("[data-sv-nv-project]");
@@ -1846,6 +1925,8 @@ function onLayerInput(e){
 }
 
 function onHostClick(e){
+  var recRetry = e.target.closest("[data-sv-rec-retry]");
+  if(recRetry){ retryRecords(recRetry.dataset.svRecRetry); return; }
   var kpi = e.target.closest("[data-sv-kpi]");
   if(kpi){ drillKpi(kpi.dataset.svKpi); return; }
   var proj = e.target.closest("[data-sv-open-project]");

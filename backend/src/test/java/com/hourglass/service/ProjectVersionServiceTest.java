@@ -138,6 +138,46 @@ class ProjectVersionServiceTest {
         verify(access, never()).assertView(anyString(), anyString(), anyString());
     }
 
+    @Test
+    void docsForVersionAllowsCoverageOnlyMemberAndKeepsPerProjectFilter() {
+        // 主项目是容器、成员只在覆盖项目 R2 有授权：读口径与版本详情一致（canViewAny），不再按主项目 404
+        ProjectVersion version = version("V1", "C1");
+        when(versions.selectById("V1")).thenReturn(version);
+        when(versionProjects.selectProjectIds(WS, "V1")).thenReturn(Arrays.asList("C1", "R2"));
+        when(access.canViewAny(WS, USER, Arrays.asList("C1", "R2"))).thenReturn(true);
+        com.hourglass.mapper.RequirementDocMapper docs = mock(com.hourglass.mapper.RequirementDocMapper.class);
+        ReflectionTestUtils.setField(service, "docMapper", docs);
+        com.hourglass.dto.ReqDocView visible = new com.hourglass.dto.ReqDocView();
+        visible.setId("D1");
+        visible.setReqId("R2");
+        visible.setTitle("发布说明");
+        com.hourglass.dto.ReqDocView hidden = new com.hourglass.dto.ReqDocView();
+        hidden.setId("D2");
+        hidden.setReqId("R3");
+        when(docs.selectByVersion(eq(WS), eq("V1"), eq("C1"), any(), eq(USER), anyBoolean()))
+                .thenReturn(Arrays.asList(visible, hidden));
+        when(access.canView(WS, USER, "R2")).thenReturn(true);
+        when(access.canView(WS, USER, "R3")).thenReturn(false);
+
+        List<com.hourglass.dto.ReqDocView> rows = service.docsForVersion(WS, "V1", USER);
+
+        assertEquals(1, rows.size());
+        assertSame(visible, rows.get(0));
+        verify(access, never()).assertView(WS, USER, "C1");
+    }
+
+    @Test
+    void docsForVersionRejectsUserOutsideCoverage() {
+        ProjectVersion version = version("V1", "C1");
+        when(versions.selectById("V1")).thenReturn(version);
+        when(versionProjects.selectProjectIds(WS, "V1")).thenReturn(Arrays.asList("C1", "R2"));
+        when(access.canViewAny(WS, USER, Arrays.asList("C1", "R2"))).thenReturn(false);
+
+        AppException ex = assertThrows(AppException.class, () -> service.docsForVersion(WS, "V1", USER));
+
+        assertTrue(ex.getMessage().contains("没有访问权限"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"planned", "active"})
     void deleteUnreferencedVersionChecksCurrentScopeWithoutErasingPlanHistory(String status) {
