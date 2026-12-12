@@ -11,6 +11,7 @@ import { rt } from "../core/state.js";
 import { mountSandSaySettings } from "../core/sand-say.js";
 import { mountOrnamentSettings } from "../core/side-ornament.js";
 import { mountFortuneSettings } from "../core/daily-fortune.js";
+import { mountDocTabSettings } from "../core/doc-tabs.js";
 import { loadRunningTimer } from "../core/task-actions.js";
 import { loadView } from "../core/view-loader.js";
 import { refreshOwnerSelect } from "../core/task-drawer.js";
@@ -61,6 +62,7 @@ function enterProfileView(){
   mountOrnamentSettings();
   mountSandSaySettings();
   mountFortuneSettings();
+  mountDocTabSettings();
   updateMePreview();
   /* AI 配置每次进页面都重新拉：可能在别的设备上改过 */
   loadAiConfig();

@@ -111,6 +111,18 @@ body.ss-on .side-ornament{pointer-events:auto;}
 .ss-row .ss-lb{width:150px;flex:0 0 150px;font-size:12px;font-weight:500;color:var(--text-2);}
 .ss-row .ss-lb small{display:block;margin-top:1px;font-size:10.5px;font-weight:400;color:var(--text-3);}
 .ss-row .ss-ctl{flex:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+/* 文档页签：改名输入框 + 显示开关 + 状态说明 */
+.doc-tab-name{
+  width:150px;height:32px;padding:0 9px;
+  border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface);color:var(--text);
+  font-size:12px;font-weight:500;font-family:inherit;
+}
+.doc-tab-name:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.doc-tab-name::placeholder{color:var(--text-3);}
+.doc-tab-state{font-size:11px;color:var(--text-3);white-space:nowrap;}
+.doc-tab-state:empty{display:none;}
+.doc-tab-locked{opacity:.55;}
 .ss-time{
   width:110px;height:32px;padding:0 9px;
   border:1px solid var(--border);border-radius:var(--r-sm);
@@ -138,6 +150,7 @@ body.ss-on .side-ornament{pointer-events:auto;}
   .ss-line{flex-wrap:wrap;gap:6px;}
   .ss-row{flex-direction:column;align-items:flex-start;gap:6px;}
   .ss-row .ss-lb{width:auto;flex:none;}
+  .doc-tab-name{width:100%;max-width:220px;}
   .ss-orn-note{margin-left:0;}
 }
 

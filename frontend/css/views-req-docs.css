@@ -1175,6 +1175,17 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
   .rrd-stale{flex-wrap:wrap;}
   .rrd-stale-acts{width:100%;justify-content:flex-end;}
 }
+/* 新阅读页签下的旧格式提示：页签仍选中，但正文由旧阅读器渲染 */
+.rrd-fallback-note{
+  display:flex;align-items:flex-start;gap:8px;margin:10px 0 2px;padding:7px 10px;
+  border:1px solid var(--info-border);border-radius:var(--r-sm);background:var(--info-soft);
+  font-size:12px;line-height:1.55;color:var(--text-2);
+}
+.rrd-fallback-ico{
+  width:16px;height:16px;flex:0 0 16px;margin-top:1px;border-radius:50%;display:grid;place-items:center;
+  font-size:10.5px;font-weight:700;color:var(--info);border:1px solid var(--info-border);background:var(--surface);
+}
+#reqDocReader.is-editing .rrd-fallback-note{display:none;}
 /* 阅读页文档内查找：一条窄条，回车/Shift+回车切换命中 */
 .rrd-find{display:flex;align-items:center;gap:6px;margin:-6px auto 14px;padding:5px 8px;
   max-width:calc(var(--doc-w, 908px) - 48px);border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);}
@@ -2093,6 +2104,120 @@ mark.rh-cmt.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
 .rrd-body .rrd-flash{animation:rrd-flash-hl 1.6s var(--ease-out);border-radius:var(--r-xs);}
 @keyframes rrd-flash-hl{0%,45%{background:var(--primary-soft);}100%{background:transparent;}}
 @media (prefers-reduced-motion: reduce){.rrd-body .rrd-flash{animation:none;background:var(--primary-soft);}}
+
+/* ===================== 新阅读（Vditor）：去壳正文 + 点正文就地编辑 ===================== */
+/* 宽度 / 缩放仍由 #reqDocReaderBody 统一管理，这里只把编辑器外壳压平成阅读排版，
+   视觉口径与老阅读一致（15px / 1.7，标题 24/20/18/16） */
+.rrd-vditor,
+.rrd-vditor.vditor{width:100%;font-family:inherit;}
+/* Vditor 把 .vditor 挂在传入的根元素自身上：自身与后代两种形态都要覆盖，
+   否则阅读正文外面会留一圈组件默认边框与圆角 */
+.rrd-vditor.vditor,
+.rrd-vditor .vditor{border:0;border-radius:0;background:transparent;height:auto!important;min-height:0;font-family:inherit;}
+.rrd-vditor .vditor-wysiwyg{padding:0;}
+.rrd-vditor .vditor-wysiwyg pre.vditor-reset,
+.rrd-vditor .vditor-reset{
+  padding:0!important;margin:0;background:transparent;border-radius:0;
+  font-family:inherit;font-size:15px;line-height:1.7;color:var(--text);
+}
+.rrd-vditor .vditor-reset h1,
+.rrd-vditor .vditor-reset h2,
+.rrd-vditor .vditor-reset h3,
+.rrd-vditor .vditor-reset h4,
+.rrd-vditor .vditor-reset h5,
+.rrd-vditor .vditor-reset h6{
+  margin:22px 0 8px;padding:0;border:0;font-weight:700;line-height:1.4;color:var(--text);
+}
+.rrd-vditor .vditor-reset h1{font-size:24px;margin-top:26px;}
+.rrd-vditor .vditor-reset h2{font-size:20px;}
+.rrd-vditor .vditor-reset h3{font-size:18px;}
+.rrd-vditor .vditor-reset h4{font-size:16px;}
+.rrd-vditor .vditor-reset h5{font-size:15px;}
+.rrd-vditor .vditor-reset h6{font-size:15px;color:var(--text-2);}
+.rrd-vditor .vditor-reset p{margin:0 0 10px;}
+.rrd-vditor .vditor-reset ul,
+.rrd-vditor .vditor-reset ol{margin:0 0 10px;padding-left:24px;}
+.rrd-vditor .vditor-reset li{margin:3px 0;}
+.rrd-vditor .vditor-reset li>p{margin:0;}
+.rrd-vditor .vditor-reset blockquote:not(.callout){margin:12px 0;padding:2px 0 2px 12px;border-left:3px solid var(--border-strong);
+  background:transparent;color:var(--text-2);display:block;}
+/* 高亮块走 Vditor 原生 callout（> [!TIP]），只把外边距收进阅读节奏，配色交给 callout 主题 */
+.rrd-vditor .vditor-reset .callout{margin:12px 0;padding:2px 10px 2px 12px;border-radius:var(--r-sm);}
+.rrd-vditor .vditor-reset a{color:var(--primary-fg);text-decoration:none;}
+.rrd-vditor .vditor-reset a:hover{text-decoration:underline;}
+.rrd-vditor .vditor-reset strong{font-weight:650;}
+.rrd-vditor .vditor-reset code:not(.hljs){padding:1px 5px;border-radius:var(--r-micro);
+  background:var(--surface-sunken);color:var(--text);font-size:13px;}
+.rrd-vditor .vditor-reset pre:not(.vditor-reset){margin:12px 0;padding:12px 14px;border:1px solid var(--border);
+  border-radius:var(--r-sm);background:var(--surface-sunken);overflow:auto;}
+.rrd-vditor .vditor-reset pre code{padding:0;background:none;font-size:13px;line-height:1.6;}
+.rrd-vditor .vditor-reset table{display:block;width:100%;max-width:100%;margin:12px 0;border-collapse:collapse;font-size:15px;overflow:auto;}
+.rrd-vditor .vditor-reset table th,
+.rrd-vditor .vditor-reset table td{padding:6px 10px;border:1px solid var(--border);}
+.rrd-vditor .vditor-reset table th{background:var(--surface-sunken);font-weight:650;}
+.rrd-vditor .vditor-reset table tr,
+.rrd-vditor .vditor-reset table tbody tr:nth-child(2n){background:transparent;}
+.rrd-vditor .vditor-reset img{max-width:100%;border-radius:var(--r-sm);}
+.rrd-vditor .vditor-reset hr{height:0;margin:20px 0;border:0;border-top:1px solid var(--border);background:none;}
+.rrd-vditor .vditor-reset .vditor-task{list-style:none;}
+.rrd-vditor .vditor-reset input[type="checkbox"]{accent-color:var(--primary);margin:0 6px 0 -18px;vertical-align:-2px;}
+/* Vditor 的 disabled() 会把正文压到 opacity .3（编辑器习惯给禁用内容变灰）；
+   阅读态正文就是最终排版，恢复满对比度，只保留不可编辑光标 */
+.rrd-vditor.is-readonly .vditor-wysiwyg pre.vditor-reset[contenteditable="false"]{opacity:1;cursor:auto;}
+/* 正文就是页面本身，不再是「一个输入框」：去掉全局 :focus-visible 的蓝色焦点环、
+   Vditor 聚焦时铺的浅色底，编辑态与阅读态保持同一张纸 */
+.rrd-vditor .vditor-wysiwyg pre.vditor-reset:focus,
+.rrd-vditor .vditor-wysiwyg pre.vditor-reset:focus-visible{
+  outline:none!important;box-shadow:none!important;background:transparent!important;
+}
+/* 阅读态：工具条 / 计数 / 拖拽条 / 面板 / 提示都不进入阅读画面 */
+.rrd-vditor.is-readonly .vditor-toolbar,
+.rrd-vditor.is-readonly .vditor-counter,
+.rrd-vditor.is-readonly .vditor-resize,
+.rrd-vditor.is-readonly .vditor-panel,
+.rrd-vditor.is-readonly .vditor-tip,
+.rrd-vditor.is-readonly .vditor-outline,
+.rrd-vditor.is-readonly .vditor-upload,
+.rrd-vditor.is-readonly .vditor-devtools{display:none!important;}
+/* 编辑态：工具条吸在阅读条下方（页面滚动，正文随页面走，不用画布内滚） */
+#reqDocReaderBody.rrd-vditor-edit{min-height:calc(100vh - 280px);}
+/* 工具条固定一行：Vditor 的按钮是 float，窄版心（评论栏展开）会折成两行；
+   改成 flex 单行、放不下时横向滑动，滚动条隐藏，保持一条干净的顶栏 */
+.rrd-vditor.is-editing .vditor-toolbar{
+  position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);z-index:9;
+  display:flex;align-items:center;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+  margin:0 0 10px;padding:3px 4px;border:0;border-bottom:1px solid var(--border);border-radius:0;
+  background:color-mix(in srgb, var(--surface) 94%, transparent);backdrop-filter:blur(8px);
+  scrollbar-width:none;-ms-overflow-style:none;
+}
+.rrd-vditor.is-editing .vditor-toolbar::-webkit-scrollbar{display:none;}
+.rrd-vditor.is-editing .vditor-toolbar__item,
+.rrd-vditor.is-editing .vditor-toolbar__divider{float:none;flex:0 0 auto;}
+/* Vditor 在 ≤520 给每个按钮补 12px 左右内边距（触屏习惯），这里按钮已压到 24px，按原样即可 */
+.rrd-vditor.is-editing .vditor-toolbar__item{padding:0;}
+.rrd-vditor.is-editing .vditor-toolbar__item{height:29px;}
+/* 评论栏展开时版心只有 ~540：按钮 25→24、分隔线留白 8→6，常用宽度下一条就能放下 */
+.rrd-vditor.is-editing .vditor-toolbar__item .vditor-tooltipped{width:24px;height:29px;padding:7px 4px;}
+.rrd-vditor.is-editing .vditor-toolbar__divider{margin-left:6px;margin-right:6px;}
+.rrd-vditor.is-editing .vditor-toolbar__item svg{height:15px;width:15px;}
+.rrd-vditor.is-editing .vditor-resize,
+.rrd-vditor.is-editing .vditor-counter{display:none;}
+/* 阅读态正文里的评论高亮：与原有阅读色一致；mark 不进入保存 */
+.rrd-vditor .vditor-reset mark.rrd-hl{background:var(--primary-soft);color:inherit;border-bottom:1px solid var(--primary-border);border-radius:2px;}
+.rrd-vditor .vditor-reset mark.rrd-find{background:var(--warning-border);color:inherit;border-radius:2px;}
+.rrd-vditor .vditor-reset mark.rrd-find.on{background:var(--warning);color:#fff;}
+/* 编辑态评论高亮用 CSS Highlight 只画不改 DOM，避免 Vditor 把 mark 转成字面语法落库 */
+::highlight(rrd-inline-comment){background-color:var(--primary-soft);}
+/* 新阅读页签：与其余页签同形，右侧小圆点提示这是新的所见即所得形态 */
+.rm-btn-new{display:inline-flex;align-items:center;gap:5px;}
+.rm-new-dot{width:5px;height:5px;border-radius:50%;background:var(--primary);flex:none;}
+@media (max-width:760px){
+  .rrd-vditor .vditor-reset h1{font-size:21px;}
+  .rrd-vditor .vditor-reset h2{font-size:19px;}
+  .rrd-vditor .vditor-reset h3{font-size:17px;}
+  .rrd-vditor.is-editing .vditor-toolbar{top:calc(var(--rrd-bar-h,44px) - 12px);padding:2px;}
+  #reqDocReaderBody.rrd-vditor-edit{min-height:calc(100vh - 210px);}
+}
 
 /* 阅读页文末关联区（在上一篇/下一篇之后）：需求 / 工作项 / 附件只读清单，点行开详情、附件可预览下载；上传与删除留编辑页 */
 .rrd-rel{display:flex;flex-direction:column;gap:14px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);}

@@ -1392,11 +1392,12 @@
             <span class="toolbar-right">
               <span class="sv-seg-label">显示</span>
               <span class="reqdoc-modes" role="tablist" aria-label="文档展示方式">
-                <button class="rm-btn" type="button" role="tab" data-rdmode="read" aria-selected="true">阅读</button>
-                <button class="rm-btn" type="button" role="tab" data-rdmode="tree" aria-selected="false">列表</button>
-                <button class="rm-btn" type="button" role="tab" data-rdmode="kanban" aria-selected="false">看板</button>
-                <button class="rm-btn" type="button" role="tab" data-rdmode="feed" aria-selected="false">动态</button>
-                <button class="rm-btn" type="button" role="tab" data-rdmode="mine" aria-selected="false">我的</button>
+                <button class="rm-btn" type="button" role="tab" data-rdmode="read" aria-selected="true"><span class="rm-btn-lb">阅读</span></button>
+                <button class="rm-btn rm-btn-new" type="button" role="tab" data-rdmode="newread" aria-selected="false" title="Markdown 文档的所见即所得阅读，点正文即可修改"><span class="rm-btn-lb">新阅读</span><span class="rm-new-dot" aria-hidden="true"></span></button>
+                <button class="rm-btn" type="button" role="tab" data-rdmode="tree" aria-selected="false"><span class="rm-btn-lb">列表</span></button>
+                <button class="rm-btn" type="button" role="tab" data-rdmode="kanban" aria-selected="false"><span class="rm-btn-lb">看板</span></button>
+                <button class="rm-btn" type="button" role="tab" data-rdmode="feed" aria-selected="false"><span class="rm-btn-lb">动态</span></button>
+                <button class="rm-btn" type="button" role="tab" data-rdmode="mine" aria-selected="false"><span class="rm-btn-lb">我的</span></button>
               </span>
               <button class="icon-btn sm" type="button" data-view-fullscreen aria-label="全屏查看" title="全屏查看（Esc 退出）" aria-pressed="false">
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
@@ -1804,10 +1805,11 @@
                   <label class="reqdoc-dlg-field">
                     <span>正文格式</span>
                     <select id="newReqDocFormat">
-                      <option value="univer">文档（默认）</option>
+                      <option value="markdown">Markdown（默认）</option>
+                      <option value="univer">文档（富文本）</option>
                       <option value="sheet">表格（Excel）</option>
                     </select>
-                    <small id="newReqDocFormatHint">文档：像 Word 一样所见即所得，支持标题、列表、表格与图片。</small>
+                    <small id="newReqDocFormatHint">Markdown：保存为 .md，新阅读与旧阅读都能直接编辑；富文本：像 Word 一样所见即所得。</small>
                   </label>
                 </div>
                 <div class="nd-src-body" id="newReqDocTemplateBody" hidden>
@@ -4979,6 +4981,19 @@
                 <div class="set-actions">
                   <button class="btn ghost" type="button" id="meFfReset">恢复默认</button>
                   <span class="foot-note">默认开启。宜忌按日期轮换，具体内容按你的待办与本机时间计算；一条签每天只选一次，次日 00:00 换新。</span>
+                </div>
+              </div>
+
+              <div class="ss-sec" id="me-doctabs">
+                <div class="ss-sec-head">
+                  <h4>文档页签</h4>
+                  <span>只影响文档页签条 · 保存在本机</span>
+                </div>
+                <p class="set-hint">文档页的「阅读 / 新阅读 / 列表 / 看板 / 动态 / 我的」可以按需隐藏，也可以改名（留空恢复原名）。阅读与新阅读至少保留一个，否则就没有读文档的入口。</p>
+                <div id="meDocTabsList"></div>
+                <div class="set-actions">
+                  <button class="btn ghost" type="button" id="meDocTabsReset">恢复默认</button>
+                  <span class="foot-note">默认六个页签全部显示、名称沿用原有说法。只在本机生效，不改变其他人的页签条，也不影响任何数据与权限。</span>
                 </div>
               </div>
 
