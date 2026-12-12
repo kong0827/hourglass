@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>文档模块下一批候选 · 原型（2026-12-12）</title>
+<link rel="stylesheet" href="../../../frontend/css/tokens.css" />
+<link rel="stylesheet" href="../../../frontend/css/base.css" />
+<link rel="stylesheet" href="../../../frontend/css/components.css" />
+<style>
+  html, body { background: var(--canvas); }
+  body {
+    margin: 0; padding: 30px 34px 44px;
+    font-family: var(--font-sans, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+    color: var(--text);
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+
+  .proto-head h1 { margin: 0; font-size: 21px; letter-spacing: .01em; }
+  .proto-head p { margin: 7px 0 0; font-size: 13px; color: var(--text-3); line-height: 1.65; }
+  .proto-note {
+    display: inline-block; margin-top: 11px; padding: 3px 9px; border-radius: var(--r-pill);
+    background: var(--primary-soft); color: var(--primary-fg); font-size: 12px; font-weight: 600;
+  }
+
+  /* ---------- 候选分区 ---------- */
+  .cand {
+    margin-top: 26px; padding: 20px 22px 22px; border: 1px solid var(--border);
+    border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-sm, none);
+  }
+  .cand.rec { border-color: var(--primary-border); }
+  .cand-head { display: flex; align-items: flex-start; gap: 12px; }
+  .cand-no {
+    flex: 0 0 auto; width: 26px; height: 26px; margin-top: 1px; border-radius: 8px;
+    display: grid; place-items: center; background: var(--surface-sunken); color: var(--text-2);
+    font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  .cand.rec .cand-no { background: var(--primary); color: #fff; }
+  .cand-title { flex: 1; min-width: 0; }
+  .cand-title h2 { margin: 0; font-size: 15.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .cand-title p { margin: 5px 0 0; font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px;
+    border-radius: var(--r-pill); font-size: 11px; font-weight: 650;
+  }
+  .pill.rec { background: var(--primary-soft); color: var(--primary-fg); }
+  .pill.later { background: var(--surface-sunken); color: var(--text-3); font-weight: 600; }
+  .cand-cost {
+    flex: 0 0 auto; margin-top: 2px; font-size: 11.5px; color: var(--text-3);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+
+  .cand-body { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 22px; margin-top: 16px; align-items: start; }
+  .demo {
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
+    overflow: hidden;
+  }
+  .notes { display: flex; flex-direction: column; gap: 10px; }
+  .note { padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: var(--r-md); background: var(--canvas); }
+  .note h4 { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--text-2); }
+  .note p { margin: 0; font-size: 12px; line-height: 1.68; color: var(--text-2); }
+  .note code {
+    padding: 1px 4px; border-radius: 4px; background: var(--surface-sunken);
+    font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: 11px;
+  }
+  .note.warn { border-color: var(--warning); background: var(--warning-soft); }
+  .note.warn h4 { color: var(--warning-fg); }
+
+  /* ---------- 通用小件 ---------- */
+  .fake-bar {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+    border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .fake-bar .sp { flex: 1; }
+  .fake-title { font-size: 13.5px; font-weight: 700; }
+  .fake-sub { font-size: 11.5px; color: var(--text-3); }
+  .ghost-btn {
+    display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px;
+    border: 1px solid var(--border); border-radius: 7px; background: var(--surface);
+    font-size: 12px; color: var(--text-2); white-space: nowrap;
+  }
+  .mini-chip {
+    display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px;
+    border-radius: var(--r-pill); background: var(--surface-sunken); color: var(--text-3);
+    font-size: 11px; font-weight: 600; white-space: nowrap;
+  }
+  .mini-chip.ok { background: var(--success-soft); color: var(--success-fg); }
+  .mini-chip.info { background: var(--info-soft); color: var(--info-fg); }
+  .mini-chip.warn { background: var(--warning-soft); color: var(--warning-fg); }
+  .dot-unres { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
+
+  /* ---------- 候选 1：我参与的 ---------- */
+  .doc-toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .doc-toolbar .sp { flex: 1; }
+  .dgroup + .dgroup { border-top: 6px solid var(--canvas); }
+  .dgroup-head { display: flex; align-items: center; gap: 8px; padding: 11px 14px 7px; }
+  .dgroup-ic {
+    flex: 0 0 auto; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center;
+    background: var(--primary-soft); color: var(--primary-fg); font-size: 11px; font-weight: 700;
+  }
+  .dgroup-name { font-size: 13px; font-weight: 700; }
+  .dgroup-time { margin-left: auto; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+  .dcms { list-style: none; margin: 0; padding: 0 14px 6px; display: flex; flex-direction: column; gap: 2px; }
+  .dcm {
+    display: flex; gap: 9px; padding: 8px 8px; border-radius: var(--r-sm);
+    border: 1px solid transparent;
+  }
+  .dcm.unread { background: var(--surface-sunken); }
+  .dcm.resolved { opacity: .62; }
+  .dcm-main { flex: 1; min-width: 0; }
+  .dcm-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .dcm-top b { font-size: 12.5px; font-weight: 650; }
+  .dcm-anchor {
+    display: inline-flex; align-items: center; gap: 3px; max-width: 220px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; height: 18px; border-radius: 4px;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text-3); font-size: 10.5px;
+  }
+  .dcm-time { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .dcm-tag { margin-left: auto; }
+  .dcm-body { margin: 3px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
+  .dcm-foot { display: flex; align-items: center; gap: 10px; margin-top: 3px; font-size: 11px; color: var(--text-3); }
+  .dcm-foot .lk { color: var(--primary-fg); font-weight: 600; }
+  .dgroup-more {
+    margin: 2px 0 10px 44px; padding: 2px 0; border: none; background: none;
+    font-size: 11.5px; font-weight: 600; color: var(--primary-fg);
+  }
+
+  /* ---------- 阅读页（候选 2 / 3 / 4 共用） ---------- */
+  .reader-mock { display: flex; align-items: stretch; min-height: 330px; background: var(--surface); }
+  .docpane { flex: 1; min-width: 0; padding: 16px 18px 20px; }
+  .docpane-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .docpane-title { font-size: 14.5px; font-weight: 700; }
+  .docpane-meta { font-size: 11px; color: var(--text-3); }
+  .docpane-tools { margin-left: auto; display: flex; gap: 6px; }
+  .pline { height: 7px; border-radius: 4px; background: var(--surface-sunken); margin-top: 12px; }
+  .pline.w80 { width: 80%; } .pline.w62 { width: 62%; } .pline.w90 { width: 90%; }
+  .pheadline { margin-top: 16px; font-size: 13px; font-weight: 700; }
+  .phl {
+    margin-top: 10px; padding: 7px 9px; border-left: 3px solid var(--primary);
+    border-radius: 0 6px 6px 0; background: var(--primary-soft); font-size: 12px; line-height: 1.6;
+    color: var(--text-2); position: relative;
+  }
+  .phl .lock-inline {
+    display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 0 5px; height: 17px;
+    border-radius: 4px; background: var(--surface); color: var(--text-3); font-size: 10px; font-weight: 600;
+    vertical-align: 1px;
+  }
+  .cmt-pane {
+    flex: 0 0 320px; border-left: 1px solid var(--border); display: flex; flex-direction: column;
+    background: var(--surface);
+  }
+  .cmt-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .cmt-head .t { font-size: 12.5px; font-weight: 700; }
+  .cmt-list { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .cmt-item {
+    padding: 8px 9px; border: 1px solid var(--border); border-radius: var(--r-sm);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .cmt-item .row { display: flex; align-items: center; gap: 6px; }
+  .cmt-item .who { font-size: 12px; font-weight: 650; }
+  .cmt-item .when { margin-left: auto; font-size: 10.5px; color: var(--text-3); }
+  .cmt-item .txt { font-size: 12px; line-height: 1.55; color: var(--text-2); }
+  .cmt-item.reply { margin-left: 14px; border-left: 2px solid var(--border); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--surface-sunken); border-color: transparent; }
+  .cmt-item.private-reply { margin-top: -4px; border-left: 2px solid var(--warning); background: var(--warning-soft); }
+  .cmt-item.locked { border-color: var(--warning); background: var(--warning-soft); }
+  .cmt-item.locked .txt { color: var(--text-2); }
+  .lock-line { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--warning-fg); }
+  .composer { padding: 9px 12px 11px; border-top: 1px solid var(--border); background: var(--surface); }
+  .composer textarea {
+    display: block; width: 100%; box-sizing: border-box; min-height: 46px; resize: none; padding: 7px 8px;
+    border: 1px solid var(--border); border-radius: var(--r-xs); font: inherit; font-size: 12px;
+    background: var(--surface); color: var(--text-3);
+  }
+  .composer-foot { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+  .lock-toggle {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+    border-radius: var(--r-pill); border: 1px solid var(--warning); background: var(--warning-soft);
+    color: var(--warning-fg); font-size: 11px; font-weight: 650;
+  }
+  .lock-toggle.off { border-color: var(--border); background: var(--surface); color: var(--text-3); font-weight: 500; }
+  .composer-foot .sp { flex: 1; }
+  .btn.xs { height: 26px; padding: 0 10px; font-size: 12px; }
+
+  /* ---------- 候选 3：分享弹窗 ---------- */
+  .modal-wrap { position: relative; padding: 14px 16px 16px; background: var(--canvas); }
+  .modal {
+    width: 100%; max-width: 620px; margin: 0 auto; border: 1px solid var(--border);
+    border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-md, 0 12px 32px rgba(16,24,40,.14));
+    overflow: hidden;
+  }
+  .modal-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .modal-head .t { font-size: 13.5px; font-weight: 700; }
+  .modal-head .x { margin-left: auto; color: var(--text-3); font-size: 16px; line-height: 1; }
+  .modal-body { display: grid; grid-template-columns: 1fr 236px; gap: 12px; padding: 12px 14px; }
+  .chat-search {
+    display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; margin-bottom: 8px;
+    border: 1px solid var(--border); border-radius: var(--r-xs); color: var(--text-3); font-size: 11.5px;
+    background: var(--surface);
+  }
+  .chat-item { display: flex; align-items: center; gap: 8px; padding: 6px 7px; border-radius: var(--r-xs); font-size: 12px; }
+  .chat-item .n { flex: 1; min-width: 0; }
+  .chat-item .n em { display: block; font-style: normal; font-size: 10.5px; color: var(--text-3); }
+  .chat-item.pick { background: var(--primary-soft); }
+  .chat-ic { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 10px; font-weight: 700; background: var(--success-soft); color: var(--success-fg); }
+  .card-preview { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--canvas); padding: 10px 11px; }
+  .card-preview .cp-k { font-size: 10.5px; color: var(--text-3); }
+  .card-preview .cp-t { margin-top: 3px; font-size: 12.5px; font-weight: 700; }
+  .card-preview .cp-b { margin-top: 4px; font-size: 11.5px; line-height: 1.55; color: var(--text-2); }
+  .card-preview .cp-f { margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 10.5px; color: var(--text-3); }
+  .modal-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+  .modal-foot .hint { flex: 1; font-size: 11px; color: var(--text-3); line-height: 1.5; }
+  .more-menu-demo {
+    position: absolute; top: 46px; right: 22px; width: 188px; padding: 4px;
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
+    box-shadow: var(--shadow-md, 0 10px 24px rgba(16,24,40,.14));
+  }
+  .mm-item { padding: 6px 8px; border-radius: var(--r-xs); font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+  .mm-item.hot { background: var(--primary-soft); color: var(--primary-fg); font-weight: 650; }
+
+  /* ---------- 候选 4：关注弹层 ---------- */
+  .popover-wrap { position: relative; padding: 14px 16px 18px; background: var(--canvas); }
+  .watch-pop {
+    width: 330px; margin-left: auto; margin-right: 8px; border: 1px solid var(--border);
+    border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-md, 0 12px 32px rgba(16,24,40,.14));
+    padding: 12px 13px;
+  }
+  .wp-head { display: flex; align-items: center; gap: 8px; }
+  .wp-head .t { font-size: 12.5px; font-weight: 700; }
+  .wp-head .sp { flex: 1; }
+  .sw { width: 30px; height: 18px; border-radius: var(--r-pill); background: var(--primary); position: relative; flex: 0 0 auto; }
+  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+  .wp-sub { margin-top: 3px; font-size: 11px; color: var(--text-3); }
+  .wp-seg { margin-top: 10px; display: flex; }
+  .wp-seg .seg { width: 100%; }
+  .wp-seg .seg button { flex: 1; }
+  .wp-list { margin-top: 10px; display: flex; flex-direction: column; }
+  .wp-row { display: flex; align-items: center; gap: 7px; padding: 6px 2px; font-size: 12px; color: var(--text-2); }
+  .wp-row .grow { flex: 1; }
+  .wp-row .hint { font-size: 10.5px; color: var(--text-3); }
+  .cb { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border-strong); background: var(--surface); flex: 0 0 auto; position: relative; }
+  .cb.on { background: var(--primary); border-color: var(--primary); }
+  .cb.on::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid #fff; border-width: 0 1.6px 1.6px 0; transform: rotate(42deg); }
+  .cb.locked { background: var(--surface-sunken); border-color: var(--border); }
+  .cb.locked::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--text-3); border-width: 0 1.6px 1.6px 0; transform: rotate(42deg); }
+  .wp-members { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 2px 0 0 21px; }
+  .mem-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: var(--r-pill); background: var(--surface-sunken); font-size: 11px; color: var(--text-2); }
+  .mem-chip .x { color: var(--text-3); font-weight: 700; }
+  .mem-add { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; border: 1px dashed var(--border-strong); border-radius: var(--r-pill); font-size: 11px; color: var(--text-3); }
+  .wp-foot { margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border); font-size: 11px; line-height: 1.6; color: var(--text-3); }
+
+  /* ---------- 排期建议 ---------- */
+  .summary { margin-top: 24px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); }
+  .summary h3 { margin: 0 0 8px; font-size: 13px; }
+  .summary ol { margin: 0; padding-left: 19px; font-size: 12px; line-height: 1.75; color: var(--text-2); }
+  .summary b { color: var(--text); }
+  .summary .split { margin: 0 4px; color: var(--text-3); }
+  .legend { margin-top: 14px; font-size: 11.5px; line-height: 1.7; color: var(--text-3); }
+  svg { vertical-align: -2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="proto-head">
+    <h1>文档模块下一批候选 · 原型</h1>
+    <p>四个候选都建立在刚上线的「评论通知 30 分钟聚合」之后：通知负责把人叫回来，下面解决回来之后「从哪看、给谁看、怎么发出去、提醒到什么程度」。</p>
+    <span class="proto-note">2026-12-12 · 只做形态与口径对照，未排期、未改产品代码</span>
+  </div>
+
+  <!-- ================= 候选 1 ================= -->
+  <section class="cand rec">
+    <header class="cand-head">
+      <span class="cand-no">1</span>
+      <div class="cand-title">
+        <h2>「我参与的」跨文档评论视图 <span class="pill rec">建议先做</span></h2>
+        <p>通知告诉你「这篇文档有人评论」，这里回答「还有哪些讨论没回完」。</p>
+      </div>
+      <span class="cand-cost">1 个聚合接口 · 无新表 · 约 2–3 天</span>
+    </header>
+
+    <div class="cand-body">
+      <div class="demo">
+        <div class="doc-toolbar">
+          <div class="seg">
+            <button type="button" aria-pressed="false">全部文档</button>
+            <button type="button" aria-pressed="true">我参与的</button>
+          </div>
+          <div class="sp"></div>
+          <span class="chip" aria-pressed="true">未解决<span class="n">6</span></span>
+          <span class="chip">@我的<span class="n">2</span></span>
+          <span class="chip ghost">空间：产品研发</span>
+        </div>
+
+        <div class="dgroup">
+          <div class="dgroup-head">
+            <span class="dgroup-ic">文</span>
+            <span class="dgroup-name">Q4 设计稿</span>
+            <span class="mini-chip">产品研发</span>
+            <span class="badge">3</span>
+            <span class="dgroup-time">最后回复 10:41</span>
+          </div>
+          <ul class="dcms">
+            <li class="dcm unread">
+              <span class="avatar avatar-c3 sm">王</span>
+              <div class="dcm-main">
+                <div class="dcm-top">
+                  <b>王五</b>
+                  <span class="dcm-anchor">§ 2.3 验收标准</span>
+                  <span class="dcm-time">10:41</span>
+                  <span class="mini-chip warn dcm-tag"><i class="dot-unres"></i>未解决</span>
+                </div>
+                <p class="dcm-body">配色也同步一下，深色模式至少覆盖三档灰。</p>
+                <div class="dcm-foot"><span>2 条回复</span><span class="lk">回复</span></div>
+              </div>
+            </li>
+            <li class="dcm unread">
+              <span class="avatar avatar-c2 sm">李</span>
+              <div class="dcm-main">
+                <div class="dcm-top">
+                  <b>李四</b>
+                  <span class="dcm-anchor">§ 1.2 用户路径</span>
+                  <span class="dcm-time">10:26</span>
+                  <span class="mini-chip info dcm-tag">@ 我</span>
+                </div>
+                <p class="dcm-body">流程里第二步和第三步能合并吗？@你 看下。</p>
+                <div class="dcm-foot"><span>1 条回复</span><span class="lk">回复</span></div>
+              </div>
+            </li>
+            <li class="dcm">
+              <span class="avatar avatar-c1 sm">你</span>
+              <div class="dcm-main">
+                <div class="dcm-top">
+                  <b>你</b>
+                  <span class="dcm-anchor">§ 2.1 字体</span>
+                  <span class="dcm-time">09:58</span>
+                  <span class="mini-chip dcm-tag">已解决</span>
+                </div>
+                <p class="dcm-body">标题字重统一到 600，正文保持 400。</p>
+              </div>
+            </li>
+          </ul>
+          <button class="dgroup-more" type="button">查看这篇的全部 3 条讨论 →</button>
+        </div>
+
+        <div class="dgroup">
+          <div class="dgroup-head">
+            <span class="dgroup-ic">文</span>
+            <span class="dgroup-name">接口说明 v2</span>
+            <span class="mini-chip">产品研发</span>
+            <span class="badge">1</span>
+            <span class="dgroup-time">昨天 17:20</span>
+          </div>
+          <ul class="dcms">
+            <li class="dcm unread">
+              <span class="avatar avatar-c4 sm">赵</span>
+              <div class="dcm-main">
+                <div class="dcm-top">
+                  <b>赵六</b>
+                  <span class="dcm-anchor">§ 4 错误码</span>
+                  <span class="dcm-time">昨天 17:20</span>
+                  <span class="mini-chip warn dcm-tag"><i class="dot-unres"></i>未解决</span>
+                </div>
+                <p class="dcm-body">409 的场景要在示例里补一条，不然后端会按 400 处理。</p>
+                <div class="dcm-foot"><span class="lk">回复</span></div>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note">
+          <h4>口径</h4>
+          <p>数据来自评论表，按文档分组；只列「我参与过」的文档：我评论过、被 @、或我是负责人 / 关注人。默认近 30 天，已解决默认折叠，点分组进阅读页并定位到该条评论。</p>
+        </div>
+        <div class="note">
+          <h4>代价</h4>
+          <p>后端加一个分页聚合查询（文档 × 评论摘要，按 <code>updated_at</code> 倒序）；前端复用现有评论项样式。不加表、不动通知链路。</p>
+        </div>
+        <div class="note warn">
+          <h4>取舍</h4>
+          <p>不做独立「讨论」菜单，入口挂在文档列表的视图切换里，避免又多一个需要维护的模块。可见范围仍逐文档校验，越权文档直接不出现在列表。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 候选 2 ================= -->
+  <section class="cand">
+    <header class="cand-head">
+      <span class="cand-no">2</span>
+      <div class="cand-title">
+        <h2>私密评论 · 评论可见范围 <span class="pill later">涉及全链路过滤</span></h2>
+        <p>评审意见、敏感追问需要只给相关的人看，而不是整篇文档的可见成员。</p>
+      </div>
+      <span class="cand-cost">1 列 + 全链路过滤 · 约 4–5 天</span>
+    </header>
+
+    <div class="cand-body">
+      <div class="demo">
+        <div class="reader-mock">
+          <div class="docpane">
+            <div class="docpane-head">
+              <span class="docpane-title">Q4 设计稿</span>
+              <span class="docpane-meta">产品研发 · 王五 编辑中</span>
+              <div class="docpane-tools">
+                <span class="ghost-btn">评论 3</span>
+              </div>
+            </div>
+            <div class="pheadline">2.3 验收标准</div>
+            <div class="pline w90"></div>
+            <div class="pline w80"></div>
+            <div class="phl">
+              深色模式下正文对比度不低于 4.5:1，主按钮使用品牌色。
+              <span class="lock-inline">
+                <svg width="10" height="10" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4.6" y="9" width="10.8" height="7.4" rx="1.6"/><path d="M7.2 9V6.8a2.8 2.8 0 0 1 5.6 0V9"/></svg>
+                私密
+              </span>
+            </div>
+            <div class="pline"></div>
+            <div class="pline w62"></div>
+            <div class="pheadline">2.4 动效</div>
+            <div class="pline w80"></div>
+          </div>
+
+          <div class="cmt-pane">
+            <div class="cmt-head">
+              <span class="t">评论 3</span>
+              <div class="seg mini" style="margin-left:auto">
+                <button type="button" aria-pressed="true">全部</button>
+                <button type="button" aria-pressed="false">未解决</button>
+              </div>
+            </div>
+            <div class="cmt-list">
+              <div class="cmt-item">
+                <div class="row"><span class="avatar avatar-c2 sm">张</span><span class="who">张三</span><span class="when">10:24</span></div>
+                <div class="txt">时间线这里再确认下。</div>
+              </div>
+              <div class="cmt-item locked">
+                <div class="row"><span class="avatar avatar-c2 sm">张</span><span class="who">张三</span><span class="when">10:28</span></div>
+                <div class="lock-line">
+                  <svg width="10" height="10" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4.6" y="9" width="10.8" height="7.4" rx="1.6"/><path d="M7.2 9V6.8a2.8 2.8 0 0 1 5.6 0V9"/></svg>
+                  私密讨论 · 仅你和张三可见
+                </div>
+                <div class="txt">这个对比度口径是按 WCAG AA 还是内部标准？先别让其他人看到这版。</div>
+              </div>
+              <div class="cmt-item reply private-reply">
+                <div class="row"><span class="avatar avatar-c1 sm">你</span><span class="who">你</span><span class="when">10:30</span></div>
+                <div class="txt">按 AA，截图我单独发你。</div>
+              </div>
+            </div>
+            <div class="composer">
+              <textarea readonly>回复张三…</textarea>
+              <div class="composer-foot">
+                <span class="lock-toggle">
+                  <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4.6" y="9" width="10.8" height="7.4" rx="1.6"/><path d="M7.2 9V6.8a2.8 2.8 0 0 1 5.6 0V9"/></svg>
+                  仅相关的人可见
+                </span>
+                <span class="sp"></span>
+                <button class="btn xs" type="button">发送</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note">
+          <h4>口径</h4>
+          <p>一条评论要么公开、要么私密；私密串只对「发起人 + 被回复人 + 被 @ 的人」可见。发起人首次勾选即锁定整串，回复不能改回公开。</p>
+        </div>
+        <div class="note">
+          <h4>代价</h4>
+          <p>评论表加 1 列可见性；列表、条数、未解决统计、通知、导出、AI 总结都要加同一层过滤。漏一处就是越权，需要接口级测试兜底。</p>
+        </div>
+        <div class="note warn">
+          <h4>取舍</h4>
+          <p>不做逐人白名单和「部分公开」，那会变成一套权限系统。私密串只有两种可见：相关人 / 公开；文档可见范围仍是外层边界。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 候选 3 ================= -->
+  <section class="cand">
+    <header class="cand-head">
+      <span class="cand-no">3</span>
+      <div class="cand-title">
+        <h2>文档分享到企业微信会话 <span class="pill later">依赖企微应用</span></h2>
+        <p>把「去沙漏看」变成会话里的一张卡片，落到具体文档和评论。</p>
+      </div>
+      <span class="cand-cost">复用企微渠道 · 约 3–4 天</span>
+    </header>
+
+    <div class="cand-body">
+      <div class="demo">
+        <div class="modal-wrap">
+          <div class="fake-bar" style="border:1px solid var(--border);border-radius:var(--r-md)">
+            <span class="fake-title">Q4 设计稿</span>
+            <span class="fake-sub">§ 2.3 验收标准</span>
+            <span class="sp"></span>
+            <span class="ghost-btn">评论 3</span>
+            <span class="ghost-btn" style="border-color:var(--primary-border);color:var(--primary-fg)">更多</span>
+          </div>
+          <div class="more-menu-demo">
+            <div class="mm-item">复制链接</div>
+            <div class="mm-item">导出 PDF</div>
+            <div class="mm-item">打印</div>
+            <div class="mm-item hot">分享到企业微信</div>
+          </div>
+
+          <div class="modal" style="margin-top:142px">
+            <div class="modal-head">
+              <span class="t">分享到企业微信</span>
+              <span class="x">×</span>
+            </div>
+            <div class="modal-body">
+              <div>
+                <div class="chat-search">搜索群聊或同事</div>
+                <div class="chat-item pick">
+                  <span class="chat-ic">群</span>
+                  <span class="n">产品研发群<em>12 人 · 最近活跃</em></span>
+                  <span class="mini-chip ok">已选</span>
+                </div>
+                <div class="chat-item">
+                  <span class="chat-ic">群</span>
+                  <span class="n">Q4 评审临时群<em>6 人</em></span>
+                </div>
+                <div class="chat-item">
+                  <span class="chat-ic" style="background:var(--info-soft);color:var(--info-fg)">人</span>
+                  <span class="n">张三<em>产品经理</em></span>
+                </div>
+              </div>
+              <div class="card-preview">
+                <div class="cp-k">企业微信卡片预览</div>
+                <div class="cp-t">Q4 设计稿</div>
+                <div class="cp-b">王五 在「2.3 验收标准」评论：配色也同步一下，深色模式至少覆盖三档灰。</div>
+                <div class="cp-f">沙漏 · 产品研发<br />点开直接定位到这条评论</div>
+              </div>
+            </div>
+            <div class="modal-foot">
+              <span class="hint">按文档可见范围校验，无权限的人点开只看到申请提示；不生成公开链接。</span>
+              <button class="btn sm soft" type="button">取消</button>
+              <button class="btn sm" type="button">发送</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note">
+          <h4>口径</h4>
+          <p>阅读页「更多 → 分享到企业微信」选群或同事，发一张应用卡片，落到当前章节 / 当前评论。接收人点开走企微免登，再按沙漏可见范围校验。</p>
+        </div>
+        <div class="note">
+          <h4>代价</h4>
+          <p>复用现有企微应用的发消息能力（文本卡片 + 跳转链接），主要工作在选人、卡片模板和「无权限」落地页；外部群与外部分享默认关闭。</p>
+        </div>
+        <div class="note warn">
+          <h4>取舍</h4>
+          <p>不做公开分享链接，也不做匿名访问：文档的可见范围是唯一入口，否则分享会变成绕过权限的后门。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 候选 4 ================= -->
+  <section class="cand">
+    <header class="cand-head">
+      <span class="cand-no">4</span>
+      <div class="cand-title">
+        <h2>关注粒度 · 按人 / 按事件订阅 <span class="pill later">先补事件位</span></h2>
+        <p>现在的关注是一个总开关；讨论一多，关注人就想只收「与我有关」的。</p>
+      </div>
+      <span class="cand-cost">2 列偏好 + 通知入口 · 约 3 天</span>
+    </header>
+
+    <div class="cand-body">
+      <div class="demo">
+        <div class="popover-wrap">
+          <div class="fake-bar" style="border:1px solid var(--border);border-radius:var(--r-md)">
+            <span class="fake-title">Q4 设计稿</span>
+            <span class="fake-sub">产品研发</span>
+            <span class="sp"></span>
+            <span class="ghost-btn" style="border-color:var(--primary-border);color:var(--primary-fg)">已关注</span>
+            <span class="ghost-btn">评论 3</span>
+          </div>
+          <div class="watch-pop" style="margin-top:12px">
+            <div class="wp-head">
+              <span class="t">关注这篇文档</span>
+              <span class="sp"></span>
+              <span class="sw"></span>
+            </div>
+            <div class="wp-sub">提醒发到通知中心，邮件与企微按个人偏好单独设置。</div>
+            <div class="wp-seg">
+              <div class="seg">
+                <button type="button" aria-pressed="false">全部更新</button>
+                <button type="button" aria-pressed="true">仅与我相关</button>
+                <button type="button" aria-pressed="false">自定义</button>
+              </div>
+            </div>
+            <div class="wp-list">
+              <div class="wp-row"><span class="cb on"></span><span class="grow">回复我的评论</span></div>
+              <div class="wp-row"><span class="cb on"></span><span class="grow">@提及我</span><span class="hint">始终开启</span></div>
+              <div class="wp-row"><span class="cb locked"></span><span class="grow">所有新评论</span><span class="hint">30 分钟合并</span></div>
+              <div class="wp-row"><span class="cb locked"></span><span class="grow">正文 / 标题更新</span></div>
+              <div class="wp-row"><span class="cb on"></span><span class="grow">指定成员发言</span></div>
+              <div class="wp-members">
+                <span class="mem-chip">张三<span class="x">×</span></span>
+                <span class="mem-chip">李四<span class="x">×</span></span>
+                <span class="mem-add">＋ 添加成员</span>
+              </div>
+            </div>
+            <div class="wp-foot">「仅与我相关」= 回复我 + @我 + 指定成员；想收全部讨论时切回「全部更新」。当前档位旁会显示预计每周条数。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note">
+          <h4>口径</h4>
+          <p>关注偏好存三档：全部更新 / 仅与我相关 / 自定义。自定义是 4 个事件位（回复我、@我、所有评论、正文更新）+ 一个成员集合；@ 我始终开启。</p>
+        </div>
+        <div class="note">
+          <h4>代价</h4>
+          <p>关注表加偏好列；负责人生成通知前要读这份偏好，聚合摘要也要按事件位分别计算，避免「关掉所有评论」后仍被摘要打扰。</p>
+        </div>
+        <div class="note warn">
+          <h4>取舍</h4>
+          <p>不做按章节 / 分区订阅：锚点会随正文编辑漂移，维护成本高、解释成本更高。成员集合最多 10 人。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="summary">
+    <h3>如果按顺序做（1 → 4 → 3 → 2）</h3>
+    <ol>
+      <li><b>1 · 我参与的</b>：纯读侧、不加表，能把刚聚合出来的通知真正接住，风险最低。</li>
+      <li><b>4 · 关注粒度</b>：先让关注人自己决定收什么，再谈私密评论，否则私密评论会让关注人收到更多噪音。</li>
+      <li><b>3 · 分享到企微</b>：独立增量，和评论链路解耦，适合在企微应用配置稳定后做。</li>
+      <li><b>2 · 私密评论</b>：价值明确但要改所有读路径，建议单独一批、带越权测试一起上。</li>
+    </ol>
+    <div class="legend">原型只画关键状态：列表分组、私密串、分享弹窗、关注弹层；空态、分页、移动端（390px）与邮件 / 企微文案在实施批再逐页对照。</div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>文档评论通知聚合 · 原型对照（2026-12-12）</title>
+<link rel="stylesheet" href="../../../frontend/css/tokens.css" />
+<link rel="stylesheet" href="../../../frontend/css/base.css" />
+<link rel="stylesheet" href="../../../frontend/css/components.css" />
+<style>
+  html, body { background: var(--canvas); }
+  body {
+    margin: 0; padding: 28px 34px 40px;
+    font-family: var(--font-sans, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+    color: var(--text);
+  }
+  .proto-head h1 { margin: 0; font-size: 21px; letter-spacing: .01em; }
+  .proto-head p { margin: 7px 0 0; font-size: 13px; color: var(--text-3); line-height: 1.6; }
+  .proto-note {
+    display: inline-block; margin-top: 10px; padding: 3px 9px; border-radius: var(--r-pill);
+    background: var(--primary-soft); color: var(--primary-fg); font-size: 12px; font-weight: 600;
+  }
+  .proto-grid {
+    display: grid; grid-template-columns: 352px 352px 300px; gap: 26px;
+    align-items: start; margin-top: 24px;
+  }
+  .proto-col .col-title {
+    display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px;
+    font-size: 13px; font-weight: 700; letter-spacing: .02em;
+  }
+  .proto-col .col-title span { font-size: 12px; font-weight: 500; color: var(--text-3); }
+  .proto-col.before .col-title { color: var(--text-2); }
+  .proto-col.after .col-title { color: var(--primary-fg); }
+  .alert-panel.prototype {
+    position: relative; display: flex; max-height: none; animation: none;
+  }
+  .proto-col .caption {
+    margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--border);
+    border-radius: var(--r-md); background: var(--surface); font-size: 12px; line-height: 1.65;
+    color: var(--text-2);
+  }
+  .proto-col .caption b { color: var(--text); }
+  .proto-col .caption code {
+    padding: 1px 4px; border-radius: 4px; background: var(--surface-sunken);
+    font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: 11px;
+  }
+  .rules {
+    margin-top: 30px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+  }
+  .rule {
+    padding: 14px 15px; border: 1px solid var(--border); border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .rule h3 { margin: 0 0 7px; font-size: 13px; }
+  .rule p { margin: 0; font-size: 12px; line-height: 1.65; color: var(--text-2); }
+  .rule em { color: var(--text-3); font-style: normal; }
+  .legend {
+    margin-top: 22px; padding: 12px 14px; border: 1px dashed var(--border-strong);
+    border-radius: var(--r-lg); font-size: 12px; line-height: 1.7; color: var(--text-2);
+  }
+  .legend b { color: var(--text); }
+  svg { vertical-align: -2px; }
+
+  /* 右侧「点开摘要」示意：阅读页 + 评论定位的简化画法 */
+  .proof-doc {
+    padding: 14px 15px; border: 1px solid var(--border); border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  .proof-head { display: flex; flex-direction: column; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .proof-title { font-size: 14px; font-weight: 700; }
+  .proof-sub { font-size: 11px; color: var(--text-3); }
+  .proof-line { height: 7px; border-radius: 4px; background: var(--surface-sunken); margin: 10px 0 0; }
+  .proof-line.short { width: 62%; }
+  .proof-quote {
+    margin-top: 10px; padding: 7px 9px; border-left: 2px solid var(--primary);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--primary-soft);
+    font-size: 12px; line-height: 1.55;
+  }
+  .proof-quote .proof-name { color: var(--primary-fg); font-weight: 600; margin-right: 4px; }
+  .proof-comment {
+    display: flex; gap: 8px; margin-top: 12px; padding: 10px 11px;
+    border: 1px solid var(--primary-border, var(--border)); border-radius: var(--r-md);
+    background: var(--surface); box-shadow: var(--shadow-sm, none);
+  }
+  .proof-ava {
+    flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%;
+    display: grid; place-items: center; background: var(--primary-soft); color: var(--primary-fg);
+    font-size: 11px; font-weight: 700;
+  }
+  .proof-comment .proof-name { font-size: 12px; font-weight: 600; }
+  .proof-comment .proof-name em { margin-left: 4px; font-style: normal; font-weight: 400; color: var(--text-3); font-size: 11px; }
+  .proof-comment .proof-text { margin-top: 2px; font-size: 12px; color: var(--text-2); line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<div class="proto-head">
+  <h1>文档评论通知聚合 · 原型对照</h1>
+  <p>场景：同一篇文档「Q4 设计稿」在 10:24–10:33 收到 3 条评论 + 1 次 @，收件人是文档负责人。<br />
+     左：现在的通知中心（按条）；右：30 分钟内按「收件人 + 文档」合并后的通知中心。</p>
+  <span class="proto-note">仅合并站内通知 · 邮件仍按个人偏好逐条投递</span>
+</div>
+
+<div class="proto-grid">
+
+  <!-- 现在：按条 -->
+  <div class="proto-col before">
+    <h2 class="col-title">现在 <span>3 条评论 = 3 条通知</span></h2>
+    <div class="menu alert-panel prototype">
+      <div class="ap-tabs" role="tablist">
+        <button class="ap-tab" type="button" role="tab" aria-selected="true">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6a5.2 5.2 0 0 0-5.2 5.2c0 3.6-1.4 4.8-1.4 4.8h13.2s-1.4-1.2-1.4-4.8A5.2 5.2 0 0 0 10 2.6Z"/><path d="M8.2 15.4a1.9 1.9 0 0 0 3.6 0"/></svg>
+          通知<span class="n">4</span>
+        </button>
+        <button class="ap-tab" type="button" role="tab" aria-selected="false">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 5.8V10l3 1.8"/></svg>
+          截止提醒
+        </button>
+      </div>
+      <div class="ap-body">
+        <div class="ap-filters" role="group" aria-label="通知筛选">
+          <button class="ap-filter" type="button" aria-pressed="true">全部</button>
+          <button class="ap-filter" type="button" aria-pressed="false">未读<span class="n">4</span></button>
+          <button class="ap-filter" type="button" aria-pressed="false">提及<span class="n">1</span></button>
+        </div>
+        <div class="ap-glabel">未读 4</div>
+        <div class="ap-day">今天 · 12-12</div>
+
+        <div class="apn unread">
+          <div class="apn-hit">
+            <span class="apn-ic">评</span>
+            <span class="apn-main">
+              <span class="apn-title">文档「Q4 设计稿」有新评论</span>
+              <span class="apn-body">张三：时间线这里再确认下</span>
+              <span class="apn-meta">产品研发</span>
+            </span>
+            <i class="apn-dot"></i>
+          </div>
+          <span class="apn-side"><span class="apn-time">10:24</span></span>
+        </div>
+
+        <div class="apn unread">
+          <div class="apn-hit">
+            <span class="apn-ic">评</span>
+            <span class="apn-main">
+              <span class="apn-title">文档「Q4 设计稿」的评论有回复</span>
+              <span class="apn-body">李四：同意，我补一版流程</span>
+              <span class="apn-meta">产品研发</span>
+            </span>
+            <i class="apn-dot"></i>
+          </div>
+          <span class="apn-side"><span class="apn-time">10:26</span></span>
+        </div>
+
+        <div class="apn unread">
+          <div class="apn-hit">
+            <span class="apn-ic">评</span>
+            <span class="apn-main">
+              <span class="apn-title">文档「Q4 设计稿」有新评论</span>
+              <span class="apn-body">王五：配色也同步一下</span>
+              <span class="apn-meta">产品研发</span>
+            </span>
+            <i class="apn-dot"></i>
+          </div>
+          <span class="apn-side"><span class="apn-time">10:31</span></span>
+        </div>
+
+        <div class="apn unread">
+          <div class="apn-hit">
+            <span class="apn-ic">评</span>
+            <span class="apn-main">
+              <span class="apn-title">文档「Q4 设计稿」提到了你</span>
+              <span class="apn-body">赵六：@你 看下这个交互</span>
+              <span class="apn-meta">产品研发</span>
+            </span>
+            <i class="apn-dot"></i>
+          </div>
+          <span class="apn-side"><span class="apn-time">10:33</span></span>
+        </div>
+      </div>
+      <div class="ap-foot">
+        <button class="btn sm" type="button">查看全部</button>
+        <button class="btn sm soft" type="button">全部标为已读</button>
+      </div>
+    </div>
+    <p class="caption">同一篇文档的 3 条评论各占一行，标题几乎一样，<b>只有正文和作者不同</b>；讨论越热，其他通知就越容易被挤下去。</p>
+  </div>
+
+  <!-- 聚合后 -->
+  <div class="proto-col after">
+    <h2 class="col-title">聚合后 <span>3 条评论 = 1 条摘要</span></h2>
+    <div class="menu alert-panel prototype">
+      <div class="ap-tabs" role="tablist">
+        <button class="ap-tab" type="button" role="tab" aria-selected="true">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6a5.2 5.2 0 0 0-5.2 5.2c0 3.6-1.4 4.8-1.4 4.8h13.2s-1.4-1.2-1.4-4.8A5.2 5.2 0 0 0 10 2.6Z"/><path d="M8.2 15.4a1.9 1.9 0 0 0 3.6 0"/></svg>
+          通知<span class="n">2</span>
+        </button>
+        <button class="ap-tab" type="button" role="tab" aria-selected="false">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 5.8V10l3 1.8"/></svg>
+          截止提醒
+        </button>
+      </div>
+      <div class="ap-body">
+        <div class="ap-filters" role="group" aria-label="通知筛选">
+          <button class="ap-filter" type="button" aria-pressed="true">全部</button>
+          <button class="ap-filter" type="button" aria-pressed="false">未读<span class="n">2</span></button>
+          <button class="ap-filter" type="button" aria-pressed="false">提及<span class="n">1</span></button>
+        </div>
+        <div class="ap-glabel">未读 2</div>
+        <div class="ap-day">今天 · 12-12</div>
+
+        <div class="apn unread">
+          <div class="apn-hit">
+            <span class="apn-ic">评</span>
+            <span class="apn-main">
+              <span class="apn-title">文档「Q4 设计稿」有 3 条新评论</span>
+              <span class="apn-body">张三、李四、王五 评论
+最新 王五：配色也同步一下</span>
+              <span class="apn-meta">产品研发</span>
+            </span>
+            <i class="apn-dot"></i>
+          </div>
+          <span class="apn-side"><span class="apn-time">10:31</span></span>
+        </div>
+
+        <div class="apn unread">
+          <div class="apn-hit">
+            <span class="apn-ic">评</span>
+            <span class="apn-main">
+              <span class="apn-title">文档「Q4 设计稿」提到了你</span>
+              <span class="apn-body">赵六：@你 看下这个交互</span>
+              <span class="apn-meta">产品研发</span>
+            </span>
+            <i class="apn-dot"></i>
+          </div>
+          <span class="apn-side"><span class="apn-time">10:33</span></span>
+        </div>
+
+        <div class="ap-glabel" style="margin-top:6px">已读</div>
+        <div class="apn">
+          <div class="apn-hit">
+            <span class="apn-ic">文</span>
+            <span class="apn-main">
+              <span class="apn-title">文档「接口说明」有更新</span>
+              <span class="apn-body">文档刚有更新，点开查看最新内容</span>
+              <span class="apn-meta">产品研发</span>
+            </span>
+          </div>
+          <span class="apn-side"><span class="apn-time">09:12</span></span>
+        </div>
+      </div>
+      <div class="ap-foot">
+        <button class="btn sm" type="button">查看全部</button>
+        <button class="btn sm soft" type="button">全部标为已读</button>
+      </div>
+    </div>
+    <p class="caption">3 条评论收成 <b>1 条摘要</b>，标题给出条数，正文两行：<b>参与人 + 最新一条</b>；点开直接落到最新那条评论。@ 提及仍单独一条，不受影响。</p>
+  </div>
+
+  <!-- 点击后 -->
+  <div class="proto-col click">
+    <h2 class="col-title">点开摘要 <span>深链落点</span></h2>
+    <div class="proof">
+      <div class="proof-doc">
+        <div class="proof-head">
+          <span class="proof-title">Q4 设计稿</span>
+          <span class="proof-sub">需求文档 · 产品研发</span>
+        </div>
+        <div class="proof-line"></div>
+        <div class="proof-line short"></div>
+        <div class="proof-quote">
+          <span class="proof-name">王五</span>
+          <span class="proof-text">配色也同步一下</span>
+        </div>
+        <div class="proof-line"></div>
+        <div class="proof-line short"></div>
+        <div class="proof-comment">
+          <span class="proof-ava">王</span>
+          <div>
+            <div class="proof-name">王五 <em>10:31</em></div>
+            <div class="proof-text">配色也同步一下</div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">打开文档并定位到<b>最新一条评论</b>（ref_sub_id 指向它），前面的两条仍留在评论侧栏里。</p>
+    </div>
+  </div>
+
+</div>
+
+<div class="rules">
+  <div class="rule">
+    <h3>合并范围</h3>
+    <p>同一收件人 + 同一文档 + 30 分钟内。负责人、回复对象、关注人都会走这条规则；<em>操作者本人不收</em>。</p>
+  </div>
+  <div class="rule">
+    <h3>标题与正文</h3>
+    <p>首条保持原文案；第 2 条起改为<b>「文档「X」有 N 条新评论」</b>，正文两行：参与人 + 最新一条预览。</p>
+  </div>
+  <div class="rule">
+    <h3>未读与时效</h3>
+    <p>窗口内再有人评论：<b>更新这一条并重新标为未读</b>；超过 30 分钟，下一条评论开启新的一行。</p>
+  </div>
+  <div class="rule">
+    <h3>例外</h3>
+    <p>@ 提及始终单条（「提及我」依赖它）；<b>邮件与企微不受影响</b>，仍按每条评论和个人偏好投递。</p>
+  </div>
+</div>
+
+<div class="legend">
+  <b>上线后你可能注意到的变化：</b>通知未读数从「每条评论 +1」变成「一个文档 +1」；点开摘要看到的是最新评论，之前几条需要在文档的评论侧栏里回看。窗口按第一条通知的时间起算，不会因为持续讨论无限续期。
+</div>
+
+</body>
+</html>
