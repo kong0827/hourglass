@@ -96,6 +96,10 @@ var caseScopeValue = { all:true, sets:[], projects:[] };
 var caseReqScopeSelector = null;
 var CASE_ALL_KEY = "__all__";
 var caseGroups = [];      /* 全部项目下按项目分组：{reqId,name,items,total,hasMore,error} */
+var CASE_ALL_PROJ_BATCH = 8; /* 全部项目概览每次加载的项目数：项目多时先出一屏，底部继续加载 */
+var caseAllProjShown = 0;    /* 概览已加载的项目数；0 表示尚未按批次加载过 */
+var caseAllMoreProj = false; /* 概览是否还有未加载项目 */
+var caseAllMoreLoading = false;
 var caseFormReqId = null; /* 当前用例弹窗的所属项目：编辑取用例自身，新增取选定目标 */
 var statusFilter = "all";
 /* 上次停留的用例页签：默认进「用例」列表，避免首屏落在工作台后找不到新建入口 */
@@ -932,20 +936,28 @@ function applyCaseReviewRow(row){
    分类只在项目内有意，因此全部项目下不传分类条件，筛选入口也一并隐藏。 */
 function loadCasesAll(seq, opts){
   opts = opts || {};
-  var projects = caseScopeVisibleProjects();
+  var allProjects = caseScopeVisibleProjects();
   /* 收窄后只取该项目：分组也是项目内结构，不跨项目合并 */
-  if(caseAllProj) projects = projects.filter(function(p){ return p.id === caseAllProj; });
+  if(caseAllProj) allProjects = allProjects.filter(function(p){ return p.id === caseAllProj; });
   /* 收窄的项目已不可见：先退回概览再重新取数，别停在「该项目已不可用」的空态 */
-  if(caseAllProj && !projects.length){
+  if(caseAllProj && !allProjects.length){
     clearAllScope(true);
     loadCases();
     return Promise.resolve(false);
   }
-  if(!rt.reqList.length || !projects.length){
+  /* 概览按项目分批：项目多时首屏只取前几批，底部「加载更多项目」继续；
+     有筛选条件时仍全量取，避免命中结果藏在未加载的项目里。 */
+  var paginate = !caseAllProj && !caseFilterCount();
+  var projects = allProjects;
+  if(paginate){
+    projects = allProjects.slice(0, Math.max(CASE_ALL_PROJ_BATCH, caseAllProjShown || 0));
+  }
+  if(!rt.reqList.length || !allProjects.length){
     cases = [];
     caseGroups = [];
     caseTotal = 0;
     caseHasMore = false;
+    caseAllMoreProj = false;
     caseModules = [];
     caseOwners = [];
     caseCreators = [];
@@ -1003,6 +1015,15 @@ function loadCasesAll(seq, opts){
     caseHasMore = caseGroups.some(function(g){ return g.hasMore; });
     caseGroupSegs = [];
     resetGroupRows();
+    if(paginate){
+      caseAllProjShown = projects.length;
+      caseAllMoreProj = allProjects.length > projects.length;
+    }else if(!caseAllProj){
+      /* 筛选态全量取完；保留此前分批进度，清掉筛选后仍从已加载的项目继续 */
+      caseAllMoreProj = false;
+    }else{
+      caseAllMoreProj = false;
+    }
     mergeCaseFacets(rs.map(function(g){ return g.page; }).filter(Boolean));
     render();
     return true;
@@ -1019,9 +1040,19 @@ function mergeFacetCounts(target, source){
     target[k] = (target[k] || 0) + (Number(source[k]) || 0);
   });
 }
-function mergeCaseFacets(pages){
+function mergeCaseFacets(pages, keepExisting){
   var mods = {}, owners = {}, creators = {};
   var counts = { module:{}, owner:{}, priority:{}, creator:{} };
+  /* 追加项目时保留已加载项目贡献的筛选项与计数 */
+  if(keepExisting){
+    caseModules.forEach(function(m){ mods[m] = 1; });
+    caseOwners.forEach(function(o){ owners[o] = 1; });
+    caseCreators.forEach(function(x){ creators[x] = 1; });
+    Object.keys(counts).forEach(function(k){
+      var src = (caseFacetCounts && caseFacetCounts[k]) || {};
+      Object.keys(src).forEach(function(v){ counts[k][v] = Number(src[v]) || 0; });
+    });
+  }
   pages.forEach(function(p){
     (p.modules || []).forEach(function(m){ mods[m] = 1; });
     (p.owners || []).forEach(function(o){ owners[o] = 1; });
@@ -1097,6 +1128,57 @@ function loadMoreCases(reqId){
     caseMoreLoading = false;
     if(seq === loadSeq) restoreBtn();
     toast("加载更多失败：" + (ex.message || "网络异常"), "bad");
+    return false;
+  });
+}
+/* 概览底部「加载更多项目」：只追加下一批项目，不重取已加载部分 */
+function loadMoreProjects(){
+  if(!caseScopeAll || caseAllProj || caseFilterCount() || caseAllMoreLoading) return Promise.resolve(false);
+  var all = caseScopeVisibleProjects();
+  var from = caseAllProjShown || 0;
+  var batch = all.slice(from, from + CASE_ALL_PROJ_BATCH);
+  if(!batch.length){ caseAllMoreProj = false; render(); return Promise.resolve(false); }
+  caseAllMoreLoading = true;
+  render();
+  var seq = loadSeq;
+  var reqs = batch.map(function(p){
+    return API.get("/api/test-cases", caseQueryParams(0, p.id)).then(function(page){
+      return { reqId: p.id, name: p.name, page: page || {} };
+    }).catch(function(){
+      return { reqId: p.id, name: p.name, page: null };
+    });
+  });
+  return Promise.all(reqs).then(function(rs){
+    caseAllMoreLoading = false;
+    if(seq !== loadSeq || !caseScopeAll || caseAllProj){ render(); return false; }
+    var known = {};
+    caseGroups.forEach(function(g){ known[g.reqId] = 1; });
+    rs.forEach(function(g){
+      if(known[g.reqId]) return;
+      var page = g.page || {};
+      caseGroups.push({
+        reqId: g.reqId, name: g.name,
+        items: (page.items || []).slice(),
+        total: page.total || 0,
+        hasMore: !!page.hasMore,
+        loading: false,
+        error: !g.page
+      });
+      if(g.page && !caseFilterCount()) caseProjTotals[g.reqId] = page.total || 0;
+    });
+    caseAllProjShown = from + batch.length;
+    caseAllMoreProj = all.length > caseAllProjShown;
+    cases = [];
+    caseGroups.forEach(function(g){ cases = cases.concat(g.items); });
+    caseTotal = caseGroups.reduce(function(a, g){ return a + g.total; }, 0);
+    caseHasMore = caseGroups.some(function(g){ return g.hasMore; });
+    mergeCaseFacets(rs.map(function(g){ return g.page; }).filter(Boolean), true);
+    render();
+    return true;
+  }).catch(function(ex){
+    caseAllMoreLoading = false;
+    toast("加载更多项目失败：" + (ex.message || "网络异常"), "bad");
+    render();
     return false;
   });
 }
@@ -4566,8 +4648,9 @@ function render(){
       else metaAll += " · 共 " + caseTotal + " 条";
     }else{
       metaAll = caseScopeName() + " · " + projects.length + " 个项目";
+      if(caseAllMoreProj) metaAll += " · 已载 " + caseAllProjShown + "/" + projects.length + " 个项目";
       if(anyFilter) metaAll += " · 筛选出 " + caseTotal + " 条";
-      else metaAll += " · 共 " + caseTotal + " 条";
+      else metaAll += " · " + (caseAllMoreProj ? "已载项目共 " : "共 ") + caseTotal + " 条";
     }
     if(cases.length < caseTotal) metaAll += " · 已加载 " + cases.length + " 条";
     var errCount = caseGroups.filter(function(g){ return g.error; }).length;
@@ -4584,6 +4667,15 @@ function render(){
     }
     /* 空项目不占版面：全部项目下只列有内容或加载失败的项目，避免一屏都是空标题 */
     var visibleGroups = caseGroups.filter(function(g){ return g.items.length || g.error; });
+    if(!visibleGroups.length && !anyFilter && caseAllMoreProj){
+      /* 已载批次恰好都是空项目：不能停在空态，继续给「加载更多项目」 */
+      $("tcList").innerHTML = '<p class="tc-group-empty">前 ' + caseAllProjShown + ' 个项目还没有测试用例，后面的项目可能还有。</p>'
+        + '<button class="btn tc-load-more" type="button" data-tc-more-proj'
+        + (caseAllMoreLoading ? " disabled" : "") + '>'
+        + (caseAllMoreLoading ? "加载中…" : "加载更多项目（已加载 " + caseAllProjShown + " / 共 " + projects.length + " 个项目）")
+        + '</button>';
+      return;
+    }
     if(!visibleGroups.length){
       var emptyTitle = searchText ? "没有匹配的用例"
         : (anyFilter ? "没有符合条件的用例"
@@ -4596,7 +4688,14 @@ function render(){
       });
       return;
     }
-    $("tcList").innerHTML = visibleGroups.map(caseGroupHTML).join("");
+    var groupsHTML = visibleGroups.map(caseGroupHTML).join("");
+    if(caseAllMoreProj){
+      groupsHTML += '<button class="btn tc-load-more" type="button" data-tc-more-proj'
+        + (caseAllMoreLoading ? " disabled" : "") + '>'
+        + (caseAllMoreLoading ? "加载中…" : "加载更多项目（已加载 " + caseAllProjShown + " / 共 " + projects.length + " 个项目）")
+        + '</button>';
+    }
+    $("tcList").innerHTML = groupsHTML;
     syncTcColumnWidth();
     return;
   }
@@ -9853,6 +9952,10 @@ function doDefect(){
 
 var plans = [];
 var planSeq = 0;
+var PLAN_ALL_BATCH = 8;      /* 全部项目计划每次加载的项目数 */
+var planAllShown = 0;        /* 已加载计划的项目数 */
+var planAllMore = false;     /* 是否还有未加载项目 */
+var planMoreLoading = false;
 var planDetail = null;        /* { plan, cases, passRate }，非空 = 正在看计划详情 */
 var planDetailSeq = 0;
 var planPendingOpen = null;   /* 跨视图跳转（交付报告）待打开的计划：列表加载完后落到详情，避免被 loadPlans 清掉 */
@@ -9904,6 +10007,11 @@ function planNextLabel(s){
   return s === "draft" ? "开始执行" : (s === "running" ? "标记完成" : "重新打开");
 }
 function planHasFilter(){ return !!(planSearch || planStatus !== "all" || planVersion); }
+/* 全部项目下只加载了部分项目时，筛选要回到全量取数，否则命中会藏在未加载项目里 */
+function renderPlansAfterFilter(){
+  if(caseScopeAll && planHasFilter() && planAllMore) loadPlans();
+  else renderPlans();
+}
 function filteredPlans(){
   var q = planSearch.trim().toLowerCase();
   return plans.filter(function(p){
@@ -10017,9 +10125,12 @@ function loadPlans(){
     box.innerHTML = UI.errorState(ex.message || "测试计划加载失败");
   });
 }
-/* 全部项目：逐项目取计划（每个项目内部仍按服务端顺序），项目加载失败只影响该段 */
+/* 全部项目：逐项目取计划（每个项目内部仍按服务端顺序），项目加载失败只影响该段。
+   项目多时先取前几批，底部「加载更多项目」继续；有筛选时全量取，避免命中藏在未加载项目里 */
 function fetchPlansScoped(){
-  var projects = caseScopeVisibleProjects();
+  var all = caseScopeVisibleProjects();
+  var filtered = planHasFilter();
+  var projects = filtered ? all : all.slice(0, Math.max(PLAN_ALL_BATCH, planAllShown || 0));
   return Promise.all(projects.map(function(p){
     return API.getAllPages("/api/test-plans", { reqId: p.id }).then(function(rows){
       return { reqId: p.id, name: p.name, rows: rows || [], error: false };
@@ -10032,28 +10143,44 @@ function fetchPlansScoped(){
       if(g.error){ errors[g.reqId] = true; return; }
       g.rows.forEach(function(p){ list.push(p); });
     });
+    if(filtered){
+      planAllMore = false;
+    }else{
+      planAllShown = projects.length;
+      planAllMore = all.length > projects.length;
+    }
     return { list: list, errors: errors };
   });
 }
-function loadPlansAll(seq){
+function loadPlansAll(seq, quiet){
   var box = $("tcPlans");
   if(!caseScopeVisibleProjects().length){
     plans = []; planDetail = null; planGroupErrors = {};
+    planAllMore = false;
     box.innerHTML = UI.emptyState({
       icon: "folder", title: "没有可用项目",
       text: "项目都已归档，暂无测试计划可看。"
     });
     return;
   }
-  box.innerHTML = UI.skeletonRows(3);
+  if(!quiet) box.innerHTML = UI.skeletonRows(3);
   fetchPlansScoped().then(function(r){
+    planMoreLoading = false;
     if(seq !== planSeq || !caseScopeAll) return;
     plans = r.list;
     planGroupErrors = r.errors;
     planDetail = null;
     planDetailSeq++;
     renderPlans();
+  }).catch(function(){
+    planMoreLoading = false;
   });
+}
+function loadMorePlansProjects(){
+  if(!caseScopeAll || planDetail || planHasFilter() || !planAllMore || planMoreLoading) return;
+  planMoreLoading = true;
+  planAllShown = (planAllShown || 0) + PLAN_ALL_BATCH;
+  loadPlansAll(++planSeq, true);
 }
 /* 详情里的批量执行、加减用例只刷新了详情；回列表时再取一次，卡片上的通过率与执行数才不会停在旧值 */
 var planListSeq = 0;
@@ -10259,7 +10386,7 @@ function renderPlans(){
   var list = filteredPlans();
   if(caseScopeAll){
     var projects = caseScopeVisibleProjects();
-    if(!list.length && !Object.keys(planGroupErrors).length){
+    if(!list.length && !Object.keys(planGroupErrors).length && !planAllMore){
       box.innerHTML = planHasFilter()
         ? planFilterEmptyHTML()
         : UI.emptyState({
@@ -10272,7 +10399,7 @@ function renderPlans(){
       syncTcPageHead();
       return;
     }
-    box.innerHTML = planBulkBarHTML(list) + projects.filter(function(p){
+    var groupsHTML = projects.filter(function(p){
       return planGroupErrors[p.id] || list.some(function(x){ return x.reqId === p.id; });
     }).map(function(p){
       var rows = list.filter(function(x){ return x.reqId === p.id; });
@@ -10286,6 +10413,13 @@ function renderPlans(){
         + '<span class="tc-group-bar" aria-hidden="true"></span></div>'
         + '<div class="tc-group-rows">' + body + '</div></section>';
     }).join("");
+    if(planAllMore){
+      groupsHTML += '<button class="btn tc-load-more" type="button" data-plan-more-proj'
+        + (planMoreLoading ? " disabled" : "") + '>'
+        + (planMoreLoading ? "加载中…" : "加载更多项目（已加载 " + planAllShown + " / 共 " + projects.length + " 个项目）")
+        + '</button>';
+    }
+    box.innerHTML = planBulkBarHTML(list) + groupsHTML;
     decoratePlanBulkAi(box);
     syncTcPageHead();
     return;
@@ -11211,15 +11345,13 @@ function fillPlanExecutor(current, selId){
   sel.value = current || "";
   syncExecutorField(selId || "pExecutor");
 }
-/* 全部项目下新建计划先选项目；只有一个可测试项目时直接开向导。
-   新建走三步向导（新手友好），编辑仍走原单页表单 openPlanDialog */
+/* 新建计划支持两条入口：按版本（先接版本，自动带项目/名称/周期）或按项目（从用例库圈选）。
+   全部项目下默认按版本；单项目下默认按项目，随时可切换。编辑仍走原单页表单 openPlanDialog */
 function openPlanCreate(anchor){
   if(caseScopeAll){
     var targets = caseScopeVisibleProjects().filter(function(r){ return canManageTestPlan(r.id); });
     if(!targets.length){ toast("全部项目里没有可维护测试计划的项目，无法新建测试计划", "warn"); return; }
-    if(targets.length === 1){ startPlanWizard(targets[0].id); return; }
-    var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='plan-new']", "#tcBench", "#pageActions", "#tcReq", "#btnPlanNew"]);
-    openTestOwnerScope(btn, targets.map(function(r){ return r.id; }), "新建测试计划到", function(id){ startPlanWizard(id); });
+    startPlanWizard(null, { kind: "version" });
     return;
   }
   if(!caseReqId){ toast("先在上方选择一个项目，再新建测试计划", "warn"); if($("tcReq")) $("tcReq").focus(); return; }
@@ -11228,12 +11360,20 @@ function openPlanCreate(anchor){
 }
 var openPlanWizard = openPlanCreate;
 /* ---------- 新建计划三步向导 ---------- */
-var pwStep = 1, pwReqId = null, pwSaving = false, pwSeq = 0, pwCaseTotal = 0;
-function startPlanWizard(reqId){
-  pwReqId = reqId;
+var pwStep = 1, pwReqId = null, pwSaving = false, pwCaseTotal = 0;
+var pwKind = "project", pwVersionGroups = null, pwVersionLoading = false, pwAutoName = "";
+var pwVerSeq = 0, pwGroupSeq = 0, pwCaseSeq = 0;
+var PW_VERSION_STATUS = { planned: "计划中", active: "进行中", partial: "部分发布" };
+function startPlanWizard(reqId, opts){
+  opts = opts || {};
+  pwReqId = reqId || null;
+  pwKind = opts.kind || (pwReqId ? "project" : "version");
   pwStep = 1;
   pwSaving = false;
   pwCaseTotal = 0;
+  pwVersionGroups = null;
+  pwVersionLoading = false;
+  pwAutoName = "";
   $("pwName").value = "";
   $("fPwName").classList.remove("invalid");
   $("pwStart").value = "";
@@ -11242,23 +11382,153 @@ function startPlanWizard(reqId){
   fillPlanExecutor("", "pwExecutor");
   $("pwVersion").innerHTML = '<option value="">不关联版本</option>';
   $("pwVersion").value = "";
+  $("pwVersionPick").innerHTML = '<option value="">选择版本</option>';
+  $("pwVersionPick").value = "";
+  $("pwVersionMeta").textContent = "正在读取版本…";
+  $("pwBringCases").checked = true;
   document.querySelector('input[name="pwMode"][value="project"]').checked = true;
-  $("pwMetaProject").textContent = "正在统计项目用例数…";
+  var kindRadio = document.querySelector('input[name="pwKind"][value="' + pwKind + '"]');
+  if(kindRadio) kindRadio.checked = true;
+  initPwProjects();
+  syncPwKind();
   syncPwPane();
   UI.openModal($("dlgPlanWizard"), "input");
-  var seq = ++pwSeq;
+  if(pwKind === "version") loadPwVersionGroups();
+  else if(pwReqId){ loadPwProjectVersions(pwReqId); loadPwCaseTotal(pwReqId); }
+}
+function initPwProjects(){
+  var list = caseScopeVisibleProjects().filter(function(r){ return canManageTestPlan(r.id); });
+  if(pwReqId){
+    list = list.filter(function(r){ return r.id === pwReqId; });
+    if(!list.length) list = [{ id: pwReqId, name: reqNameOf(pwReqId) || pwReqId }];
+  }
+  var sel = $("pwProject");
+  sel.innerHTML = (pwReqId ? "" : '<option value="">选择项目</option>') + list.map(function(r){
+    return '<option value="' + esc(r.id) + '">' + esc(r.name || reqNameOf(r.id) || r.id) + '</option>';
+  }).join("");
+  if(pwReqId) sel.value = pwReqId;
+  else if(list.length === 1){ sel.value = list[0].id; pwReqId = list[0].id; }
+  sel.disabled = !!pwReqId;
+}
+function syncPwKind(){
+  var byVersion = pwKind === "version";
+  $("pwTitle").textContent = byVersion ? "按版本新建测试计划" : "新建测试计划";
+  $("pwProjectField").hidden = byVersion;
+  $("pwVersionPickField").hidden = !byVersion;
+  $("pwVersionField").hidden = byVersion;
+  $("pwModes").hidden = byVersion;
+  $("pwVersionCases").hidden = !byVersion;
+  if(!byVersion && !pwReqId) $("pwMetaProject").textContent = "先选择项目";
+}
+/* 版本优先：跨项目版本按 versionId 合并，覆盖项目逐个标记有没有测试计划维护权限 */
+function loadPwVersionGroups(){
+  if(pwVersionLoading) return;
+  pwVersionLoading = true;
+  var seq = ++pwGroupSeq;
+  API.get("/api/versions/cross-project").then(function(rows){
+    if(seq !== pwGroupSeq) return;
+    pwVersionLoading = false;
+    pwVersionGroups = groupPwVersions(rows || []);
+    renderPwVersionOptions();
+  }).catch(function(ex){
+    if(seq !== pwGroupSeq) return;
+    pwVersionLoading = false;
+    pwVersionGroups = [];
+    $("pwVersionPick").innerHTML = '<option value="">版本加载失败</option>';
+    $("pwVersionMeta").textContent = (ex.message || "版本加载失败") + "；可改用「按项目新建」。";
+  });
+}
+function groupPwVersions(rows){
+  var map = {}, out = [];
+  rows.forEach(function(r){
+    if(!r || !r.versionId) return;
+    var status = String(r.versionStatus || "");
+    if(status === "released" || status === "closed" || status === "canceled") return;
+    var g = map[r.versionId];
+    if(!g){
+      g = { id: r.versionId, name: r.versionName || "未命名版本", status: status,
+        startDate: r.startDate, targetDate: r.targetDate, projects: [] };
+      map[r.versionId] = g;
+      out.push(g);
+    }
+    var cov = (r.coverageProjects && r.coverageProjects.length)
+      ? r.coverageProjects : [{ projectId: r.reqId, projectName: r.projectName }];
+    cov.forEach(function(p){
+      var pid = p.projectId;
+      if(!pid || g.projects.some(function(x){ return x.id === pid; })) return;
+      g.projects.push({ id: pid, name: p.projectName || reqNameOf(pid) || pid, canManage: canManageTestPlan(pid) });
+    });
+  });
+  out.forEach(function(g){
+    g.eligible = g.projects.filter(function(p){ return p.canManage; });
+  });
+  return out.filter(function(g){ return g.eligible.length; });
+}
+function renderPwVersionOptions(){
+  var groups = pwVersionGroups || [];
+  var prev = $("pwVersionPick").value;
+  if(!groups.length){
+    $("pwVersionPick").innerHTML = '<option value="">暂无可建计划的版本</option>';
+    $("pwVersionMeta").textContent = "只列计划中 / 进行中的版本，且你需要对覆盖项目有测试计划维护权限；可改用「按项目新建」。";
+    return;
+  }
+  $("pwVersionPick").innerHTML = '<option value="">选择版本</option>' + groups.map(function(g){
+    var names = g.eligible.map(function(p){ return p.name; }).join("、");
+    var label = g.name + (g.eligible.length > 1 ? "（" + g.eligible.length + " 个项目）" : "") + " · " + names;
+    return '<option value="' + esc(g.id) + '">' + esc(cut(label, 60)) + '</option>';
+  }).join("");
+  $("pwVersionMeta").textContent = "只列计划中 / 进行中的版本；选择后自动带出覆盖项目、名称与周期。";
+  if(prev && groups.some(function(g){ return g.id === prev; })){
+    $("pwVersionPick").value = prev;
+    pwVersionChanged();
+  }
+}
+function pwSelectedVersion(){
+  var id = $("pwVersionPick").value;
+  var hit = null;
+  (pwVersionGroups || []).some(function(g){ if(g.id === id){ hit = g; return true; } return false; });
+  return hit;
+}
+function pwVersionChanged(){
+  var g = pwSelectedVersion();
+  var meta = $("pwVersionMeta");
+  if(!g){
+    meta.textContent = "选择版本后自动带出覆盖项目、名称与周期。";
+    if($("pwName").value.trim() === pwAutoName){ $("pwName").value = ""; pwAutoName = ""; }
+    if(pwStep === 3) renderPwReview();
+    return;
+  }
+  var auto = cut(g.name + " 测试", 60);
+  var cur = $("pwName").value.trim();
+  if(!cur || cur === pwAutoName){ $("pwName").value = auto; pwAutoName = auto; }
+  $("pwStart").value = g.startDate || "";
+  $("pwEnd").value = g.targetDate || "";
+  var skipped = g.projects.length - g.eligible.length;
+  meta.textContent = (PW_VERSION_STATUS[g.status] || "计划中")
+    + " · 覆盖 " + g.projects.map(function(p){ return p.name; }).join("、")
+    + (skipped ? "；其中 " + skipped + " 个项目无维护权限，将跳过" : "")
+    + " · " + (g.startDate || "未定开始") + " → " + (g.targetDate || "未定截止") + "。";
+  if(pwStep === 3) renderPwReview();
+}
+function loadPwProjectVersions(reqId){
+  var seq = ++pwVerSeq;
   API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
-    if(seq !== pwSeq) return;
+    if(seq !== pwVerSeq) return;
     var html = '<option value="">不关联版本</option>';
     (vs || []).forEach(function(v){ html += '<option value="' + esc(v.id) + '">' + esc(v.name) + '</option>'; });
     $("pwVersion").innerHTML = html;
   }).catch(function(){ /* 版本下拉失败不阻塞 */ });
+}
+function loadPwCaseTotal(reqId){
+  if(!reqId){ $("pwMetaProject").textContent = "先选择项目"; return; }
+  var seq = ++pwCaseSeq;
+  $("pwMetaProject").textContent = "正在统计项目用例数…";
   API.get("/api/test-cases", { reqId: reqId, limit: 1 }).then(function(p){
-    if(seq !== pwSeq) return;
+    if(seq !== pwCaseSeq) return;
     pwCaseTotal = (p && p.total) || 0;
     $("pwMetaProject").textContent = "当前项目共 " + pwCaseTotal + " 条用例，将全部加入计划";
   }).catch(function(){
-    if(seq !== pwSeq) return;
+    if(seq !== pwCaseSeq) return;
     $("pwMetaProject").textContent = "用例数统计失败，创建时以实际为准";
   });
 }
@@ -11278,27 +11548,66 @@ function pwMode(){
   var r = document.querySelector('input[name="pwMode"]:checked');
   return r ? r.value : "project";
 }
+function pwVersionPlanNames(base, g){
+  if(!base || !g) return [];
+  return g.eligible.map(function(p){
+    return cut(g.eligible.length > 1 ? p.name + " · " + base : base, 60);
+  });
+}
 function renderPwReview(){
   var mode = pwMode();
   var modeLabel = { project: "整个项目（全部用例）", filter: "按条件筛选（创建后到用例列表圈选）", manual: "手动圈选（创建后在计划里逐条勾选）" }[mode];
   var verText = $("pwVersion").selectedOptions.length ? $("pwVersion").selectedOptions[0].textContent : "不关联版本";
   var exText = $("pwExecutor").selectedOptions.length ? $("pwExecutor").selectedOptions[0].textContent : "未指派";
   var start = $("pwStart").value, end = $("pwEnd").value;
-  var rows = [
-    ["计划名称", $("pwName").value.trim() || "—"],
-    ["所属项目", reqNameOf(pwReqId)],
-    ["圈选方式", modeLabel],
-    ["关联版本", verText],
-    ["执行人", exText],
-    ["计划周期", (start || "未填") + " ~ " + (end || "未填")],
-    ["说明", $("pwNote").value.trim() || "—"]
-  ];
+  var rows = [];
+  if(pwKind === "version"){
+    var g = pwSelectedVersion();
+    var base = $("pwName").value.trim();
+    var names = pwVersionPlanNames(base, g);
+    var nameText = "—";
+    if(g && names.length){
+      nameText = names.length === 1 ? names[0] : "项目名 · " + base + "（共 " + names.length + " 个）";
+    }
+    var skipped = g ? g.projects.length - g.eligible.length : 0;
+    rows = [
+      ["创建方式", "按版本新建"],
+      ["版本", g ? g.name : "—"],
+      ["覆盖项目", g ? g.eligible.map(function(p){ return p.name; }).join("、")
+        + (skipped ? "（另有 " + skipped + " 个无维护权限，将跳过）" : "") : "—"],
+      ["计划名称", nameText],
+      ["用例范围", $("pwBringCases").checked ? "按版本带入用例（P0/P1 自动标记必测）" : "先建空计划"],
+      ["执行人", exText],
+      ["计划周期", (start || "未填") + " ~ " + (end || "未填")],
+      ["说明", $("pwNote").value.trim() || "—"]
+    ];
+  }else{
+    rows = [
+      ["创建方式", "按项目新建"],
+      ["计划名称", $("pwName").value.trim() || "—"],
+      ["所属项目", reqNameOf(pwReqId)],
+      ["圈选方式", modeLabel],
+      ["关联版本", verText],
+      ["执行人", exText],
+      ["计划周期", (start || "未填") + " ~ " + (end || "未填")],
+      ["说明", $("pwNote").value.trim() || "—"]
+    ];
+  }
   $("pwReview").innerHTML = rows.map(function(r){
     return '<li><span class="pw-review-label">' + esc(r[0]) + '</span><span class="pw-review-value">' + esc(r[1]) + '</span></li>';
   }).join("");
 }
+function pwCheckScope(){
+  if(pwKind === "version"){
+    if(!pwSelectedVersion()){ toast("请选择版本", "warn"); return false; }
+  }else if(!pwReqId){
+    toast("请选择项目", "warn"); return false;
+  }
+  return true;
+}
 function pwGoNext(){
   if(pwStep === 1){
+    if(!pwCheckScope()) return;
     var name = $("pwName").value.trim();
     if(!name){ $("fPwName").classList.add("invalid"); toast("请填写计划名称", "warn"); return; }
     $("fPwName").classList.remove("invalid");
@@ -11308,7 +11617,12 @@ function pwGoNext(){
 function pwCreatePlan(){
   if(pwSaving) return;
   var name = $("pwName").value.trim();
-  if(!name){ pwStep = 1; syncPwPane(); $("fPwName").classList.add("invalid"); toast("请填写计划名称", "warn"); return; }
+  if(!pwCheckScope() || !name){
+    pwStep = 1; syncPwPane();
+    if(!name){ $("fPwName").classList.add("invalid"); toast("请填写计划名称", "warn"); }
+    return;
+  }
+  if(pwKind === "version"){ pwCreateVersionPlans(); return; }
   var mode = pwMode();
   var body = {
     reqId: pwReqId,
@@ -11362,6 +11676,65 @@ function pwCreatePlan(){
     pwSaving = false;
     setCaseBusy($("pwCreate"), false);
     toast(ex.message || "创建失败", "bad");
+  });
+}
+/* 按版本新建：每个有权限的覆盖项目各建一个计划，标准版只有一个项目。
+   已有同版本计划的项目跳过（避免重复建），可选把版本关联用例带入。 */
+function pwCreateVersionPlans(){
+  var g = pwSelectedVersion();
+  if(!g){ toast("请选择版本", "warn"); return; }
+  var base = $("pwName").value.trim();
+  var targets = g.eligible.filter(function(p){ return canManageTestPlan(p.id); });
+  if(!targets.length){ toast("该版本没有你可维护的覆盖项目", "warn"); return; }
+  var bring = $("pwBringCases").checked;
+  var start = $("pwStart").value || null, end = $("pwEnd").value || null;
+  var note = $("pwNote").value.trim() || null;
+  var executorUserId = $("pwExecutor") ? ($("pwExecutor").value || null) : null;
+  var names = pwVersionPlanNames(base, g);
+  var created = [], skipped = [], failed = [], added = 0;
+  pwSaving = true;
+  setCaseBusy($("pwCreate"), true, "创建中…");
+  var chain = Promise.resolve();
+  targets.forEach(function(p, idx){
+    chain = chain.then(function(){
+      return API.get("/api/test-plans", { reqId: p.id, versionId: g.id, limit: 100 }).then(function(page){
+        var hit = ((page && page.items) || []).filter(function(x){ return x.versionId === g.id; })[0];
+        if(hit){ skipped.push({ reqId: p.id, planId: hit.id, name: hit.name }); return; }
+        return API.post("/api/test-plans", {
+          reqId: p.id, name: names[idx], versionId: g.id,
+          plannedStart: start, plannedEnd: end, note: note, executorUserId: executorUserId
+        }).then(function(plan){
+          var pid = plan && plan.id;
+          if(!pid) throw new Error("未返回计划 ID");
+          created.push({ reqId: p.id, planId: pid, name: plan.name || names[idx] });
+          if(!bring) return;
+          return API.post("/api/test-plans/" + encodeURIComponent(pid) + "/version-cases", {})
+            .then(function(out){ added += (out && out.added) || 0; });
+        });
+      });
+    }).catch(function(ex){
+      failed.push(p.name + "：" + (ex.message || "创建失败"));
+    });
+  });
+  chain.then(function(){
+    pwSaving = false;
+    setCaseBusy($("pwCreate"), false);
+    UI.closeModal($("dlgPlanWizard"));
+    var parts = [];
+    if(created.length) parts.push("新建 " + created.length + " 个计划");
+    if(created.length && bring) parts.push("带入 " + added + " 条用例");
+    if(skipped.length) parts.push("已有同版本计划跳过 " + skipped.length + " 个项目");
+    if(failed.length) parts.push("失败 " + failed.length + " 个");
+    if(!parts.length) parts.push("没有创建任何计划");
+    toast(parts.join("，") + (failed.length ? "（" + failed[0] + "）" : ""),
+      failed.length ? "warn" : "fs");
+    refreshPlansQuiet();
+    var total = created.length + skipped.length;
+    if(total === 1 && !failed.length){
+      var one = created[0] || skipped[0];
+      openPlanInProject(one.reqId, one.planId);
+    }
+    if(benchData) loadBench();
   });
 }
 function savePlan(){
@@ -12188,16 +12561,26 @@ function loadCaseSetNoneTotal(reqId, seq){
   });
 }
 /* 全部项目树：逐项目取分组清单与「未加入任何分组」计数。
+   懒加载：只为列表里已加载的项目、显式展开的项目、搜索或收窄到的项目取分组，
+   其余项目展开时再取，避免进入用例页就对每个项目各发两条请求。
    并发 4 个项目一批，单项目失败只降级该分支；失败不自动重试，避免渲染循环。 */
 function loadCaseSetsAll(force){
   if(!caseScopeAll) return Promise.resolve(false);
   var projects = caseScopeVisibleProjects();
+  var listed = {};
+  caseGroups.forEach(function(g){ listed[g.reqId] = 1; });
   var todo = projects.filter(function(p){
+    var need = caseAllProj ? p.id === caseAllProj
+      : (!!caseAllQuery || caseAllOpen[p.id] === true || listed[p.id]);
+    if(!need) return false;
     var e = caseAllSets[p.id];
     return force || !e || (!e.loaded && !e.loading && !e.error);
   });
-  /* 没有新活可干时不要推进序号：重渲染会把在途结果判成过期，条目永远停在「加载中」 */
+  /* 没有新活可干时不要推进序号：重渲染会把在途结果判成过期，条目永远停在「加载中」。
+     已有批次在途时也先不排队：完成后会再触发一轮，把新展开 / 新搜索到的项目补上。 */
   if(!todo.length) return Promise.resolve(true);
+  var inFlight = projects.some(function(p){ return caseAllSets[p.id] && caseAllSets[p.id].loading; });
+  if(inFlight) return Promise.resolve(true);
   var seq = ++caseAllSetSeq;
   todo.forEach(function(p){
     var e = caseAllSets[p.id] || (caseAllSets[p.id] = { list: [], noneTotal: 0, loaded: false, error: "" });
@@ -12248,12 +12631,8 @@ function loadProjectSetsAll(reqId, seq){
   });
 }
 function ensureCaseAllSets(){
-  var projects = caseScopeVisibleProjects();
-  var missing = projects.some(function(p){
-    var e = caseAllSets[p.id];
-    return !e || (!e.loaded && !e.loading && !e.error);
-  });
-  if(missing) loadCaseSetsAll(false);
+  /* 是否真的缺数据交给 loadCaseSetsAll 按需判断：未展开的项目在这里不预取 */
+  loadCaseSetsAll(false);
 }
 function setHasKids(id){
   for(var i = 0; i < caseSets.length; i++) if((caseSets[i].parentId || "") === id) return true;
@@ -12633,8 +13012,8 @@ function renderAllSetPanel(){
       var open = !!q || caseAllOpen[p.id] === true;
       var total = Number(caseProjTotals[p.id]);
       var sets = allProjNameHit(p, q) ? allSetFlat(p.id, "") : allSetFlat(p.id, q);
-      /* 在途 / 失败也要占位：分组数还没回来时项目行不能看起来像「没有分组」 */
-      var kids = ent ? (ent.loading || !!ent.error || sets.length > 0 || (ent.noneTotal || 0) > 0) : false;
+      /* 分组懒加载：未取过的项目先给展开按钮，展开时再取；在途 / 失败同样占位 */
+      var kids = ent ? (ent.loading || !!ent.error || sets.length > 0 || (ent.noneTotal || 0) > 0) : true;
       html += '<div class="tc-all-proj">'
         + '<div class="tc-dir-node' + (projOn ? " on" : "") + '">'
         + (kids
@@ -12645,7 +13024,7 @@ function renderAllSetPanel(){
         + '<span class="tc-dir-name">' + esc(p.name) + '</span>'
         + '<span class="tc-dir-n">' + (isNaN(total) ? "" : total) + '</span></button></div>';
       if(open && kids){
-        if(ent && ent.loading && !ent.loaded){
+        if(!ent || (ent.loading && !ent.loaded)){
           html += '<p class="tc-side-empty tc-all-loading">加载分组…</p>';
         }else if(ent && ent.error){
           html += '<p class="tc-side-empty tc-all-error">分组加载失败：' + esc(ent.error)
@@ -14724,7 +15103,7 @@ function tcHelpHTML(){
       row("覆盖矩阵", "按需求统计用例覆盖：哪些需求已有用例、覆盖多少、通过率如何；按项目全量计算，不受用例列表分页影响。只提供单个项目，不汇总跨项目。") +
       row("测试报告", "当前项目的通过率、失败/阻塞清单、用例有效性与覆盖汇总，可导出 CSV。只提供单个项目，不汇总跨项目。") +
     '</div>' +
-    '<p class="foot-note tc-help-note">分页与批量口径：单个项目按 offset/limit 加载（每页 50 / 100 / 200 条可选，点「加载更多」继续）；分组显示下按段分页，每段一次取 ' + GROUP_PAGE + ' 条、首屏显示 ' + GROUP_SHOW + ' 条。全部项目按项目分组各自分页，不合并排序。明确勾选最多 200 条；「全选筛选结果」按条件生效、含未加载的行，一次最多 2000 条，其中取消勾选最多 500 条。覆盖矩阵与测试报告按项目全量统计，不受列表分页影响。动态分组一次最多收录 2000 条，指定成员名单最多 50 人（创建人始终可见、不占名额）。</p>';
+    '<p class="foot-note tc-help-note">分页与批量口径：单个项目按 offset/limit 加载（每页 50 / 100 / 200 条可选，点「加载更多」继续）；分组显示下按段分页，每段一次取 ' + GROUP_PAGE + ' 条、首屏显示 ' + GROUP_SHOW + ' 条。全部项目按项目分批加载（首屏 ' + CASE_ALL_PROJ_BATCH + ' 个项目，点「加载更多项目」继续），每个项目内各自分页，不合并排序；带筛选时回到全部项目取数。明确勾选最多 200 条；「全选筛选结果」按条件生效、含未加载的行，一次最多 2000 条，其中取消勾选最多 500 条。覆盖矩阵与测试报告按项目全量统计，不受列表分页影响。动态分组一次最多收录 2000 条，指定成员名单最多 50 人（创建人始终可见、不占名额）。</p>';
 }
 if(tcHelpBtn){
   tcHelpBtn.innerHTML = icon("alertCircle", 13);
@@ -14866,6 +15245,30 @@ $("pwNext").addEventListener("click", pwGoNext);
 $("pwCreate").addEventListener("click", pwCreatePlan);
 UI.setModalSubmit($("dlgPlanWizard"), function(){ if(pwStep === 3) pwCreatePlan(); else pwGoNext(); });
 if($("pwName")) $("pwName").addEventListener("input", function(){ $("fPwName").classList.remove("invalid"); });
+document.querySelectorAll('input[name="pwKind"]').forEach(function(r){
+  r.addEventListener("change", function(){
+    if(!this.checked) return;
+    pwKind = this.value;
+    if(pwKind !== "version" && $("pwName").value.trim() === pwAutoName){
+      $("pwName").value = ""; pwAutoName = "";
+    }
+    syncPwKind();
+    if(pwKind === "version"){
+      if(pwVersionGroups === null) loadPwVersionGroups();
+      else renderPwVersionOptions();
+    }else if(pwReqId){
+      loadPwProjectVersions(pwReqId);
+      loadPwCaseTotal(pwReqId);
+    }
+  });
+});
+if($("pwProject")) $("pwProject").addEventListener("change", function(){
+  pwReqId = this.value || null;
+  if(pwReqId){ loadPwProjectVersions(pwReqId); loadPwCaseTotal(pwReqId); }
+  else $("pwMetaProject").textContent = "先选择项目";
+});
+if($("pwVersionPick")) $("pwVersionPick").addEventListener("change", pwVersionChanged);
+if($("pwBringCases")) $("pwBringCases").addEventListener("change", function(){ if(pwStep === 3) renderPwReview(); });
 if($("tcPlanSearch")){
   $("tcPlanSearch").addEventListener("input", function(){
     var value = this.value.trim().toLowerCase();
@@ -14875,7 +15278,7 @@ if($("tcPlanSearch")){
     if(planSearchTimer) clearTimeout(planSearchTimer);
     planSearchTimer = setTimeout(function(){
       planSearchTimer = null;
-      renderPlans();
+      renderPlansAfterFilter();
     }, 300);
   });
 }
@@ -14883,7 +15286,7 @@ if($("tcPlanStatus")){
   $("tcPlanStatus").addEventListener("change", function(){
     planStatus = this.value;
     syncPlanBar();
-    renderPlans();
+    renderPlansAfterFilter();
   });
 }
 if($("tcPlanVersion")){
@@ -15013,6 +15416,7 @@ $("tcPlans").addEventListener("click", function(e){
     markPlanCase(b.dataset.planMarkCase, b.dataset.planMark);
     return;
   }
+  if(e.target.closest("[data-plan-more-proj]")){ loadMorePlansProjects(); return; }
   if((b = e.target.closest("[data-plan-open]"))){
     openPlanDetail(b.dataset.planOpen);
   }
@@ -15184,6 +15588,7 @@ $("tcList").addEventListener("click", function(e){
   if(menuBtn){ openCaseRowMenu(menuBtn); return; }
   var pick = e.target.closest("[data-tc-pick]");
   if(pick){ toggleCaseSel(pick.dataset.tcPick, pick.checked, pick.dataset.tcPickSeg || null); return; }
+  if(e.target.closest("[data-tc-more-proj]")){ loadMoreProjects(); return; }
   var more = e.target.closest("[data-tc-more]");
   if(more){ loadMoreCases(more.dataset.tcMore || null); return; }
   var runs = e.target.closest("[data-tc-runs]");
@@ -15318,8 +15723,10 @@ if($("tcSidePanel")){
       if((b = e.target.closest("[data-tc-all-root]"))){ clearAllScope(); return; }
       if((b = e.target.closest("[data-tc-all-toggle]"))){
         var pid = b.dataset.tcAllToggle;
-        caseAllOpen[pid] = caseAllOpen[pid] !== true;
+        var opening = caseAllOpen[pid] !== true;
+        caseAllOpen[pid] = opening;
         renderAllSetPanel();
+        if(opening && !caseAllEntry(pid)) loadCaseSetsAll(false);
         return;
       }
       if((b = e.target.closest("[data-tc-all-setgrp-toggle]"))){
@@ -15375,7 +15782,13 @@ if($("tcSidePanel")){
     if(e.target.closest("#tcSetSub")){ caseSetSub = !caseSetSub; renderSetPanel(); loadCases(); return; }
   });
   $("tcSidePanel").addEventListener("input", function(e){
-    if(e.target.id === "tcAllSetSearch"){ caseAllQuery = e.target.value; renderAllSetPanel(); return; }
+    if(e.target.id === "tcAllSetSearch"){
+      caseAllQuery = e.target.value;
+      renderAllSetPanel();
+      /* 分组名搜索需要跨项目数据：按 4 个项目一批补齐，未取到的项目先隐藏 */
+      if(caseAllQuery.trim()) loadCaseSetsAll(false);
+      return;
+    }
     if(e.target.id === "tcSetSearch"){ caseSetQuery = e.target.value; renderSetPanel(); }
   });
   /* 右键分组行＝对该分组新建子组 / 编辑 / 删除；右键空白处＝新建顶级分组。

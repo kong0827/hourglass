@@ -3165,13 +3165,33 @@
             </ol>
             <!-- 第 1 步：名称与范围 -->
             <div class="stack pw-pane" id="pwPane1">
+              <div class="field">
+                <label>创建方式</label>
+                <div class="pw-modes" id="pwKinds" role="radiogroup" aria-label="创建方式">
+                  <label class="pw-mode"><input type="radio" name="pwKind" value="version" />
+                    <span class="pw-mode-name">按版本新建</span>
+                    <span class="pw-mode-desc">先选版本，自动带出覆盖项目、名称和周期；集级版本按覆盖项目各建一个计划</span></label>
+                  <label class="pw-mode"><input type="radio" name="pwKind" value="project" />
+                    <span class="pw-mode-name">按项目新建</span>
+                    <span class="pw-mode-desc">先选项目，再从用例库圈选；版本仍可选填</span></label>
+                </div>
+              </div>
+              <div class="field" id="pwProjectField" hidden>
+                <label for="pwProject">项目 <span class="req">*</span></label>
+                <select id="pwProject"></select>
+              </div>
+              <div class="field" id="pwVersionPickField" hidden>
+                <label for="pwVersionPick">关联版本 <span class="req">*</span></label>
+                <select id="pwVersionPick"></select>
+                <p class="foot-note" id="pwVersionMeta"></p>
+              </div>
               <div class="field" id="fPwName">
                 <label for="pwName">计划名称 <span class="req">*</span></label>
                 <input id="pwName" type="text" maxlength="60" placeholder="如：v1.2 上线前回归" autocomplete="off" />
                 <span class="err">请填写计划名称</span>
               </div>
               <div class="row row-gap">
-                <div class="field" style="flex:1 1 50%">
+                <div class="field" id="pwVersionField" style="flex:1 1 50%">
                   <label for="pwVersion">关联版本 <small class="tc-optional">选填</small></label>
                   <select id="pwVersion"></select>
                 </div>
@@ -3199,6 +3219,11 @@
             <!-- 第 2 步：圈选方式 -->
             <div class="stack pw-pane" id="pwPane2" hidden>
               <p class="foot-note">决定计划里放哪些用例。创建后随时可以「圈选用例」继续调整。</p>
+              <div class="pw-modes" id="pwVersionCases" hidden>
+                <label class="pw-mode"><input type="checkbox" id="pwBringCases" checked />
+                  <span class="pw-mode-name">按版本带入用例（推荐）</span>
+                  <span class="pw-mode-desc">带入版本工作项已关联的验证用例，P0/P1 自动标记发布必测；创建后仍可调整</span></label>
+              </div>
               <div class="pw-modes" id="pwModes" role="radiogroup" aria-label="圈选方式">
                 <label class="pw-mode"><input type="radio" name="pwMode" value="project" checked />
                   <span class="pw-mode-name">整个项目</span>
