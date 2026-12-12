@@ -927,6 +927,8 @@ function refreshFromHash(){
   if(sameTarget && route.tab === st.tab && sameFilters){ return; }
   adopt(route);
   if(!sameTarget){ load(); return; }
+  /* 同一版本换页签：adopt 只改了 st.tab，懒加载页签要补拉，不然页签是空的 */
+  ensureTabSide(st.tab);
   renderAll();
 }
 
@@ -5711,16 +5713,21 @@ function jumpBoard(){
     + (carried.length ? "，并带上" + carried.join(" / ") : "")
     + (left.length ? "；看板没有" + left.join(" / ") + "筛选，未带过去" : ""));
 }
+function ensureTabSide(tab){
+  /* 页签懒加载的公共口径：setTab 与 refreshFromHash（前进/后退、外链换页签）都必须补取，
+     否则 hash 切进来的页签永远等不到数据 */
+  if(tab === "test") ensureSide("test");
+  if(tab === "demands") ensureSide("coverage");
+  if(tab === "docs"){ ensureSide("docs"); ensureSide("docPick"); }
+  if(tab === "home") ensureSide("comments");
+}
 function setTab(key){
   if(TAB_KEYS.indexOf(key) === -1 || key === st.tab) return;
   st.tab = key;
   syncRoute(true);
   /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调；
      版本文档与手动挂载候选只在进文档页签时取；评论在概览底部，回概览时补取 */
-  if(key === "test") ensureSide("test");
-  if(key === "demands") ensureSide("coverage");
-  if(key === "docs"){ ensureSide("docs"); ensureSide("docPick"); }
-  if(key === "home") ensureSide("comments");
+  ensureTabSide(key);
   renderAll();
   if(host) host.scrollTop = 0;
   var view = document.getElementById("view-version");

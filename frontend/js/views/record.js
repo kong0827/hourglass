@@ -938,10 +938,18 @@ function releaseBody(){
     deviationReason: form.deviationReason.trim() || null
   };
 }
-function idemKey(){
-  return window.crypto && window.crypto.randomUUID
-    ? window.crypto.randomUUID()
-    : "release-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+/* 幂等键：表单内容不变就复用同一键，网络抖动后的重提会命中服务端幂等重放，不再产生重复记录；
+   内容变了（任何字段/结果/失败原因）才换新键；保存成功后必须清掉，下一次登记是新事实 */
+var idem = null, idemSig = "";
+function idemKeyFor(body, result, failureReason){
+  var sig = JSON.stringify([body, result, failureReason]);
+  if(!idem || sig !== idemSig){
+    idem = window.crypto && window.crypto.randomUUID
+      ? window.crypto.randomUUID()
+      : "release-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+    idemSig = sig;
+  }
+  return idem;
 }
 function setBusy(on){
   busy = on;
@@ -979,15 +987,18 @@ function save(){
         : "预览未通过：本次事实存在异常，需填写偏差理由后重新预览", sel:"[data-rec-deviation]" };
     }
     var plan = selectedPlan();
+    var finalResult = form.result === "failed" ? "failed" : "success";
+    var finalFailure = finalResult === "failed" ? form.failureReason.trim() : null;
     var confirm = Object.assign({}, body, {
-      result: form.result === "failed" ? "failed" : "success",
-      failureReason: form.result === "failed" ? form.failureReason.trim() : null,
+      result: finalResult,
+      failureReason: finalFailure,
       notes: "",
       planRevision: rs.planRevision == null ? (plan ? plan.revision : null) : rs.planRevision,
       scopeToken: rs.scopeToken,
-      idempotencyKey: idemKey()
+      idempotencyKey: idemKeyFor(body, finalResult, finalFailure)
     });
     return API.post(base + "/release", confirm).then(function(record){
+      idem = null; idemSig = ""; /* 本次提交已落库：下一次保存是新事实，不能重放这条 */
       var msg = "发布已记录：" + releaseEnvironmentName(record.environment) + " · "
         + (record.result === "success" ? "成功" : "失败")
         + (record.operation === "rollback" ? " · 回滚" : record.operation === "redeploy" ? " · 重部署" : "")
