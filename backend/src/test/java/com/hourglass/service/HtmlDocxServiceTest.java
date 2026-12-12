@@ -283,6 +283,43 @@ public class HtmlDocxServiceTest {
         }
     }
 
+    /** 高亮块在 Word 里要有底色与左侧色条：div.callout 用行内样式，blockquote.callout 按类型补色。 */
+    @Test
+    public void exportKeepsCalloutTone() throws Exception {
+        String html = "<div class=\"callout\" data-subtype=\"TIP\""
+                + " style=\"border-left:4px solid #0969da;background-color:#ddf4ff;padding:8px 12px;\">"
+                + "<div class=\"callout-info\" style=\"color:#0969da;font-weight:600;\">提示</div>"
+                + "<div class=\"callout-content\"><p>高亮块正文一</p><p>高亮块正文二</p></div></div>"
+                + "<blockquote class=\"callout\" data-subtype=\"WARNING\"><p>警告正文</p></blockquote>";
+
+        byte[] docx = new HtmlDocxService().toDocx(html);
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            String xml = doc.getDocument().getBody().xmlText();
+            assertTrue(xml.contains("高亮块正文一"), "callout 正文应保留");
+            assertTrue(xml.contains("警告正文"), "blockquote callout 正文应保留");
+            assertTrue(xml.contains("DDF4FF"), "TIP 行内底色应落到段落底纹");
+            assertTrue(Pattern.compile("w:left[^>]*w:color=\"0969DA\"").matcher(xml).find(),
+                    "TIP 行内色条应落到段落左边框");
+            assertTrue(xml.contains("FFF8C5"), "无行内样式的 WARNING 按类型补底色");
+            assertTrue(Pattern.compile("w:left[^>]*w:color=\"D4A72C\"").matcher(xml).find(),
+                    "无行内样式的 WARNING 按类型补色条");
+            long shaded = doc.getParagraphs().stream()
+                    .filter(p -> p.getCTP().isSetPPr() && p.getCTP().getPPr().isSetShd())
+                    .count();
+            assertEquals(4, shaded, "两个 callout 的四个正文段落都应有底纹");
+        }
+    }
+
+    @Test
+    public void exportInlineOnlyCalloutKeepsOneParagraph() throws Exception {
+        byte[] docx = new HtmlDocxService().toDocx("<blockquote class=\"callout\" data-subtype=\"TIP\">"
+                + "前文<strong>重点</strong><span style=\"color:#D92D20\">结论</span></blockquote>");
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            assertEquals(1, doc.getParagraphs().size());
+            assertEquals("前文重点结论", doc.getParagraphs().get(0).getText());
+        }
+    }
+
     /** 只有 Heading1-6 的 styles.xml 会让 xdocreport 反向转 HTML 失败，必须补 docDefaults 和 Normal。 */
     @Test
     public void exportProvidesDefaultStylesForReimport() throws Exception {

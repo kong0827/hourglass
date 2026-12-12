@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import org.apache.poi.util.Units;
+import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
 import org.apache.poi.xwpf.usermodel.UnderlinePatterns;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
@@ -19,6 +20,7 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBorder;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTDocDefaults;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTFonts;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTHpsMeasure;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTP;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPBdr;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPPr;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPPrGeneral;
@@ -78,6 +80,17 @@ public class HtmlDocxService {
     private static final java.util.regex.Pattern IMG_LENGTH = java.util.regex.Pattern.compile(
             "^\\s*([0-9]{1,5}(?:\\.[0-9]+)?)\\s*(px|pt)?\\s*$",
             java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern HEX_COLOR = java.util.regex.Pattern.compile(
+            "#[0-9a-fA-F]{3,8}");
+    /** 与前端导出补色一致：callout 缺少行内样式时按类型给出底色与色条 */
+    private static final Map<String, String[]> CALLOUT_TONES = new HashMap<String, String[]>();
+    static {
+        CALLOUT_TONES.put("NOTE", new String[]{"f7f8fa", "8f959e"});
+        CALLOUT_TONES.put("TIP", new String[]{"ddf4ff", "0969da"});
+        CALLOUT_TONES.put("IMPORTANT", new String[]{"fbefff", "8250df"});
+        CALLOUT_TONES.put("WARNING", new String[]{"fff8c5", "d4a72c"});
+        CALLOUT_TONES.put("CAUTION", new String[]{"ffebe9", "cf222e"});
+    }
 
     public byte[] toDocx(String html) {
         org.jsoup.nodes.Document doc = Jsoup.parseBodyFragment(html == null ? "" : html);
@@ -130,6 +143,63 @@ public class HtmlDocxService {
                 return doc.createTable(rows, cols);
             }
             return new XWPFTable(cell.getCTTc().addNewTbl(), cell, rows, cols);
+        }
+
+        /** 当前落点：callout 需要给它内部新产生的段落整体加底色与色条 */
+        int mark() {
+            return doc != null ? doc.getBodyElements().size() : cell.getCTTc().sizeOfPArray();
+        }
+
+        void styleSince(int mark, String fill, String border) {
+            if (doc != null) {
+                List<IBodyElement> els = doc.getBodyElements();
+                for (int i = Math.max(0, mark); i < els.size(); i++) {
+                    if (els.get(i) instanceof XWPFParagraph) {
+                        shadeParagraph((XWPFParagraph) els.get(i), fill, border);
+                    }
+                }
+                return;
+            }
+            List<CTP> ps = cell.getCTTc().getPList();
+            for (int i = Math.max(0, mark); i < ps.size(); i++) {
+                shadeCtp(ps.get(i), fill, border);
+            }
+        }
+    }
+
+    /** 段落底纹 + 左侧色条：Word 里实现 callout 的观感（POI 不读 div 的背景/边框） */
+    private static void shadeParagraph(XWPFParagraph p, String fill, String border) {
+        CTPPr ppr = p.getCTP().isSetPPr() ? p.getCTP().getPPr() : p.getCTP().addNewPPr();
+        shadePPr(ppr, fill, border);
+        /* 只给原本没有缩进的正文补内边距；列表/代码块保留自己的缩进 */
+        if (p.getIndentationLeft() < 0) {
+            p.setIndentationLeft(240);
+        }
+    }
+
+    private static void shadeCtp(CTP ctp, String fill, String border) {
+        CTPPr ppr = ctp.isSetPPr() ? ctp.getPPr() : ctp.addNewPPr();
+        shadePPr(ppr, fill, border);
+        if (!ppr.isSetInd() || !ppr.getInd().isSetLeft()) {
+            (ppr.isSetInd() ? ppr.getInd() : ppr.addNewInd()).setLeft(BigInteger.valueOf(240));
+        }
+    }
+
+    private static void shadePPr(CTPPr ppr, String fill, String border) {
+        if (fill != null) {
+            CTShd shd = ppr.isSetShd() ? ppr.getShd() : ppr.addNewShd();
+            shd.setVal(STShd.CLEAR);
+            shd.setColor("auto");
+            shd.setFill(fill.toUpperCase(Locale.ROOT));
+        }
+        if (border != null) {
+            CTPBdr bdr = ppr.isSetPBdr() ? ppr.getPBdr() : ppr.addNewPBdr();
+            CTBorder left = bdr.isSetLeft() ? bdr.getLeft() : bdr.addNewLeft();
+            left.setVal(STBorder.SINGLE);
+            /* sz 单位是 1/8 磅：24 = 3 磅，与阅读态的色条粗细接近 */
+            left.setSz(BigInteger.valueOf(24));
+            left.setSpace(BigInteger.ZERO);
+            left.setColor(border.toUpperCase(Locale.ROOT));
         }
     }
 
@@ -191,6 +261,11 @@ public class HtmlDocxService {
         }
         if ("table".equals(tag)) {
             table(body, el, depth, ctx);
+            return;
+        }
+        /* callout 在预览 HTML 里可能是 div，也可能被 Lute 输出成 blockquote；两种都按高亮块处理 */
+        if ((("div".equals(tag) || "blockquote".equals(tag)) && el.hasClass("callout"))) {
+            callout(body, el, depth, ctx);
             return;
         }
         if ("blockquote".equals(tag)) {
@@ -322,6 +397,55 @@ public class HtmlDocxService {
     private int univerHeadingLevel(String ariaLevel) {
         String v = ariaLevel == null ? "" : ariaLevel.trim();
         return v.matches("[1-6]") ? Integer.parseInt(v) : 0;
+    }
+
+    /** 高亮块：先按常规块写内容，再给这批段落补底纹与左边色条 */
+    private void callout(Sink body, Element el, int depth, Ctx ctx) {
+        String type = el.attr("data-subtype").trim().toUpperCase(Locale.ROOT);
+        String[] tone = CALLOUT_TONES.get(type);
+        String fill = hexOrNull(styleValue(el, "background-color"));
+        String border = calloutBorderColor(el);
+        if (fill == null && tone != null) {
+            fill = tone[0];
+        }
+        if (border == null && tone != null) {
+            border = tone[1];
+        }
+        int mark = body.mark();
+        boolean hasBlock = false;
+        for (Node child : el.childNodes()) {
+            if (child instanceof Element && isBlockTag(((Element) child).tagName())) {
+                hasBlock = true;
+                break;
+            }
+        }
+        if (hasBlock) {
+            for (Node child : el.childNodes()) {
+                block(body, child, depth, ctx);
+            }
+        } else {
+            inline(el, paragraph(body), ctx);
+        }
+        body.styleSince(mark, fill, border);
+    }
+
+    /** border-left:4px solid #0969da / border-left-color:#0969da 都取其中的色值 */
+    private String calloutBorderColor(Element el) {
+        String shorthand = styleValue(el, "border-left");
+        if (shorthand != null) {
+            java.util.regex.Matcher m = HEX_COLOR.matcher(shorthand);
+            if (m.find()) {
+                return hexOrNull(m.group());
+            }
+        }
+        return hexOrNull(styleValue(el, "border-left-color"));
+    }
+
+    private String hexOrNull(String color) {
+        if (color == null || color.trim().isEmpty()) {
+            return null;
+        }
+        return hex(color);
     }
 
     private void quote(Sink body, Element el, int depth, Ctx ctx) {
