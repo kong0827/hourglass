@@ -1,5 +1,6 @@
 package com.hourglass.service;
 
+import com.hourglass.common.Texts;
 import com.hourglass.entity.AppNotification;
 import com.hourglass.mapper.AppNotificationMapper;
 import org.slf4j.Logger;
@@ -7,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -24,6 +26,11 @@ public class AppNotificationService {
     private static final int DEDUP_HOURS = 6;
     private static final int MAX_TITLE = 120;
     private static final int MAX_BODY = 500;
+    /** 文档评论聚合窗口：同一收件人 + 同一文档，窗口内只保留一条站内通知 */
+    private static final int COMMENT_DIGEST_MINUTES = 30;
+    /** 摘要里最多保留的参与人显示名，超出用「等 N 人」概括 */
+    private static final int COMMENT_DIGEST_MAX_ACTORS = 5;
+    private static final int MAX_ACTORS_FIELD = 500;
 
     /** 站内通知的写入结局：调用方必须区分「真的写入」「6 小时内已发过」「写入失败」。 */
     public enum PushResult { INSERTED, DEDUPED, FAILED }
@@ -82,6 +89,61 @@ public class AppNotificationService {
     public PushResult pushImmediate(String userId, String workspaceId, String type,
                                     String title, String body, String refTaskId,
                                     String refKind, String refId, String reqId, String refSubId) {
+        return insert(userId, workspaceId, type, title, body, refTaskId, refKind, refId, reqId, refSubId,
+                null, null);
+    }
+
+    /**
+     * 文档评论聚合：窗口内已有同一收件人 + 同一文档的非提及评论通知时原地合并，
+     * 否则按首条写入。合并后标题显示条数、正文显示参与人与最新一条，并重置未读。
+     * 邮件等其它渠道仍由调用方按每条评论投递，聚合只作用于通知中心。
+     *
+     * @param firstTitle 首条的原始标题（如有新评论 / 的评论有回复）
+     * @param docTitle   文档标题，用于合并后的摘要标题
+     * @param actorName  本条评论作者显示名，记入参与人
+     * @param body       本条评论预览（作者：内容）
+     */
+    @Transactional
+    public PushResult pushDocCommentDigest(String userId, String workspaceId, String type,
+                                           String firstTitle, String docTitle, String actorName, String body,
+                                           String refKind, String refId, String refSubId, String reqId) {
+        if (userId == null || workspaceId == null || firstTitle == null || refKind == null || refId == null) {
+            return PushResult.FAILED;
+        }
+        try {
+            LocalDateTime since = LocalDateTime.now().minusMinutes(COMMENT_DIGEST_MINUTES);
+            if (mapper.lockDocForCommentDigest(workspaceId, refId) == null) {
+                return PushResult.FAILED;
+            }
+            AppNotification recent = mapper.selectRecentDocCommentDigest(userId, refKind, refId, type, since);
+            if (recent == null) {
+                return insert(userId, workspaceId, type, firstTitle, body, null, refKind, refId, reqId,
+                        refSubId, 1, actorName);
+            }
+            int count = (recent.getAggCount() == null || recent.getAggCount() < 1 ? 1 : recent.getAggCount()) + 1;
+            List<String> actors = parseActors(recent.getAggActors());
+            String actor = Texts.trimToNull(actorName);
+            if (actor != null && actors.size() < COMMENT_DIGEST_MAX_ACTORS && !actors.contains(actor)) {
+                actors.add(actor);
+            }
+            String title = "文档「" + (docTitle == null ? "" : docTitle) + "」有 " + count + " 条新评论";
+            String summary = actorSummary(actors);
+            String mergedBody = summary == null ? body : summary + "\n最新 " + body;
+            if (mapper.updateDocCommentDigest(recent.getId(), userId, cut(title, MAX_TITLE),
+                    cut(mergedBody, MAX_BODY), reqId, refSubId, count,
+                    cut(joinActors(actors), MAX_ACTORS_FIELD)) != 1) {
+                return PushResult.FAILED;
+            }
+            return PushResult.INSERTED;
+        } catch (Exception e) {
+            log.warn("文档评论聚合通知写入失败（不影响主流程）：user={} doc={}", userId, refId, e);
+            return PushResult.FAILED;
+        }
+    }
+
+    private PushResult insert(String userId, String workspaceId, String type, String title, String body,
+                              String refTaskId, String refKind, String refId, String reqId, String refSubId,
+                              Integer aggCount, String aggActors) {
         if (userId == null || workspaceId == null || title == null) {
             return PushResult.FAILED;
         }
@@ -97,12 +159,52 @@ public class AppNotificationService {
             n.setRefId(refId);
             n.setRefSubId(refSubId);
             n.setReqId(reqId != null ? reqId : ("project".equals(refKind) ? refId : null));
+            n.setAggCount(aggCount);
+            n.setAggActors(aggActors == null ? null : cut(aggActors, MAX_ACTORS_FIELD));
             mapper.insert(n);
             return PushResult.INSERTED;
         } catch (Exception e) {
             log.warn("事件站内通知写入失败（不影响主流程）：user={} type={}", userId, type, e);
             return PushResult.FAILED;
         }
+    }
+
+    private static List<String> parseActors(String raw) {
+        List<String> actors = new java.util.ArrayList<String>();
+        String s = Texts.trimToNull(raw);
+        if (s == null) {
+            return actors;
+        }
+        for (String part : s.split("、")) {
+            String name = Texts.trimToNull(part);
+            if (name != null && !actors.contains(name) && actors.size() < COMMENT_DIGEST_MAX_ACTORS) {
+                actors.add(name);
+            }
+        }
+        return actors;
+    }
+
+    /** 参与人摘要：最多列出 5 人，名单写满时补「等参与评论」表示可能还有其他人 */
+    private static String actorSummary(List<String> actors) {
+        if (actors == null || actors.isEmpty()) {
+            return null;
+        }
+        String names = joinActors(actors);
+        if (actors.size() >= COMMENT_DIGEST_MAX_ACTORS) {
+            return names + " 等参与评论";
+        }
+        return names + " 评论";
+    }
+
+    private static String joinActors(List<String> actors) {
+        StringBuilder sb = new StringBuilder();
+        for (String a : actors) {
+            if (sb.length() > 0) {
+                sb.append("、");
+            }
+            sb.append(a);
+        }
+        return sb.toString();
     }
 
     /**

@@ -925,6 +925,7 @@ public class RequirementDocService {
         if (changed && !quietAutosave) {
             notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已更新",
                     "文档内容或属性有更新");
+            notifyWatchersOfUpdate(d, userId);
         }
         refreshDocLinks(userId, workspaceId, id, d.getContent());
         if (bodyChanged || !java.util.Objects.equals(oldFormat, d.getFormat())) {
@@ -1435,12 +1436,29 @@ public class RequirementDocService {
     @Transactional
     public Map<String, Object> notifyMembers(String userId, String workspaceId, String id,
                                              ReqDocNotifyRequest req) {
-        RequirementDoc d = getVisible(workspaceId, userId, id);
+        /* 先锁文档再做权限、名单和去重查询：并发通知按文档串行，锁等待后也不会复用旧事务快照。 */
+        RequirementDoc d = docMapper.selectByIdForUpdate(workspaceId, id);
+        if (d == null) {
+            throw AppException.notFound("文档不存在：" + id);
+        }
+        Requirement docProject = d.getReqId() == null ? null : reqMapper.selectById(d.getReqId());
+        projectAccess.assertViewDocProject(workspaceId, userId, docProject);
+        String vis = Texts.trimToNull(d.getVisibility());
+        List<String> visibleMemberIds = VIS_MEMBERS.equals(vis)
+                ? docMapper.selectVisibilityMemberIdsForUpdate(id) : Collections.<String>emptyList();
+        Set<String> allowed = new HashSet<String>(visibleMemberIds);
+        String owner = Texts.trimToNull(d.getOwnerUserId());
+        if (owner != null) {
+            allowed.add(owner);
+        }
+        if (!canSeeDoc(vis, d.getOwnerUserId(), d.getPublishedAt(), userId,
+                projectAccess.roleOf(workspaceId, userId), allowed.contains(userId))) {
+            throw AppException.notFound("文档不存在：" + id);
+        }
         assertDocMutate(workspaceId, userId, d);
         if (d.getPublishedAt() == null) {
             throw AppException.badRequest("草稿还没发布，收到通知的人也打不开；先发布再通知");
         }
-        String vis = Texts.trimToNull(d.getVisibility());
         if (VIS_PERSONAL.equals(vis)) {
             throw AppException.badRequest("仅负责人可见的文档不需要通知其他成员");
         }
@@ -1463,7 +1481,7 @@ public class RequirementDocService {
             if (!VIS_MEMBERS.equals(vis)) {
                 throw AppException.badRequest("当前文档不是「指定成员可见」，请选择项目成员或指定人");
             }
-            targets.addAll(docMapper.selectVisibilityMemberIds(id));
+            targets.addAll(visibleMemberIds);
         } else if ("project".equals(scope) || "workspace".equals(scope)) {
             if (memberMapper == null) {
                 throw AppException.badRequest("成员名单暂不可用，请稍后再试");
@@ -1483,13 +1501,8 @@ public class RequirementDocService {
         } else {
             throw AppException.badRequest("通知范围不合法");
         }
-        /* 指定成员可见：名单外的人点开也看不到，统一按可见名单收口（负责人始终可见） */
+        /* 指定成员可见：名单外的人点开也看不到，统一按锁后当前名单收口（负责人始终可见） */
         if (VIS_MEMBERS.equals(vis)) {
-            Set<String> allowed = new HashSet<String>(docMapper.selectVisibilityMemberIds(id));
-            String owner = Texts.trimToNull(d.getOwnerUserId());
-            if (owner != null) {
-                allowed.add(owner);
-            }
             targets.retainAll(allowed);
         }
         targets.remove(userId);
@@ -1504,7 +1517,8 @@ public class RequirementDocService {
         int sent = 0, skipped = 0, failed = 0;
         for (String uid : targets) {
             if (notificationMapper != null
-                    && notificationMapper.countRecentDocNotify(uid, "doc", id, "doc_changed", since) > 0) {
+                    && notificationMapper.countRecentDocNotify(uid, "doc", id, "doc_changed",
+                    UserNotificationPreferenceService.DEMAND_STATUS, since) > 0) {
                 skipped++;
                 continue;
             }
@@ -2400,6 +2414,58 @@ public class RequirementDocService {
         /* 文档 ID 不是任务 ID：写 refKind/refId，通知中心按文档打开 */
         notificationEvents.notifyLinkedActor(actorId, owner, d.getWorkspaceId(),
                 UserNotificationPreferenceService.DEMAND_STATUS, title, body, "doc", d.getId(), d.getReqId());
+    }
+
+    /**
+     * 关注人更新提醒：除新评论外，正文/标题等变化也通知。
+     * 同一文档 30 分钟内合并（与「通知成员」共用 doc_changed 去重），且不打扰操作者与负责人
+     * （负责人另有「文档已更新」通知）。草稿收件人打不开，只对已发布文档投递。
+     */
+    private void notifyWatchersOfUpdate(RequirementDoc d, String actorId) {
+        if (d.getPublishedAt() == null) {
+            return;
+        }
+        List<String> watchers;
+        try {
+            watchers = docMapper.selectWatcherIds(d.getWorkspaceId(), d.getId());
+        } catch (Exception e) {
+            log.warn("读取文档关注人失败（不影响保存）：workspace={} doc={}", d.getWorkspaceId(), d.getId(), e);
+            return;
+        }
+        if (watchers == null || watchers.isEmpty()) {
+            return;
+        }
+        String owner = Texts.trimToNull(d.getOwnerUserId());
+        String title = "文档「" + d.getTitle() + "」有更新";
+        String body = "文档刚有更新，点开查看最新内容";
+        java.time.LocalDateTime since = java.time.LocalDateTime.now().minusMinutes(30);
+        Set<String> visibleMembers = Collections.emptySet();
+        if (VIS_MEMBERS.equals(d.getVisibility())) {
+            try {
+                visibleMembers = new HashSet<String>(docMapper.selectVisibilityMemberIds(d.getId()));
+            } catch (Exception e) {
+                log.warn("读取文档可见成员失败，本轮不投递更新通知：doc={}", d.getId(), e);
+                return;
+            }
+        }
+        for (String watcher : watchers) {
+            if (watcher == null || watcher.equals(actorId) || watcher.equals(owner)
+                    || !canSeePublished(d.getVisibility(), owner, watcher, visibleMembers.contains(watcher))) {
+                continue;
+            }
+            try {
+                if (notificationMapper != null
+                        && notificationMapper.countRecentDocNotify(watcher, "doc", d.getId(), "doc_changed",
+                        UserNotificationPreferenceService.DOC_WATCH, since) > 0) {
+                    continue;
+                }
+            } catch (Exception e) {
+                log.warn("读取文档更新通知去重记录失败，按未通知处理：user={} doc={}", watcher, d.getId(), e);
+            }
+            notificationEvents.notifyLinkedAsActor(actorId, watcher, d.getWorkspaceId(),
+                    UserNotificationPreferenceService.DOC_WATCH, "doc_changed",
+                    title, body, "doc", d.getId(), d.getReqId());
+        }
     }
 
     /**

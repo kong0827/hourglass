@@ -126,4 +126,130 @@
     DELETE FROM req_doc_comment WHERE workspace_id = #{workspaceId}
   </delete>
 
+  <!-- ===== 我参与的：跨文档讨论 =====
+       参与 = 我发表过评论 / 被 @ / 我写的评论被别人回复（多层回复逐级上溯到顶层）。
+       只取顶层评论作为一行，最新回复与条数在同一批窗口函数里算出，避免逐条子查询。 -->
+  <sql id="involvedCte">
+    WITH RECURSIVE up AS (
+      SELECT c.id AS leaf_id, c.id AS cur_id, c.parent_id
+      FROM req_doc_comment c
+      WHERE c.workspace_id = #{workspaceId}
+        AND (
+          c.user_id = #{userId}
+          OR (c.mentions IS NOT NULL AND JSON_VALID(c.mentions)
+              AND JSON_CONTAINS(c.mentions, JSON_QUOTE(#{userId})))
+          OR EXISTS (SELECT 1 FROM req_doc_comment pp
+                     WHERE pp.id = c.parent_id AND pp.user_id = #{userId})
+        )
+      UNION ALL
+      SELECT up.leaf_id, p.id, p.parent_id
+      FROM up
+      JOIN req_doc_comment p ON p.id = up.parent_id
+      WHERE up.parent_id IS NOT NULL
+    ),
+    involved AS (
+      SELECT DISTINCT cur_id AS root_id FROM up WHERE parent_id IS NULL
+    ),
+    thread_root AS (
+      SELECT i.root_id, root.id, root.workspace_id
+      FROM involved i
+      JOIN req_doc_comment root ON root.id = i.root_id AND root.workspace_id = #{workspaceId}
+      UNION ALL
+      SELECT tr.root_id, child.id, child.workspace_id
+      FROM thread_root tr
+      JOIN req_doc_comment child ON child.parent_id = tr.id AND child.workspace_id = tr.workspace_id
+    )
+  </sql>
+
+  <!-- 每个参与讨论的最新一条与聚合信息；只扫参与讨论的评论，不扫全空间 -->
+  <sql id="involvedLatestThread">
+    SELECT z.workspace_id, z.rid, z.id AS latest_comment_id, z.user_id AS latest_user_id,
+           z.content AS latest_content, z.created_at AS latest_at,
+           z.reply_count, z.mentioned_me
+    FROM (
+      SELECT c2.workspace_id,
+             tr.root_id AS rid,
+             c2.id, c2.user_id, c2.content, c2.created_at,
+             COUNT(*) OVER (PARTITION BY c2.workspace_id, tr.root_id) - 1 AS reply_count,
+             MAX(CASE WHEN c2.mentions IS NOT NULL AND JSON_VALID(c2.mentions)
+                       AND JSON_CONTAINS(c2.mentions, JSON_QUOTE(#{userId})) THEN 1 ELSE 0 END)
+               OVER (PARTITION BY c2.workspace_id, tr.root_id) AS mentioned_me,
+             ROW_NUMBER() OVER (PARTITION BY c2.workspace_id, tr.root_id
+                                ORDER BY c2.created_at DESC, c2.id DESC) AS rn
+      FROM req_doc_comment c2
+      JOIN thread_root tr ON tr.id = c2.id AND tr.workspace_id = c2.workspace_id
+      WHERE c2.workspace_id = #{workspaceId}
+    ) z
+    WHERE z.rn = 1
+  </sql>
+
+  <sql id="involvedVisibleWhere">
+    root.parent_id IS NULL
+    AND d.deleted_at IS NULL
+    <if test="!seeAllDrafts">
+      AND (d.published_at IS NOT NULL OR d.owner_user_id = #{userId})
+    </if>
+    <include refid="com.hourglass.mapper.RequirementDocMapper.docProjectVisibleWhere"/>
+    <include refid="com.hourglass.mapper.RequirementDocMapper.visibilityWhere"/>
+  </sql>
+
+  <select id="selectInvolvedPage" resultType="com.hourglass.dto.ReqDocInvolvedView">
+    <include refid="involvedCte"/>
+    SELECT root.id AS root_id, root.doc_id, root.quote_text,
+           CASE WHEN root.resolved_at IS NULL THEN 1 ELSE 0 END AS unresolved,
+           d.title AS doc_title, d.req_id, r.name AS req_name,
+           lc.latest_comment_id, lc.latest_user_id, lc.latest_content, lc.latest_at,
+           lc.reply_count, lc.mentioned_me,
+           MAX(lc.latest_at) OVER (PARTITION BY root.doc_id) AS doc_last_at
+    FROM involved i
+    JOIN req_doc_comment root ON root.id = i.root_id
+    JOIN requirement_doc d ON d.id = root.doc_id AND d.workspace_id = root.workspace_id
+    LEFT JOIN requirement r ON r.id = d.req_id AND r.workspace_id = d.workspace_id
+    JOIN (<include refid="involvedLatestThread"/>) lc
+      ON lc.workspace_id = root.workspace_id AND lc.rid = root.id
+    WHERE <include refid="involvedVisibleWhere"/>
+    <if test="unresolvedOnly">
+      AND root.resolved_at IS NULL
+    </if>
+    <if test="mentionOnly">
+      AND lc.mentioned_me = 1
+    </if>
+    ORDER BY doc_last_at DESC, lc.latest_at DESC, root.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countInvolved" resultType="com.hourglass.dto.ReqDocInvolvedCounts">
+    <include refid="involvedCte"/>
+    SELECT COUNT(*) AS all_count,
+           COALESCE(SUM(CASE WHEN root.resolved_at IS NULL THEN 1 ELSE 0 END), 0) AS unresolved_count,
+           COALESCE(SUM(CASE WHEN lc.mentioned_me = 1 THEN 1 ELSE 0 END), 0) AS mentioned_count,
+           COALESCE(SUM(CASE WHEN lc.mentioned_me = 1 AND root.resolved_at IS NULL THEN 1 ELSE 0 END), 0)
+             AS unresolved_mentioned_count
+    FROM involved i
+    JOIN req_doc_comment root ON root.id = i.root_id
+    JOIN requirement_doc d ON d.id = root.doc_id AND d.workspace_id = root.workspace_id
+    JOIN (<include refid="involvedLatestThread"/>) lc
+      ON lc.workspace_id = root.workspace_id AND lc.rid = root.id
+    WHERE <include refid="involvedVisibleWhere"/>
+  </select>
+
+  <select id="selectInvolvedActors" resultType="com.hourglass.dto.ReqDocInvolvedActor">
+    WITH RECURSIVE actor_root AS (
+      SELECT root.id AS root_id, root.id, root.workspace_id
+      FROM req_doc_comment root
+      WHERE root.workspace_id = #{workspaceId} AND root.parent_id IS NULL
+        AND root.id IN
+        <foreach collection="rootIds" item="rid" open="(" separator="," close=")">#{rid}</foreach>
+      UNION ALL
+      SELECT ar.root_id, child.id, child.workspace_id
+      FROM actor_root ar
+      JOIN req_doc_comment child ON child.parent_id = ar.id AND child.workspace_id = ar.workspace_id
+    )
+    SELECT ar.root_id, c.user_id
+    FROM actor_root ar
+    JOIN req_doc_comment c ON c.id = ar.id AND c.workspace_id = ar.workspace_id
+    GROUP BY ar.root_id, c.user_id
+    ORDER BY MIN(c.created_at) ASC, c.user_id ASC
+  </select>
+
 </mapper>

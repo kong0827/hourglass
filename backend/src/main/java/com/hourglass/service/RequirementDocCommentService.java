@@ -10,6 +10,10 @@ import com.hourglass.dto.ReqDocCommentEditRequest;
 import com.hourglass.dto.ReqDocCommentReactionView;
 import com.hourglass.dto.ReqDocCommentRequest;
 import com.hourglass.dto.ReqDocCommentView;
+import com.hourglass.dto.ReqDocInvolvedActor;
+import com.hourglass.dto.ReqDocInvolvedCounts;
+import com.hourglass.dto.ReqDocInvolvedPage;
+import com.hourglass.dto.ReqDocInvolvedView;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Attachment;
@@ -47,6 +51,8 @@ public class RequirementDocCommentService {
 
     private static final Logger log = LoggerFactory.getLogger(RequirementDocCommentService.class);
     private static final int PREVIEW_LEN = 120;
+    /** 「我参与的」摘要里最多列出的参与人数 */
+    private static final int COMMENT_ACTOR_LIMIT = 5;
     /** 多轮回复的最大拉取深度：父子链超过该层不再继续展开（前端缩进也会封顶） */
     private static final int MAX_REPLY_DEPTH = 8;
     /** 固定回应集：前端按同一顺序渲染，避免任意 emoji 入库 */
@@ -137,8 +143,99 @@ public class RequirementDocCommentService {
         return com.hourglass.dto.PageResult.of(views, total, safeOffset, safeLimit);
     }
 
-    /** 顶层与各层回复一次批量取附件，避免逐条评论查询 */
-    private void fillAttachments(String workspaceId, List<ReqDocCommentView> views) {
+    /**
+     * 我参与的讨论：我评论过、被回复、被 @ 的顶层评论，按文档最近活动倒序。
+     * 可见口径与文档列表一致（项目可见 + 文档可见 + 草稿规则），不可见文档直接不出现。
+     */
+    public ReqDocInvolvedPage involved(String workspaceId, String userId, boolean unresolvedOnly,
+                                       boolean mentionOnly, int offset, int limit) {
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = Math.max(1, Math.min(50, limit));
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        ReqDocInvolvedCounts counts = commentMapper.countInvolved(workspaceId, userId, viewerId, seeAllDrafts);
+        if (counts == null) {
+            counts = new ReqDocInvolvedCounts();
+        }
+        int total;
+        if (mentionOnly) {
+            total = unresolvedOnly ? counts.getUnresolvedMentionedCount() : counts.getMentionedCount();
+        } else {
+            total = unresolvedOnly ? counts.getUnresolvedCount() : counts.getAllCount();
+        }
+        List<ReqDocInvolvedView> rows = total <= safeOffset ? new ArrayList<ReqDocInvolvedView>()
+                : commentMapper.selectInvolvedPage(workspaceId, userId, viewerId, seeAllDrafts,
+                        unresolvedOnly, mentionOnly, safeOffset, safeLimit);
+        fillInvolved(workspaceId, rows);
+        ReqDocInvolvedPage page = new ReqDocInvolvedPage();
+        page.setItems(rows);
+        page.setTotal(total);
+        page.setOffset(safeOffset);
+        page.setLimit(safeLimit);
+        page.setHasMore(safeOffset + rows.size() < total);
+        page.setAllCount(counts.getAllCount());
+        page.setUnresolvedCount(counts.getUnresolvedCount());
+        page.setMentionedCount(counts.getMentionedCount());
+        return page;
+    }
+
+    /** 参与人姓名一次批量解析；超过 5 人只保留最早发言的 5 个并标记还有更多 */
+    private void fillInvolved(String workspaceId, List<ReqDocInvolvedView> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        List<String> rootIds = new ArrayList<String>(rows.size());
+        Set<String> userIds = new LinkedHashSet<String>();
+        for (ReqDocInvolvedView row : rows) {
+            rootIds.add(row.getRootId());
+            if (row.getLatestUserId() != null) {
+                userIds.add(row.getLatestUserId());
+            }
+        }
+        List<ReqDocInvolvedActor> actors = commentMapper.selectInvolvedActors(workspaceId, rootIds);
+        Map<String, List<String>> actorIdsByRoot = new HashMap<String, List<String>>();
+        for (ReqDocInvolvedActor actor : actors) {
+            if (actor == null || actor.getUserId() == null) {
+                continue;
+            }
+            userIds.add(actor.getUserId());
+            List<String> ids = actorIdsByRoot.get(actor.getRootId());
+            if (ids == null) {
+                ids = new ArrayList<String>();
+                actorIdsByRoot.put(actor.getRootId(), ids);
+            }
+            if (!ids.contains(actor.getUserId())) {
+                ids.add(actor.getUserId());
+            }
+        }
+        Map<String, String> names = new HashMap<String, String>();
+        if (!userIds.isEmpty()) {
+            for (AppUser user : userMapper.selectByIds(new ArrayList<String>(userIds))) {
+                names.put(user.getId(), user.getDisplayName());
+            }
+        }
+        for (ReqDocInvolvedView row : rows) {
+            row.setLatestUserName(displayName(row.getLatestUserId(), names));
+            row.setLatestContent(Texts.cut(row.getLatestContent(), PREVIEW_LEN));
+            List<String> actorIds = actorIdsByRoot.get(row.getRootId());
+            List<String> actorNames = new ArrayList<String>();
+            if (actorIds != null) {
+                for (String id : actorIds) {
+                    String name = displayName(id, names);
+                    if (!actorNames.contains(name)) {
+                        actorNames.add(name);
+                    }
+                }
+            }
+            if (actorNames.size() > COMMENT_ACTOR_LIMIT) {
+                row.setActorMore(true);
+                actorNames = new ArrayList<String>(actorNames.subList(0, COMMENT_ACTOR_LIMIT));
+            }
+            row.setActorNames(actorNames);
+        }
+    }
+
+    /** 顶层与各层回复一次批量取附件，避免逐条评论查询 */    private void fillAttachments(String workspaceId, List<ReqDocCommentView> views) {
         if (views == null || views.isEmpty()) {
             return;
         }
@@ -198,7 +295,9 @@ public class RequirementDocCommentService {
 
     @Transactional
     public ReqDocCommentView create(String userId, String workspaceId, String docId, ReqDocCommentRequest req) {
-        RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
+        /* 行锁是当前事务的第一条文档查询：若可见范围刚收窄，这里读取提交后的最新状态，
+           后续事务快照也在锁等待之后建立，评论与通知都不能再沿用旧名单。 */
+        RequirementDoc doc = requireVisibleDocForUpdate(workspaceId, userId, docId);
         projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
         String content = Texts.trimToNull(req.getContent());
         if (content == null) {
@@ -407,27 +506,42 @@ public class RequirementDocCommentService {
     private void notifyComment(RequirementDoc doc, RequirementDocComment c, RequirementDocComment parent,
                                String author, String content, List<String> mentioned, String actorId) {
         String preview = author + "：" + Texts.cut(content, PREVIEW_LEN);
+        Set<String> visibleMembers = new HashSet<String>();
+        if (RequirementDocService.VIS_MEMBERS.equals(doc.getVisibility())) {
+            try {
+                visibleMembers.addAll(docMapper.selectVisibilityMemberIdsForUpdate(doc.getId()));
+            } catch (Exception e) {
+                log.warn("读取文档可见成员失败，本轮不投递评论通知：doc={}", doc.getId(), e);
+                return;
+            }
+        }
         Set<String> skip = new HashSet<String>(mentioned);
         /* @ 提及走独立偏好（doc_mention），通知中心仍归入「评论」，深链落到具体评论 */
         for (String uid : mentioned) {
+            if (!canReceiveComment(doc, uid, visibleMembers)) continue;
             notificationEvents.notifyLinkedAsRef(uid, doc.getWorkspaceId(),
                     UserNotificationPreferenceService.DOC_MENTION,
                     UserNotificationPreferenceService.TASK_COMMENT,
                     "文档「" + doc.getTitle() + "」提到了你", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
         }
+        /* 负责人、回复对象与关注人的评论通知按「同一文档 30 分钟」在通知中心聚合，
+           避免讨论热烈时整屏都是同一篇文档；@ 提及仍逐条送达。 */
         String owner = Texts.trimToNull(doc.getOwnerUserId());
         if (owner != null && !owner.equals(actorId) && !skip.contains(owner)) {
-            notificationEvents.notifyLinkedRef(owner, doc.getWorkspaceId(),
+            notificationEvents.notifyDocCommentDigest(owner, doc.getWorkspaceId(),
                     UserNotificationPreferenceService.TASK_COMMENT,
-                    "文档「" + doc.getTitle() + "」有新评论", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
+                    "文档「" + doc.getTitle() + "」有新评论", preview, "doc", doc.getId(), c.getId(), doc.getReqId(),
+                    doc.getTitle(), author);
             skip.add(owner);
         }
         if (parent != null) {
             String parentAuthor = Texts.trimToNull(parent.getUserId());
-            if (parentAuthor != null && !parentAuthor.equals(actorId) && !skip.contains(parentAuthor)) {
-                notificationEvents.notifyLinkedRef(parentAuthor, doc.getWorkspaceId(),
+            if (parentAuthor != null && !parentAuthor.equals(actorId) && !skip.contains(parentAuthor)
+                    && canReceiveComment(doc, parentAuthor, visibleMembers)) {
+                notificationEvents.notifyDocCommentDigest(parentAuthor, doc.getWorkspaceId(),
                         UserNotificationPreferenceService.TASK_COMMENT,
-                        "文档「" + doc.getTitle() + "」的评论有回复", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
+                        "文档「" + doc.getTitle() + "」的评论有回复", preview, "doc", doc.getId(), c.getId(),
+                        doc.getReqId(), doc.getTitle(), author);
                 skip.add(parentAuthor);
             }
         }
@@ -441,12 +555,22 @@ public class RequirementDocCommentService {
             watchers = java.util.Collections.emptyList();
         }
         for (String watcher : watchers) {
-            if (watcher == null || watcher.equals(actorId) || skip.contains(watcher)) continue;
-            notificationEvents.notifyLinkedAsRef(watcher, doc.getWorkspaceId(),
+            if (watcher == null || watcher.equals(actorId) || skip.contains(watcher)
+                    || !canReceiveComment(doc, watcher, visibleMembers)) continue;
+            notificationEvents.notifyDocCommentDigest(watcher, doc.getWorkspaceId(),
                     UserNotificationPreferenceService.DOC_WATCH,
-                    UserNotificationPreferenceService.TASK_COMMENT,
                     "文档「" + doc.getTitle() + "」" + (parent != null ? "的评论有回复" : "有新评论"),
-                    preview, "doc", doc.getId(), c.getId(), doc.getReqId());
+                    preview, "doc", doc.getId(), c.getId(), doc.getReqId(), doc.getTitle(), author);
+        }
+    }
+
+    private boolean canReceiveComment(RequirementDoc doc, String userId, Set<String> visibleMembers) {
+        try {
+            return RequirementDocService.canSeeDoc(doc.getVisibility(), doc.getOwnerUserId(), doc.getPublishedAt(),
+                    userId, projectAccess.roleOf(doc.getWorkspaceId(), userId), visibleMembers.contains(userId));
+        } catch (Exception e) {
+            log.warn("校验评论通知接收人文档可见范围失败，按不可见处理：doc={} user={}", doc.getId(), userId, e);
+            return false;
         }
     }
 
@@ -476,6 +600,22 @@ public class RequirementDocCommentService {
         }
         targets.remove(authorId);
         return new ArrayList<String>(targets);
+    }
+
+    private RequirementDoc requireVisibleDocForUpdate(String workspaceId, String userId, String docId) {
+        RequirementDoc doc = docMapper.selectByIdForUpdate(workspaceId, docId);
+        if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
+            throw AppException.notFound("文档不存在：" + docId);
+        }
+        projectAccess.assertView(workspaceId, userId, doc.getReqId());
+        boolean member = userId != null
+                && RequirementDocService.VIS_MEMBERS.equals(doc.getVisibility())
+                && docMapper.selectVisibilityMemberIdsForUpdate(docId).contains(userId);
+        if (!RequirementDocService.canSeeDoc(doc.getVisibility(), doc.getOwnerUserId(), doc.getPublishedAt(),
+                userId, projectAccess.roleOf(workspaceId, userId), member)) {
+            throw AppException.notFound("文档不存在：" + docId);
+        }
+        return doc;
     }
 
     private RequirementDoc requireVisibleDoc(String workspaceId, String userId, String docId) {

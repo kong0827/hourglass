@@ -7,6 +7,7 @@ import com.hourglass.dto.ReqDocCommentReactRequest;
 import com.hourglass.dto.ReqDocCommentRequest;
 import com.hourglass.dto.ReqDocCommentResolveRequest;
 import com.hourglass.dto.ReqDocCommentView;
+import com.hourglass.dto.ReqDocInvolvedPage;
 import com.hourglass.entity.Workspace;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.service.RequirementDocCommentService;
@@ -35,6 +36,19 @@ public class RequirementDocCommentController {
                                            WorkspaceService workspaceService) {
         this.commentService = commentService;
         this.workspaceService = workspaceService;
+    }
+
+    @GetMapping("/api/req-docs/involved-comments")
+    public ApiResult<ReqDocInvolvedPage> involved(@RequestParam(required = false) String workspace,
+                                                  @RequestParam(required = false) Boolean unresolved,
+                                                  @RequestParam(required = false) Boolean mention,
+                                                  @RequestParam(required = false) Integer offset,
+                                                  @RequestParam(required = false) Integer limit) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(commentService.involved(ws.getId(), userId,
+                Boolean.TRUE.equals(unresolved), Boolean.TRUE.equals(mention),
+                offset == null ? 0 : offset, limit == null ? 20 : limit));
     }
 
     @GetMapping("/api/req-docs/{docId}/comments")

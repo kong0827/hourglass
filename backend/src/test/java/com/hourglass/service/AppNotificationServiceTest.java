@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -133,6 +134,120 @@ class AppNotificationServiceTest {
     }
 
     @Test
+    void docCommentDigestInsertsFirstCommentWithActor() {
+        AppNotificationMapper mapper = mock(AppNotificationMapper.class);
+        AppNotificationService service = new AppNotificationService(mapper);
+        when(mapper.lockDocForCommentDigest("W1", "D1")).thenReturn("D1");
+        when(mapper.selectRecentDocCommentDigest(eq("U1"), eq("doc"), eq("D1"), eq("task_comment"),
+                any(LocalDateTime.class))).thenReturn(null);
+
+        assertEquals(AppNotificationService.PushResult.INSERTED,
+                service.pushDocCommentDigest("U1", "W1", "task_comment", "文档「设计稿」有新评论",
+                        "设计稿", "张三", "张三：请看正文", "doc", "D1", "C1", "R1"));
+
+        ArgumentCaptor<AppNotification> captor = ArgumentCaptor.forClass(AppNotification.class);
+        verify(mapper).insert(captor.capture());
+        assertEquals(Integer.valueOf(1), captor.getValue().getAggCount());
+        assertEquals("张三", captor.getValue().getAggActors());
+        assertEquals("C1", captor.getValue().getRefSubId());
+        assertEquals("R1", captor.getValue().getReqId());
+    }
+
+    @Test
+    void docCommentDigestMergesRecentCommentIntoSummary() {
+        AppNotificationMapper mapper = mock(AppNotificationMapper.class);
+        AppNotificationService service = new AppNotificationService(mapper);
+        AppNotification recent = new AppNotification();
+        recent.setId(9L);
+        recent.setAggCount(1);
+        recent.setAggActors("张三");
+        when(mapper.lockDocForCommentDigest("W1", "D1")).thenReturn("D1");
+        when(mapper.updateDocCommentDigest(any(), anyString(), anyString(), anyString(),
+                any(), any(), anyInt(), any())).thenReturn(1);
+        when(mapper.selectRecentDocCommentDigest(eq("U1"), eq("doc"), eq("D1"), eq("task_comment"),
+                any(LocalDateTime.class))).thenReturn(recent);
+
+        assertEquals(AppNotificationService.PushResult.INSERTED,
+                service.pushDocCommentDigest("U1", "W1", "task_comment", "文档「设计稿」有新评论",
+                        "设计稿", "李四", "李四：补充一点", "doc", "D1", "C2", "R2"));
+
+        ArgumentCaptor<String> title = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateDocCommentDigest(eq(9L), eq("U1"), title.capture(), body.capture(),
+                eq("R2"), eq("C2"), eq(2), eq("张三、李四"));
+        assertEquals("文档「设计稿」有 2 条新评论", title.getValue());
+        assertTrue(body.getValue().contains("张三、李四 评论"), body.getValue());
+        assertTrue(body.getValue().contains("最新 李四：补充一点"), body.getValue());
+        verify(mapper, never()).insert(any(AppNotification.class));
+    }
+
+    @Test
+    void docCommentDigestRepeatedActorKeepsPlainSummary() {
+        AppNotificationMapper mapper = mock(AppNotificationMapper.class);
+        AppNotificationService service = new AppNotificationService(mapper);
+        AppNotification recent = new AppNotification();
+        recent.setId(9L);
+        recent.setAggCount(2);
+        recent.setAggActors("张三");
+        when(mapper.lockDocForCommentDigest("W1", "D1")).thenReturn("D1");
+        when(mapper.updateDocCommentDigest(any(), anyString(), anyString(), anyString(),
+                any(), any(), anyInt(), any())).thenReturn(1);
+        when(mapper.selectRecentDocCommentDigest(eq("U1"), eq("doc"), eq("D1"), eq("task_comment"),
+                any(LocalDateTime.class))).thenReturn(recent);
+
+        service.pushDocCommentDigest("U1", "W1", "task_comment", "文档「设计稿」有新评论",
+                "设计稿", "张三", "张三：再补一条", "doc", "D1", "C3", "R1");
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateDocCommentDigest(eq(9L), eq("U1"), anyString(), body.capture(),
+                eq("R1"), eq("C3"), eq(3), eq("张三"));
+        assertTrue(body.getValue().contains("张三 评论"), body.getValue());
+        assertFalse(body.getValue().contains("等"), body.getValue());
+    }
+
+    @Test
+    void docCommentDigestCapsActorsAndHintsMore() {
+        AppNotificationMapper mapper = mock(AppNotificationMapper.class);
+        AppNotificationService service = new AppNotificationService(mapper);
+        AppNotification recent = new AppNotification();
+        recent.setId(9L);
+        recent.setAggCount(5);
+        recent.setAggActors("甲、乙、丙、丁、戊");
+        when(mapper.lockDocForCommentDigest("W1", "D1")).thenReturn("D1");
+        when(mapper.updateDocCommentDigest(any(), anyString(), anyString(), anyString(),
+                any(), any(), anyInt(), any())).thenReturn(1);
+        when(mapper.selectRecentDocCommentDigest(eq("U1"), eq("doc"), eq("D1"), eq("task_comment"),
+                any(LocalDateTime.class))).thenReturn(recent);
+
+        service.pushDocCommentDigest("U1", "W1", "task_comment", "文档「设计稿」有新评论",
+                "设计稿", "己", "己：再看一处", "doc", "D1", "C6", "R1");
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateDocCommentDigest(eq(9L), eq("U1"), anyString(), body.capture(),
+                eq("R1"), eq("C6"), eq(6), eq("甲、乙、丙、丁、戊"));
+        assertTrue(body.getValue().contains("等参与评论"), body.getValue());
+        assertFalse(body.getValue().contains("等 6 人评论"), body.getValue());
+    }
+
+    @Test
+    void docCommentDigestReportsLostUpdateAsFailure() {
+        AppNotificationMapper mapper = mock(AppNotificationMapper.class);
+        AppNotificationService service = new AppNotificationService(mapper);
+        AppNotification recent = new AppNotification();
+        recent.setId(9L);
+        recent.setAggCount(1);
+        when(mapper.lockDocForCommentDigest("W1", "D1")).thenReturn("D1");
+        when(mapper.selectRecentDocCommentDigest(eq("U1"), eq("doc"), eq("D1"), eq("task_comment"),
+                any(LocalDateTime.class))).thenReturn(recent);
+        when(mapper.updateDocCommentDigest(any(), anyString(), anyString(), anyString(),
+                any(), any(), anyInt(), any())).thenReturn(0);
+
+        assertEquals(AppNotificationService.PushResult.FAILED,
+                service.pushDocCommentDigest("U1", "W1", "task_comment", "文档「设计稿」有新评论",
+                        "设计稿", "李四", "李四：补充一点", "doc", "D1", "C2", "R1"));
+    }
+
+    @Test
     void visibilityFilterAlsoChecksPersistedProject() throws Exception {
         Configuration cfg = new Configuration();
         cfg.getTypeAliasRegistry().registerAliases("com.hourglass.entity");
@@ -153,6 +268,74 @@ class AppNotificationServiceTest {
         assertTrue(sql.contains("n.req_id"), sql);
         /* 权限调整的告知本身不能随项目隐藏：否则用户在项目消失后看不到任何解释 */
         assertTrue(sql.contains("n.type = 'project_access'"), sql);
+    }
+
+    @Test
+    void docCommentDigestQueryExcludesMentionsAndResetsRead() throws Exception {
+        Configuration cfg = new Configuration();
+        cfg.getTypeAliasRegistry().registerAliases("com.hourglass.entity");
+        cfg.getTypeAliasRegistry().registerAliases("com.hourglass.dto");
+        String file = "mapper/AppNotificationMapper.xml";
+        try (InputStream in = getClass().getClassLoader().getResourceAsStream(file)) {
+            assertNotNull(in);
+            new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();
+        }
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("userId", "U1");
+        params.put("refKind", "doc");
+        params.put("refId", "D1");
+        params.put("type", "task_comment");
+        params.put("mailEventType", "doc_watch");
+        params.put("since", LocalDateTime.now().minusMinutes(30));
+        String select = cfg.getMappedStatement(
+                        "com.hourglass.mapper.AppNotificationMapper.selectRecentDocCommentDigest")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        /* 提及标题参与「提及我」筛选，绝不能被聚合改写 */
+        assertTrue(select.contains("title NOT LIKE '%提到了你'"), select);
+        assertTrue(select.contains("FOR UPDATE"), select);
+
+        Map<String, Object> updateParams = new HashMap<String, Object>();
+        updateParams.put("id", 1L);
+        updateParams.put("userId", "U1");
+        updateParams.put("title", "文档「设计稿」有 2 条新评论");
+        updateParams.put("body", "张三、李四 评论");
+        updateParams.put("reqId", "R2");
+        updateParams.put("refSubId", "C2");
+        updateParams.put("aggCount", 2);
+        updateParams.put("aggActors", "张三、李四");
+        String update = cfg.getMappedStatement(
+                        "com.hourglass.mapper.AppNotificationMapper.updateDocCommentDigest")
+                .getBoundSql(updateParams).getSql().replaceAll("\\s+", " ");
+        assertTrue(update.contains("read_at = NULL"), update);
+        assertTrue(update.contains("req_id = ?"), update);
+        assertTrue(update.contains("WHERE id = ? AND user_id = ?"), update);
+
+        String lock = cfg.getMappedStatement(
+                        "com.hourglass.mapper.AppNotificationMapper.lockDocForCommentDigest")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        assertTrue(lock.contains("FOR UPDATE"), lock);
+        assertNotNull(AppNotificationService.class.getMethod("pushDocCommentDigest", String.class, String.class,
+                String.class, String.class, String.class, String.class, String.class, String.class,
+                String.class, String.class, String.class).getAnnotation(org.springframework.transaction.annotation.Transactional.class),
+                "文档行锁必须持有到事务提交，不能在 select 后立即释放");
+
+        String docDedup = cfg.getMappedStatement(
+                        "com.hourglass.mapper.AppNotificationMapper.countRecentDocNotify")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        assertTrue(docDedup.contains("mail_delivery md"), docDedup);
+        assertTrue(docDedup.contains("md.event_type = ?"), docDedup);
+        assertFalse(docDedup.contains("md.event_type = 'doc_watch'"), docDedup);
+
+        Map<String, Object> listParams = new HashMap<String, Object>();
+        listParams.put("userId", "U1");
+        listParams.put("workspaceId", "W1");
+        listParams.put("filter", "all");
+        listParams.put("offset", 0);
+        listParams.put("limit", 20);
+        String list = cfg.getMappedStatement("com.hourglass.mapper.AppNotificationMapper.selectByUser")
+                .getBoundSql(listParams).getSql().replaceAll("\\s+", " ");
+        /* 列表要给前端返回聚合条数，漏列会让接口里的 aggCount 永远为 null */
+        assertTrue(list.contains("n.agg_count, n.agg_actors"), list);
     }
 
     @Test

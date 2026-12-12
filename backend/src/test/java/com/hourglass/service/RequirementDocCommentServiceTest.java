@@ -4,6 +4,10 @@ import com.hourglass.common.AppException;
 import com.hourglass.dto.ReqDocCommentEditRequest;
 import com.hourglass.dto.ReqDocCommentRequest;
 import com.hourglass.dto.ReqDocCommentView;
+import com.hourglass.dto.ReqDocInvolvedActor;
+import com.hourglass.dto.ReqDocInvolvedCounts;
+import com.hourglass.dto.ReqDocInvolvedPage;
+import com.hourglass.dto.ReqDocInvolvedView;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.RequirementDocComment;
@@ -15,6 +19,7 @@ import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -24,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -80,7 +86,7 @@ class RequirementDocCommentServiceTest {
     @Test
     void createRejectsViewer() {
         RequirementDoc doc = doc(REQ);
-        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(doc);
         doThrow(new AppException(403, "只读")).when(access).assertInteract(WS, USER, REQ);
 
         ReqDocCommentRequest req = new ReqDocCommentRequest();
@@ -91,7 +97,7 @@ class RequirementDocCommentServiceTest {
     @Test
     void createAllowsMemberAndNotifiesNoOne() {
         RequirementDoc doc = doc(REQ);
-        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(doc);
         when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
         when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
         when(access.canWrite(WS, USER, REQ)).thenReturn(true);
@@ -112,9 +118,32 @@ class RequirementDocCommentServiceTest {
     }
 
     @Test
+    void createNotifiesDocOwnerThroughDigestEntry() {
+        RequirementDoc doc = doc(REQ);
+        doc.setOwnerUserId(OTHER);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(doc);
+        when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
+        when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
+        when(access.canWrite(WS, USER, REQ)).thenReturn(true);
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Collections.emptyList());
+        when(docMapper.selectWatcherIds(WS, DOC)).thenReturn(Collections.emptyList());
+
+        ReqDocCommentRequest req = new ReqDocCommentRequest();
+        req.setContent("请确认");
+        service.create(USER, WS, DOC, req);
+
+        ArgumentCaptor<RequirementDocComment> captor = ArgumentCaptor.forClass(RequirementDocComment.class);
+        verify(commentMapper).insert(captor.capture());
+        verify(notificationEvents).notifyDocCommentDigest(eq(OTHER), eq(WS),
+                eq(UserNotificationPreferenceService.TASK_COMMENT), contains("有新评论"),
+                anyString(), eq("doc"), eq(DOC), eq(captor.getValue().getId()), eq(REQ),
+                eq("设计稿"), eq("李四"));
+    }
+
+    @Test
     void createNotifiesMentionWithDocMentionPreferenceAndCommentDeepLink() {
         RequirementDoc doc = doc(REQ);
-        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(doc);
         when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
         when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
         when(access.canWrite(WS, USER, REQ)).thenReturn(true);
@@ -138,7 +167,7 @@ class RequirementDocCommentServiceTest {
     @Test
     void createNotifiesWatcherWithDocWatchPreference() {
         RequirementDoc doc = doc(REQ);
-        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(doc);
         when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
         when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
         when(access.canWrite(WS, USER, REQ)).thenReturn(true);
@@ -151,16 +180,37 @@ class RequirementDocCommentServiceTest {
 
         ArgumentCaptor<RequirementDocComment> captor = ArgumentCaptor.forClass(RequirementDocComment.class);
         verify(commentMapper).insert(captor.capture());
-        verify(notificationEvents).notifyLinkedAsRef(eq(OTHER), eq(WS),
+        /* 关注人走聚合入口：站内 30 分钟内合并，作者名与文档标题用于生成摘要 */
+        verify(notificationEvents).notifyDocCommentDigest(eq(OTHER), eq(WS),
                 eq(UserNotificationPreferenceService.DOC_WATCH),
-                eq(UserNotificationPreferenceService.TASK_COMMENT),
-                anyString(), anyString(), eq("doc"), eq(DOC), eq(captor.getValue().getId()), eq(REQ));
+                anyString(), anyString(), eq("doc"), eq(DOC), eq(captor.getValue().getId()), eq(REQ),
+                eq("设计稿"), eq("李四"));
+    }
+
+    @Test
+    void createSkipsWatcherOutsidePersonalVisibility() {
+        RequirementDoc doc = doc(REQ);
+        doc.setOwnerUserId(USER);
+        doc.setVisibility(RequirementDocService.VIS_PERSONAL);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(doc);
+        when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
+        when(access.canWrite(WS, USER, REQ)).thenReturn(true);
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Collections.emptyList());
+        when(docMapper.selectWatcherIds(WS, DOC)).thenReturn(Collections.singletonList(OTHER));
+
+        ReqDocCommentRequest req = new ReqDocCommentRequest();
+        req.setContent("仅自己可见的更新");
+        service.create(USER, WS, DOC, req);
+
+        verify(notificationEvents, never()).notifyDocCommentDigest(eq(OTHER), eq(WS),
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString());
     }
 
     @Test
     void createSkipsWatcherAlreadyMentioned() {
         RequirementDoc doc = doc(REQ);
-        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(doc);
         when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
         when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
         when(access.canWrite(WS, USER, REQ)).thenReturn(true);
@@ -173,15 +223,15 @@ class RequirementDocCommentServiceTest {
         service.create(USER, WS, DOC, req);
 
         /* 被 @ 的人已经收到提及通知，不再重复发一条关注通知 */
-        verify(notificationEvents, never()).notifyLinkedAsRef(eq(OTHER), eq(WS),
+        verify(notificationEvents, never()).notifyDocCommentDigest(eq(OTHER), eq(WS),
                 eq(UserNotificationPreferenceService.DOC_WATCH), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), anyString());
+                anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
     void createSkipsWatcherAlreadyReplied() {
         RequirementDoc doc = doc(REQ);
-        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(doc);
         when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
         when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
         when(access.canWrite(WS, USER, REQ)).thenReturn(true);
@@ -195,12 +245,42 @@ class RequirementDocCommentServiceTest {
         service.create(USER, WS, DOC, req);
 
         /* 被回复的人已经收到回复通知，不再重复发一条关注通知 */
-        verify(notificationEvents).notifyLinkedRef(eq(OTHER), eq(WS),
+        verify(notificationEvents).notifyDocCommentDigest(eq(OTHER), eq(WS),
                 eq(UserNotificationPreferenceService.TASK_COMMENT), contains("的评论有回复"),
-                anyString(), eq("doc"), eq(DOC), anyString(), eq(REQ));
-        verify(notificationEvents, never()).notifyLinkedAsRef(eq(OTHER), eq(WS),
+                anyString(), eq("doc"), eq(DOC), anyString(), eq(REQ), eq("设计稿"), eq("李四"));
+        verify(notificationEvents, never()).notifyDocCommentDigest(eq(OTHER), eq(WS),
                 eq(UserNotificationPreferenceService.DOC_WATCH), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), anyString());
+                anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void createUsesLockedCurrentVisibilityAndProjectForNotifications() {
+        RequirementDoc stale = doc(REQ);
+        stale.setTitle("旧标题");
+        RequirementDoc current = doc("R2");
+        current.setTitle("最新稿");
+        current.setOwnerUserId(USER);
+        current.setVisibility(RequirementDocService.VIS_MEMBERS);
+        when(docMapper.selectById(DOC)).thenReturn(stale);
+        when(docMapper.selectByIdForUpdate(WS, DOC)).thenReturn(current);
+        when(docMapper.selectVisibilityMemberIdsForUpdate(DOC)).thenReturn(Collections.singletonList("U3"));
+        when(access.roleOf(eq(WS), anyString())).thenReturn(ProjectAccessService.ROLE_MEMBER);
+        when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
+        when(access.canWrite(WS, USER, "R2")).thenReturn(true);
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Collections.emptyList());
+        when(docMapper.selectWatcherIds(WS, DOC)).thenReturn(Arrays.asList(OTHER, "U3"));
+
+        ReqDocCommentRequest req = new ReqDocCommentRequest();
+        req.setContent("按最新可见范围通知");
+        service.create(USER, WS, DOC, req);
+
+        verify(docMapper, never()).selectById(DOC);
+        verify(notificationEvents).notifyDocCommentDigest(eq("U3"), eq(WS),
+                eq(UserNotificationPreferenceService.DOC_WATCH), contains("最新稿"), anyString(),
+                eq("doc"), eq(DOC), anyString(), eq("R2"), eq("最新稿"), eq("李四"));
+        verify(notificationEvents, never()).notifyDocCommentDigest(eq(OTHER), eq(WS),
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString());
     }
 
     @Test
@@ -411,11 +491,80 @@ class RequirementDocCommentServiceTest {
         return a;
     }
 
+    @Test
+    void involvedMapsCountsActorsAndLatestReply() {
+        ReqDocInvolvedCounts counts = new ReqDocInvolvedCounts();
+        counts.setAllCount(2);
+        counts.setUnresolvedCount(1);
+        counts.setMentionedCount(1);
+        counts.setUnresolvedMentionedCount(0);
+        when(access.roleOf(WS, USER)).thenReturn("member");
+        when(access.viewerScope(WS, USER)).thenReturn(USER);
+        when(commentMapper.countInvolved(WS, USER, USER, false)).thenReturn(counts);
+        ReqDocInvolvedView row = new ReqDocInvolvedView();
+        row.setRootId("C1");
+        row.setDocId(DOC);
+        row.setDocTitle("Q4 设计稿");
+        row.setLatestCommentId("C9");
+        row.setLatestUserId(OTHER);
+        row.setLatestContent("最新一条");
+        row.setLatestAt(LocalDateTime.now());
+        row.setReplyCount(2);
+        row.setUnresolved(true);
+        row.setQuoteText("配色");
+        when(commentMapper.selectInvolvedPage(WS, USER, USER, false, false, false, 0, 20))
+                .thenReturn(Collections.singletonList(row));
+        when(commentMapper.selectInvolvedActors(eq(WS), anyList())).thenReturn(Arrays.asList(
+                actor("C1", USER), actor("C1", OTHER), actor("C1", "U3"),
+                actor("C1", "U4"), actor("C1", "U5"), actor("C1", "U6")));
+        when(userMapper.selectByIds(anyList())).thenReturn(Arrays.asList(
+                user(USER, "张三"), user(OTHER, "李四"), user("U3", "王五"),
+                user("U4", "赵六"), user("U5", "钱七"), user("U6", "孙八")));
+
+        ReqDocInvolvedPage page = service.involved(WS, USER, false, false, 0, 20);
+
+        assertEquals(2, page.getTotal());
+        assertEquals(2, page.getAllCount());
+        assertEquals(1, page.getUnresolvedCount());
+        assertEquals(1, page.getMentionedCount());
+        assertEquals(1, page.getItems().size());
+        ReqDocInvolvedView view = page.getItems().get(0);
+        assertEquals("李四", view.getLatestUserName());
+        assertEquals(5, view.getActorNames().size());
+        assertEquals("张三", view.getActorNames().get(0));
+        assertTrue(view.isActorMore());
+    }
+
+    @Test
+    void involvedMentionFilterUsesMentionTotal() {
+        ReqDocInvolvedCounts counts = new ReqDocInvolvedCounts();
+        counts.setAllCount(9);
+        counts.setMentionedCount(4);
+        when(access.roleOf(WS, USER)).thenReturn("member");
+        when(access.viewerScope(WS, USER)).thenReturn(USER);
+        when(commentMapper.countInvolved(WS, USER, USER, false)).thenReturn(counts);
+        when(commentMapper.selectInvolvedPage(WS, USER, USER, false, false, true, 0, 20))
+                .thenReturn(Collections.emptyList());
+
+        ReqDocInvolvedPage page = service.involved(WS, USER, false, true, 0, 20);
+
+        assertEquals(4, page.getTotal());
+        assertEquals(9, page.getAllCount());
+    }
+
+    private ReqDocInvolvedActor actor(String rootId, String userId) {
+        ReqDocInvolvedActor a = new ReqDocInvolvedActor();
+        a.setRootId(rootId);
+        a.setUserId(userId);
+        return a;
+    }
+
     private RequirementDoc doc(String reqId) {
         RequirementDoc d = new RequirementDoc();
         d.setId(DOC);
         d.setWorkspaceId(WS);
         d.setReqId(reqId);
+        d.setTitle("设计稿");
         d.setPublishedAt(java.time.LocalDateTime.now());
         return d;
     }

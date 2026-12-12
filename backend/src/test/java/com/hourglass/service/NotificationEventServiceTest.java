@@ -51,6 +51,37 @@ class NotificationEventServiceTest {
     }
 
     @Test
+    void docCommentDigestRoutesInAppThroughDigestEntry() {
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.TASK_COMMENT))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_COMMENT, true, false));
+
+        service.notifyDocCommentDigest("U1", "W1", UserNotificationPreferenceService.TASK_COMMENT,
+                "文档「设计稿」有新评论", "张三：请看", "doc", "D1", "C1", "R1", "设计稿", "张三");
+
+        /* 站内走聚合入口；邮件仍按单条评论由后续渠道逻辑决定 */
+        verify(inApp).pushDocCommentDigest("U1", "W1", UserNotificationPreferenceService.TASK_COMMENT,
+                "文档「设计稿」有新评论", "设计稿", "张三", "张三：请看", "doc", "D1", "C1", "R1");
+        verify(inApp, never()).pushImmediate("U1", "W1", UserNotificationPreferenceService.TASK_COMMENT,
+                "文档「设计稿」有新评论", "张三：请看", null, "doc", "D1", "R1", "C1");
+    }
+
+    @Test
+    void watcherCommentUsesWatchPreferenceButCommentNotificationType() {
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.DOC_WATCH))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.DOC_WATCH, true, false));
+
+        service.notifyDocCommentDigest("U1", "W1", UserNotificationPreferenceService.DOC_WATCH,
+                "文档「设计稿」有新评论", "张三：请看", "doc", "D1", "C1", "R1", "设计稿", "张三");
+
+        verify(inApp).pushDocCommentDigest("U1", "W1", UserNotificationPreferenceService.TASK_COMMENT,
+                "文档「设计稿」有新评论", "设计稿", "张三", "张三：请看", "doc", "D1", "C1", "R1");
+    }
+
+    @Test
     void workspaceInAppSwitchOffKeepsEmailButSkipsNotificationCenter() {
         when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
         when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);

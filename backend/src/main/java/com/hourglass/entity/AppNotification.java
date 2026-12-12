@@ -25,6 +25,10 @@ public class AppNotification {
     private String reqId;
     private LocalDateTime readAt;
     private LocalDateTime createdAt;
+    /** 聚合条数：0=普通通知，N>=2=窗口内合并的文档评论数（首条写 1） */
+    private Integer aggCount;
+    /** 聚合参与人显示名，逗号分隔，最多 5 个；普通通知为空 */
+    private String aggActors;
 
     /** 非表字段：来源空间名 */
     private String workspaceName;

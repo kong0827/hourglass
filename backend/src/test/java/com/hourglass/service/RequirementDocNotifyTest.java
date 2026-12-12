@@ -59,7 +59,7 @@ class RequirementDocNotifyTest {
 
     @Test
     void projectScopeSkipsActorAndCountsDelivered() {
-        when(docs.selectById("D1")).thenReturn(doc(null));
+        when(docs.selectByIdForUpdate(WS, "D1")).thenReturn(doc(null));
         List<WorkspaceMember> roster = Arrays.asList(member("U1"), member("U2"), member("U3"));
         when(members.selectByWorkspace(WS)).thenReturn(roster);
         when(access.filterVisibleMembers(WS, roster, "R1")).thenReturn(Arrays.asList(member("U2"), member("U3")));
@@ -79,11 +79,12 @@ class RequirementDocNotifyTest {
 
     @Test
     void recentNotifyIsSkippedPerRecipient() {
-        when(docs.selectById("D1")).thenReturn(doc(null));
+        when(docs.selectByIdForUpdate(WS, "D1")).thenReturn(doc(null));
         List<WorkspaceMember> roster = Arrays.asList(member("U2"), member("U3"));
         when(members.selectByWorkspace(WS)).thenReturn(roster);
         when(access.filterVisibleMembers(WS, roster, "R1")).thenReturn(roster);
-        when(notes.countRecentDocNotify(eq("U2"), eq("doc"), eq("D1"), eq("doc_changed"), any()))
+        when(notes.countRecentDocNotify(eq("U2"), eq("doc"), eq("D1"), eq("doc_changed"),
+                eq(UserNotificationPreferenceService.DEMAND_STATUS), any()))
                 .thenReturn(1);
         when(events.notifyLinkedAsActor(eq(ACTOR), anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyString(), anyString(), anyString(), any())).thenReturn(true);
@@ -100,7 +101,7 @@ class RequirementDocNotifyTest {
 
     @Test
     void deliverFailureCountedWithoutAborting() {
-        when(docs.selectById("D1")).thenReturn(doc(null));
+        when(docs.selectByIdForUpdate(WS, "D1")).thenReturn(doc(null));
         List<WorkspaceMember> roster = Arrays.asList(member("U2"), member("U3"));
         when(members.selectByWorkspace(WS)).thenReturn(roster);
         when(access.filterVisibleMembers(WS, roster, "R1")).thenReturn(roster);
@@ -116,11 +117,11 @@ class RequirementDocNotifyTest {
     }
 
     @Test
-    void usersScopeIntersectsWithVisibilityList() {
+    void usersScopeIntersectsWithLockedCurrentVisibilityList() {
         RequirementDoc d = doc("members");
-        when(docs.selectById("D1")).thenReturn(d);
-        when(docs.countVisibilityMember("D1", ACTOR)).thenReturn(1);
-        when(docs.selectVisibilityMemberIds("D1")).thenReturn(Arrays.asList("U2", "U3"));
+        when(docs.selectByIdForUpdate(WS, "D1")).thenReturn(d);
+        when(docs.selectVisibilityMemberIds("D1")).thenReturn(Arrays.asList("U4"));
+        when(docs.selectVisibilityMemberIdsForUpdate("D1")).thenReturn(Arrays.asList("U2", "U3"));
         when(events.notifyLinkedAsActor(eq(ACTOR), anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyString(), anyString(), anyString(), any())).thenReturn(true);
 
@@ -128,6 +129,10 @@ class RequirementDocNotifyTest {
                 request("users", Arrays.asList("U2", "U4")));
 
         assertEquals(1, res.get("total"), "名单外的人点开也看不到，必须被收掉");
+        verify(docs, never()).selectById("D1");
+        verify(docs, never()).selectVisibilityMemberIds("D1");
+        verify(notes).countRecentDocNotify(eq("U2"), eq("doc"), eq("D1"), eq("doc_changed"),
+                eq(UserNotificationPreferenceService.DEMAND_STATUS), any());
         verify(events).notifyLinkedAsActor(eq(ACTOR), eq("U2"), anyString(), anyString(), anyString(), anyString(),
                 anyString(), anyString(), anyString(), any());
         verify(events, never()).notifyLinkedAsActor(eq(ACTOR), eq("U4"), anyString(), anyString(), anyString(),
@@ -136,7 +141,7 @@ class RequirementDocNotifyTest {
 
     @Test
     void membersScopeRequiresMembersVisibility() {
-        when(docs.selectById("D1")).thenReturn(doc(null));
+        when(docs.selectByIdForUpdate(WS, "D1")).thenReturn(doc(null));
 
         AppException ex = assertThrows(AppException.class,
                 () -> service.notifyMembers(ACTOR, WS, "D1", request("members", null)));
@@ -148,7 +153,7 @@ class RequirementDocNotifyTest {
     void draftCannotNotify() {
         RequirementDoc d = doc(null);
         d.setPublishedAt(null);
-        when(docs.selectById("D1")).thenReturn(d);
+        when(docs.selectByIdForUpdate(WS, "D1")).thenReturn(d);
         when(access.canManage(WS, ACTOR)).thenReturn(true);
 
         AppException ex = assertThrows(AppException.class,
@@ -159,7 +164,7 @@ class RequirementDocNotifyTest {
 
     @Test
     void personalDocCannotNotify() {
-        when(docs.selectById("D1")).thenReturn(doc("personal"));
+        when(docs.selectByIdForUpdate(WS, "D1")).thenReturn(doc("personal"));
 
         AppException ex = assertThrows(AppException.class,
                 () -> service.notifyMembers(ACTOR, WS, "D1", request("project", null)));
@@ -169,7 +174,7 @@ class RequirementDocNotifyTest {
 
     @Test
     void emptyUserListRejected() {
-        when(docs.selectById("D1")).thenReturn(doc(null));
+        when(docs.selectByIdForUpdate(WS, "D1")).thenReturn(doc(null));
 
         AppException ex = assertThrows(AppException.class,
                 () -> service.notifyMembers(ACTOR, WS, "D1", request("users", null)));

@@ -1,5 +1,8 @@
 package com.hourglass.mapper;
 
+import com.hourglass.dto.ReqDocInvolvedActor;
+import com.hourglass.dto.ReqDocInvolvedCounts;
+import com.hourglass.dto.ReqDocInvolvedView;
 import com.hourglass.entity.RequirementDocComment;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -33,6 +36,24 @@ public interface RequirementDocCommentMapper {
     int countUnresolvedByDoc(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
 
     List<RequirementDocComment> selectByWorkspace(@Param("workspaceId") String workspaceId);
+
+    /** 我参与的讨论：我评论过、被回复、被 @ 的顶层评论，按文档最近活动倒序 */
+    List<ReqDocInvolvedView> selectInvolvedPage(@Param("workspaceId") String workspaceId,
+                                                @Param("userId") String userId,
+                                                @Param("viewerId") String viewerId,
+                                                @Param("seeAllDrafts") boolean seeAllDrafts,
+                                                @Param("unresolvedOnly") boolean unresolvedOnly,
+                                                @Param("mentionOnly") boolean mentionOnly,
+                                                @Param("offset") int offset,
+                                                @Param("limit") int limit);
+
+    ReqDocInvolvedCounts countInvolved(@Param("workspaceId") String workspaceId,
+                                       @Param("userId") String userId,
+                                       @Param("viewerId") String viewerId,
+                                       @Param("seeAllDrafts") boolean seeAllDrafts);
+
+    List<ReqDocInvolvedActor> selectInvolvedActors(@Param("workspaceId") String workspaceId,
+                                                   @Param("rootIds") List<String> rootIds);
 
     int updateResolve(@Param("workspaceId") String workspaceId, @Param("id") String id,
                       @Param("resolvedAt") LocalDateTime resolvedAt, @Param("resolvedBy") String resolvedBy);

@@ -4,6 +4,7 @@ import com.hourglass.common.AppException;
 import com.hourglass.dto.ReqDocSaveRequest;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.RequirementDoc;
+import com.hourglass.mapper.AppNotificationMapper;
 import com.hourglass.mapper.DemandMapper;
 import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.RequirementDocHistoryMapper;
@@ -12,10 +13,15 @@ import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -30,6 +36,7 @@ class RequirementDocServiceNotificationTest {
     private final UserMapper users = mock(UserMapper.class);
     private final WorkActivityService activities = mock(WorkActivityService.class);
     private final NotificationEventService events = mock(NotificationEventService.class);
+    private final AppNotificationMapper notes = mock(AppNotificationMapper.class);
     private final ProjectAccessService access = mock(ProjectAccessService.class);
     private final RequirementDocService service = new RequirementDocService(docs,
             mock(RequirementDocHistoryMapper.class), mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
@@ -43,6 +50,100 @@ class RequirementDocServiceNotificationTest {
     {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "attachmentService",
                 mock(AttachmentService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "notificationMapper", notes);
+    }
+
+    @Test
+    void updateNotifiesWatchersExceptActorAndOwner() {
+        when(docs.selectById("D1")).thenReturn(doc());
+        when(reqs.selectById("R1")).thenReturn(project());
+        when(docs.update(any(RequirementDoc.class), any())).thenReturn(1);
+        when(access.canManage(WS, "U1")).thenReturn(true);
+        when(docs.selectWatcherIds(WS, "D1")).thenReturn(Arrays.asList("U1", "U2", "U3"));
+
+        service.update("U1", WS, "D1", request("<p>new</p>"));
+
+        verify(events).notifyLinkedAsActor(eq("U1"), eq("U3"), eq(WS),
+                eq(UserNotificationPreferenceService.DOC_WATCH), eq("doc_changed"),
+                eq("文档「文档」有更新"), eq("文档刚有更新，点开查看最新内容"),
+                eq("doc"), eq("D1"), eq("R1"));
+        verify(events, never()).notifyLinkedAsActor(anyString(), eq("U1"), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(events, never()).notifyLinkedAsActor(anyString(), eq("U2"), anyString(), anyString(),
+                eq("doc_changed"), anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void watcherNotifyMergedWithinDedupWindow() {
+        when(docs.selectById("D1")).thenReturn(doc());
+        when(reqs.selectById("R1")).thenReturn(project());
+        when(docs.update(any(RequirementDoc.class), any())).thenReturn(1);
+        when(access.canManage(WS, "U1")).thenReturn(true);
+        when(docs.selectWatcherIds(WS, "D1")).thenReturn(Arrays.asList("U3"));
+        when(notes.countRecentDocNotify(eq("U3"), eq("doc"), eq("D1"), eq("doc_changed"),
+                eq(UserNotificationPreferenceService.DOC_WATCH), any()))
+                .thenReturn(1);
+
+        service.update("U1", WS, "D1", request("<p>new</p>"));
+
+        verify(events, never()).notifyLinkedAsActor(anyString(), eq("U3"), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void watcherOutsideNarrowedVisibilityIsNotNotified() {
+        RequirementDoc d = doc();
+        d.setOwnerUserId("U1");
+        d.setVisibility(RequirementDocService.VIS_PERSONAL);
+        when(docs.selectById("D1")).thenReturn(d);
+        when(reqs.selectById("R1")).thenReturn(project());
+        when(docs.update(any(RequirementDoc.class), any())).thenReturn(1);
+        when(access.canManage(WS, "U1")).thenReturn(true);
+        when(docs.selectWatcherIds(WS, "D1")).thenReturn(Arrays.asList("U3"));
+
+        service.update("U1", WS, "D1", request("<p>new</p>"));
+
+        verify(events, never()).notifyLinkedAsActor(anyString(), eq("U3"), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void watcherInSpecifiedMembersIsNotNotifiedAfterRemoval() {
+        RequirementDoc d = doc();
+        d.setOwnerUserId("U1");
+        d.setVisibility(RequirementDocService.VIS_MEMBERS);
+        when(docs.selectById("D1")).thenReturn(d);
+        when(reqs.selectById("R1")).thenReturn(project());
+        when(docs.update(any(RequirementDoc.class), any())).thenReturn(1);
+        when(access.canManage(WS, "U1")).thenReturn(true);
+        when(docs.selectWatcherIds(WS, "D1")).thenReturn(Arrays.asList("U3", "U4"));
+        when(docs.selectVisibilityMemberIds("D1")).thenReturn(Arrays.asList("U4"));
+
+        service.update("U1", WS, "D1", request("<p>new</p>"));
+
+        verify(events, never()).notifyLinkedAsActor(anyString(), eq("U3"), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(events).notifyLinkedAsActor(eq("U1"), eq("U4"), eq(WS),
+                eq(UserNotificationPreferenceService.DOC_WATCH), eq("doc_changed"),
+                anyString(), anyString(), eq("doc"), eq("D1"), eq("R1"));
+    }
+
+    @Test
+    void watcherNotifySkippedForAutosave() {
+        when(docs.selectById("D1")).thenReturn(doc());
+        when(reqs.selectById("R1")).thenReturn(project());
+        when(docs.update(any(RequirementDoc.class), any())).thenReturn(1);
+        when(access.canManage(WS, "U1")).thenReturn(true);
+        when(docs.selectWatcherIds(WS, "D1")).thenReturn(Arrays.asList("U3"));
+        ReqDocSaveRequest req = request("<p>new</p>");
+        req.setAutosave(true);
+
+        service.update("U1", WS, "D1", req);
+
+        verify(events, never()).notifyLinkedAsActor(anyString(), eq("U3"), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(events, never()).notifyLinkedActor(anyString(), eq("U2"), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test

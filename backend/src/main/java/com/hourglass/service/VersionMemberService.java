@@ -251,7 +251,7 @@ public class VersionMemberService {
                 }
                 try {
                     if (notificationRows.countRecentDocNotify(userId, "version", version.getId(),
-                            "version_overdue", since) > 0) {
+                            "version_overdue", UserNotificationPreferenceService.VERSION_WATCH, since) > 0) {
                         continue;
                     }
                     if (notifications.notifyLinkedAsAny(userId, version.getWorkspaceId(),

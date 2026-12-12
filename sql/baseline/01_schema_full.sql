@@ -112,6 +112,8 @@ CREATE TABLE `app_notification` (
   `req_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '通知对应业务对象所属项目ID（空=不按项目过滤）',
   `read_at` datetime DEFAULT NULL COMMENT '已读时间，空=未读',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '产生时间',
+  `agg_count` int NOT NULL DEFAULT '0' COMMENT '聚合条数：0=普通通知，N>=2=窗口内合并的评论数',
+  `agg_actors` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '聚合参与人显示名，逗号分隔，最多 5 个',
   PRIMARY KEY (`id`),
   KEY `idx_user_unread` (`user_id`,`read_at`,`id`),
   KEY `idx_user_ws` (`user_id`,`workspace_id`,`id`),

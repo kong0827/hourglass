@@ -53,10 +53,29 @@ public interface AppNotificationMapper {
     int countSheetMentionByRef(@Param("userId") String userId, @Param("refKind") String refKind,
                                @Param("refId") String refId);
 
-    /** 文档通知去重：同一收件人 + 同一文档 + 同一类型在时间窗内是否已投递（防连续点「通知」刷屏） */
+    /** 关联对象通知去重：站内按通知类型、邮件 outbox 按实际事件类型分别判断 */
     int countRecentDocNotify(@Param("userId") String userId, @Param("refKind") String refKind,
                              @Param("refId") String refId, @Param("type") String type,
+                             @Param("mailEventType") String mailEventType,
                              @Param("since") java.time.LocalDateTime since);
+
+    /**
+     * 文档评论聚合：取窗口内最近一条非 @ 提及的评论通知，命中则原地合并。
+     * 提及通知标题固定以「提到了你」结尾，必须排除，否则会破坏「提及我」筛选。
+     */
+    String lockDocForCommentDigest(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
+
+    AppNotification selectRecentDocCommentDigest(@Param("userId") String userId,
+                                                 @Param("refKind") String refKind,
+                                                 @Param("refId") String refId,
+                                                 @Param("type") String type,
+                                                 @Param("since") java.time.LocalDateTime since);
+
+    /** 合并评论通知：改写标题/正文/项目归属/深链，重置未读，条数与参与人一并更新 */
+    int updateDocCommentDigest(@Param("id") Long id, @Param("userId") String userId,
+                               @Param("title") String title, @Param("body") String body,
+                               @Param("reqId") String reqId, @Param("refSubId") String refSubId,
+                               @Param("aggCount") int aggCount, @Param("aggActors") String aggActors);
 
     int deleteByTaskIds(@Param("workspaceId") String workspaceId, @Param("taskIds") List<String> taskIds);
 

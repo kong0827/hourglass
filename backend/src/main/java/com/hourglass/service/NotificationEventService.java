@@ -150,6 +150,19 @@ public class NotificationEventService {
     }
 
     /**
+     * 文档评论通知：站内按「同一收件人 + 同一文档 + 30 分钟」聚合为一条摘要，
+     * 邮件仍按每条评论投递。@ 提及不走这里（提及必须保持单条，否则「提及我」筛选会失效）。
+     */
+    public boolean notifyDocCommentDigest(String recipientUserId, String workspaceId, String eventType,
+                                          String title, String body, String refKind, String refId,
+                                          String refSubId, String targetReqId,
+                                          String docTitle, String actorName) {
+        return deliver(recipientUserId, workspaceId, eventType, UserNotificationPreferenceService.TASK_COMMENT,
+                title, body, null, refKind, refId, targetReqId, true, null, null, null,
+                true, true, refSubId, null, null, new DigestContext(docTitle, actorName)).ok;
+    }
+
+    /**
      * 人工事件：邮件与企微正文首行标注操作人，站内正文保持原样（通知列表正文只有两行）。
      * actorUserId 为空表示系统触发，不标注；账号缺显示名时写「同事」。
      */
@@ -345,6 +358,17 @@ public class NotificationEventService {
         return delivered;
     }
 
+    /** 评论聚合上下文：命中窗口内同一文档的评论通知时原站内消息改为摘要，邮件渠道不变 */
+    private static final class DigestContext {
+        final String docTitle;
+        final String actorName;
+
+        DigestContext(String docTitle, String actorName) {
+            this.docTitle = docTitle;
+            this.actorName = actorName;
+        }
+    }
+
     /**
      * @param allowMail   本次事件是否允许邮件渠道（版本提测按发起时勾选）
      * @param allowWecom  本次事件是否允许企微渠道（仍需事件在推送白名单内）
@@ -355,6 +379,17 @@ public class NotificationEventService {
                                     String targetReqId, boolean allowInApp, String mailSuffix,
                                     String mailTitle, String mailBody, boolean allowMail, boolean allowWecom,
                                     String refSubId, String mailActor, List<String> visibleReqIds) {
+        return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body, refTaskId,
+                refKind, refId, targetReqId, allowInApp, mailSuffix, mailTitle, mailBody, allowMail, allowWecom,
+                refSubId, mailActor, visibleReqIds, null);
+    }
+
+    private DeliveryOutcome deliver(String recipientUserId, String workspaceId, String eventType, String notificationType,
+                                    String title, String body, String refTaskId, String refKind, String refId,
+                                    String targetReqId, boolean allowInApp, String mailSuffix,
+                                    String mailTitle, String mailBody, boolean allowMail, boolean allowWecom,
+                                    String refSubId, String mailActor, List<String> visibleReqIds,
+                                    DigestContext digest) {
         if (recipientUserId == null) {
             return DeliveryOutcome.NOTHING;
         }
@@ -398,8 +433,11 @@ public class NotificationEventService {
         boolean ok = true;
         boolean delivered = false;
         if (allowInApp && Boolean.TRUE.equals(preference.getInApp()) && inAppEnabled(workspaceId)) {
-            AppNotificationService.PushResult result = inAppService.pushImmediate(recipientUserId,
-                    workspaceId, notificationType, title, body, refTaskId, refKind, refId, storageReqId, refSubId);
+            AppNotificationService.PushResult result = digest != null
+                    ? inAppService.pushDocCommentDigest(recipientUserId, workspaceId, notificationType,
+                            title, digest.docTitle, digest.actorName, body, refKind, refId, refSubId, storageReqId)
+                    : inAppService.pushImmediate(recipientUserId,
+                            workspaceId, notificationType, title, body, refTaskId, refKind, refId, storageReqId, refSubId);
             if (result == AppNotificationService.PushResult.INSERTED) {
                 delivered = true;
             } else {

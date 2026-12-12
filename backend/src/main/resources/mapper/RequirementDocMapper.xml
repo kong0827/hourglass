@@ -204,6 +204,13 @@
     SELECT <include refid="cols"/> FROM requirement_doc WHERE id = #{id} AND deleted_at IS NULL
   </select>
 
+  <!-- 通知投递先锁文档再建立事务快照；可见成员也必须当前读，不能沿用等待行锁前的名单 -->
+  <select id="selectByIdForUpdate" resultType="RequirementDoc">
+    SELECT <include refid="cols"/> FROM requirement_doc
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND deleted_at IS NULL
+    FOR UPDATE
+  </select>
+
   <!-- 回收站恢复 / 彻底删除要读取已删除行，不做 deleted_at 过滤 -->
   <select id="selectByIdAny" resultType="RequirementDoc">
     SELECT <include refid="cols"/> FROM requirement_doc WHERE id = #{id}
@@ -591,6 +598,12 @@
   <select id="selectVisibilityMemberIds" resultType="string">
     SELECT user_id FROM doc_visibility_member WHERE doc_id = #{docId}
     ORDER BY created_at, user_id
+  </select>
+
+  <select id="selectVisibilityMemberIdsForUpdate" resultType="string">
+    SELECT user_id FROM doc_visibility_member WHERE doc_id = #{docId}
+    ORDER BY created_at, user_id
+    FOR UPDATE
   </select>
 
   <select id="countVisibilityMember" resultType="int">

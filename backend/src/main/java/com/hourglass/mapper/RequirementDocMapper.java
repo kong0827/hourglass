@@ -30,6 +30,9 @@ public interface RequirementDocMapper {
 
     RequirementDoc selectById(@Param("id") String id);
 
+    /** 通知投递前锁定并当前读文档，避免沿用可见范围变更前的快照 */
+    RequirementDoc selectByIdForUpdate(@Param("workspaceId") String workspaceId, @Param("id") String id);
+
     /** 读取已删除或正常的文档（回收站恢复 / 彻底删除用），不做 deleted_at 过滤 */
     RequirementDoc selectByIdAny(@Param("id") String id);
 
@@ -228,6 +231,9 @@ public interface RequirementDocMapper {
     /* ---------------- 文档可见成员 ---------------- */
 
     List<String> selectVisibilityMemberIds(@Param("docId") String docId);
+
+    /** 与文档行锁配合使用的可见成员当前读 */
+    List<String> selectVisibilityMemberIdsForUpdate(@Param("docId") String docId);
 
     int countVisibilityMember(@Param("docId") String docId, @Param("userId") String userId);
 
