@@ -203,8 +203,9 @@ class ApiTokenAuthFilterTest {
     void writeTokenCannotCallUnlistedWrite() throws Exception {
         token.setScope("write");
         when(tokenService.authenticate("hg_raw")).thenReturn(new ApiTokenAuth(token, user));
-        String[] cases = {"DELETE /api/tasks/T1", "POST /api/tasks/T1/purge", "POST /api/demands/D1/version",
-                "POST /api/categories", "PUT /api/automation/rules"};
+        String[] cases = {"DELETE /api/tasks/T1", "POST /api/tasks/T1/purge", "POST /api/tasks/T1/restore",
+                "POST /api/versions/V1/cancel", "POST /api/req-docs/D1/duplicate", "PUT /api/test-cases/batch",
+                "PUT /api/automation/rules", "POST /api/admin/users"};
         for (String item : cases) {
             int space = item.indexOf(' ');
             MockHttpServletRequest request = request(item.substring(0, space), item.substring(space + 1));
@@ -213,8 +214,35 @@ class ApiTokenAuthFilterTest {
             AtomicBoolean called = new AtomicBoolean(false);
             filter.doFilter(request, response, chain(called));
             assertEquals(403, response.getStatus(), item);
-            assertTrue(response.getContentAsString().contains("无权执行该写操作"), item);
+            if (!item.contains("/api/admin/")) {
+                assertTrue(response.getContentAsString().contains("无权执行该写操作"), item);
+            }
             assertTrue(!called.get(), item);
+        }
+    }
+
+    @Test
+    void writeTokenMayEditCoreBusinessObjects() throws Exception {
+        token.setScope("write");
+        when(tokenService.authenticate("hg_raw")).thenReturn(new ApiTokenAuth(token, user));
+        String[] cases = {"PUT /api/tasks/T1", "POST /api/tasks/T1/comments",
+                "POST /api/tasks/T1/timer/manual", "PUT /api/demands/D1",
+                "POST /api/demands/D1/docs", "PUT /api/req-docs/D1",
+                "POST /api/req-docs/D1/comments", "POST /api/test-cases",
+                "POST /api/test-cases/C1/runs", "POST /api/test-cases/C1/review-decision",
+                "PUT /api/test-plans/P1/status", "POST /api/test-plans/P1/runs",
+                "PUT /api/versions/V1", "POST /api/versions/V1/start",
+                "POST /api/milestones/M1/achieve", "POST /api/project-risks",
+                "PATCH /api/reminders/R1", "PUT /api/categories/G1"};
+        for (String item : cases) {
+            int space = item.indexOf(' ');
+            MockHttpServletRequest request = request(item.substring(0, space), item.substring(space + 1));
+            request.addHeader("Authorization", "Bearer hg_raw");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            AtomicBoolean called = new AtomicBoolean(false);
+            filter.doFilter(request, response, chain(called));
+            assertTrue(called.get(), item);
+            assertEquals(200, response.getStatus(), item);
         }
     }
 

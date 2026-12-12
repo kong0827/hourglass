@@ -24,6 +24,14 @@ export class HourglassClient {
     return this.send("POST", path, query, body);
   }
 
+  async put(path, query = {}, body = {}) {
+    return this.send("PUT", path, query, body);
+  }
+
+  async patch(path, query = {}, body = {}) {
+    return this.send("PATCH", path, query, body);
+  }
+
   async send(method, path, query = {}, body = undefined) {
     const url = new URL(this.baseUrl + path);
     for (const [key, value] of Object.entries(query)) {

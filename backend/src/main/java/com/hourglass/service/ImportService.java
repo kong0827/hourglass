@@ -792,7 +792,7 @@ public class ImportService {
                 c.memberUserId == null ? userId : c.memberUserId, c.date, c.minutes, c.note);
     }
 
-    /** 导入缺陷带用例/计划时补一条追溯关联；没有关联需求时不写空行。 */
+    /** 导入缺陷带用例/计划时补一条追溯关联；没有关联用例或计划时不写空行。 */
     private void linkBug(Context ctx, String userId, Check c, Task bug) {
         if (bug == null || (c.caseId == null && c.planId == null)) {
             return;

@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * 对外 OpenAPI：路径白名单在 application.yml，这里补 Bearer 方案并裁掉非白名单操作。
- * GET 全部保留；写操作只保留 {@link ApiTokenWritePolicy} 允许的 POST。
+ * GET 全部保留；写操作只保留 {@link ApiTokenWritePolicy} 允许的 POST / PUT / PATCH。
  */
 @Configuration
 public class OpenApiConfig {
@@ -62,9 +62,10 @@ public class OpenApiConfig {
                         .title("沙漏 API（P0）")
                         .version("0.1")
                         .description("以个人访问令牌（Authorization: Bearer hg_...）访问空间、项目、"
-                                + "工作项、需求、文档与用例数据。只读令牌只能查询；读写令牌额外开放建工作项、"
-                                + "工作项列流转、提需求与需求流转四类写操作。P0 不是稳定契约；"
-                                + "字段口径见项目内《接口契约》。"))
+                                + "工作项、需求、文档、用例、测试计划、版本、里程碑、风险与提醒数据。"
+                                + "只读令牌只能查询；读写令牌额外开放工作项、需求、文档、测试、版本、"
+                                + "里程碑、风险、提醒与分类等核心协作写操作，删除、成员与权限、空间设置、"
+                                + "自动化与发布执行不在其中。P0 不是稳定契约；字段口径见项目内《接口契约》。"))
                 .components(new Components().addSecuritySchemes("bearerAuth",
                         new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)

@@ -82,7 +82,10 @@ class OpenApiConfigTest {
                 .post(new Operation()));
         openApi.getPaths().addPathItem("/api/demands/{id}/pass", new PathItem().post(new Operation()));
         openApi.getPaths().addPathItem("/api/demands/{id}/version", new PathItem().post(new Operation()));
+        openApi.getPaths().addPathItem("/api/demands/{id}/move", new PathItem().post(new Operation()));
         openApi.getPaths().addPathItem("/api/tasks", new PathItem().post(new Operation()));
+        openApi.getPaths().addPathItem("/api/tasks/{id}", new PathItem().put(new Operation()));
+        openApi.getPaths().addPathItem("/api/test-cases/batch", new PathItem().put(new Operation()));
         openApi.getPaths().addPathItem("/api/tasks/{id}/purge", new PathItem().delete(new Operation()));
         openApi.getPaths().addPathItem("/api/auth/tokens", new PathItem().post(new Operation()));
 
@@ -90,8 +93,11 @@ class OpenApiConfigTest {
 
         assertNotNull(result.getPaths().get("/api/demands").getPost());
         assertNotNull(result.getPaths().get("/api/demands/{id}/pass").getPost());
+        assertNotNull(result.getPaths().get("/api/demands/{id}/version").getPost());
         assertNotNull(result.getPaths().get("/api/tasks").getPost());
-        assertNull(result.getPaths().get("/api/demands/{id}/version"));
+        assertNotNull(result.getPaths().get("/api/tasks/{id}").getPut());
+        assertNull(result.getPaths().get("/api/demands/{id}/move"));
+        assertNull(result.getPaths().get("/api/test-cases/batch"));
         assertNull(result.getPaths().get("/api/tasks/{id}/purge"));
         assertFalse(result.getPaths().containsKey("/api/auth/tokens"));
     }

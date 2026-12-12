@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
+import { TOOL_SPECS } from "../src/tools.js";
+
 const BASE = process.env.HG_E2E_BASE || "http://127.0.0.1:8080/hourglass";
 const USER = process.env.HG_E2E_USER || "admin";
 const PASS = process.env.HG_E2E_PASS || "admin123";
@@ -155,7 +157,7 @@ async function main() {
   }
   try {
     const health = await waitForHealth(`${base}/health`);
-    assert.equal(health.tools, 18);
+    assert.equal(health.tools, TOOL_SPECS.length);
     ok("侧车就绪", `/health tools=${health.tools}`);
 
     // 4. MCP 三步验收
@@ -166,7 +168,7 @@ async function main() {
       })
     );
     const listed = await client.listTools();
-    assert.equal(listed.tools.length, 18);
+    assert.equal(listed.tools.length, TOOL_SPECS.length);
     ok("tools/list", `${listed.tools.length} 个工具`);
 
     const spaces = await tool(client, "list_workspaces", {});
@@ -206,9 +208,29 @@ async function main() {
         limit: 5
       });
       ok("list_test_cases", `${cases?.total ?? cases?.items?.length ?? 0} 条用例`);
+
+      const plans = await tool(client, "list_test_plans", { workspaceId, projectId: projectItems[0].id, limit: 5 });
+      ok("list_test_plans", `${plans?.total ?? plans?.items?.length ?? 0} 个计划`);
+      const milestones = await tool(client, "list_milestones", { workspaceId, projectId: projectItems[0].id });
+      ok("list_milestones", `${Array.isArray(milestones) ? milestones.length : 0} 个里程碑`);
+      const risks = await tool(client, "list_project_risks", { workspaceId, projectId: projectItems[0].id });
+      ok("list_project_risks", `${risks?.items?.length ?? risks?.total ?? 0} 条风险`);
     } else {
       ok("list_test_cases", "该空间没有项目，跳过");
     }
+
+    const notifs = await tool(client, "list_notifications", { limit: 3 });
+    ok("list_notifications", `${notifs?.total ?? notifs?.items?.length ?? 0} 条通知`);
+    const members = await tool(client, "list_members", { workspaceId });
+    ok("list_members", `${Array.isArray(members) ? members.length : 0} 名成员`);
+    const sets = await tool(client, "list_project_sets", { workspaceId });
+    ok("list_project_sets", `${Array.isArray(sets) ? sets.length : 0} 个项目集`);
+    const feed = await tool(client, "list_activity", { workspaceId, limit: 3 });
+    ok("list_activity", `${feed?.items?.length ?? 0} 条动态`);
+    const schedule = await tool(client, "list_release_plans", { workspaceId });
+    ok("list_release_plans", `${Array.isArray(schedule) ? schedule.length : 0} 条发布日程`);
+    const generic = await tool(client, "read_api", { workspaceId, path: "/api/projects", limit: 3 });
+    ok("read_api", `${generic?.items?.length ?? 0} 个项目`);
 
     let doc = null;
     for (const space of spacesWithDocs) {
@@ -275,7 +297,7 @@ async function main() {
     });
     writeChild.stderr.resume();
     const writeHealth = await waitForHealth(`http://127.0.0.1:${writePort}/health`);
-    assert.equal(writeHealth.tools, 18);
+    assert.equal(writeHealth.tools, TOOL_SPECS.length);
     writeClient = new Client({ name: "hourglass-e2e-write", version: "1.0.0" });
     await writeClient.connect(
       new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${writePort}/mcp`), {
@@ -283,8 +305,14 @@ async function main() {
       })
     );
     const writeTools = await writeClient.listTools();
-    assert.equal(writeTools.tools.length, 18);
-    for (const name of ["create_task", "create_demand", "move_task", "update_demand"]) {
+    assert.equal(writeTools.tools.length, TOOL_SPECS.length);
+    for (const name of [
+      "create_task", "move_task", "update_task", "task_action", "add_task_comment", "log_task_time",
+      "save_subtask", "add_dependency", "create_demand", "update_demand", "update_demand_fields",
+      "create_doc", "update_doc", "create_test_case", "update_test_case", "run_test_case",
+      "create_test_plan", "update_test_plan", "set_test_plan_status", "create_version",
+      "update_version", "create_milestone", "save_risk", "set_reminder", "save_category"
+    ]) {
       assert.ok(writeTools.tools.some((tool) => tool.name === name), `缺少写工具 ${name}`);
     }
     const writeTitle = "E2E MCP 写入 " + Date.now().toString(36);
@@ -305,6 +333,17 @@ async function main() {
     assert.ok(!movedTask.isError, movedTask.content[0].text);
     assert.equal(JSON.parse(movedTask.content[0].text).task.boardColumn, "doing");
     ok("读写令牌移列", `${writeTaskId} → doing`);
+
+    const editedTask = await writeClient.callTool({
+      name: "update_task",
+      arguments: { workspaceId: writable.id, taskId: writeTaskId, note: "E2E 部分字段更新", priority: "P1" }
+    });
+    assert.ok(!editedTask.isError, editedTask.content[0].text);
+    const editedTaskBody = JSON.parse(editedTask.content[0].text);
+    assert.equal(editedTaskBody.title, writeTitle);
+    assert.equal(editedTaskBody.priority, "P1");
+    assert.equal(editedTaskBody.note, "E2E 部分字段更新");
+    ok("读写令牌改工作项", "GET 合并 + PUT 只改给出的字段");
 
     const moved = await writeClient.callTool({
       name: "move_task",
