@@ -519,6 +519,13 @@ if [ "$NEED_JAR" -eq 1 ]; then
   mkdir -m 700 -- "$BUILD_DIR"
   cp -- "${PROJECT_DIR}/backend/pom.xml" "$BUILD_DIR/pom.xml"
   cp -R -- "${PROJECT_DIR}/backend/src" "$BUILD_DIR/src"
+  # pom 里 <directory>../frontend</directory> 把帮助手册打进 jar（assistant/manual）；
+  # 快照构建时 basedir 是备份目录，必须把手册补到同级 frontend/ 下，否则线上助手索引为空
+  mkdir -p -- "${LOCAL_TMP}/frontend"
+  for _m in user-guide.md 常见问题.md 快速上手指南.md 管理员指南.md; do
+    [ -f "${PROJECT_DIR}/frontend/${_m}" ] || die "缺少助手手册：frontend/${_m}"
+    cp -- "${PROJECT_DIR}/frontend/${_m}" "${LOCAL_TMP}/frontend/${_m}"
+  done
   info "后端：私有源码快照构建，不改共享 backend/target"
   if ! BUILD_OUT="$("$MVN" -B -DskipTests -f "$BUILD_DIR/pom.xml" clean package 2>&1)"; then
     printf '%s\n' "$BUILD_OUT" | tail -30 >&2
