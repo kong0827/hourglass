@@ -14,7 +14,7 @@ function docsUi(){
  * 4) `<br>` 是段落内换行，Univer 段落内不能换行，按段落拆开；
  * 5) 任务清单的 checkbox、空段落 spacer 会被丢弃，换成可见字符占位。
  */
-function normalizeHtmlForUniver(html){
+export function normalizeHtmlForUniver(html){
   try{
     var doc = new DOMParser().parseFromString("<div id=\"hg-import-root\">" + html + "</div>", "text/html");
     var root = doc.getElementById("hg-import-root");

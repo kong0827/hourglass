@@ -263,12 +263,13 @@ try{
 
   await login(LOGIN_USER, PASS);
 
-  /* 只放一张 3×3 表：表格靠页首，点位扫描范围小 */
+  /* 只放一张 3×3 表：表格靠页首，点位扫描范围小。
+     新阅读后 markdown 文档不再进 Univer 编辑页，这里改用 html 表格走同一条快照转换 */
   const doc = await evaluate(`(async () => {
     const { API } = await import("./js/core/api.js");
     return await API.post("/api/req-docs", { title: "${T_PREFIX}-合并",
-      content: "| A | B | C |\\n| --- | --- | --- |\\n| a1 | b1 | c1 |\\n| a2 | b2 | c2 |",
-      format: "markdown", docType: "other", status: "draft", visibility: "team" });
+      content: "<table><tr><td>A</td><td>B</td><td>C</td></tr><tr><td>a1</td><td>b1</td><td>c1</td></tr><tr><td>a2</td><td>b2</td><td>c2</td></tr></table>",
+      format: "html", docType: "other", status: "draft", visibility: "team" });
   })()`);
   const docId = doc.id;
 
@@ -347,7 +348,7 @@ try{
     let menu = await menuAt(p2.x, p2.y);
     assert(["merge", "split", "tabletools", "rowAbove", "rowBelow", "colLeft", "colRight", "rowDel", "colDel", "tableDel"]
       .every(a => menu.acts.indexOf(a) !== -1), "右键菜单含插入/删除行列与整表：" + JSON.stringify(menu.acts));
-    assert(["align:1", "align:2", "align:3", "colEven", "colFit", "header"].every(a => menu.acts.indexOf(a) !== -1),
+    assert(["talign:1", "talign:2", "talign:3", "colEven", "colFit", "header"].every(a => menu.acts.indexOf(a) !== -1),
       "右键菜单含对齐/列宽/表头");
     assert(menu.splitDisabled === false, "合并格上「拆分」可用");
     assert(/设置首行表头/.test(menu.headerLabel), "未标记表头时菜单显示「设置首行表头」");
@@ -423,6 +424,12 @@ try{
     }
     assert(borderX != null, "画布内找到可拖动的列边界");
     if(borderX != null){
+      /* 悬停列边界先亮浅蓝提示线：纵向贯穿整张表，提示「这里能拖」 */
+      const hover = await evaluate(`(() => { const el = document.querySelector("#reqDocUniverBody .hg-drag-guide.is-hover");
+        if(!el || el.hidden) return null; const r = el.getBoundingClientRect();
+        return { kind: el.getAttribute("data-kind"), w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left) }; })()`);
+      assert(!!hover && hover.kind === "col" && hover.w <= 3 && hover.h > 40 && Math.abs(hover.x - borderX) <= 5,
+        "悬停列边界亮提示线（" + (hover ? hover.kind + " / 高 " + hover.h + "px / 距边界 " + (hover.x - borderX) + "px" : "无") + "）");
       await call("Input.dispatchMouseEvent", { type: "mousePressed", x: borderX, y: borderY, button: "left", clickCount: 1 });
       await call("Input.dispatchMouseEvent", { type: "mouseMoved", x: borderX + 40, y: borderY, button: "left", buttons: 1 });
       await sleep(140);
@@ -458,6 +465,84 @@ try{
     assert(/对齐|水平/.test(panel.text) && /垂直/.test(panel.text) && /^.*列宽/.test(panel.text) && /表头/.test(panel.text),
       "面板含水平/垂直/列宽/表头分组");
     await shot("/tmp/hg-table-panel.png");
+
+    /* 入口跟表走：关掉面板，用悬停提示线反推表格几何，再验证入口/面板的贴靠关系 */
+    if(borderX != null){
+      await evaluate(`document.querySelector("#reqDocUniverBody .hg-tablebar-btn").click(); true`);
+      await sleep(250);
+      /* 关面板后指针跟踪不可靠（面板开合的边界事件会吞掉下一次 move）：在表格内点一下再扫 */
+      for(const type of ["mousePressed", "mouseReleased"]){
+        await call("Input.dispatchMouseEvent", { type, x: borderX - 60, y: borderY, button: "left", clickCount: 1 });
+      }
+      await sleep(300);
+      await call("Input.dispatchMouseEvent", { type: "mouseMoved", x: borderX, y: borderY });
+      await sleep(120);
+      /* DOMRect 的属性在原型上，returnByValue 会序列化成 {}：必须展开成普通对象再带回 */
+      const colGuide = await evaluate(`(() => { const el = document.querySelector("#reqDocUniverBody .hg-drag-guide.is-hover");
+        if(!el || el.hidden || el.getAttribute("data-kind") !== "col") return null;
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })()`);
+      assert(!!colGuide, "面板关闭后悬停列边界仍亮提示线");
+      if(colGuide){
+        const tblTop = Math.round(colGuide.top), tblBottom = Math.round(colGuide.bottom);
+        /* 行边界扫描要离列边界足够远：贴近竖线时列命中优先，行线探不到。
+           多试几个 x：A/B 段的合并拆分若留下跨度残留，个别列上会探不到行线 */
+        let rowGuide = null;
+        for(const sx of [borderX - 30, borderX + 40, borderX - 90]){
+          for(let y = tblTop + 6; y <= Math.min(tblBottom - 6, tblTop + 90) && !rowGuide; y += 4){
+            await call("Input.dispatchMouseEvent", { type: "mouseMoved", x: sx, y });
+            await sleep(20);
+            rowGuide = await evaluate(`(() => { const el = document.querySelector("#reqDocUniverBody .hg-drag-guide.is-hover");
+              if(!el || el.hidden || el.getAttribute("data-kind") !== "row") return null;
+              const r = el.getBoundingClientRect();
+              return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })()`);
+          }
+          if(rowGuide) break;
+        }
+        if(!rowGuide){
+          const diag = await evaluate(`(async () => {
+            const { API } = await import("./js/core/api.js");
+            const d = await API.get("/api/req-docs/${docId}");
+            const c = JSON.parse(d.content || "{}");
+            const t = c.tableSource ? c.tableSource[Object.keys(c.tableSource)[0]] : null;
+            return t ? t.tableRows.map(r => (r.tableCells || []).map(c => c ? (c.rowSpan || 1) + "/" + (c.columnSpan || 1) : "-")) : null;
+          })()`);
+          console.log("  INFO 表格跨度快照：" + JSON.stringify(diag));
+        }
+        assert(!!rowGuide, "悬停行边界出现横向提示线");
+        if(rowGuide){
+          const tblLeft = Math.round(rowGuide.left), tblRight = Math.round(rowGuide.right);
+          const bar = await evaluate(`(() => { const b = document.querySelector("#reqDocUniverBody .hg-tablebar");
+            const r = b.getBoundingClientRect();
+            return { auto: b.style.right === "auto", l: Math.round(r.left), r: Math.round(r.right),
+              t: Math.round(r.top), b: Math.round(r.bottom) }; })()`);
+          assert(bar.auto && Math.abs(bar.r - tblRight) <= 8 && Math.abs(bar.b - (tblTop - 6)) <= 8,
+            "表格设置入口贴表格右上角（右缘 " + bar.r + " vs 表右 " + tblRight + "，底 " + bar.b + " vs 表顶-6 " + (tblTop - 6) + "）");
+          assert(bar.r <= tblRight + 8 && bar.l >= tblLeft - 8, "入口横向落在表格范围内");
+          await evaluate(`document.querySelector("#reqDocUniverBody .hg-tablebar-btn").click(); true`);
+          await sleep(250);
+          const ui2 = await evaluate(`(() => { const b = document.querySelector("#reqDocUniverBody .hg-tablebar");
+            const p = document.querySelector("#reqDocUniverBody .hg-tablepanel");
+            const br = b.getBoundingClientRect(), pr = p.getBoundingClientRect();
+            return { open: p && !p.hidden, pt: Math.round(pr.top), pb: Math.round(pr.bottom),
+              bb: Math.round(br.bottom), vh: window.innerHeight }; })()`);
+          assert(ui2.open && Math.abs(ui2.pt - ui2.bb - 6) <= 8 && ui2.pb <= ui2.vh,
+            "面板贴入口下方且不出视口（面板顶 " + ui2.pt + " / 入口底 " + ui2.bb + " / 面板底 " + ui2.pb + " ≤ 视口 " + ui2.vh + "）");
+        }
+      }
+    }
+
+    /* 面板内容在窄视口内滚动时，捕获阶段的宿主 scroll 监听不能把它关掉 */
+    await evaluate(`(() => { const p = document.querySelector("#reqDocUniverBody .hg-tablepanel");
+      if(p && p.hidden) document.querySelector("#reqDocUniverBody .hg-tablebar-btn").click(); return true; })()`);
+    await sleep(200);
+    const panelScroll = await evaluate(`(() => { const p = document.querySelector("#reqDocUniverBody .hg-tablepanel");
+      if(!p) return null;
+      p.style.maxHeight = "120px"; p.scrollTop = 30;
+      p.dispatchEvent(new Event("scroll", { bubbles: false }));
+      return { open: !p.hidden, expanded: document.querySelector("#reqDocUniverBody .hg-tablebar-btn").getAttribute("aria-expanded") }; })()`);
+    assert(panelScroll && panelScroll.open && panelScroll.expanded === "true",
+      "面板内部滚动后仍保持打开：" + JSON.stringify(panelScroll));
 
     /* D3 面板动作：水平左对齐 / 垂直居中 / 首行表头开关 */
     await evaluate(`document.querySelector('#reqDocUniverBody [data-hg-tb="align:1"]').click(); true`);
@@ -525,8 +610,8 @@ try{
     const doc2 = await evaluate(`(async () => {
       const { API } = await import("./js/core/api.js");
       return await API.post("/api/req-docs", { title: "${T_PREFIX}-自适应",
-        content: "| 很长的第一列表头需要更宽一点 | B |\\n| --- | --- |\\n| 短 | 这里内容也比较长一些 |",
-        format: "markdown", docType: "other", status: "draft", visibility: "team" });
+        content: "<table><tr><td>很长的第一列表头需要更宽一点</td><td>B</td></tr><tr><td>短</td><td>这里内容也比较长一些</td></tr></table>",
+        format: "html", docType: "other", status: "draft", visibility: "team" });
     })()`);
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(doc2.id)}))`);
     await waitFor(`!document.getElementById("reqDocEditPage").hidden && !!document.querySelector("#reqDocUniverBody canvas")`,
@@ -535,7 +620,7 @@ try{
     const pt2 = await findTablePoint("#reqDocUniverBody", "#reqDocUniverBody .hg-tablebar");
     assert(!!pt2, "自适应列宽文档定位表格");
     const widthOf = s => { const t = tableOf(s); return t ? (t.tableColumns || []).map(c => c && c.size && c.size.width ? c.size.width.v : 0) : []; };
-    /* 新文档初始是 markdown，首次编辑才落成快照：用「回车确认当前列宽」触发一次无变化保存 */
+    /* 新文档初始是 html，首次编辑才落成快照：用「回车确认当前列宽」触发一次无变化保存 */
     await evaluate(`(() => { const el = document.querySelector("#reqDocUniverBody .hg-tablebar-btn"); if(el) el.click(); return true; })()`);
     await waitFor(`(() => { const el = document.querySelector("#reqDocUniverBody .hg-tablepanel"); return !!el && !el.hidden; })()`, "自适应面板首次打开", 6000);
     await evaluate(`(() => { const i = document.querySelector('#reqDocUniverBody [data-hg-tb-in="colw"]');

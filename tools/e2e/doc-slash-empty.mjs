@@ -1,8 +1,8 @@
 /* 文档编辑器骨架 / 快捷插入 E2E
    覆盖：
-     A 空文档占位 + 页面内标题 + 单行工具栏（无 开始/插入/视图 页签，无页脚）；
+     A 空文档占位 + 页面内标题 + 无 Univer 工具条（格式走选区浮条与「/」、块操作走段落条）；
      B 空段落按 / 打开快捷插入（AI 写作 / 格式两组），下移到标题 1 回车，输入文字后占位消失且置脏；
-     C 非空段落按 / 不弹菜单；
+     C 非空段落按 / 同样唤起（6807e029 起任意光标位置唤起），Esc 关闭且「/」不落进正文；
      D 保存后快照写入标题 1 命名样式。
    数据：E2Ews01 + e2eowner，文档标题前缀 E2E选区工具，按前缀清理。
    运行前需 8081 预览 + 8080 后端在线（deploy/local/stack.sh）。 */
@@ -217,7 +217,7 @@ try{
 
   await login(LOGIN_USER, PASS);
 
-  await section("[A] 空文档占位 + 页面内标题 + 单行工具栏", async () => {
+  await section("[A] 空文档占位 + 页面内标题 + 无 Univer 工具条", async () => {
     const doc = await evaluate(`(async () => {
       const { API } = await import("./js/core/api.js");
       return await API.post("/api/req-docs", { title: "${T_PREFIX}-空文档", content: "", format: "univer",
@@ -232,8 +232,7 @@ try{
       const t = title.getBoundingClientRect();
       const comps = Array.from(document.querySelectorAll("#reqDocUniverBody [data-u-comp]"))
         .map(el => el.getAttribute("data-u-comp"));
-      const toolbar = document.querySelector("#reqDocUniverBody [data-u-comp='ribbon-toolbar']");
-      const hm = document.querySelector("#reqDocUniverBody [data-u-comp='ribbon-header-menu']");
+      const toolbar = document.querySelector("#reqDocUniverBody [data-u-comp='ribbon-toolbar']");      const hm = document.querySelector("#reqDocUniverBody [data-u-comp='ribbon-header-menu']");
       const hmStyle = hm ? getComputedStyle(hm) : null;
       const hmRect = hm ? (() => { const r = hm.getBoundingClientRect();
         return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })() : null;
@@ -246,34 +245,64 @@ try{
         fontSize: getComputedStyle(title).fontSize,
         meta: !!document.querySelector(".reqdoc-docmeta"),
         comps: comps, hmShown: hmShown, hmRect: hmRect, hmStyle: hmStyle ? { d: hmStyle.display, v: hmStyle.visibility, p: hmStyle.position } : null, overflow: overflow,
-        toolbarH: toolbar ? Math.round(toolbar.getBoundingClientRect().height) : 0 };
+        toolbarHidden: !toolbar || getComputedStyle(toolbar).display === "none" };
     })()`);
     assert(sk.editing === true, "编辑态 body.reqdoc-editing");
     assert(sk.fontSize === "30px", "页面内标题 30px：" + sk.fontSize);
     assert(sk.meta === true, "标题下属性行存在");
     console.log("  INFO header-menu " + JSON.stringify({ shown: sk.hmShown, rect: sk.hmRect, style: sk.hmStyle }));
     assert(sk.hmShown === false, "「开始/插入/视图」页签行不可见");
-    assert(sk.toolbarH > 0 && sk.toolbarH <= 60, "单行工具栏高度：" + sk.toolbarH);
+    assert(sk.toolbarHidden, "Univer 自带工具条不上屏（display:none，格式走选区浮条与段落条）");
     assert(sk.overflow.length === 0, "画布无横向滚动：" + JSON.stringify(sk.overflow));
     const shot = await call("Page.captureScreenshot", { format: "png" });
     fs.writeFileSync("/tmp/e2e-editor-empty.png", Buffer.from(shot.data, "base64"));
     console.log("SHOT /tmp/e2e-editor-empty.png");
   });
 
-  await section("[B] 空段落 / 快捷插入，AI 分组在前，下移到标题 1 并输入文字", async () => {
+  await section("[B] 空段落 / 快捷插入：AI 组默认收起、组头可点记忆、搜索全展开", async () => {
     await clickCanvas();
     await key("/", "Slash", 191);
     const menu = await waitFor(`(() => {
       const el = document.querySelector(".rde-slash");
       if(!el || el.hidden) return null;
-      return { items: Array.from(el.querySelectorAll("[data-rds-i]")).map(b => b.textContent.replace(/\\s+/g, " ").trim()),
-        heads: Array.from(el.querySelectorAll(".rds-head")).map(h => h.textContent.trim()) };
+      return {
+        items: Array.from(el.querySelectorAll("[data-rds-i]")).map(b => b.textContent.replace(/\\s+/g, " ").trim()),
+        heads: Array.from(el.querySelectorAll(".rds-head")).map(h => ({
+          name: h.getAttribute("data-rds-fold"),
+          fold: h.classList.contains("is-fold"),
+          expanded: h.getAttribute("aria-expanded"),
+          count: (h.querySelector(".rds-fold-n") || {}).textContent || "",
+          hasList: !!(h.nextElementSibling && h.nextElementSibling.classList.contains("rds-list"))
+        }))
+      };
     })()`, "快捷插入菜单打开", 5000);
-    assert(menu.items.length === 19, "快捷插入 19 项（5 AI + 8 格式 + 6 插入）：" + menu.items.length);
-    assert(/AI 续写/.test(menu.items[0]) && /表格/.test(menu.items[12]), "菜单内容：" + menu.items.join(" | "));
-    assert(/引用块/.test(menu.items[13]) && /引用文档/.test(menu.items[18]), "插入分组 6 项：" + menu.items.slice(13).join(" | "));
-    assert(menu.heads[0] === "AI 写作" && menu.heads[1] === "格式" && menu.heads[2] === "插入",
-      "菜单分组：AI 写作 / 格式 / 插入 → " + JSON.stringify(menu.heads));
+    /* 默认态：AI 写作收成一行组头，格式/插入展开，别把后面的组挤到屏外 */
+    assert(menu.items.length === 14, "默认 14 项可见（AI 5 项收起不计）：" + menu.items.length);
+    assert(menu.heads.length === 3, "三个组头都在 → " + JSON.stringify(menu.heads.map(h => h.name)));
+    assert(menu.heads[0].name === "AI 写作" && menu.heads[0].fold && menu.heads[0].expanded === "false"
+      && menu.heads[0].count === "5" && !menu.heads[0].hasList, "AI 写作默认收起（组头计数 5，头后无列表）");
+    assert(menu.heads[1].name === "格式" && !menu.heads[1].fold && menu.heads[1].count === "8" && menu.heads[1].hasList,
+      "格式组默认展开 8 项");
+    assert(menu.heads[2].name === "插入" && !menu.heads[2].fold && menu.heads[2].count === "6" && menu.heads[2].hasList,
+      "插入组默认展开 6 项");
+    /* 点组头展开 AI 组：条目全见、记忆落 localStorage */
+    await evaluate(`document.querySelector('.rde-slash [data-rds-fold="AI 写作"]').click(); true`);
+    await sleep(150);
+    const expanded = await evaluate(`(() => {
+      const el = document.querySelector(".rde-slash");
+      const head = el.querySelector('[data-rds-fold="AI 写作"]');
+      return { items: el.querySelectorAll("[data-rds-i]").length, expanded: head.getAttribute("aria-expanded"),
+        fold: head.classList.contains("is-fold"), storage: localStorage.getItem("ds.rdeSlashGrp.v1") };
+    })()`);
+    assert(expanded.items === 19 && expanded.expanded === "true" && !expanded.fold,
+      "点组头展开 AI 组（19 项全见）");
+    assert(/"AI 写作":false/.test(expanded.storage || ""), "本机记忆已写 ds.rdeSlashGrp.v1：" + expanded.storage);
+    assert(/AI 续写/.test(menu.items[0]) === false, "收起态首条不是 AI 项（上面 14 项从格式组起）");
+    /* 展开后的条目顺序与旧口径一致 */
+    const items2 = await evaluate(`(() => Array.from(document.querySelectorAll(".rde-slash [data-rds-i]"))
+      .map(b => b.textContent.replace(/\\s+/g, " ").trim()))()`);
+    assert(/AI 续写/.test(items2[0]) && /表格/.test(items2[12]), "展开后菜单内容：" + items2.join(" | "));
+    assert(/引用块/.test(items2[13]) && /引用文档/.test(items2[18]), "插入分组 6 项：" + items2.slice(13).join(" | "));
     const off = await evaluate(`(() => {
       const el = document.querySelector(".rde-slash");
       const ai = Array.from(el.querySelectorAll("[data-rds-i]")).slice(0, 5);
@@ -286,9 +315,37 @@ try{
     const shot = await call("Page.captureScreenshot", { format: "png" });
     fs.writeFileSync("/tmp/e2e-editor-slash.png", Buffer.from(shot.data, "base64"));
     console.log("SHOT /tmp/e2e-editor-slash.png");
-    /* 前 5 项是 AI，下移 5 次到「标题 1」再回车 */
+    /* 关掉再开：本机记忆仍生效（AI 组保持展开） */
+    await key("Escape", "Escape", 27);
+    await sleep(250);
+    assert(await slashHidden(), "Esc 关闭菜单");
+    await clickCanvas();
+    await key("/", "Slash", 191);
+    const reopen = await waitFor(`(() => { const el = document.querySelector(".rde-slash");
+      return el && !el.hidden ? { items: el.querySelectorAll("[data-rds-i]").length,
+        fold: el.querySelector('[data-rds-fold="AI 写作"]').classList.contains("is-fold") } : null; })()`,
+      "菜单重开", 5000);
+    assert(reopen.items === 19 && !reopen.fold, "重开菜单记住展开态（19 项）");
+    /* 搜索时忽略收起状态全展开：命中「表格」1 项且没有收起的组头 */
+    await evaluate(`(() => { const i = document.querySelector(".rde-slash .rds-search input");
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), "value").set.call(i, "表格");
+      i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await sleep(150);
+    const searched = await evaluate(`(() => { const el = document.querySelector(".rde-slash");
+      return { foldHeads: el.querySelectorAll(".rds-head.is-fold").length,
+        items: Array.from(el.querySelectorAll("[data-rds-i] b")).map(b => b.textContent) }; })()`);
+    assert(searched.foldHeads === 0 && searched.items.length === 1 && searched.items[0] === "表格",
+      "搜索时全展开并命中 1 项：" + JSON.stringify(searched.items));
+    await evaluate(`(() => { const i = document.querySelector(".rde-slash .rds-search input");
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), "value").set.call(i, "");
+      i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await sleep(150);
+    /* 键盘只在可见条目间移动：下移 5 次到「标题 1」再回车 */
     for(let i = 0; i < 5; i++) await key("ArrowDown", "ArrowDown", 40);
     await sleep(150);
+    const picked = await evaluate(`(() => { const b = document.querySelector('.rde-slash [data-rds-i][aria-selected="true"]');
+      return b ? b.querySelector("b").textContent : null; })()`);
+    assert(picked === "标题 1", "键盘下移 5 次落在「标题 1」：" + picked);
     await key("Enter", "Enter", 13);
     await sleep(300);
     assert(await slashHidden(), "Enter 后菜单关闭");
@@ -298,11 +355,15 @@ try{
     assert(true, "插入标题并输入文字后正文置脏");
   });
 
-  await section("[C] 非空段落按 / 不弹菜单", async () => {
+  await section("[C] 非空段落按 / 同样唤起，「/」不落进正文", async () => {
     await clickCanvas();
     await key("/", "Slash", 191);
-    await sleep(500);
-    assert(await slashHidden(), "非空段落按 / 不弹快捷插入");
+    const opened = await waitFor(`(() => { const el = document.querySelector(".rde-slash"); return !!el && !el.hidden; })()`,
+      "非空段落菜单打开", 5000).then(() => true).catch(() => false);
+    assert(opened, "非空段落按 / 同样唤起快捷插入");
+    await key("Escape", "Escape", 27);
+    await sleep(300);
+    assert(await slashHidden(), "Esc 关闭，回普通输入");
   });
 
   await section("[D] 保存后快照写入标题 1 命名样式", async () => {
@@ -313,6 +374,7 @@ try{
     const content = String((saved && saved.content) || "");
     assert(content.indexOf('"namedStyleType":4') !== -1, "快照保存了标题 1 样式");
     assert(content.indexOf("标题文字") !== -1, "快照保存了标题文字");
+    assert(content.indexOf("标题文字/") === -1 && content.indexOf("/标题文字") === -1, "「/」没有落进正文");
     await closeEditor();
   });
 
@@ -422,6 +484,26 @@ try{
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(ids.source)}))`);
     await sleep(300);
     await closeEditor();
+  });
+
+  await section("[G] 含 ZWJ 的段落可直接接收 AI 替换", async () => {
+    const res = await evaluate(`(async () => {
+      const m = await import("./js/core/doc-editor.js");
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:-2000px;top:0;width:700px;height:420px;";
+      document.body.appendChild(host);
+      const view = await m.openDocView({ container: host, html: "<p>👨‍👩‍👧‍👧</p><p><br></p>", readOnly: false });
+      const snap = view.getSnapshot();
+      const src = view.getParagraphBefore(snap.body.dataStream.length);
+      const replaced = src ? await view.replaceRange(src.start, src.end, src.text, "替换成功") : false;
+      const after = view.getText();
+      try{ view.dispose(); }catch(e){}
+      host.remove();
+      return { source: src && src.text, replaced: replaced, after: after };
+    })()`);
+    assert(res && res.source === "👨‍👩‍👧‍👧", "素材保留 ZWJ 与原始偏移：" + JSON.stringify(res));
+    assert(res && res.replaced === true && /替换成功/.test(res.after || ""),
+      "AI 原文校验通过并替换成功：" + JSON.stringify(res));
   });
 
   const errs = cdp.errors.filter(e => !/favicon|ResizeObserver/.test(e));

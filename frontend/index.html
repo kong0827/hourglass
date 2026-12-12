@@ -1400,6 +1400,7 @@
                 <button class="rm-btn" type="button" role="tab" data-rdmode="kanban" aria-selected="false"><span class="rm-btn-lb">看板</span></button>
                 <button class="rm-btn" type="button" role="tab" data-rdmode="feed" aria-selected="false"><span class="rm-btn-lb">动态</span></button>
                 <button class="rm-btn" type="button" role="tab" data-rdmode="mine" aria-selected="false"><span class="rm-btn-lb">我的</span></button>
+                <button class="rm-btn" type="button" role="tab" data-rdmode="involved" aria-selected="false" title="跨文档汇总我评论过、被 @ 或回复过的讨论"><span class="rm-btn-lb">参与</span></button>
               </span>
               <button class="icon-btn sm" type="button" data-view-fullscreen aria-label="全屏查看" title="全屏查看（Esc 退出）" aria-pressed="false">
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
@@ -1464,6 +1465,8 @@
           <div class="reqdoc-feed" id="reqDocFeed" hidden></div>
           <!-- 我的：最近访问（本机）+ 收藏（跨设备跟随账号） -->
           <div class="reqdoc-mine" id="reqDocMine" hidden></div>
+          <!-- 参与：跨文档汇总我评论过、被 @ 或回复过的讨论 -->
+          <div class="reqdoc-involved" id="reqDocInvolved" hidden></div>
         </div>
 
         <!-- 编辑页：从列表点进来，顶部可返回 -->
@@ -1707,7 +1710,7 @@
             <div class="reqdoc-tasks-head">
               <h3 id="reqDocCommentsTitle"><button class="reqdoc-sec-fold" type="button" aria-expanded="true" aria-controls="reqDocCommentList"><span class="sec-caret" data-icon="caretDown"></span>文档评论 <span id="reqDocCommentsCount"></span></button></h3>
               <button class="cmtai-summary-btn" type="button" id="reqDocAiSummaryBtn" hidden>✦ AI 总结</button>
-              <button class="btn sm ghost ibtn" type="button" id="reqDocFollowBtn" aria-pressed="false" data-tip="关注：新评论会在通知里提醒你" aria-label="关注这篇文档">
+              <button class="btn sm ghost ibtn" type="button" id="reqDocFollowBtn" aria-pressed="false" data-tip="关注：新评论与文档更新会在通知里提醒你" aria-label="关注这篇文档">
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 8.4a4.8 4.8 0 0 1 9.6 0c0 4.2 1.6 5.4 1.6 5.4H3.6s1.6-1.2 1.6-5.4"/><path d="M8.4 16.2a1.8 1.8 0 0 0 3.2 0"/></svg>
               </button>
               <button class="icon-btn sm reqdoc-cmt-close" type="button" id="reqDocCommentsClose" aria-label="关闭评论侧栏" title="关闭（Esc）">

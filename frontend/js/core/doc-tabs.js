@@ -16,7 +16,8 @@ export var DOC_TABS = [
   { key: "tree", label: "列表", hint: "按分类树浏览全部文档" },
   { key: "kanban", label: "看板", hint: "按状态分栏浏览文档" },
   { key: "feed", label: "动态", hint: "最近创建与更新的文档" },
-  { key: "mine", label: "我的", hint: "我负责、我关注与最近访问" }
+  { key: "mine", label: "我的", hint: "我负责、我关注与最近访问" },
+  { key: "involved", label: "参与", hint: "跨文档汇总我评论过、被 @ 或回复过的讨论" }
 ];
 
 function defOf(key){

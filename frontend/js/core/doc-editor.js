@@ -4,7 +4,7 @@ import { API } from "./api.js";
 import { icon } from "./icons.js";
 import { copyToClipboard, toast } from "./ui.js";
 import { CODE_LANGS, normalizeCodeLang, codeLangName } from "./code-view.js";
-import { htmlToSnapshot, normalizeSnapshotCodeFont, normalizeSnapshotNewlines, CODE_BLOCK_FONT, CODE_BLOCK_BG_HEX } from "./univer-doc-io.js";
+import { htmlToSnapshot, normalizeHtmlForUniver, normalizeSnapshotCodeFont, normalizeSnapshotNewlines, CODE_BLOCK_FONT, CODE_BLOCK_BG_HEX } from "./univer-doc-io.js";
 import { uiScriptUrl } from "./univer-ui-patch.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
@@ -317,7 +317,7 @@ function ensureStyle(){
     ".hg-tablebar-btn:hover{background:#F8F9FB;border-color:#CBD2DC;}",
     ".hg-tablebar-btn[aria-expanded=\"true\"]{background:#EEF4FF;border-color:#B7CDF7;color:#1D4ED8;}",
     ".hg-tb-ic{display:inline-flex;align-items:center;color:inherit;}",
-    ".hg-tablepanel{position:absolute;top:80px;right:14px;z-index:10;width:292px;max-width:calc(100% - 28px);background:#fff;border:1px solid #E4E7EC;border-radius:10px;box-shadow:0 10px 30px rgba(16,24,40,.14);padding:10px;font-size:12px;color:#475467;}",
+    ".hg-tablepanel{position:absolute;top:80px;right:14px;z-index:10;width:292px;max-width:calc(100% - 28px);background:#fff;border:1px solid #E4E7EC;border-radius:10px;box-shadow:0 10px 30px rgba(16,24,40,.14);padding:10px;font-size:12px;color:#475467;overflow:auto;overscroll-behavior:contain;}",
     ".hg-tp-head{display:flex;align-items:center;gap:6px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid #F0F2F5;color:#344054;}",
     ".hg-tp-head b{font-size:12px;font-weight:600;}",
     ".hg-tp-head span{color:#98A2B3;font-size:11px;}",
@@ -346,6 +346,8 @@ function ensureStyle(){
     ".hg-drag-guide{position:absolute;z-index:9;background:#3370ff;border-radius:1px;pointer-events:none;}",
     ".hg-drag-guide[data-kind=\"col\"]{width:2px;}",
     ".hg-drag-guide[data-kind=\"row\"]{height:2px;}",
+    /* 悬停在可拖表线上：先亮浅蓝提示能拖，按下后才换成深蓝参考线 */
+    ".hg-drag-guide.is-hover{background:#B7CDF7;}",
     ".univer-doc-readonly .hg-drag-guide{display:none !important;}",
     /* 拖拽读数：参考线旁的小胶囊，拖动时实时显示列宽/行高 */
     ".hg-drag-tip{position:absolute;z-index:10;padding:2px 7px;border-radius:6px;background:#101828;color:#fff;font-size:11px;line-height:16px;white-space:nowrap;pointer-events:none;box-shadow:0 2px 6px rgba(16,24,40,.24);}",
@@ -859,10 +861,11 @@ function paragraphBeforeOffset(snapshot, offset){
   paragraphsSorted(snapshot).forEach(function(p){
     var start = prevEnd + 1, end = p.startIndex;
     if(start >= offset) return;
+    /* 零宽占位不算素材，但原文长度必须保留：AI 替换会用这里的绝对偏移回写 */
     var raw = stream.slice(start, end).replace(/[\u0000-\u001f]/g, "");
     var lead = raw.length - raw.replace(/^\s+/, "").length;
     var text = raw.replace(/\s+$/, "").slice(lead);
-    if(text) found = { start: start + lead, end: start + lead + text.length, text: text };
+    if(text.replace(/[\u200b-\u200d\ufeff]/g, "").trim()) found = { start: start + lead, end: start + lead + text.length, text: text };
     prevEnd = end;
   });
   return found;
@@ -1470,7 +1473,9 @@ export async function openDocView(opts){
               try{ prevIds = codeRangesOf(doc.save()).map(function(r){ return r.blockId; }); }
               catch(e){ /* 拿不到按新块处理 */ }
             }
-            var run = clip.legacyPaste({ html: prepared.html || "", text: text, files: [], unitId: unitId });
+            /* 与导入路径同一套归一：em/删除线/高亮/行内代码/任务清单/表头粗体
+               都要先换成 Univer 剪贴板认得的等价结构，否则粘贴结果会变形 */
+            var run = clip.legacyPaste({ html: normalizeHtmlForUniver(prepared.html || ""), text: text, files: [], unitId: unitId });
             if(prepared.langs.length){
               /* 围栏代码在快照里是「一个段落 + 原文 LF」，粘贴落定后按重开口径归一 */
               Promise.resolve(run).then(function(){
@@ -2024,6 +2029,33 @@ export async function openDocView(opts){
     }catch(ex){ return null; }
   }
 
+  /* 整张表的 client 矩形：表格设置入口贴表的右上角（跟表走），不贴选区 */
+  function tableFullRectClient(ctx){
+    try{
+      var inj = injector();
+      var UI = window.UniverDocsUi;
+      var rds = inj && UI && UI.DocsRenderService ? inj.get(UI.DocsRenderService) : null;
+      var rm = rds && rds._renderManagerService;
+      var ru = rm && typeof rm.getRenderUnitById === "function" ? rm.getRenderUnitById(unitId) : null;
+      if(!ru || !ctx || !ctx.tableId) return null;
+      var svc = tableGeomService(ru);
+      var toClient = tableClientMapper(ru);
+      if(!svc || !toClient) return null;
+      var rect = null;
+      try{
+        svc.tableBounds.forEach(function(info, k){
+          if(rect) return;
+          var ks = String(k);
+          if(ks === ctx.tableId || ks.indexOf(ctx.tableId) === 0) rect = info && info.rect;
+        });
+      }catch(ex){ return null; }
+      if(!rect) return null;
+      var a = toClient(rect.left, rect.top);
+      var b = toClient(rect.right, rect.bottom);
+      return { left: a.x, top: a.y, right: b.x, bottom: b.y };
+    }catch(ex){ return null; }
+  }
+
   function tableGuideEl(){
     if(tableGuide && tableGuide.parentNode === host) return tableGuide;
     tableGuide = document.createElement("div");
@@ -2035,6 +2067,37 @@ export async function openDocView(opts){
   function tableHideGuide(){
     if(tableGuide) tableGuide.hidden = true;
     tableHideTip();
+  }
+  /* 悬停高亮线：光标停在可拖表线上时先亮一条浅蓝，提示「这里能拖」；开拖后换成深蓝参考线 */
+  var tableHoverGuide = null;
+  function tableHoverGuideEl(){
+    if(tableHoverGuide && tableHoverGuide.parentNode === host) return tableHoverGuide;
+    tableHoverGuide = document.createElement("div");
+    tableHoverGuide.className = "hg-drag-guide is-hover";
+    tableHoverGuide.hidden = true;
+    host.appendChild(tableHoverGuide);
+    return tableHoverGuide;
+  }
+  function tableHideHoverGuide(){
+    if(tableHoverGuide) tableHoverGuide.hidden = true;
+  }
+  function tablePlaceHoverGuide(hit){
+    var el = tableHoverGuideEl();
+    var hostRect = host.getBoundingClientRect();
+    el.hidden = false;
+    el.setAttribute("data-kind", hit.kind);
+    /* 元素复用两条轴：先清掉另一轴的行内尺寸，防止沿用上次拖拽的宽/高变成一大块 */
+    if(hit.kind === "col"){
+      el.style.width = "";
+      el.style.left = Math.round(hit.lineClient - hostRect.left) + "px";
+      el.style.top = Math.round(hit.guideTop - hostRect.top) + "px";
+      el.style.height = Math.max(1, Math.round(hit.guideBottom - hit.guideTop)) + "px";
+    }else{
+      el.style.height = "";
+      el.style.top = Math.round(hit.lineClient - hostRect.top) + "px";
+      el.style.left = Math.round(hit.guideLeft - hostRect.left) + "px";
+      el.style.width = Math.max(1, Math.round(hit.guideRight - hit.guideLeft)) + "px";
+    }
   }
   var tableTip = null;
   function tableTipEl(){
@@ -2197,6 +2260,7 @@ export async function openDocView(opts){
     if(e.target && typeof e.target.closest === "function"
       && e.target.closest(".hg-tablebar,.hg-tablepanel")){
       tableClearResizeCursor();
+      tableHideHoverGuide();
       return;
     }
     tableHoverPt = { x: e.clientX, y: e.clientY };
@@ -2207,8 +2271,13 @@ export async function openDocView(opts){
       if(!pt || tableDrag || tableUiReadOnly) return;
       var hit = null;
       try{ hit = tableLineHit(pt.x, pt.y); }catch(ex){ hit = null; }
-      if(hit) tableSetResizeCursor(hit.kind);
-      else tableClearResizeCursor();
+      if(hit){
+        tableSetResizeCursor(hit.kind);
+        tablePlaceHoverGuide(hit);
+      }else{
+        tableClearResizeCursor();
+        tableHideHoverGuide();
+      }
     });
   }
   function tableDragStart(e){
@@ -2231,6 +2300,7 @@ export async function openDocView(opts){
       newLeft: null, newHeight: null, guideClient: hit.lineClient
     };
     tableSetResizeCursor(hit.kind);
+    tableHideHoverGuide();
     tablePlaceGuide(tableDrag);
     document.addEventListener("pointermove", tableDragMove, true);
     document.addEventListener("pointerup", tableDragEnd, true);
@@ -2239,8 +2309,16 @@ export async function openDocView(opts){
   }
   host.addEventListener("pointermove", tableHoverMove, true);
   host.addEventListener("pointerdown", tableDragStart, true);
-  host.addEventListener("pointerleave", tableClearResizeCursor);
-  host.addEventListener("scroll", function(){ tableCancelHover(); tableClearResizeCursor(); }, true);
+  host.addEventListener("pointerleave", function(){
+    tableCancelHover();
+    tableClearResizeCursor();
+    tableHideHoverGuide();
+  });
+  host.addEventListener("scroll", function(){
+    tableCancelHover();
+    tableClearResizeCursor();
+    tableHideHoverGuide();
+  }, true);
 
   function tableCancelHover(){
     tableHoverPt = null;
@@ -2297,6 +2375,49 @@ export async function openDocView(opts){
     ui.panel.hidden = !ui.open;
     ui.bar.querySelector(".hg-tablebar-btn").setAttribute("aria-expanded", ui.open ? "true" : "false");
     if(ui.open) tableUiRender();
+    tableUiPlace();
+  }
+  /* 入口跟表走：贴当前表格右上角（拿不到几何时留在 CSS 默认的画布右上角）；
+     以 client 坐标算位置（画布宿主可能高过视口，页底一起算），再换回宿主坐标落样式 */
+  function tableUiPlace(){
+    var ui = tableUi;
+    if(!ui || ui.bar.hidden || !ui.ctx || tableUiReadOnly) return;
+    var rect = tableFullRectClient(ui.ctx);
+    if(!rect) return;
+    var hostRect = host.getBoundingClientRect();
+    var vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+    var bw = ui.bar.offsetWidth || 96, bh = ui.bar.offsetHeight || 30;
+    var low = Math.max(4, hostRect.top + 4);
+    var high = Math.min(hostRect.bottom - bh - 4, vh - bh - 4);
+    var leftC = rect.right - bw;
+    var topC = rect.top - bh - 6;
+    if(topC < low) topC = rect.bottom + 6;
+    leftC = Math.max(Math.max(6, hostRect.left + 6), Math.min(leftC, Math.min(hostRect.right - 6, vw - 8) - bw));
+    topC = Math.max(low, Math.min(topC, Math.max(low, high)));
+    ui.bar.style.right = "auto";
+    ui.bar.style.left = Math.round(leftC - hostRect.left) + "px";
+    ui.bar.style.top = Math.round(topC - hostRect.top) + "px";
+    if(!ui.open) return;
+    var pw = ui.panel.offsetWidth || 292;
+    var ph = ui.panel.offsetHeight || 320;
+    if(ui.panel.style.maxHeight){ ui.panel.style.maxHeight = ""; ph = ui.panel.offsetHeight || 320; }
+    var pl = Math.max(Math.max(6, hostRect.left + 6), Math.min(leftC + bw - pw, Math.min(hostRect.right - 6, vw - 8) - pw));
+    /* 下面放得下就贴入口下方；上下都不够时取空间大的一侧，超出部分面板内滚动 */
+    var ptC = topC + bh + 6;
+    var below = Math.min(hostRect.bottom, vh) - 4 - ptC;
+    var above = topC - 6 - low;
+    var maxH;
+    if(below >= ph || below >= above){
+      maxH = below;
+    }else{
+      ptC = Math.max(low, topC - ph - 6);
+      maxH = topC - 6 - ptC;
+    }
+    if(ph > maxH) ui.panel.style.maxHeight = Math.max(160, Math.round(maxH)) + "px";
+    else ui.panel.style.maxHeight = "";
+    ui.panel.style.right = "auto";
+    ui.panel.style.left = Math.round(pl - hostRect.left) + "px";
+    ui.panel.style.top = Math.round(ptC - hostRect.top) + "px";
   }
   function tableUiClose(){
     if(!tableUi) return;
@@ -2469,6 +2590,7 @@ export async function openDocView(opts){
       return;
     }
     if(ui.open && tableUiSig(ctx) !== ui.sig) tableUiRender();
+    tableUiPlace();
     /* 面板开着时不再叠一条浮条；面板关闭时浮条跟随真实选区（不用 last 兜底） */
     if(ui.open) tableQuickHide();
     else tableQuickSync(tableContextNow());
@@ -2668,6 +2790,16 @@ export async function openDocView(opts){
     if(tableQuick) tableQuick.hidden = true;
     if(tableUi && tableUi.open) tableUiClose();
   }
+  function tableUiHostScroll(e){
+    tableQuickHide();
+    /* scroll 会向上冒到捕获监听：面板内部滚动不能把自己的设置面板关掉 */
+    if(!e || !e.target || typeof e.target.closest !== "function" || !e.target.closest(".hg-tablepanel")) tableUiClose();
+    tableUiPlace();
+  }
+  function tableUiWindowResize(){
+    tableQuickHide();
+    tableUiPlace();
+  }
   if(opts.tableTools !== false){
     host.addEventListener("mouseup", scheduleTableSync);
     host.addEventListener("keyup", scheduleTableSync);
@@ -2682,7 +2814,8 @@ export async function openDocView(opts){
       tableQuickHold = true;
       tableQuickHide();
     }, true);
-    host.addEventListener("scroll", function(){ tableQuickHide(); tableUiClose(); }, true);
+    host.addEventListener("scroll", tableUiHostScroll, true);
+    window.addEventListener("resize", tableUiWindowResize);
     document.addEventListener("keydown", tableUiEsc);
     scheduleTableSync();
   }
@@ -3944,6 +4077,7 @@ export async function openDocView(opts){
         tableDragCancel();
         tableCancelHover();
         tableHideGuide();
+        tableHideHoverGuide();
         tableClearResizeCursor();
         codeBarHideAll();
       }else{
@@ -4458,6 +4592,7 @@ export async function openDocView(opts){
       if(codeBarRaf){ cancelAnimationFrame(codeBarRaf); codeBarRaf = 0; }
       if(codeBarCleanup){ try{ codeBarCleanup(); }catch(e){ /* 忽略 */ } codeBarCleanup = null; }
       document.removeEventListener("keydown", tableUiEsc);
+      window.removeEventListener("resize", tableUiWindowResize);
       if(clipHook){
         if(typeof clipHook === "function"){ try{ clipHook(); }catch(e){ /* 忽略 */ } }
         else if(typeof clipHook.dispose === "function"){ try{ clipHook.dispose(); }catch(e){ /* 忽略 */ } }
