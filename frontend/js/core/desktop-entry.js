@@ -1,7 +1,8 @@
 /* core/desktop-entry · 右下角「桌面悬浮条」下载入口
    悬浮条是本机运行的 Windows 小工具（HourglassDock.exe），不能随网页下发，
    这里只负责提供下载与两句使用说明。位置在 AI 助手按钮左侧，避开抽屉/弹窗层级；
-   隐藏只记 30 天，避免用户误点后再也找不到入口。 */
+   胶囊右上有直接关闭角标，面板里也有「隐藏 30 天」；隐藏只记 30 天，
+   避免用户误点后再也找不到入口。 */
 
 var HIDE_KEY = "ds.desktopEntry.hiddenAt";
 var HIDE_DAYS = 30;
@@ -27,9 +28,15 @@ export function initDesktopEntry(){
   wrap.id = "desktopEntry";
   wrap.className = "de-float";
   wrap.innerHTML =
-    '<button type="button" class="de-chip" id="deChip" aria-expanded="false" ' +
-      'aria-controls="dePanel" title="下载桌面悬浮条（Windows）">' +
-      ICON + '<span>桌面悬浮条</span></button>' +
+    '<div class="de-chip-wrap">' +
+      '<button type="button" class="de-chip" id="deChip" aria-expanded="false" ' +
+        'aria-controls="dePanel" title="下载桌面悬浮条（Windows）">' +
+        ICON + '<span>桌面悬浮条</span></button>' +
+      '<button type="button" class="de-x-badge" id="deChipHide" title="隐藏 30 天" ' +
+        'aria-label="隐藏桌面悬浮条入口 30 天">' +
+        '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+        'stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>' +
+    '</div>' +
     '<div class="de-panel" id="dePanel" role="dialog" aria-label="桌面悬浮条" hidden>' +
       '<div class="de-head"><strong>桌面悬浮条</strong>' +
         '<button type="button" class="de-x" id="dePanelClose" aria-label="关闭">' +
@@ -50,6 +57,7 @@ export function initDesktopEntry(){
   var chip = wrap.querySelector("#deChip");
   var panel = wrap.querySelector("#dePanel");
   var closeBtn = wrap.querySelector("#dePanelClose");
+  var hideBadge = wrap.querySelector("#deChipHide");
 
   function setOpen(open){
     panel.hidden = !open;
@@ -59,6 +67,11 @@ export function initDesktopEntry(){
 
   chip.addEventListener("click", function(){ setOpen(!isOpen()); });
   closeBtn.addEventListener("click", function(){ setOpen(false); chip.focus(); });
+  /* 胶囊角标直接隐藏，与面板里「隐藏 30 天」同一份记忆；不用先开面板 */
+  hideBadge.addEventListener("click", function(){
+    try{ localStorage.setItem(HIDE_KEY, String(Date.now())); }catch(e){ /* 受限环境：只隐藏本次会话 */ }
+    wrap.remove();
+  });
 
   wrap.querySelector("#deHide").addEventListener("click", function(){
     try{ localStorage.setItem(HIDE_KEY, String(Date.now())); }catch(e){ /* 受限环境：只隐藏本次会话 */ }

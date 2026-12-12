@@ -24,6 +24,7 @@ import { stagePanelHTML, stageRowHTML, stageDrillRows, stageHoursText, openStage
 import { openPeoplePicker, peopleFieldHTML, memberToOption } from "../lib/people-picker.js";
 import { buildUnitIndex, emptyUnitIndex, loadRepos } from "../lib/release-units.js";
 import { versionSetChipHTML } from "../lib/version-chips.js";
+import { blockingDefectChipsHTML, blockingDefectTotal } from "../lib/blocking-defects.js";
 
 /* datetime-local 按分钟记录：秒级差异既不可读，也会让未改动的计划被误判为有草稿 */
 function localMinute(s){ var text = localDatetime(s); return text ? text.slice(0, 16) : text; }
@@ -5092,6 +5093,10 @@ export function mountReleaseWorkspace(pageHost, opts){
       + '<p class="hint">' + coverageLine + '</p>'
       + checkSetList(c.caseSets)
       + (c.blockers && c.blockers.length ? '<p class="release-error">阻断：' + c.blockers.map(function(x){ return esc(x); }).join("；") + '</p>' : "")
+      + blockingDefectChipsHTML(c.blockingDefects, {
+          total: blockingDefectTotal(c.policy, c.defectOpen, c.defectBlocking),
+          moreAttr: 'data-release-defects'
+        })
       + (c.reminders && c.reminders.length ? '<p class="hint">提醒：' + c.reminders.map(function(x){ return esc(x); }).join("；") + '</p>' : "")
       + (c.requiredFailures && c.requiredFailures.length ? '<p class="release-text">失败的发布必测</p>' + checkCaseList(c.requiredFailures, "失败 / 阻塞") : "")
       + (c.requiredUnexecuted && c.requiredUnexecuted.length ? '<p class="release-text">未完成的发布必测</p>' + checkCaseList(c.requiredUnexecuted, "未执行 / 跳过") : "")
@@ -5138,6 +5143,14 @@ export function mountReleaseWorkspace(pageHost, opts){
       m.setTcMode("cases");
       return m.openCaseInProject(projectId, caseId);
     }).catch(function(ex){ toast(ex.message || "打开用例失败", "bad"); });
+  }
+  /* 检查面板「查看全部 N 项」：与版本详情卡「查看缺陷」同口径，缺陷列表按本版本过滤 */
+  function openCheckDefects(){
+    import("./testcases.js").then(function(m){
+      showView("testcases");
+      if(m.openDefectsForVersion) m.openDefectsForVersion(reqId, id);
+      else { m.setTcProject(reqId); m.setTcMode("defects"); }
+    }).catch(function(ex){ toast(ex.message || "打开缺陷列表失败", "bad"); });
   }
   /* ==================== 发布准备与关注 ==================== */
   function prepCountdownText(c){
@@ -6506,6 +6519,7 @@ export function mountReleaseWorkspace(pageHost, opts){
   layer.addEventListener("click", function(e){
     var checkCase = e.target.closest('[data-release-case]');
     if(checkCase){ confirmDiscardPlan(function(){ openCheckCase(checkCase.getAttribute("data-release-case")); }); return; }
+    if(e.target.closest('[data-release-defects]')){ confirmDiscardPlan(function(){ openCheckDefects(); }); return; }
     var exp = e.target.closest('[data-release-export]');
     if(exp){ var r = records.concat(recoveredRecord ? [recoveredRecord] : []).find(function(r){ return String(r.id) === exp.dataset.releaseExport; }); if(r) exportReleaseRecordCSV(r); return; }
     var dnote = e.target.closest('[data-release-delivery]');

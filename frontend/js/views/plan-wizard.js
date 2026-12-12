@@ -11,6 +11,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { loadView } from "../core/view-loader.js";
 import { versionStatusTagHTML, priTagHTML, colName, taskVersionsText } from "../lib/format.js";
 import { versionSetChipHTML } from "../lib/version-chips.js";
+import { blockingDefectChipsHTML, blockingDefectTotal } from "../lib/blocking-defects.js";
 
 var host = null;
 var W = null;
@@ -703,9 +704,13 @@ function checkRowHTML(x){
   if(Number(d.demandsTotal)) stats.push("需求 " + (Number(d.demandsCovered) || 0) + "/" + d.demandsTotal + " 有用例");
   if(Number(d.caseTotal)) stats.push("用例通过 " + (Number(d.casePassed) || 0) + "/" + d.caseTotal);
   var line = detail.length ? detail.join("；") : (stats.join(" · ") || "工作项完成、需求用例覆盖、窗口冲突与制品均无异常。");
+  /* 阻断缺陷内联前几条 chip，点击开任务抽屉；余量没有列表入口，只给计数（行尾「去处理」跳该版本） */
+  var defectChips = blockingDefectChipsHTML(d.blockingDefects, {
+    total: blockingDefectTotal(d.policy, d.defectOpen, d.defectBlocking)
+  });
   return '<div class="pw-check-row ' + cls + '"><span class="pw-ci">' + icon + '</span>'
     + '<span class="pw-ctx"><b>' + esc(title) + '：' + (verdict === "block" ? "有未通过项" : verdict === "warn" ? "有提醒" : "检查通过") + '</b>'
-    + '<i>' + esc(line) + '</i></span>'
+    + '<i>' + esc(line) + '</i>' + defectChips + '</span>'
     + (verdict === "pass" ? '<span class="tag tag-success">通过</span>'
       : '<button class="btn sm" type="button" data-pw-goto="' + esc(x.id) + '">去处理</button>') + '</div>';
 }

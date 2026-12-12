@@ -25,6 +25,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { loadView } from "../core/view-loader.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
+import { blockingDefectChipsHTML, blockingDefectTotal } from "../lib/blocking-defects.js";
 import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { summarizeStages } from "../lib/stage-hours.js";
 import { stagePanelHTML, stageDrillRows, openStageDrill } from "../lib/stage-panel.js";
@@ -1468,7 +1469,25 @@ function syncTabCounts(){
     if(bEl){ bEl.textContent = n; return; }
     b.insertAdjacentHTML("beforeend", "<b>" + n + "</b>");
   });
+  syncTabsOverflow();
 }
+/* P3-2：页签横向放不下时右缘 20px 渐隐提示还有更多；滚到末尾自动撤掉。
+   渲染后先同步一次初态；滚动事件走捕获阶段委托（scroll 不冒泡）。 */
+function syncTabsOverflow(){
+  if(!host) return;
+  var nav = host.querySelector(".vd-tabs");
+  if(!nav) return;
+  syncTabsOverflowEl(nav);
+}
+function syncTabsOverflowEl(nav){
+  var over = nav.scrollWidth - nav.clientWidth > 4
+    && nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4;
+  nav.classList.toggle("is-overflow", over);
+}
+document.addEventListener("scroll", function(e){
+  var t = e.target;
+  if(t && t.classList && t.classList.contains("vd-tabs")) syncTabsOverflowEl(t);
+}, true);
 /* 同项目版本切换：详情页里横向比对相邻版本，不用退回列表再点一次 */
 function switcherHTML(){
   if(st.versions.length < 2) return "";
@@ -3256,7 +3275,8 @@ function readyRowHTML(o){
     + '<span class="vd-ready-ic">' + icon(o.icon, 16) + '</span>'
     + '<div class="vd-ready-main"><div class="vd-ready-title"><b>' + esc(o.title) + '</b>'
     + (o.chip ? '<span class="tag ' + o.chipTone + '">' + esc(o.chip) + '</span>' : '') + '</div>'
-    + '<div class="vd-ready-sub">' + esc(o.sub) + '</div></div>'
+    + '<div class="vd-ready-sub">' + esc(o.sub) + '</div>'
+    + (o.extraHTML || "") + '</div>'
     + '<div class="vd-ready-metric"><b>' + esc(o.metric) + '</b><span>' + esc(o.unit) + '</span></div>'
     + (o.act ? '<button class="btn sm ghost vd-ready-act" type="button" ' + o.act + '>' + esc(o.label) + '</button>' : '')
     + '</div>';
@@ -3327,6 +3347,11 @@ function readyChecklistHTML(){
     tone: defectBlocks ? "bad" : (openDefects ? "warn" : "ok"),
     chip: defectBlocks ? "阻断发布" : (openDefects ? "待确认" : "已清零"),
     chipTone: defectBlocks ? "tag-danger" : (openDefects ? "tag-warning" : "tag-success"),
+    /* 前几条缺陷直接内联成 chip，点开任务抽屉；其余走「查看缺陷」的列表口径 */
+    extraHTML: blockingDefectChipsHTML(c.blockingDefects, {
+      total: blockingDefectTotal(c.policy, openDefects, blockingDefects),
+      moreAttr: "data-vd-defects"
+    }),
     act:"data-vd-defects", label:"查看缺陷"
   });
   var note = extra.note;

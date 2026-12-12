@@ -936,6 +936,11 @@ body.dragging-active{cursor:grabbing;user-select:none;}
 }
 .wc-tabs,.vd-tabs{display:flex;gap:var(--space-5);margin-top:8px;overflow-x:auto;scrollbar-width:none;}
 .wc-tabs::-webkit-scrollbar,.vd-tabs::-webkit-scrollbar{display:none;}
+/* 页签横向放不下：右缘 20px 渐隐提示还有更多；滚到末尾由 version.js syncTabsOverflow 撤掉 */
+.vd-tabs.is-overflow{
+  -webkit-mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 20px),transparent 100%);
+          mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 20px),transparent 100%);
+}
 .wc-tab,.vd-tab{
   flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
   min-height:var(--tab-h);padding:0 1px;border:0;border-bottom:2px solid transparent;
@@ -3759,3 +3764,45 @@ select[data-scope-native]{display:none!important;}
 @media (max-width:760px){
   .de-float{display:none;}
 }
+
+/* ==========================================================================
+   发布检查「阻断缺陷」内联 chip（lib/blocking-defects.js）
+   版本详情发布准备卡 / 发布工作台检查面板 / 计划向导就绪检查三处共用；
+   chip 点击走 data-jump-task 捕获阶段全局委托开任务抽屉。
+   ========================================================================== */
+.bd-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px;min-width:0;}
+.bd-chip{
+  display:inline-flex;align-items:center;gap:5px;max-width:260px;min-width:0;height:24px;padding:0 8px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
+  font-size:12px;color:var(--text-2);cursor:pointer;text-align:left;
+  transition:border-color var(--dur-fast) var(--ease-out),background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.bd-chip:hover{border-color:var(--danger-border);background:var(--danger-soft);color:var(--text);}
+.bd-chip:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.bd-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--text-3);}
+.bd-chip.is-bad .bd-dot{background:var(--danger);}
+.bd-chip.is-warn .bd-dot{background:var(--warning);}
+.bd-no{flex:none;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.bd-tt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);}
+.bd-own{flex:none;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--text-3);}
+button.bd-more{
+  flex:none;border:0;background:transparent;padding:0;
+  font-size:12px;font-weight:600;color:var(--primary-fg);cursor:pointer;
+}
+button.bd-more:hover{text-decoration:underline;}
+button.bd-more:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.bd-more.is-text{flex:none;font-size:12px;color:var(--text-3);}
+/* 计划向导检查行里 chip 随文本流排，不做独立一行 */
+.pw-check-row .bd-chips{margin:4px 0 0;}
+
+/* 桌面悬浮条胶囊上的直接关闭角标：不用先开面板再点「隐藏 30 天」（P3-3） */
+.de-chip-wrap{position:relative;}
+.de-x-badge{
+  position:absolute;top:-6px;right:-6px;width:16px;height:16px;padding:0;
+  display:grid;place-items:center;border:1px solid var(--border);border-radius:50%;
+  background:var(--surface);color:var(--text-4);box-shadow:var(--shadow-sm);
+}
+.de-x-badge:hover{color:var(--text);background:var(--surface-hover);}
+.de-x-badge:focus-visible{outline:none;box-shadow:var(--shadow-sm),var(--ring-focus);}
+.de-x-badge svg{width:8px;height:8px;}
