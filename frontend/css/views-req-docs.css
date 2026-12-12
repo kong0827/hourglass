@@ -1195,6 +1195,10 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 .rrd-find-cnt{flex:0 0 auto;min-width:44px;text-align:right;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 mark.rrd-hit{background:var(--warning-border);color:inherit;border-radius:2px;}
 mark.rrd-hit.on{background:var(--warning);color:#fff;}
+/* 可编辑正文的查找 / 深链闪烁：CSS Highlight 只画不改，mark 不落库 */
+::highlight(rrd-find){background-color:var(--warning-border);color:inherit;}
+::highlight(rrd-find-current){background-color:var(--warning);color:#fff;}
+::highlight(rrd-sel-flash){background-color:var(--warning-border);color:inherit;}
 /* 新阅读可编辑 Markdown：查找条内直接替换（窄屏自动换行，按钮不挤没查找框） */
 .rrd-find.has-repl{flex-wrap:wrap;}
 .rrd-find input.rrd-find-repl{flex:0 1 140px;border-bottom:1px dashed var(--border);}
@@ -1997,6 +2001,12 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 #dlgReqDocHistory .rh-meta-diff .old{background:var(--danger-border);border-radius:2px;padding:0 2px;color:var(--danger-fg);}
 #dlgReqDocHistory .rh-meta-diff .new{background:var(--success-border);border-radius:2px;padding:0 2px;color:var(--success-fg);}
 
+/* 两侧正文格式不同（Markdown / 富文本 / 在线文档 / 表格）时提示按文字对比 */
+#dlgReqDocHistory .rh-fmt-note{flex:none;display:flex;align-items:center;gap:6px;padding:6px 16px;
+  border-bottom:1px solid var(--border);background:var(--info-soft);font-size:12px;color:var(--info-fg);}
+#dlgReqDocHistory .rh-fmt-note .k{font-weight:650;white-space:nowrap;}
+#dlgReqDocHistory .rh-fmt-note .fmt{border:1px solid var(--info-border);border-radius:2px;padding:0 4px;white-space:nowrap;}
+
 /* 差异区：单一滚动容器，同一 grid 行承载新旧两行，滚动天然同步 */
 #dlgReqDocHistory .rh-diff-shell{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative;}
 #dlgReqDocHistory .rh-diff-wrap{flex:1;min-height:0;overflow:auto;position:relative;background:var(--surface);overscroll-behavior:contain;}
@@ -2203,9 +2213,22 @@ mark.rh-cmt.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
 .rrd-vditor .vditor-wysiwyg__block[data-type="code-block"]>pre:not([style*="display:none"]):not([style*="display: none"])+pre.vditor-wysiwyg__preview:has(>code){
   height:0;min-height:0;margin:0;padding:0;border:0;overflow:hidden;visibility:hidden;
 }
-.rrd-vditor .vditor-reset table{display:block;width:100%;max-width:100%;margin:12px 0;border-collapse:collapse;font-size:15px;overflow:auto;}
+.rrd-vditor .vditor-reset table{display:table;width:100%;max-width:100%;margin:12px 0;border-collapse:collapse;table-layout:fixed;font-size:15px;}
 .rrd-vditor .vditor-reset table th,
-.rrd-vditor .vditor-reset table td{padding:6px 10px;border:1px solid var(--border);}
+.rrd-vditor .vditor-reset table td{position:relative;min-width:0;padding:6px 10px;border:1px solid var(--border);overflow-wrap:anywhere;word-break:break-word;}
+.rrd-vditor .vditor-reset table td[data-hg-covered="1"],
+.rrd-vditor .vditor-reset table th[data-hg-covered="1"]{display:none!important;}
+.rrd-vditor.is-editing .vditor-reset table td[data-hg-selected="1"],
+.rrd-vditor.is-editing .vditor-reset table th[data-hg-selected="1"]{background:var(--primary-soft);box-shadow:inset 0 0 0 1px var(--primary-border);}
+.rrd-vditor.is-table-selecting .vditor-reset,
+.rrd-vditor.is-table-selecting .vditor-reset *{user-select:none!important;cursor:cell!important;}
+.hg-table-guide{position:absolute;z-index:16;background:var(--primary);pointer-events:none;box-shadow:0 0 0 1px color-mix(in srgb,var(--primary) 15%,transparent);}
+.hg-table-tip{position:absolute;z-index:17;padding:2px 6px;border-radius:4px;background:var(--text);color:var(--surface);font-size:11px;line-height:16px;white-space:nowrap;pointer-events:none;}
+.hg-table-menu{position:absolute;z-index:18;display:flex;align-items:center;gap:2px;padding:4px;border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:var(--shadow-md);}
+.hg-table-menu[hidden],.hg-table-guide[hidden],.hg-table-tip[hidden]{display:none;}
+.hg-table-menu button{height:28px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--text);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;}
+.hg-table-menu button:hover:not(:disabled){background:var(--surface-hover);}
+.hg-table-menu button:disabled{color:var(--text-3);cursor:default;opacity:.55;}
 .rrd-vditor .vditor-reset table th{background:var(--surface-sunken);font-weight:650;}
 .rrd-vditor .vditor-reset table tr,
 .rrd-vditor .vditor-reset table tbody tr:nth-child(2n){background:transparent;}
@@ -2279,9 +2302,23 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 .rrd-vditor.is-editing .vditor-toolbar__item{padding:0;}
 .rrd-vditor.is-editing .vditor-toolbar__item{height:29px;}
 /* 评论栏展开时版心只有 ~540：按钮 25→24、分隔线留白 8→6，常用宽度下一条就能放下 */
-.rrd-vditor.is-editing .vditor-toolbar__item .vditor-tooltipped{width:24px;height:29px;padding:7px 4px;}
+.rrd-vditor.is-editing .vditor-toolbar__item .vditor-tooltipped{width:26px;height:29px;padding:6px 5px;}
 .rrd-vditor.is-editing .vditor-toolbar__divider{margin-left:6px;margin-right:6px;}
-.rrd-vditor.is-editing .vditor-toolbar__item svg{height:15px;width:15px;}
+/* 图标统一成产品自绘的线性图标（icons.js，20×20 / stroke 1.5 / currentColor）：
+   Vditor 自带那套 ant 图标已在 doc-vditor.js 里按 data-type 换掉，这里只管尺寸与配色 */
+.rrd-vditor.is-editing .vditor-toolbar__item svg{height:16px;width:16px;}
+/* Vditor 的图标是填充画法（.vditor-toolbar__item svg{fill:currentColor;stroke-width:0}），
+   自绘图标是线条画法：要把 fill 关掉、描边补回来，不然线稿会被填成一坨实心 */
+.rrd-vditor .vditor-toolbar__item svg{
+  fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;
+}
+/* Vditor 自带的 tooltip 贴在按钮正上方，工具条横向滚动时会被 overflow 裁掉，
+   裁剩的一小截就成了一条横线加一个三角压在按钮头上：这里改走全站的 data-tip 提示条 */
+.rrd-vditor .vditor-toolbar__item .vditor-tooltipped::before,
+.rrd-vditor .vditor-toolbar__item .vditor-tooltipped::after{display:none!important;}
+/* 生效中的格式按钮：浅蓝底 + 蓝图标（选区在加粗文字里，B 就是亮的） */
+.rrd-vditor.is-editing .vditor-toolbar__item button.is-on{background:var(--primary-soft);color:var(--primary-fg);}
+.rrd-vditor.is-editing .vditor-toolbar__item button.is-on:hover{background:var(--primary-soft);color:var(--primary-fg);}
 .rrd-vditor.is-editing .vditor-resize,
 .rrd-vditor.is-editing .vditor-counter{display:none;}
 /* 阅读态正文里的评论高亮：与原有阅读色一致；mark 不进入保存 */
@@ -2305,21 +2342,29 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 /* 字号与颜色在 Markdown 里存成 <span style="…">，编辑器把标签源码做成「芯片对」当事实层。
    芯片是给机器看的，正文里要藏起来，只留我们自己套的显示层 */
 .rrd-vditor .vditor-reset code[data-type="html-inline"]{display:none!important;}
-/* 图片拖拽把手贴在图片右缘：鼠标移到图片上才出现，拖动时显示像素值 */
+/* 图片选中框与四角把手只存在于编辑层，不参与正文序列化 */
 .rrd-vditor{position:relative;}
-.hg-img-handle{position:absolute;z-index:6;width:9px;height:22px;border-radius:3px;
-  background:var(--primary);box-shadow:0 1px 4px rgba(16,24,40,.3);cursor:ew-resize;}
-.hg-img-handle:hover{background:var(--primary-fg);}
+.hg-img-frame{position:absolute;z-index:6;box-sizing:border-box;border:2px solid var(--primary);pointer-events:none;}
+.hg-img-frame[hidden]{display:none;}
+.hg-img-handle{position:absolute;width:12px;height:12px;padding:0;border:2px solid var(--primary);
+  border-radius:3px;background:var(--surface);box-shadow:0 1px 4px rgba(16,24,40,.22);
+  pointer-events:auto;transform:translate(-50%,-50%);}
+.hg-img-handle:hover{background:var(--primary-soft);}
+.hg-img-handle[data-hg-img="nw"]{left:0;top:0;cursor:nwse-resize;}
+.hg-img-handle[data-hg-img="ne"]{right:0;top:0;transform:translate(50%,-50%);cursor:nesw-resize;}
+.hg-img-handle[data-hg-img="sw"]{left:0;bottom:0;transform:translate(-50%,50%);cursor:nesw-resize;}
+.hg-img-handle[data-hg-img="se"]{right:0;bottom:0;transform:translate(50%,50%);cursor:nwse-resize;}
 .hg-img-tip{position:absolute;z-index:7;padding:2px 6px;border-radius:4px;
   background:var(--text);color:var(--surface);font-size:11px;line-height:16px;white-space:nowrap;pointer-events:none;}
 /* 工具条里的「字号 / 文字颜色」：Vditor 只有图标按钮，这里补两个带文字的宽按钮 */
 .rrd-vditor.is-editing .vditor-toolbar__item .hg-toolbar-btn{
   width:auto;height:29px;padding:0 6px;border-radius:var(--r-xs);
   display:inline-flex;align-items:center;gap:3px;
-  font-size:12px;color:var(--text);
+  font-size:12px;color:var(--text-2);
 }
 .rrd-vditor.is-editing .vditor-toolbar__item .hg-toolbar-btn:hover{background:var(--surface-hover);color:var(--text);}
 .hg-tbtn{display:inline-flex;align-items:center;gap:3px;line-height:1;}
+.hg-tbtn svg{width:16px;height:16px;display:block;}
 .hg-size-text{min-width:14px;text-align:center;font-weight:600;}
 .hg-caret{width:0;height:0;border-left:3px solid transparent;border-right:3px solid transparent;
   border-top:4px solid currentColor;opacity:.55;}
@@ -2729,6 +2774,19 @@ body.doc-cmt-open .ai-fab{display:none;}
   line-height:inherit;color:inherit;outline:none;
 }
 .rrd-inline-title:focus{box-shadow:inset 0 -1px 0 var(--primary);}
+/* 单一可编辑面：没有编辑 / 完成与常驻工具条，正文就是页面本身。
+   工具条只留 DOM 供快捷键与选区浮条使用，不进入画面；保存状态由标题行状态点承担。 */
+#reqDocReaderBody.rrd-live .vditor-toolbar,
+#reqDocReaderBody.rrd-live .vditor-counter,
+#reqDocReaderBody.rrd-live .vditor-resize,
+#reqDocReaderBody.rrd-live .vditor-panel,
+#reqDocReaderBody.rrd-live .vditor-tip,
+#reqDocReaderBody.rrd-live .vditor-outline,
+#reqDocReaderBody.rrd-live .vditor-upload,
+#reqDocReaderBody.rrd-live .vditor-devtools{display:none!important;}
+/* 标题平时看起来就是标题，只有悬停 / 聚焦才提示可以改 */
+#reqDocReader .rrd-inline-title.is-live{width:100%;}
+#reqDocReader .rrd-inline-title.is-live:hover{box-shadow:inset 0 -1px 0 var(--border-strong);}
 /* 标题与「完成 / 放弃」同一行：否则标题的 max-content 会把操作挤到第二行，页头突然长高 */
 @media (min-width:761px){
   #reqDocReader .rrd-title-row{flex-wrap:nowrap;}
@@ -2737,6 +2795,8 @@ body.doc-cmt-open .ai-fab{display:none;}
   #reqDocReaderBody.rrd-editcanvas{height:calc(100vh - 210px);min-height:420px;}
   #reqDocReaderBody:not(.rrd-editcanvas):not(.rrd-sheet){min-height:calc(100vh - 210px);}
   .rrd-inline-state{display:none;}
+  /* 单一可编辑面：移动端也保留保存状态，它是自动保存唯一的反馈 */
+  .rrd-inline-state.is-live{display:inline-flex;font-size:11px;}
 }
 /* 阅读页权限说明：点标题旁可见范围 chip 弹出只读浮层（不再和评论并列成一个 tab） */
 .rrd-perm-pop{position:fixed;z-index:1310;width:380px;max-width:calc(100vw - 20px);max-height:70vh;overflow:auto;
@@ -2991,6 +3051,8 @@ body.doc-cmt-open .ai-fab{display:none;}
   #reqDocSplit.tree-fold .rsp-tree,
   #reqDocSplit.tree-fold .rsp-tools,
   #reqDocSplit.tree-fold .rsp-outline{display:none !important;}
+  /* 折叠态只留一行页头：底部「共 N 篇 / 展开全部」跟着目录收起，不再占 37px 空条 */
+  #reqDocSplit.tree-fold #reqDocTreeFoot{display:none !important;}
   /* 单列：宽屏模式下目录与窄轨都隐藏，若仍保留 26px 栅格列，正文会被排进该列挤成一条 */
   .reqdoc-split,
   .reqdoc-split.wide{grid-template-columns:minmax(0,1fr);}

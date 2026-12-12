@@ -39,7 +39,15 @@
     bold: function (s) { return svg(s, '<path d="M6.4 4.2h4a2.9 2.9 0 0 1 0 5.8h-4z"/><path d="M6.4 10h4.6a3.1 3.1 0 0 1 0 6.2H6.4z"/>'); },
     italic: function (s) { return svg(s, '<path d="M9.4 4.2h4.4M6.2 15.8h4.4M11.8 4.2 8.2 15.8"/>'); },
     underline: function (s) { return svg(s, '<path d="M6.2 3.6v5.6a3.8 3.8 0 0 0 7.6 0V3.6"/><path d="M4.6 16.4h10.8"/>'); },
-    strike: function (s) { return svg(s, '<path d="M3.8 10h12.4"/><path d="M7.2 6.4a3.1 3.1 0 0 1 5.9.7c0 .8-.3 1.5-.9 2"/><path d="M12.8 13.1a3.1 3.1 0 0 1-5.9-.7c0-.8.3-1.5.9-2"/>'); },
+    strike: function (s) { return svg(s, '<path d="M13.6 7.4c0-1.6-1.4-2.6-3.4-2.6S6.8 5.8 6.8 7.4c0 1.5 1.5 2 3.4 2.4s3.4.9 3.4 2.4c0 1.6-1.5 2.6-3.6 2.6S6.4 13.9 6.4 12.3"/><path d="M3.2 10h13.6"/>'); },
+    /* 标题样式：H 字（工具栏里跟一个下拉箭头，表示可选 H1–H6） */
+    heading: function (s) { return svg(s, '<path d="M5.2 4.6v10.8M14.8 4.6v10.8M5.2 10h9.6"/>'); },
+    /* 任务列表：方框打勾 + 右侧三条 */
+    todo: function (s) { return svg(s, '<rect x="3.2" y="3.8" width="6.4" height="6.4" rx="1.6"/><path d="M4.9 7 6.3 8.4 9.3 5.2"/><path d="M12 5.4h4.4M12 8.6h4.4M12 12.4h4.4M12 15.6h4.4"/>'); },
+    /* 减少缩进：箭头向左 */
+    outdent: function (s) { return svg(s, '<path d="M3.6 5.4h12.8M9.6 10h6.8M9.6 14.6h6.8"/><path d="M6.8 8.2 4 10.6l2.8 2.4"/>'); },
+    /* 增加缩进：箭头向右 */
+    indent: function (s) { return svg(s, '<path d="M3.6 5.4h12.8M3.6 10h6.8M3.6 14.6h6.8"/><path d="M13.2 8.2 16 10.6l-2.8 2.4"/>'); },
     listUl: function (s) { return svg(s, '<path d="M7.6 5.6h8.6M7.6 10h8.6M7.6 14.4h8.6"/><path d="M4 5.6h.01M4 10h.01M4 14.4h.01"/>', 1.9); },
     listOl: function (s) { return svg(s, '<path d="M7.6 5.6h8.6M7.6 10h8.6M7.6 14.4h8.6"/><path d="M3.5 4.3h1.1v4.1M3.1 8.4h1.9"/><path d="M3.1 12.3h1.9v1.6H3.1z"/>'); },
     quote: function (s) { return svg(s, '<path d="M8.2 6.4c-1.7 0-2.9 1.3-2.9 3v4.4h3.9V9.4H6.1c0-1 .6-1.6 1.5-1.9z"/><path d="M15 6.4c-1.7 0-2.9 1.3-2.9 3v4.4h3.9V9.4h-3.1c0-1 .6-1.6 1.5-1.9z"/>'); },

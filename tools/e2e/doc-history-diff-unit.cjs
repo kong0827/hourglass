@@ -6,10 +6,15 @@ const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "../..");
 const source = fs.readFileSync(path.join(root, "frontend/js/lib/text-diff.js"), "utf8")
-  .replace(/^import .*;\s*$/m, "")
+  .replace(/^import .*;\s*$/gm, "")
   .replace(/export \{[\s\S]*?\};\s*$/m, "");
-/* docLines 依赖在线文档快照解析；本单测只覆盖纯文本算法，给空实现即可 */
-const context = vm.createContext({ console, parseSnapshot: () => null, snapshotToText: () => "" });
+/* docLines 依赖在线文档 / 表格快照解析；本单测只覆盖纯文本算法，给空实现即可 */
+const context = vm.createContext({
+  console,
+  parseSnapshot: () => null,
+  snapshotToText: () => "",
+  sheetSnapshotText: () => ""
+});
 vm.runInContext(source, context, { filename: "text-diff.js" });
 
 const splitLines = context.splitLines;
@@ -21,6 +26,8 @@ const inlineDiff = context.inlineDiff;
 const similarity = context.similarity;
 const htmlToLines = context.htmlToLines;
 const docLines = context.docLines;
+const plainLines = context.plainLines;
+const markdownToPlainLines = context.markdownToPlainLines;
 const tooLarge = context.tooLarge;
 
 function rowsOf(oldText, newText) {
@@ -116,6 +123,32 @@ function rowsOf(oldText, newText) {
   assert.equal(JSON.stringify(lines), JSON.stringify(["## 标题", "第一段", "第二行", "- 甲", "- 乙"]));
   assert.equal(JSON.stringify(docLines({ format: "markdown", content: "a\r\nb" })), JSON.stringify(["a", "b"]));
   assert.equal(JSON.stringify(docLines({ format: "html", content: "<p>a</p><p>b</p>" })), JSON.stringify(["a", "b"]));
+})();
+
+// 8. 跨格式对比：Markdown 与富文本文字相同但排版记号不同，摊平成纯文本后不应报差异
+(function () {
+  const md = "# 标题\n\n- 甲\n- 乙\n\n正文 **加粗** 与 [链接](http://x)";
+  const html = "<h2>标题</h2><ul><li>甲</li><li>乙</li></ul><p>正文 <strong>加粗</strong> 与 <a href=\"http://x\">链接</a></p>";
+  assert.equal(JSON.stringify(markdownToPlainLines(md)), JSON.stringify(["标题", "甲", "乙", "正文 加粗 与 链接"]));
+  const mdPlain = plainLines({ format: "markdown", content: md });
+  const htmlPlain = plainLines({ format: "html", content: html });
+  assert.equal(JSON.stringify(mdPlain), JSON.stringify(htmlPlain));
+  // 同格式下按原格式逐行比，Markdown 与富文本确实会被判成有差异（说明跨格式分支有必要）
+  const native = buildRows(docLines({ format: "markdown", content: md }), docLines({ format: "html", content: html }));
+  assert.ok(rowStats(native.rows).add + rowStats(native.rows).del > 0, "原生格式对比应有差异");
+  // 摊平后对比：无差异
+  const flat = buildRows(mdPlain, htmlPlain);
+  assert.equal(rowStats(flat.rows).add, 0);
+  assert.equal(rowStats(flat.rows).del, 0);
+  assert.equal(flat.rows.every(row => row.type === "same"), true);
+})();
+
+// 9. Markdown 摊平：引用、列表序号、行内代码、图片说明、表格行都要落到纯文字
+(function () {
+  const md = "> 引用\n\n1. 第一项\n2. 第二项\n\n`code` ~~删除~~ ![图](a.png)\n\n| A | B |\n| --- | --- |\n| 1 | 2 |";
+  assert.equal(JSON.stringify(markdownToPlainLines(md)), JSON.stringify([
+    "引用", "第一项", "第二项", "code 删除 图", "A | B", "1 | 2"
+  ]));
 })();
 
 console.log("doc-history-diff-unit: ok");

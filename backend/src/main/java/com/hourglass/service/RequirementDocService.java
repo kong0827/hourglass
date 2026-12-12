@@ -871,13 +871,19 @@ public class RequirementDocService {
         /* 就地编辑的自动保存已在服务端落库，但不再逐条刷历史版本与动态 */
         boolean quietAutosave = Boolean.TRUE.equals(req.getAutosave());
         if (bodyChanged) {
-            if (!quietAutosave) {
+            /* 静默自动保存也必须保住「改前正文」：快照存的是修改前的内容，
+               文档一份历史都没有时若直接跳过，这份正文就再也找不回来了。
+               前端本就会把一次编辑会话的首存按普通保存提交，这里只兜住直接调接口的情况。 */
+            boolean noHistoryYet = historyMapper.countByDoc(workspaceId, id) == 0;
+            if (!quietAutosave || noHistoryYet) {
                 /* 快照的是修改前正文：历史版本用来恢复旧内容，不能存成修改后的新版本 */
                 if (Texts.trimToNull(oldContent) != null || Texts.trimToNull(oldSheetContent) != null) {
                     snapshot(userId, d, oldTitle, oldContent, oldSheetContent, oldFormat);
                 }
-                workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
-                        "update", "更新了正文");
+                if (!quietAutosave) {
+                    workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
+                            "update", "更新了正文");
+                }
             }
             notifySheetMentions(userId, d, oldSheetContent, d.getSheetContent(), false);
         }

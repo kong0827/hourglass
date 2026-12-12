@@ -29,19 +29,21 @@ function normalizeLine(line){
 }
 
 /* 无 DOMParser（Node 单测 / 极简环境）时的正则兜底：保留标题与列表语义。 */
-function htmlToLinesFallback(html){
+function htmlToLinesFallback(html, plain){
   var s = String(html == null ? "" : html)
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<h([1-6])[^>]*>/gi, function(_, n){ return "\n" + new Array(Number(n) + 1).join("#") + " "; })
+    .replace(/<h([1-6])[^>]*>/gi, function(_, n){ return "\n" + (plain ? "" : new Array(Number(n) + 1).join("#") + " "); })
     .replace(/<\/(h[1-6]|p|div|li|tr|blockquote|pre)>/gi, "\n")
     .replace(/<(td|th)[^>]*>/gi, " ")
     .replace(/<\/(td|th)>/gi, " | ")
-    .replace(/<li[^>]*>/gi, "\n- ")
+    .replace(/<li[^>]*>/gi, plain ? "\n" : "\n- ")
     .replace(/<p[^>]*>/gi, "\n")
     .replace(/<[^>]*>/g, " ");
-  return decodeEntities(s).split("\n").map(normalizeLine).filter(Boolean);
+  return decodeEntities(s).split("\n").map(normalizeLine).filter(Boolean)
+    /* 兜底解析把每格后面都留了一个 " | "，与 DOM 解析（cells.join(" | ")）对齐 */
+    .map(function(line){ return line.replace(/\s*\|\s*$/, ""); });
 }
 
 var DOM_BLOCK_TAGS = {
@@ -66,12 +68,12 @@ function inlineText(node){
 }
 
 /* HTML 正文按块序列化成可比较的行，避免整篇被 textContent 抹成一行。 */
-function htmlToLines(html){
+function htmlToLines(html, plain){
   var raw = String(html == null ? "" : html);
-  if(typeof DOMParser === "undefined") return htmlToLinesFallback(raw);
+  if(typeof DOMParser === "undefined") return htmlToLinesFallback(raw, plain);
   var doc;
-  try{ doc = new DOMParser().parseFromString(raw, "text/html"); }catch(e){ return htmlToLinesFallback(raw); }
-  if(!doc || !doc.body) return htmlToLinesFallback(raw);
+  try{ doc = new DOMParser().parseFromString(raw, "text/html"); }catch(e){ return htmlToLinesFallback(raw, plain); }
+  if(!doc || !doc.body) return htmlToLinesFallback(raw, plain);
   var out = [];
   function push(text, prefix){
     String(text == null ? "" : text).split("\n").forEach(function(line){
@@ -83,7 +85,7 @@ function htmlToLines(html){
     var tag = el.tagName ? el.tagName.toLowerCase() : "";
     if(!tag || tag === "script" || tag === "style") return;
     if(/^h[1-6]$/.test(tag)){
-      push(inlineText(el), new Array(Number(tag.charAt(1)) + 1).join("#") + " ");
+      push(inlineText(el), plain ? "" : new Array(Number(tag.charAt(1)) + 1).join("#") + " ");
       return;
     }
     if(tag === "p" || tag === "pre" || tag === "address"){
@@ -93,7 +95,7 @@ function htmlToLines(html){
     if(tag === "blockquote"){
       String(inlineText(el)).split("\n").forEach(function(line){
         line = normalizeLine(line);
-        if(line) out.push("> " + line);
+        if(line) out.push(plain ? line : "> " + line);
       });
       return;
     }
@@ -104,7 +106,7 @@ function htmlToLines(html){
         var child = kids[i];
         var ctag = child.tagName ? child.tagName.toLowerCase() : "";
         if(ctag === "li"){
-          push(inlineText(child), tag === "ol" ? (idx++) + ". " : "- ");
+          push(inlineText(child), plain ? "" : (tag === "ol" ? (idx++) + ". " : "- "));
         }else{
           walk(child);
         }
@@ -128,7 +130,12 @@ function htmlToLines(html){
     if(tag === "img"){
       var alt = el.getAttribute("alt") || "";
       var src = el.getAttribute("src") || "";
-      out.push("[图片] " + (alt || src));
+      if(plain){
+        var altText = normalizeLine(alt);
+        if(altText) out.push(altText);
+      }else{
+        out.push("[图片] " + (alt || src));
+      }
       return;
     }
     var children = el.childNodes || [];
@@ -155,6 +162,70 @@ function docLines(doc){
     return splitLines(wb ? sheetSnapshotText(wb) : "");
   }
   return htmlToLines(doc.content);
+}
+
+/* 跨格式对比：两侧正文格式不同（Markdown / 富文本 / 在线文档 / 表格）时，
+   排版记号不同但文字相同，不应被算成正文改动。
+   这里把各格式统一摊平成「纯文本行」：去掉标题、列表、引用等记号，
+   只留文字本身；空行也一并丢掉（不同格式的段落间隔天然不同）。 */
+function plainTextLines(text){
+  return splitLines(text).map(normalizeLine).filter(Boolean);
+}
+
+/* Markdown → 纯文本行：去掉标题 / 列表 / 引用记号，展开行内强调与链接。 */
+function markdownToPlainLines(md){
+  var out = [];
+  var lines = splitLines(md);
+  var inFence = false;
+  for(var i = 0; i < lines.length; i++){
+    var raw = lines[i].replace(/\s+$/, "");
+    if(/^\s*(```|~~~)/.test(raw)){ inFence = !inFence; continue; }
+    if(inFence){
+      var code = normalizeLine(raw);
+      if(code) out.push(code);
+      continue;
+    }
+    var t = raw.trim();
+    if(!t) continue;
+    if(/^\|.*\|$/.test(t)){
+      var cells = t.replace(/^\|/, "").replace(/\|$/, "").split("|").map(function(c){ return normalizeLine(c); });
+      /* 表格分隔行（| --- | --- |）只是排版记号，不是内容 */
+      if(cells.every(function(c){ return /^:?-{1,}:?$/.test(c); })) continue;
+      out.push(cells.join(" | "));
+      continue;
+    }
+    t = t.replace(/^#{1,6}\s*/, "")      /* 标题 */
+         .replace(/^>\s*/, "")            /* 引用 */
+         .replace(/^([-*+]|\d+[.)])\s+/, "");  /* 列表 */
+    t = t.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")   /* 图片 → 说明文字 */
+         .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")     /* 链接 → 文字 */
+         .replace(/`([^`]*)`/g, "$1")                  /* 行内代码 */
+         .replace(/\*\*([^*]+)\*\*/g, "$1")            /* 粗体 */
+         .replace(/\*([^*]+)\*/g, "$1")                /* 斜体 */
+         .replace(/__([^_]+)__/g, "$1")
+         .replace(/(^|[\s(])_([^_]+)_([\s).,;:!?，。；：！？]|$)/g, "$1$2$3")
+         .replace(/~~([^~]+)~~/g, "$1");               /* 删除线 */
+    var text = normalizeLine(t);
+    if(text) out.push(text);
+  }
+  return out;
+}
+
+/* 各格式 → 纯文本行（跨格式对比用）。 */
+function plainLines(doc){
+  doc = doc || {};
+  if(doc.format === "markdown") return markdownToPlainLines(doc.content);
+  if(doc.format === "univer"){
+    var snap = parseSnapshot(doc.content);
+    return plainTextLines(snap ? snapshotToText(snap) : "");
+  }
+  if(doc.format === "sheet"){
+    var wb = null;
+    try{ wb = JSON.parse(doc.content || ""); }catch(e){ wb = null; }
+    var sheetText = wb ? sheetSnapshotText(wb) : "";
+    return plainTextLines(sheetText.replace(/\t/g, " | "));
+  }
+  return htmlToLines(doc.content, true);
 }
 
 /* 行级 diff：返回 {ops:[{type,ai,bi}], degraded}。degraded 表示中间区域超过 DP 预算。 */
@@ -371,7 +442,8 @@ function rowStats(rows){
 }
 
 export {
-  MAX_LINES, HUNK_MERGE, splitLines, htmlToLines, docLines, tooLarge,
+  MAX_LINES, HUNK_MERGE, splitLines, htmlToLines, docLines, plainLines,
+  markdownToPlainLines, plainTextLines, tooLarge,
   lineOps, tokenize, inlineDiff, similarity, buildRows, isChanged,
   buildBlocks, prepareBlocks, rowStats
 };
