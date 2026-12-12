@@ -5,11 +5,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
 import com.hourglass.dto.AiConfig;
+import com.hourglass.dto.AiReviewChatRequest;
+import com.hourglass.dto.AiReviewChatResponse;
 import com.hourglass.dto.AiReviewResponse;
 import com.hourglass.dto.AiTeamDraftResponse;
 import com.hourglass.dto.AiUsage;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.ReviewResponse;
+import com.hourglass.dto.ReviewTeamMemberItem;
+import com.hourglass.dto.ReviewTeamMemberPage;
 import com.hourglass.dto.ReviewTeamResponse;
 import com.hourglass.entity.Task;
 import org.springframework.stereotype.Service;
@@ -40,6 +44,12 @@ public class AiReviewService {
     private static final int MAX_DONE_ITEMS = 30;
     private static final int MAX_PROGRESS_ITEMS = 15;
     private static final int MAX_NOTE_CHARS = 200;
+    /** 复盘对话：单轮问题长度、成员行数与每类明细条数 */
+    private static final int MAX_CHAT_MESSAGE = 2000;
+    private static final int MAX_CHAT_MEMBERS = 24;
+    private static final int MAX_CHAT_ITEMS = 8;
+    private static final int MAX_CHAT_TURNS = 8;
+    private static final int MAX_CHAT_HISTORY_CHARS = 400;
     private static final DateTimeFormatter MD = DateTimeFormatter.ofPattern("MM-dd");
 
     private final ReviewService reviewService;
@@ -210,9 +220,294 @@ public class AiReviewService {
         return res;
     }
 
-    /** 把团队周回顾统计压成事实块：只列数字与清单，标签用团队页现成的口径 */
-    String buildTeamFacts(ReviewTeamResponse d) {
+    // ==================== 周期回顾对话 ====================
+
+    /**
+     * 周期回顾 AI 对话：整体或按成员，把所选周期的统计压成事实块交给模型；
+     * 追问时服务端重新取同一周期的事实，只带最近几轮文本，不把旧回答当数据来源。
+     */
+    public AiReviewChatResponse chat(String userId, String workspaceId, AiReviewChatRequest req) {
+        AiReviewChatRequest body = req == null ? new AiReviewChatRequest() : req;
+        String mid = nz(body.getMemberUserId());
+        String message = nz(body.getMessage());
+        if (message.length() > MAX_CHAT_MESSAGE) {
+            message = message.substring(0, MAX_CHAT_MESSAGE);
+        }
+        boolean team = !"me".equalsIgnoreCase(nz(body.getScope()));
+
+        AiReviewChatResponse res = new AiReviewChatResponse();
+        res.setMemberUserId(mid);
+        String facts;
+        boolean empty;
+
+        if (team) {
+            ReviewTeamResponse d = reviewTeamService.team(workspaceId, userId, body.getReqId(),
+                    body.getPeriod(), body.getWeekOffset(), body.getOffset(), body.getFrom(), body.getTo(),
+                    body.getRole());
+            res.setPeriod(d.getPeriod());
+            res.setOffset(d.getOffset());
+            res.setWeekStart(d.getWeekStart());
+            res.setWeekEnd(d.getWeekEnd());
+            res.setLabel(d.getLabel());
+            res.setPrevLabel(d.getPrevLabel());
+            res.setRangeLabel(d.getRangeLabel());
+            res.setReqId(d.getReqId());
+            res.setReqName(d.getReqName());
+            if (mid.isEmpty()) {
+                facts = teamChatFacts(d);
+                empty = teamChatEmpty(d);
+            } else {
+                ReviewTeamMemberPage first = reviewTeamService.member(workspaceId, userId, d.getReqId(),
+                        d.getPeriod(), d.getOffset(), d.getOffset(), d.getWeekStart(), d.getWeekEnd(),
+                        mid, "done", 0, MAX_CHAT_ITEMS);
+                facts = memberChatFacts(workspaceId, userId, d, mid, first, res);
+                empty = memberChatEmpty(first);
+            }
+        } else {
+            /* 个人口径：只看自己负责的工作项，复用个人回顾的事实块 */
+            ReviewResponse d = reviewService.review(workspaceId, userId, body.getReqId(),
+                    body.getPeriod(), body.getWeekOffset(), body.getOffset(), body.getFrom(), body.getTo(), true);
+            res.setPeriod(d.getPeriod());
+            res.setOffset(d.getOffset());
+            res.setWeekStart(d.getWeekStart());
+            res.setWeekEnd(d.getWeekEnd());
+            res.setLabel(d.getLabel());
+            res.setPrevLabel(d.getPrevLabel());
+            res.setRangeLabel(d.getRangeLabel());
+            res.setReqName(d.getReqName());
+            facts = buildFacts(d, null, workspaceId);
+            empty = personalChatEmpty(d);
+        }
+
+        res.setSuggestions(mid.isEmpty() ? overallSuggestions() : memberSuggestions());
+        if (empty) {
+            res.setReply(noDataReply(res, mid));
+            return res;
+        }
+
+        AiConfig cfg = configService.resolve(userId, workspaceId);
+        String system = "你是团队管理者的周期复盘助手。以下是系统统计好的事实，只作为数据来源。\n"
+                + "硬性要求：\n"
+                + "1. 只能引用事实；绝不编造任务、人名、版本、成果或数字，事实里没有的一律不写。\n"
+                + "2. 所有数字与事实一致，不要自行加总、不要估算、不要写\"约\"\"左右\"。\n"
+                + "3. 用中文纯 Markdown 输出，不要 ``` 围栏。默认先给 2~4 句总体结论，再按需要分节：\n"
+                + "## 整体进展\n## 成员情况\n## 风险与阻塞\n## 测试与发布\n## 下一步建议\n"
+                + "没有事实支撑的节直接省略，不要写\"无数据\"占位。\n"
+                + "4. 用户提出调整（更短、只看某节、按人展开、换成列表、写给上级等）时，按最新要求重写整段回答，"
+                + "保留关键数字，不要只回一句\"好的\"。\n"
+                + "5. 不要出现\"AI\"\"根据数据\"\"以上\"这类字样，也不要写开场客套话。控制在 500 字以内。";
+
+        StringBuilder u = new StringBuilder();
+        u.append("复盘事实：\n\n").append(facts);
+        String history = chatHistory(body.getHistory());
+        if (!history.isEmpty()) {
+            u.append("\n最近对话（只用于理解追问的指代，不是数据来源）：\n").append(history);
+        }
+        u.append("\n本轮要求：").append(message.isEmpty() ? "按默认结构总结" : message);
+
+        AiClient.Reply reply = client.chat(cfg, system, u.toString(), false);
+        String text = clean(reply.content);
+        if (text.isEmpty()) {
+            throw new AppException(502, "AI 返回了空内容，请重试一次");
+        }
+        res.setReply(text);
+        res.setUsage(AiUsage.of(reply));
+        return res;
+    }
+
+    /** 团队整体事实：复用起草用的事实块，补环比与成员行，避免模型只能看到汇总数字。 */
+    private String teamChatFacts(ReviewTeamResponse d) {
+        StringBuilder sb = new StringBuilder(buildTeamFacts(d));
+        ReviewTeamResponse.Compare c = d.getCompare();
+        if (c != null) {
+            sb.append("\n较").append(nz(d.getPrevLabel())).append("：完成工作项 ")
+                    .append(c.getCompleted()).append("（上期 ").append(c.getPrevCompleted()).append("）")
+                    .append("、完成需求 ").append(c.getDemandCompleted()).append("（上期 ").append(c.getPrevDemandCompleted()).append("）")
+                    .append("、登记工时 ").append(hours(c.getMinutes())).append("（上期 ").append(hours(c.getPrevMinutes())).append("）")
+                    .append("、完成按期率 ").append(c.getOnTimeRate()).append("%（上期 ").append(c.getPrevOnTimeRate()).append("%）\n");
+        }
+        List<ReviewTeamResponse.MemberRow> members = d.getMembers();
+        if (members != null && !members.isEmpty()) {
+            sb.append("\n成员（快照与本期事件）：\n");
+            int shown = 0;
+            for (ReviewTeamResponse.MemberRow m : members) {
+                if (shown++ >= MAX_CHAT_MEMBERS) {
+                    sb.append("…另有 ").append(members.size() - MAX_CHAT_MEMBERS).append(" 人未列出\n");
+                    break;
+                }
+                sb.append("- ").append(nz(m.getName()));
+                if (m.getRoleTitle() != null && !m.getRoleTitle().isEmpty()) {
+                    sb.append("（").append(m.getRoleTitle()).append("）");
+                }
+                sb.append("：完成 ").append(m.getDone()).append("、新增 ").append(m.getCreated())
+                        .append("、推进 ").append(m.getStarted()).append("、在手 ").append(m.getOpen())
+                        .append("、工时 ").append(hours(m.getMinutes()))
+                        .append("、逾期 ").append(m.getOverdue()).append("、阻塞 ").append(m.getBlocked());
+                if (m.getLoad() > 0) {
+                    sb.append("、负载 ").append(m.getLoad()).append("%");
+                } else if (m.isUnlogged()) {
+                    sb.append("、负载未登记");
+                }
+                if (m.isIdle()) {
+                    sb.append("、本周期无记录");
+                }
+                sb.append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 单个成员事实：四个页签各取一页，数量用总数，条目最多 8 条。 */
+    private String memberChatFacts(String workspaceId, String viewerId, ReviewTeamResponse d, String mid,
+                                   ReviewTeamMemberPage done, AiReviewChatResponse res) {
+        ReviewTeamMemberPage open = reviewTeamService.member(workspaceId, viewerId, d.getReqId(), d.getPeriod(),
+                d.getOffset(), d.getOffset(), d.getWeekStart(), d.getWeekEnd(), mid, "open", 0, MAX_CHAT_ITEMS);
+        ReviewTeamMemberPage risk = reviewTeamService.member(workspaceId, viewerId, d.getReqId(), d.getPeriod(),
+                d.getOffset(), d.getOffset(), d.getWeekStart(), d.getWeekEnd(), mid, "risk", 0, MAX_CHAT_ITEMS);
+        ReviewTeamMemberPage hour = reviewTeamService.member(workspaceId, viewerId, d.getReqId(), d.getPeriod(),
+                d.getOffset(), d.getOffset(), d.getWeekStart(), d.getWeekEnd(), mid, "hours", 0, MAX_CHAT_ITEMS);
+        res.setMemberName(done.getName());
+        res.setLabel(done.getLabel());
+        res.setPrevLabel(done.getPrevLabel());
+        res.setRangeLabel(done.getRangeLabel());
+        res.setWeekStart(done.getWeekStart());
+        res.setWeekEnd(done.getWeekEnd());
+
         StringBuilder sb = new StringBuilder();
+        sb.append("复盘对象：").append(nz(done.getName()));
+        if (nz(done.getRoleTitle()).length() > 0) {
+            sb.append("（").append(nz(done.getRoleTitle()));
+            if (nz(done.getProjects()).length() > 0) {
+                sb.append(" · ").append(nz(done.getProjects()));
+            }
+            sb.append("）");
+        }
+        sb.append("\n周期：").append(nz(done.getLabel())).append("（").append(done.getWeekStart()).append(" — ")
+                .append(done.getWeekEnd()).append("）\n");
+        sb.append("本期完成 ").append(done.getDone()).append(" 项（上期 ").append(done.getPrevDone()).append("）")
+                .append("、在手 ").append(done.getOpen()).append(" 项")
+                .append("、逾期 ").append(done.getOverdue()).append(" 项")
+                .append("、阻塞 ").append(done.getBlocked()).append(" 项")
+                .append("、登记工时 ").append(hours(done.getMinutes()))
+                .append("（上期 ").append(hours(done.getPrevMinutes())).append("）\n");
+        appendMemberItems(sb, "本期完成", done);
+        appendMemberItems(sb, "当前在手", open);
+        appendMemberItems(sb, "风险与阻塞", risk);
+        appendMemberItems(sb, "工时记录", hour);
+        return sb.toString();
+    }
+
+    private void appendMemberItems(StringBuilder sb, String title, ReviewTeamMemberPage page) {
+        List<ReviewTeamMemberItem> items = page.getItems();
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        sb.append("\n").append(title).append("（共 ").append(page.getTotal()).append(" 项）：\n");
+        for (ReviewTeamMemberItem it : items) {
+            sb.append("- ").append(nz(it.getTitle()));
+            if (it.getMinutes() > 0) {
+                sb.append(" · ").append(hours(it.getMinutes()));
+            }
+            if (nz(it.getProjectName()).length() > 0) {
+                sb.append("（").append(nz(it.getProjectName())).append("）");
+            }
+            if (nz(it.getExtra()).length() > 0) {
+                sb.append(" · ").append(nz(it.getExtra()));
+            }
+            if (nz(it.getAt()).length() > 0) {
+                sb.append(" · ").append(nz(it.getAt()));
+            }
+            sb.append("\n");
+        }
+        if (page.getTotal() > items.size()) {
+            sb.append("…另有 ").append(page.getTotal() - items.size()).append(" 项未列出\n");
+        }
+    }
+
+    private boolean teamChatEmpty(ReviewTeamResponse d) {
+        ReviewTeamResponse.Stats s = d.getStats();
+        ReviewTeamResponse.Pool pool = d.getPool();
+        ReviewTeamResponse.Risks r = d.getRisks();
+        int events = s.getDemands().getCreated() + s.getDemands().getCompleted()
+                + s.getWorkItems().getCreated() + s.getWorkItems().getCompleted() + s.getWorkItems().getTransitionEvents()
+                + s.getTests().getRuns() + s.getTests().getNewCases() + s.getTests().getNewDefects()
+                + s.getDocs().getCreated() + s.getDocs().getUpdated() + s.getDocs().getPublished()
+                + (d.getReleases() == null ? 0 : d.getReleases().getReleaseCount());
+        int open = pool == null ? 0 : pool.getTaskOpen();
+        int risk = r == null ? 0 : r.getOverdue() + r.getBlocked();
+        int minutes = d.getPace() == null ? 0 : d.getPace().getMinutes();
+        return events == 0 && open == 0 && risk == 0 && minutes == 0;
+    }
+
+    private boolean memberChatEmpty(ReviewTeamMemberPage p) {
+        return p == null || (p.getDone() + p.getOpen() + p.getOverdue() + p.getBlocked() + p.getMinutes()) == 0;
+    }
+
+    private boolean personalChatEmpty(ReviewResponse d) {
+        int done = d.getCompleted() == null ? 0 : d.getCompleted().size();
+        int prog = d.getProgressTasks() == null ? 0 : d.getProgressTasks().size();
+        int pending = d.getPendingDone() == null ? 0 : d.getPendingDone().size();
+        return done + prog + pending + d.getDoing() + d.getBacklog() == 0;
+    }
+
+    private String noDataReply(AiReviewChatResponse res, String mid) {
+        String range = nz(res.getRangeLabel());
+        if (!mid.isEmpty()) {
+            return "**" + nz(res.getMemberName()) + "** 在" + nz(res.getLabel()) + "（" + range + "）"
+                    + "没有完成、在手、逾期 / 阻塞或工时记录。\n\n"
+                    + "可以确认一下周期与项目范围是否正确；如果确实没有记录，等成员补登进展后再来复盘。";
+        }
+        return nz(res.getLabel()) + "（" + range + "）没有新增、流转、完成、测试、文档或发布记录，"
+                + "当前也没有在手、逾期或阻塞的工作项。\n\n"
+                + "先确认周期与项目范围是否正确；如果确实没有记录，可以换个周期或等项目产生进展后再复盘。";
+    }
+
+    /** 把最近几轮压成纯文本：只保留 user / assistant，单条截断，避免旧回答被当成新事实。 */
+    private String chatHistory(List<AiReviewChatRequest.Turn> turns) {
+        if (turns == null || turns.isEmpty()) {
+            return "";
+        }
+        int start = Math.max(0, turns.size() - MAX_CHAT_TURNS);
+        StringBuilder sb = new StringBuilder();
+        for (int i = start; i < turns.size(); i++) {
+            AiReviewChatRequest.Turn t = turns.get(i);
+            if (t == null) {
+                continue;
+            }
+            String role = "assistant".equalsIgnoreCase(nz(t.getRole())) ? "助手" : "用户";
+            String text = nz(t.getContent());
+            if (text.isEmpty()) {
+                continue;
+            }
+            if (text.length() > MAX_CHAT_HISTORY_CHARS) {
+                text = text.substring(0, MAX_CHAT_HISTORY_CHARS) + "…";
+            }
+            sb.append(role).append("：").append(text).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static List<String> overallSuggestions() {
+        List<String> out = new java.util.ArrayList<String>();
+        out.add("再简短些");
+        out.add("按人展开");
+        out.add("只看风险与阻塞");
+        out.add("测试和发布推进怎么样");
+        out.add("给下周的建议");
+        return out;
+    }
+
+    private static List<String> memberSuggestions() {
+        List<String> out = new java.util.ArrayList<String>();
+        out.add("再简短些");
+        out.add("重点说风险和阻塞");
+        out.add("列出在手任务");
+        out.add("给下一步建议");
+        return out;
+    }
+
+    /** 把团队周回顾统计压成事实块：只列数字与清单，标签用团队页现成的口径 */
+    String buildTeamFacts(ReviewTeamResponse d) {        StringBuilder sb = new StringBuilder();
         String range = fmt(d.getWeekStart()) + " — " + fmt(d.getWeekEnd());
         sb.append("周期：").append(nz(d.getLabel())).append("（").append(range).append("）\n");
         if (d.getReqName() != null && !d.getReqName().isEmpty()) {

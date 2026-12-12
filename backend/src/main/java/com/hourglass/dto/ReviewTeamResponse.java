@@ -15,6 +15,10 @@ import java.util.List;
 public class ReviewTeamResponse {
 
     private int weekOffset;
+    /** week / month / range：当前回顾周期类型 */
+    private String period;
+    /** 周期偏移：周 -52..0，月 -24..0，区间恒为 0 */
+    private int offset;
     /** team / mine：团队口径或个人口径 */
     private String scope;
     /** 成员职能过滤：all/dev/test/pm/design/lead */
@@ -22,8 +26,14 @@ public class ReviewTeamResponse {
     /** yyyy-MM-dd */
     private String weekStart;
     private String weekEnd;
-    /** 本周 / 上周 / 该周期 */
+    /** 本周 / 上周 / 11月 / 该区间 */
     private String label;
+    /** 上一周期名，用于「较…」 */
+    private String prevLabel;
+    private String prevStart;
+    private String prevEnd;
+    /** 展示用日期范围 MM-dd — MM-dd */
+    private String rangeLabel;
     private String reqId;
     private String reqName;
     /** 快照口径时间点，如 2026-11-20T09:20:00+08:00 */
@@ -40,6 +50,24 @@ public class ReviewTeamResponse {
     private List<MemberRow> members = new ArrayList<MemberRow>();
     private List<ProjectRow> projects = new ArrayList<ProjectRow>();
     private Risks risks = new Risks();
+    private Compare compare = new Compare();
+
+    /** 本期与上期同口径事件；在手、风险是快照，不参与环比 */
+    @Data
+    public static class Compare {
+        private int completed;
+        private int prevCompleted;
+        private int demandCreated;
+        private int prevDemandCreated;
+        private int demandCompleted;
+        private int prevDemandCompleted;
+        private int minutes;
+        private int prevMinutes;
+        private int onTimeRate;
+        private int prevOnTimeRate;
+        private int releases;
+        private int prevReleases;
+    }
 
     @Data
     public static class Stats {
@@ -325,6 +353,9 @@ public class ReviewTeamResponse {
         private boolean unlogged;
         /** 本周期没有新增 / 流转 / 完成 / 工时 / 文档 / 测试 / 评论 / 需求动作 / 发布记录 */
         private boolean idle;
+        /** 上一周期完成 / 登记工时，用于成员抽屉的环比 */
+        private int prevDone;
+        private int prevMinutes;
     }
 
     @Data

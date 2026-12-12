@@ -38,7 +38,7 @@ public class ReviewWeeklyDraftService {
 
     public ReviewWeeklyDraftView load(String userId, String workspaceId, Integer weekOffset, String reqId) {
         reviewTeamService.requireTeam(workspaceId, userId);
-        ReviewTeamService.Range r = reviewTeamService.range(weekOffset);
+        ReviewPeriod r = reviewTeamService.range(weekOffset);
         String scopeReq = reqId == null ? "" : reqId.trim();
         ReviewWeeklyDraft draft = mapper.select(workspaceId, scopeReq, r.start);
 
@@ -62,7 +62,7 @@ public class ReviewWeeklyDraftService {
             throw AppException.badRequest("本周总结与下周关注点不能都为空");
         }
 
-        ReviewTeamService.Range r = reviewTeamService.range(body.getWeekOffset());
+        ReviewPeriod r = reviewTeamService.range(body.getWeekOffset());
         String scopeReq = body.getReqId() == null ? "" : body.getReqId().trim();
         ReviewWeeklyDraft draft = new ReviewWeeklyDraft();
         draft.setWorkspaceId(workspaceId);
@@ -76,7 +76,7 @@ public class ReviewWeeklyDraftService {
         return load(userId, workspaceId, body.getWeekOffset(), body.getReqId());
     }
 
-    private ReviewWeeklyDraftView base(Integer weekOffset, ReviewTeamService.Range r, String reqId) {
+    private ReviewWeeklyDraftView base(Integer weekOffset, ReviewPeriod r, String reqId) {
         ReviewWeeklyDraftView v = new ReviewWeeklyDraftView();
         v.setWeekOffset(r.offset);
         v.setLabel(r.label);

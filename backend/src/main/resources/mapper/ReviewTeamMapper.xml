@@ -351,7 +351,7 @@
       </choose>
     <include refid="taskReq"/>
     ORDER BY t.due_date, t.priority, BINARY t.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="nextDueItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -948,7 +948,7 @@
       AND d.created_at &gt;= #{from} AND d.created_at &lt; #{before}
     <include refid="demandReq"/>
     ORDER BY d.created_at DESC, BINARY d.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="demandLogItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -968,7 +968,7 @@
                     AND l2.created_at &gt;= #{from} AND l2.created_at &lt; #{before})
     <include refid="demandReq"/>
     ORDER BY l.created_at DESC, l.id DESC
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="demandClosedItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -996,7 +996,7 @@
                           AND JSON_UNQUOTE(JSON_EXTRACT(l2.change_data, '$.after.closeReason')) = 'dup')))
     <include refid="demandReq"/>
     ORDER BY l.created_at DESC, l.id DESC
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="demandCancelledItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1018,7 +1018,7 @@
                     AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(l2.change_data, '$.after.closeReason')), 'cancel') = 'cancel')
     <include refid="demandReq"/>
     ORDER BY l.created_at DESC, l.id DESC
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="demandReleasedItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1036,7 +1036,7 @@
     <include refid="releaseNotRolledBack"/>
     GROUP BY d.id, d.item_kind, d.title, d.source, r.project_name
     ORDER BY at DESC
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="taskCreatedItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1049,7 +1049,7 @@
       AND t.created_at &gt;= #{from} AND t.created_at &lt; #{before}
     <include refid="taskReq"/>
     ORDER BY t.created_at DESC, BINARY t.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="taskTransitionItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1065,7 +1065,7 @@
           AND COALESCE(t.test_round_requested_at, t.test_requested_at) &lt; #{before}
         <include refid="taskReq"/>
         ORDER BY COALESCE(t.test_round_requested_at, t.test_requested_at) DESC, BINARY t.id
-        LIMIT #{limit}
+        LIMIT #{limit} OFFSET #{offset}
       </when>
       <when test="toColumn == 'testing'">
         SELECT t.id, 'task' AS kind, t.item_type AS type, t.title,
@@ -1077,7 +1077,7 @@
           AND t.test_started_at &gt;= #{from} AND t.test_started_at &lt; #{before}
         <include refid="taskReq"/>
         ORDER BY t.test_started_at DESC, BINARY t.id
-        LIMIT #{limit}
+        LIMIT #{limit} OFFSET #{offset}
       </when>
       <otherwise>
         SELECT t.id, 'task' AS kind, t.item_type AS type, t.title,
@@ -1100,7 +1100,7 @@
           AND t.deleted_at IS NULL
         <include refid="taskReq"/>
         ORDER BY l.created_at DESC
-        LIMIT #{limit}
+        LIMIT #{limit} OFFSET #{offset}
       </otherwise>
     </choose>
   </select>
@@ -1122,7 +1122,7 @@
     <if test="itemType != null">AND t.item_type = #{itemType}</if>
     <include refid="taskReq"/>
     ORDER BY t.completed_at DESC, BINARY t.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="taskCancelledItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1136,7 +1136,7 @@
       AND t.completed_at IS NULL
     <include refid="taskReq"/>
     ORDER BY t.canceled_at DESC, BINARY t.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="caseCreatedItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1149,7 +1149,7 @@
       AND c.created_at &gt;= #{from} AND c.created_at &lt; #{before}
     <if test="reqId != null">AND c.req_id = #{reqId}</if>
     ORDER BY c.created_at DESC, BINARY c.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="caseRunItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1163,7 +1163,7 @@
       AND r.created_at &gt;= #{from} AND r.created_at &lt; #{before}
     <if test="reqId != null">AND c.req_id = #{reqId}</if>
     ORDER BY r.created_at DESC
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="pendingRetestItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1175,7 +1175,7 @@
     WHERE c.workspace_id = #{workspaceId} AND c.latest_status = 'failed'
     <if test="reqId != null">AND c.req_id = #{reqId}</if>
     ORDER BY c.latest_at DESC, BINARY c.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="docCreatedItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1188,7 +1188,7 @@
       AND d.created_at &gt;= #{from} AND d.created_at &lt; #{before}
     <include refid="docReq"/>
     ORDER BY d.created_at DESC, BINARY d.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="docUpdatedItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1202,7 +1202,7 @@
       AND h.created_at &gt;= #{from} AND h.created_at &lt; #{before}
     <include refid="docReq"/>
     ORDER BY h.created_at DESC, h.id DESC
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="docPublishedItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1215,7 +1215,7 @@
       AND d.published_at &gt;= #{from} AND d.published_at &lt; #{before}
     <include refid="docReq"/>
     ORDER BY d.published_at DESC, BINARY d.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="draftItems" resultType="com.hourglass.dto.ReviewTeamDetailRow">
@@ -1228,7 +1228,100 @@
       AND d.updated_at &lt; #{before}
     <include refid="docReq"/>
     ORDER BY d.updated_at, BINARY d.id
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
+
+  <!-- ==================== 成员下钻（四类分页） ==================== -->
+
+  <select id="countMemberDone" resultType="int">
+    SELECT COUNT(*) FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL AND t.board_column = 'done'
+      AND t.completed_at &gt;= #{from} AND t.completed_at &lt; #{before}
+      AND t.canceled_at IS NULL AND t.owner_user_id = #{userId}
+    <include refid="taskReq"/>
+  </select>
+
+  <select id="memberDoneItems" resultType="com.hourglass.dto.ReviewTeamMemberItem">
+    SELECT t.id, 'task' AS kind, NULL AS taskId, t.item_type AS type, t.title,
+           r.name AS projectName,
+           DATE_FORMAT(t.completed_at, '%m-%d') AS at,
+           CONCAT_WS(' · ', r.name, dd.title) AS meta,
+           CASE WHEN t.due_date IS NULL THEN '无截止日期'
+                WHEN DATE(t.completed_at) &lt;= t.due_date THEN '按期'
+                ELSE CONCAT('延期 ', DATEDIFF(t.completed_at, t.due_date), ' 天') END AS extra,
+           COALESCE((SELECT SUM(tl.minutes) FROM time_log tl
+                      WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id), 0) AS minutes
+    FROM task t
+    LEFT JOIN requirement r ON r.id = t.req_id AND r.workspace_id = t.workspace_id
+    LEFT JOIN demand dd ON dd.id = t.demand_id AND dd.workspace_id = t.workspace_id
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL AND t.board_column = 'done'
+      AND t.completed_at &gt;= #{from} AND t.completed_at &lt; #{before}
+      AND t.canceled_at IS NULL AND t.owner_user_id = #{userId}
+    <include refid="taskReq"/>
+    ORDER BY t.completed_at DESC, BINARY t.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countMemberOpen" resultType="int">
+    SELECT COUNT(*) FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.board_column NOT IN ('done', 'canceled')
+      AND t.owner_user_id = #{userId}
+    <include refid="taskReq"/>
+  </select>
+
+  <select id="memberOpenItems" resultType="com.hourglass.dto.ReviewTeamMemberItem">
+    SELECT t.id, 'task' AS kind, NULL AS taskId, t.item_type AS type, t.title,
+           r.name AS projectName,
+           DATE_FORMAT(COALESCE(t.due_date, DATE(t.created_at)), '%m-%d') AS at,
+           CONCAT_WS(' · ', r.name, dd.title) AS meta,
+           CONCAT_WS(' · ',
+             CASE WHEN t.due_date IS NULL THEN '未设截止'
+                  WHEN t.due_date &lt; #{today} THEN CONCAT('逾期 ', DATEDIFF(#{today}, t.due_date), ' 天')
+                  ELSE CONCAT('截止 ', DATE_FORMAT(t.due_date, '%m-%d')) END,
+             CASE WHEN t.is_blocked = 1 THEN '阻塞' ELSE NULL END) AS extra,
+           0 AS minutes
+    FROM task t
+    LEFT JOIN requirement r ON r.id = t.req_id AND r.workspace_id = t.workspace_id
+    LEFT JOIN demand dd ON dd.id = t.demand_id AND dd.workspace_id = t.workspace_id
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.board_column NOT IN ('done', 'canceled')
+      AND t.owner_user_id = #{userId}
+    <include refid="taskReq"/>
+    ORDER BY t.due_date IS NULL, t.due_date, t.created_at DESC, BINARY t.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countMemberRisk" resultType="int">
+    SELECT COUNT(*) FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.board_column NOT IN ('done', 'canceled')
+      AND t.owner_user_id = #{userId}
+      AND ((t.due_date IS NOT NULL AND t.due_date &lt; #{today}) OR t.is_blocked = 1)
+    <include refid="taskReq"/>
+  </select>
+
+  <select id="memberRiskItems" resultType="com.hourglass.dto.ReviewTeamMemberItem">
+    SELECT t.id, 'task' AS kind, NULL AS taskId, t.item_type AS type, t.title,
+           r.name AS projectName,
+           DATE_FORMAT(COALESCE(t.due_date, DATE(t.created_at)), '%m-%d') AS at,
+           CONCAT_WS(' · ', r.name, dd.title) AS meta,
+           CONCAT_WS(' · ',
+             CASE WHEN t.due_date IS NOT NULL AND t.due_date &lt; #{today}
+                  THEN CONCAT('逾期 ', DATEDIFF(#{today}, t.due_date), ' 天') ELSE NULL END,
+             CASE WHEN t.is_blocked = 1 THEN '阻塞' ELSE NULL END) AS extra,
+           0 AS minutes
+    FROM task t
+    LEFT JOIN requirement r ON r.id = t.req_id AND r.workspace_id = t.workspace_id
+    LEFT JOIN demand dd ON dd.id = t.demand_id AND dd.workspace_id = t.workspace_id
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.board_column NOT IN ('done', 'canceled')
+      AND t.owner_user_id = #{userId}
+      AND ((t.due_date IS NOT NULL AND t.due_date &lt; #{today}) OR t.is_blocked = 1)
+    <include refid="taskReq"/>
+    ORDER BY t.is_blocked DESC, t.due_date, BINARY t.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
 
 </mapper>

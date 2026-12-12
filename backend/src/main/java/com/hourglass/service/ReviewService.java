@@ -83,6 +83,15 @@ public class ReviewService {
      * 项目不在当前用户可见范围内时按"不存在"处理。
      */
     public ReviewResponse review(String workspaceId, String userId, String reqId, Integer weekOffset, boolean mine) {
+        return review(workspaceId, userId, reqId, null, weekOffset, null, null, null, mine);
+    }
+
+    /**
+     * 周期回顾：period=week|month|range 决定窗口，offset 为周/月偏移，from/to 用于自定义区间。
+     * 所有聚合都按解析出的 [from, before) 取数；上一窗口等长，供环比使用。
+     */
+    public ReviewResponse review(String workspaceId, String userId, String reqId, String period,
+                                 Integer weekOffset, Integer offset, String from, String to, boolean mine) {
         String scopeReq = normalizeReqId(reqId);
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         List<ReqProgress> reqs = requirementService.list(workspaceId, userId);
@@ -96,18 +105,30 @@ public class ReviewService {
         LocalDate today = LocalDate.now();
         LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
 
-        /* 只允许回看过去 52 周：正向偏移会翻到未来（永远是空周），无上限还会让 LocalDate 溢出 */
-        int offset = weekOffset == null ? autoOffset(workspaceId, viewerId, scopeReq, monday, ownerUserId, ownerName)
-                : Math.max(-52, Math.min(0, weekOffset));
-        LocalDate start = monday.plusWeeks(offset);
-        LocalDate end = start.plusDays(6);
-        LocalDate before = end.plusDays(1);
+        /* 兼容旧调用：只说周且不带 weekOffset/offset 时，仍按「最近有完成记录的周」定位 */
+        boolean weekMode = period == null || period.trim().isEmpty()
+                || ReviewPeriod.WEEK.equals(period.trim().toLowerCase());
+        Integer resolvedWeekOffset = weekOffset;
+        if (weekMode && weekOffset == null && offset == null) {
+            resolvedWeekOffset = autoOffset(workspaceId, viewerId, scopeReq, monday, ownerUserId, ownerName);
+        }
+        ReviewPeriod rp = ReviewPeriod.resolve(period, resolvedWeekOffset, offset, from, to);
+        LocalDate start = rp.start;
+        LocalDate before = rp.beforeDate;
+        /* 历史窗口才需要在 SQL 里收敛「周期内有日志活动」；进行中的周期按当前状态即可 */
+        boolean historical = rp.endedBeforeToday();
 
         ReviewResponse resp = new ReviewResponse();
-        resp.setWeekOffset(offset);
+        resp.setWeekOffset(ReviewPeriod.WEEK.equals(rp.period) ? rp.offset : 0);
+        resp.setPeriod(rp.period);
+        resp.setOffset(rp.offset);
         resp.setWeekStart(start.toString());
-        resp.setWeekEnd(end.toString());
-        resp.setLabel(offset == 0 ? "本周" : (offset == -1 ? "上周" : "该周期"));
+        resp.setWeekEnd(rp.end.toString());
+        resp.setLabel(rp.label);
+        resp.setPrevLabel(rp.prevLabel);
+        resp.setPrevStart(rp.prevStart.toString());
+        resp.setPrevEnd(rp.prevEnd.toString());
+        resp.setRangeLabel(rp.rangeLabel);
         resp.setReqId(scopedReq == null ? null : scopedReq.getId());
         resp.setReqName(scopedReq == null ? null : scopedReq.getName());
 
@@ -241,7 +262,7 @@ public class ReviewService {
         /* 「进行中」= 已经开工、还没做完的任务 —— 按所在列判断（非「已完成」、非「待处理」）。
            历史周期由 SQL 收敛到「该周期内有日志活动」且「周期结束时已存在」。 */
         List<Task> progressTasks = taskMapper.selectProgressTasks(workspaceId, viewerId, scopeReq,
-                ownerUserId, ownerName, start, before, offset < 0);
+                ownerUserId, ownerName, start, before, historical);
         publications.enrichTasks(workspaceId, progressTasks);
         resp.setProgressTasks(progressTasks);
 
@@ -312,6 +333,13 @@ public class ReviewService {
      */
     public ReviewHourLogPage hourLogs(String workspaceId, String userId, String reqId, Integer weekOffset,
                                       boolean mine, int offset, int limit) {
+        return hourLogs(workspaceId, userId, reqId, null, weekOffset, null, null, null, mine, offset, limit);
+    }
+
+    /** 周期版工时下钻：窗口与 /api/review 完全同源，明细按 offset + limit 分页。 */
+    public ReviewHourLogPage hourLogs(String workspaceId, String userId, String reqId, String period,
+                                      Integer weekOffset, Integer periodOffset, String from, String to,
+                                      boolean mine, int offset, int limit) {
         String scopeReq = normalizeReqId(reqId);
         if (scopeReq != null) {
             scopedRequirement(requirementService.list(workspaceId, userId), scopeReq);
@@ -321,11 +349,16 @@ public class ReviewService {
         LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
         String ownerUserId = mine ? userId : null;
         String ownerName = mine ? myDisplayName(workspaceId, userId) : null;
-        /* 未指定周时与 /api/review 取同一个默认周，避免两个接口对不上（个人口径按我的完成记录定位） */
-        int off = weekOffset == null ? autoOffset(workspaceId, viewerId, scopeReq, monday, ownerUserId, ownerName)
-                : Math.max(-52, Math.min(0, weekOffset));
-        LocalDate start = monday.plusWeeks(off);
-        LocalDate before = start.plusDays(7);
+        /* 未指定周期时与 /api/review 取同一个默认窗口，避免两个接口对不上 */
+        boolean weekMode = period == null || period.trim().isEmpty()
+                || ReviewPeriod.WEEK.equals(period.trim().toLowerCase());
+        Integer resolvedWeekOffset = weekOffset;
+        if (weekMode && weekOffset == null && periodOffset == null) {
+            resolvedWeekOffset = autoOffset(workspaceId, viewerId, scopeReq, monday, ownerUserId, ownerName);
+        }
+        ReviewPeriod r = ReviewPeriod.resolve(period, resolvedWeekOffset, periodOffset, from, to);
+        LocalDate start = r.start;
+        LocalDate before = r.beforeDate;
         int safeOffset = Math.max(0, offset);
         int safeLimit = limit <= 0 ? HOUR_LOG_MAX_LIMIT : Math.min(limit, HOUR_LOG_MAX_LIMIT);
         String scopedUser = mine ? userId : null;
@@ -337,9 +370,12 @@ public class ReviewService {
                         start.atStartOfDay(), before.atStartOfDay(), safeOffset, safeLimit);
 
         ReviewHourLogPage page = new ReviewHourLogPage();
-        page.setWeekOffset(off);
+        page.setPeriod(r.period);
+        page.setLabel(r.label);
+        page.setRangeLabel(r.rangeLabel);
+        page.setWeekOffset(ReviewPeriod.WEEK.equals(r.period) ? r.offset : 0);
         page.setWeekStart(start.toString());
-        page.setWeekEnd(start.plusDays(6).toString());
+        page.setWeekEnd(r.end.toString());
         page.setTotal(summary.getTotal());
         page.setOffset(safeOffset);
         page.setLimit(safeLimit);

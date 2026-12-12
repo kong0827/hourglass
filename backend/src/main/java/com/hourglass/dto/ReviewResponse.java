@@ -15,6 +15,16 @@ public class ReviewResponse {
     private String weekEnd;
     /** 本周/上周/该周期 */
     private String label;
+    /** 周期类型：week / month / range */
+    private String period = "week";
+    /** 周期序号：周偏移 -52..0 或月偏移 -24..0；自定义区间恒 0 */
+    private int offset = -1;
+    /** 上一周期名称（上周 / 上上月 / 前一区间），用于「较…」 */
+    private String prevLabel = "上周";
+    private String prevStart;
+    private String prevEnd;
+    /** 展示用日期范围：MM-dd — MM-dd */
+    private String rangeLabel;
     /** 项目维度回顾：按项目筛选时为该项目 id/名称，全空间回顾时为空 */
     private String reqId;
     private String reqName;

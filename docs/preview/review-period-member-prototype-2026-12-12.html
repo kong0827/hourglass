@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>周/月回顾与成员下钻 · 交互稿 B · 2026-12-12</title>
+<link rel="stylesheet" href="../../frontend/css/tokens.css">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg-app);color:var(--text);font-family:var(--font-sans);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit}
+  [hidden]{display:none !important}
+  .ico{width:16px;height:16px;flex:0 0 auto;display:block}
+  .ico-sm{width:13px;height:13px}
+  .app{display:flex;min-height:100vh}
+
+  /* ---------------- 壳层 ---------------- */
+  .sidebar{width:216px;flex:0 0 216px;background:var(--surface);border-right:1px solid var(--border);
+    position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:8px 10px 10px;overflow:hidden}
+  .brand{display:flex;align-items:center;gap:9px;height:42px;padding:0 6px;font-weight:650;font-size:14.5px;letter-spacing:.02em}
+  .brand-mark{width:28px;height:28px;border-radius:9px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}
+  .brand-tag{margin-left:auto;font-size:9px;font-weight:600;letter-spacing:.08em;color:var(--text-3)}
+  .space-pick{display:flex;align-items:center;gap:8px;height:38px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-sm);margin:5px 0 9px;background:var(--surface)}
+  .space-pick .savatar{width:22px;height:22px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center;font-size:10.5px;font-weight:650}
+  .space-pick .sname{font-size:12.5px;font-weight:600;line-height:1.25}
+  .space-pick .smeta{font-size:10px;color:var(--text-3);line-height:1.25}
+  .space-pick .ico{width:12px;height:12px;color:var(--text-3);margin-left:auto}
+  .nav{overflow:auto;flex:1;scrollbar-width:none}
+  .nav::-webkit-scrollbar{display:none}
+  .nav-cap{font-size:10.5px;color:var(--text-3);padding:11px 8px 4px;letter-spacing:.04em;font-weight:600}
+  .nav-item{display:flex;align-items:center;gap:9px;height:31px;padding:0 8px;border-radius:7px;color:var(--text-2);font-size:12.5px;font-weight:500}
+  .nav-item .ico{width:15px;height:15px;color:var(--text-3)}
+  .nav-item:hover{background:var(--surface-hover)}
+  .nav-item.active{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+  .nav-item.active .ico{color:var(--primary)}
+  .side-user{display:flex;align-items:center;gap:8px;border-top:1px solid var(--border);padding:10px 6px 2px;margin-top:8px;font-size:12px;color:var(--text-2)}
+  .side-user .role{margin-left:auto;font-size:10px;color:var(--text-3)}
+  .pav{width:26px;height:26px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);display:inline-grid;place-items:center;font-size:11px;font-weight:650;flex:0 0 auto}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{height:46px;flex:0 0 46px;display:flex;align-items:center;gap:10px;padding:0 14px;
+    background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:30}
+  .crumb{font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .crumb b{color:var(--text-2);font-weight:500}
+  .tb-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .tb-search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-xs);color:var(--text-3);font-size:11.5px}
+  .tb-btn{width:28px;height:28px;border:0;background:transparent;border-radius:var(--r-xs);display:grid;place-items:center;color:var(--text-3);cursor:pointer}
+  .tb-btn:hover{background:var(--surface-hover);color:var(--text-2)}
+
+  /* ---------------- 页面 ---------------- */
+  .content{width:100%;max-width:1200px;margin:0 auto;padding:18px 24px 44px}
+  .phead{display:flex;align-items:flex-start;gap:16px}
+  .h1{font-size:19px;font-weight:650;letter-spacing:-.01em;margin:0;line-height:1.35;display:flex;align-items:center;gap:9px}
+  .proto-badge{display:inline-flex;align-items:center;height:18px;padding:0 6px;border:1px dashed var(--border-strong);border-radius:4px;color:var(--text-3);font-size:9.5px;font-weight:500}
+  .sub{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:5px;color:var(--text-3);font-size:12px}
+  .sub b{color:var(--text-2);font-weight:550}
+  .subdot{color:var(--border-strong)}
+  .phead-act{margin-left:auto;display:flex;align-items:center;gap:8px;padding-top:2px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 11px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text-2);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:var(--surface-hover);color:var(--text)}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .btn.primary:hover{background:var(--primary-hover)}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--text-3)}
+  .btn .ico{width:14px;height:14px}
+  .icon-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);display:inline-grid;place-items:center;color:var(--text-3);cursor:pointer}
+  .icon-btn:hover{background:var(--surface-hover);color:var(--text-2)}
+  .icon-btn:disabled{opacity:.4;cursor:not-allowed}
+  .link{border:0;background:none;padding:0;color:var(--primary-fg);font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+  .link:hover{text-decoration:underline}
+  .link .ico{width:12px;height:12px}
+
+  /* 范围 / 周期 */
+  .scopebar{display:flex;align-items:center;gap:10px;margin-top:12px;padding:7px 9px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);flex-wrap:wrap}
+  .seg{display:inline-flex;align-items:center;padding:2px;background:var(--surface-sunken);border-radius:var(--r-sm);gap:2px}
+  .seg button{height:28px;padding:0 13px;border:0;border-radius:6px;background:transparent;color:var(--text-3);font-size:12px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+  .seg button:hover{color:var(--text-2)}
+  .seg button[aria-selected=true]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs)}
+  .seg .ico{width:13px;height:13px}
+  .periodnav{display:flex;align-items:center;gap:7px;padding-left:2px}
+  .periodnav .pk{display:flex;flex-direction:column;line-height:1.25;min-width:136px}
+  .periodnav .pk b{font-size:12.5px;font-weight:600;color:var(--text)}
+  .periodnav .pk span{font-size:10.5px;color:var(--text-3)}
+  .sel{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-3)}
+  .mini-select{height:30px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text-2);font-size:12px;padding:0 24px 0 8px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M3 4.5 6 8l3-3.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 7px center;cursor:pointer}
+  .range-input{height:30px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text-2);font-size:11.5px;padding:0 7px}
+  .scopebar-right{margin-left:auto;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+
+  /* 结论条 */
+  .brief{display:flex;align-items:center;gap:10px;margin-top:12px;padding:9px 13px;background:var(--primary-soft);
+    border:1px solid var(--primary-border);border-radius:var(--r-md);color:var(--text-2);font-size:12.5px;line-height:1.5}
+  .brief .bic{width:24px;height:24px;border-radius:50%;background:var(--surface);color:var(--primary-fg);display:grid;place-items:center;flex:0 0 auto}
+  .brief .bic .ico{width:14px;height:14px}
+  .brief .txt{min-width:0;flex:1}
+  .brief strong{color:var(--text);font-weight:600}
+  .brief-meta{color:var(--text-3);font-size:10.5px;white-space:nowrap;display:flex;align-items:center;gap:6px}
+  .brief-meta .sep{color:var(--border-strong)}
+  .brief .ai-try{flex:0 0 auto}
+
+  /* 卡片 */
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);margin-top:12px;overflow:hidden}
+  .card-head{display:flex;align-items:center;gap:10px;padding:12px 14px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .card-head h2{margin:0;font-size:13.5px;font-weight:650}
+  .card-head .hint{font-size:11px;color:var(--text-3)}
+  .card-act{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .chip{height:26px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-3);font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+  .chip b{font-weight:600;color:var(--text-2)}
+  .chip[aria-pressed=true]{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+  .chip[aria-pressed=true] b{color:var(--primary-fg)}
+
+  /* 对比卡 */
+  .compare{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,.75fr);gap:0}
+  .compare-left{padding:13px 15px;border-right:1px solid var(--border)}
+  .compare-right{padding:12px 15px}
+  .cmp-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .cmp-head b{font-size:12.5px}
+  .cmp-head span{font-size:10.5px;color:var(--text-3)}
+  .cmp-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .cmp{min-width:0;padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface)}
+  .cmp .k{font-size:10.5px;color:var(--text-3);white-space:nowrap}
+  .cmp .v{font-size:19px;font-weight:650;letter-spacing:-.02em;line-height:1.35;white-space:nowrap}
+  .cmp .v small{font-size:10.5px;font-weight:500;color:var(--text-3);margin-left:2px}
+  .cmp .d{display:flex;align-items:center;gap:4px;margin-top:2px;font-size:10.5px;color:var(--text-3)}
+  .delta{display:inline-flex;align-items:center;height:17px;padding:0 5px;border-radius:4px;font-size:10px;font-weight:600}
+  .delta.up{background:var(--success-soft);color:var(--success-fg)}
+  .delta.down{background:var(--danger-soft);color:var(--danger-fg)}
+  .delta.flat{background:var(--surface-sunken);color:var(--text-3)}
+  .trend{display:flex;align-items:flex-end;gap:10px;height:92px;margin-top:9px;padding-bottom:2px}
+  .tbar{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end;min-width:0}
+  .tbar .n{font-size:10px;color:var(--text-3);line-height:1}
+  .tbar .b{width:100%;max-width:26px;border-radius:4px 4px 2px 2px;background:var(--surface-active);height:0}
+  .tbar.cur .b{background:var(--primary)}
+  .tbar.cur .n{color:var(--primary-fg);font-weight:650}
+  .tbar .l{font-size:9.5px;color:var(--text-3);white-space:nowrap}
+  .trend-note{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px;font-size:10px;color:var(--text-3)}
+
+  /* 统计表 */
+  .tbl{width:100%;border-collapse:collapse;font-size:12px}
+  .tbl th{height:34px;padding:0 10px;background:var(--tbl-head);border-bottom:1px solid var(--head-border);color:var(--text-3);font-size:10.5px;font-weight:600;text-align:left;white-space:nowrap}
+  .tbl td{height:44px;padding:7px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+  .tbl tbody tr:last-child td{border-bottom:0}
+  .tbl .num{text-align:right;font-variant-numeric:tabular-nums}
+  .tbl .obj{font-weight:600;color:var(--text);white-space:nowrap}
+  .tbl .obj span{display:block;font-size:10px;font-weight:400;color:var(--text-3);margin-top:1px}
+  .tbl .big{font-size:17px;font-weight:650;letter-spacing:-.01em}
+  .tbl .big em{font-size:10px;font-weight:500;color:var(--text-3);font-style:normal;margin-left:2px}
+  .tbl .sub{display:block;font-size:10px;color:var(--text-3);margin-top:1px;white-space:nowrap}
+  .tbl .pair{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+  .tbl .pair b{font-weight:650}
+  .tbl .pair span{font-size:10.5px;color:var(--text-3)}
+  .tbl-foot{padding:8px 14px;border-top:1px solid var(--border);font-size:10.5px;color:var(--text-3);display:flex;align-items:center;gap:6px}
+
+  /* 成员表 */
+  .member-tbl th{padding:0 8px}
+  .member-tbl td{padding:7px 8px}
+  .member-tbl tbody tr{cursor:pointer}
+  .member-tbl tbody tr:hover td{background:var(--surface-hover)}
+  .member-tbl tbody tr:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+  .who{display:flex;align-items:center;gap:8px;min-width:0}
+  .av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:650;flex:0 0 auto;background:var(--primary-soft);color:var(--primary-fg)}
+  .av.a2{background:#F4F3FF;color:#5B3FD1}.av.a3{background:#ECFDF3;color:#067647}.av.a4{background:#FFFAEB;color:#B54708}
+  .av.a5{background:#EFF8FF;color:#175CD3}.av.a6{background:#FDF2FA;color:#C11574}.av.a7{background:#F2F4F7;color:#475467}.av.a8{background:#FEF3F2;color:#B42318}
+  .who .wn{display:block;font-weight:600;font-size:12px;line-height:1.3;white-space:nowrap}
+  .who .wr{display:block;font-size:10px;color:var(--text-3);line-height:1.3;white-space:nowrap;max-width:132px;overflow:hidden;text-overflow:ellipsis}
+  .load{display:flex;align-items:center;gap:5px;min-width:84px}
+  .load .lb{width:44px;height:5px;border-radius:999px;background:var(--surface-active);overflow:hidden;flex:0 0 auto}
+  .load .lb i{display:block;height:100%;border-radius:999px;background:var(--success)}
+  .load.near .lb i{background:var(--warning)}
+  .load.over .lb i{background:var(--danger)}
+  .load.none .lb i{background:var(--border-strong)}
+  .load .pct{font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+  .load.over .pct{color:var(--danger-fg);font-weight:600}
+  .danger-n{color:var(--danger-fg);font-weight:600}
+  .muted{color:var(--text-3)}
+  .chev{width:13px;height:13px;color:var(--text-4)}
+  .mchange{display:inline-flex;align-items:center;gap:3px;margin-left:4px;font-size:10px}
+  .mchange.up{color:var(--success-fg)}
+  .mchange.down{color:var(--danger-fg)}
+  .mchange.flat{color:var(--text-4)}
+  .tbl-note{padding:8px 14px 10px;margin:0;color:var(--text-3);font-size:10.5px;line-height:1.6;border-top:1px solid var(--border);display:flex;gap:6px}
+  .tbl-note .ico{margin-top:2px}
+  .more-row{padding:9px 14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:center}
+
+  /* 页脚说明 */
+  .footnote{display:flex;gap:6px;margin:12px 2px 0;color:var(--text-3);font-size:10.5px;line-height:1.65}
+  .footnote .ico{margin-top:2px}
+
+  /* ---------------- 抽屉 ---------------- */
+  .overlay{position:fixed;inset:0;background:var(--scrim);z-index:80;display:flex;justify-content:flex-end}
+  .drawer{width:min(560px,94vw);height:100%;background:var(--surface);display:flex;flex-direction:column;box-shadow:var(--shadow-xl);animation:slidein .18s ease-out}
+  @keyframes slidein{from{transform:translateX(18px);opacity:.6}to{transform:translateX(0);opacity:1}}
+  .dhead{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);flex:0 0 auto}
+  .dhead .av{width:36px;height:36px;font-size:13px}
+  .dhead h3{margin:0;font-size:14.5px;font-weight:650;line-height:1.3}
+  .dhead p{margin:1px 0 0;font-size:11px;color:var(--text-3)}
+  .dhead .icon-btn{margin-left:auto}
+  .dbody{flex:1;overflow:auto;padding:12px 16px 18px}
+  .dperiod{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-3);margin-bottom:9px;flex-wrap:wrap}
+  .dperiod b{color:var(--text-2);font-weight:600}
+  .dkpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:10px;background:var(--surface-sunken);border-radius:var(--r-sm)}
+  .dkpis div{text-align:center;min-width:0}
+  .dkpis b{display:block;font-size:15px;font-weight:650;line-height:1.35;white-space:nowrap}
+  .dkpis span{display:block;font-size:9.5px;color:var(--text-3);white-space:nowrap}
+  .callout{margin-top:10px;padding:8px 10px;border-radius:var(--r-sm);background:var(--warning-soft);border:1px solid var(--warning-border);color:var(--warning-fg);font-size:11px;line-height:1.55}
+  .callout.ok{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg)}
+  .dcompare{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:10.5px;color:var(--text-3)}
+  .dtabs{display:flex;align-items:center;gap:2px;margin:14px 0 8px;border-bottom:1px solid var(--border)}
+  .dtabs button{height:32px;padding:0 10px;border:0;background:transparent;color:var(--text-3);font-size:12px;font-weight:500;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;align-items:center;gap:5px}
+  .dtabs button:hover{color:var(--text-2)}
+  .dtabs button[aria-selected=true]{color:var(--primary-fg);border-bottom-color:var(--primary);font-weight:600}
+  .dtabs .n{font-size:10px;font-weight:600;color:var(--text-3);background:var(--surface-sunken);padding:0 5px;height:16px;border-radius:999px;display:inline-flex;align-items:center}
+  .dtabs button[aria-selected=true] .n{background:var(--primary-soft);color:var(--primary-fg)}
+  .dsec-note{font-size:10.5px;color:var(--text-3);margin:0 0 7px;line-height:1.55}
+  .dlist{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden}
+  .dlist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--border);background:var(--surface)}
+  .dlist li:first-child{border-top:0}
+  .dlist li:hover{background:var(--surface-hover)}
+  .dlist .t{font-size:12px;font-weight:550;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dlist .m{font-size:10px;color:var(--text-3);margin-top:1px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .dlist time{font-size:10px;color:var(--text-3);white-space:nowrap}
+  .tag{display:inline-flex;align-items:center;height:18px;padding:0 5px;border-radius:4px;font-size:9.5px;font-weight:600;white-space:nowrap}
+  .tag.ok{background:var(--success-soft);color:var(--success-fg)}
+  .tag.warn{background:var(--warning-soft);color:var(--warning-fg)}
+  .tag.bad{background:var(--danger-soft);color:var(--danger-fg)}
+  .tag.blue{background:var(--primary-soft);color:var(--primary-fg)}
+  .tag.gray{background:var(--surface-sunken);color:var(--text-3)}
+  .dmore{margin-top:8px;width:100%}
+  .dempty{padding:22px 10px;text-align:center;color:var(--text-3);font-size:11.5px;border:1px dashed var(--border);border-radius:var(--r-sm)}
+  .risk{border:1px solid var(--border);border-radius:var(--r-sm);padding:10px;margin-bottom:8px;background:var(--surface)}
+  .risk .rh{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+  .risk .rd{font-size:11px;color:var(--text-2);margin-top:5px;line-height:1.55}
+  .risk .ra{font-size:10.5px;color:var(--text-3);margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);line-height:1.5}
+  .hbars{display:grid;gap:8px;margin-top:2px}
+  .hbar{display:grid;grid-template-columns:76px minmax(0,1fr) 46px;align-items:center;gap:8px;font-size:11px}
+  .hbar .bl{color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hbar .bt{height:8px;border-radius:999px;background:var(--surface-sunken);overflow:hidden}
+  .hbar .bt i{display:block;height:100%;border-radius:999px;background:var(--primary)}
+  .hbar .bv{text-align:right;color:var(--text-3);font-variant-numeric:tabular-nums}
+  .weekhours{display:flex;align-items:flex-end;gap:8px;height:74px;margin-top:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm)}
+  .weekhours .wh{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px;min-width:0}
+  .weekhours .wh i{display:block;width:100%;max-width:22px;border-radius:3px 3px 1px 1px;background:var(--primary-soft);border:1px solid var(--primary-border)}
+  .weekhours .wh.cur i{background:var(--primary);border-color:var(--primary)}
+  .weekhours .wh span{font-size:9px;color:var(--text-3)}
+  .dfoot{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--border);background:var(--surface)}
+  .dfoot .note{margin-right:auto;font-size:10px;color:var(--text-3)}
+  .phase-tag{display:inline-flex;align-items:center;height:16px;padding:0 4px;border-radius:4px;background:var(--plum-soft);color:var(--plum-fg);font-size:9px;font-weight:600}
+
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#101828;color:#fff;font-size:12px;padding:8px 12px;border-radius:8px;z-index:120;box-shadow:var(--shadow-lg)}
+  .toast[hidden]{display:none}
+
+  @media (max-width:1100px){
+    .compare{grid-template-columns:1fr}
+    .compare-left{border-right:0;border-bottom:1px solid var(--border)}
+    .sidebar{display:none}
+  }
+  @media (max-width:760px){
+    .content{padding:14px 12px 34px}
+    .cmp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .dkpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .tbl .sub{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">沙</span>沙漏<span class="brand-tag">BETA</span></div>
+    <div class="space-pick"><span class="savatar">运</span><div><div class="sname">运营研发中心</div><div class="smeta">空间 · 10 位成员</div></div>
+      <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>
+    </div>
+    <div class="nav">
+      <div class="nav-cap">我的</div>
+      <div class="nav-item"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 6.3 12 13 4.5"/></svg>我的工作</div>
+      <div class="nav-item"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 5.2h10.4M2.8 8h10.4M2.8 10.8h6.4"/></svg>项目</div>
+      <div class="nav-item"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M5.5 6.2h5M5.5 9.2h3.2"/></svg>工作项</div>
+      <div class="nav-item active" aria-current="page"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3.2v9.6M3 12.4h10"/><rect x="5" y="8" width="2" height="4.4" rx=".6"/><rect x="8.4" y="5.4" width="2" height="7" rx=".6"/><rect x="11.8" y="3" width="2" height="9.4" rx=".6"/></svg>周回顾</div>
+      <div class="nav-cap">洞察</div>
+      <div class="nav-item"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.2h11M4 10.4V7.2M8 10.4V4.6M12 10.4V6"/></svg>运营概览</div>
+      <div class="nav-item"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.2"/></svg>成员负载</div>
+      <div class="nav-item"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8 13.2 13H2.8L8 2.8Z"/><path d="M8 6.4v3M8 11.2h.01"/></svg>逾期与阻塞</div>
+      <div class="nav-cap">协作</div>
+      <div class="nav-item"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5.5a6 6 0 0 0-9.8-1.7L2.5 4.5M3 10.5a6 6 0 0 0 9.8 1.7l.7-.7"/><path d="M2.5 2.8v2.4h2.4M13.5 13.2v-2.4h-2.4"/></svg>消息</div>
+    </div>
+    <div class="side-user"><span class="pav">孔</span>孔祥金<span class="role">空间主</span></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><b>运营研发中心</b><span>/</span><span>周回顾</span></div>
+      <div class="tb-right">
+        <div class="tb-search">搜索 <kbd>⌘K</kbd></div>
+        <button class="tb-btn" type="button" title="通知"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5a3.6 3.6 0 0 0-3.6 3.6v2.3L3.4 10.6h9.2l-1-2.2V6.1A3.6 3.6 0 0 0 8 2.5Z"/><path d="M6.6 12.2a1.5 1.5 0 0 0 2.8 0"/></svg></button>
+      </div>
+    </header>
+
+    <main class="content">
+      <div class="phead">
+        <div>
+          <h1>团队回顾 <span class="proto-badge">交互稿 B · 2026-12-12</span></h1>
+          <div class="sub"><span id="headTitle">11月团队回顾</span><span class="subdot">·</span><span>事件按周期统计，在手 / 负载 / 风险是当前快照</span><span class="subdot">·</span><span>周界按空间时区</span></div>
+        </div>
+        <div class="phead-act">
+          <button class="btn" type="button" data-toast="导出本期回顾（交互稿未接）"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8v7.4M5.2 7.6 8 10.4l2.8-2.8M3 12.8h10"/></svg>导出</button>
+          <button class="btn primary" type="button" data-toast="AI 本期总结在 C 批接入（交互稿仅示意入口）"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2l1.3 3.3L12.6 6.8 9.3 8.1 8 11.4 6.7 8.1 3.4 6.8 6.7 5.5 8 2.2Z"/><path d="M12.4 10.6l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4Z"/></svg>AI 总结本期 <span class="phase-tag">C</span></button>
+        </div>
+      </div>
+
+      <div class="scopebar">
+        <div class="seg" role="group" aria-label="回顾范围">
+          <button type="button" data-scope="team" aria-selected="true">团队</button>
+          <button type="button" data-scope="me" aria-selected="false">我</button>
+        </div>
+        <div class="seg" role="group" aria-label="周期粒度">
+          <button type="button" data-period="week" aria-selected="false">周</button>
+          <button type="button" data-period="month" aria-selected="true">月</button>
+          <button type="button" data-period="range" aria-selected="false">区间</button>
+        </div>
+        <div class="periodnav">
+          <button class="icon-btn" type="button" id="prevPeriod" aria-label="上一个周期"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8 10 12.5"/></svg></button>
+          <div class="pk"><b id="periodLabel">11月</b><span id="periodRange">11-01 — 11-30</span></div>
+          <button class="icon-btn" type="button" id="nextPeriod" aria-label="下一个周期" disabled><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+        </div>
+        <div class="range-box" id="rangeBox" hidden>
+          <input class="range-input" type="date" id="rangeFrom" value="2026-12-01" aria-label="开始日期">
+          <span style="color:var(--text-3);font-size:11px">—</span>
+          <input class="range-input" type="date" id="rangeTo" value="2026-12-12" aria-label="结束日期">
+        </div>
+        <label class="sel">项目
+          <select class="mini-select" id="projSel" aria-label="项目范围">
+            <option>全部项目</option><option>客户门户</option><option>订单中心</option><option>数据看板</option><option>移动端 App</option>
+          </select>
+        </label>
+        <label class="sel">角色
+          <select class="mini-select" id="roleSel" aria-label="成员角色">
+            <option>全部角色</option><option>开发</option><option>测试</option><option>产品</option><option>设计</option><option>负责人</option>
+          </select>
+        </label>
+        <span class="scopebar-right" id="asOf">统计截至 12-12 10:20 · 快照不随周期切换</span>
+      </div>
+
+      <div class="brief">
+        <span class="bic"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 4.2h10.4v7.6H2.8z"/><path d="M5 7h6M5 9.4h4"/></svg></span>
+        <span class="txt" id="briefText"></span>
+        <span class="brief-meta" id="briefMeta"></span>
+      </div>
+
+      <section class="card compare" aria-label="本期与上期对比">
+        <div class="compare-left">
+          <div class="cmp-head"><b id="cmpTitle">11月 vs 10月</b><span>只比较同口径事件；在手与风险不参与环比</span></div>
+          <div class="cmp-grid" id="cmpGrid"></div>
+        </div>
+        <div class="compare-right">
+          <div class="cmp-head"><b id="trendTitle">近 6 个月完成工作项</b><span class="muted">按完成时间</span></div>
+          <div class="trend" id="trend"></div>
+          <div class="trend-note"><span id="trendNote">最后一位为当前查看周期</span><span class="muted">单位：项</span></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="statTitle">
+        <div class="card-head"><h2 id="statTitle">本期总览</h2><span class="hint" id="statHint">11月 · 需求 / 工作项 / 测试 / 文档</span>
+          <div class="card-act"><button class="link" type="button" data-toast="完整统计矩阵沿用现有周回顾（交互稿 B 不改）">完整统计矩阵 <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h9M9 4.5 12.5 8 9 11.5"/></svg></button></div>
+        </div>
+        <table class="tbl stat-tbl">
+          <thead><tr><th>对象</th><th class="num">新增</th><th>流转 / 进展</th><th class="num">完成</th><th>退出 / 异常</th></tr></thead>
+          <tbody id="statBody"></tbody>
+        </table>
+      </section>
+
+      <section class="card" aria-labelledby="memberTitle">
+        <div class="card-head">
+          <h2 id="memberTitle">成员工作量</h2>
+          <span class="hint" id="memberHint"></span>
+          <div class="card-act" role="group" aria-label="成员筛选">
+            <button class="chip" type="button" data-mfilter="all" aria-pressed="true">全部 <b id="chipAll">10</b></button>
+            <button class="chip" type="button" data-mfilter="over" aria-pressed="false">超载 <b id="chipOver">2</b></button>
+            <button class="chip" type="button" data-mfilter="none" aria-pressed="false">未登记 <b id="chipNone">2</b></button>
+          </div>
+        </div>
+        <div style="overflow:auto">
+          <table class="tbl member-tbl">
+            <thead><tr>
+              <th style="width:170px">成员</th>
+              <th class="num" style="width:58px">新增</th>
+              <th class="num" style="width:52px">推进</th>
+              <th class="num" style="width:76px">完成</th>
+              <th class="num" style="width:52px">在手</th>
+              <th class="num" style="width:84px">登记工时</th>
+              <th style="width:104px">负载</th>
+              <th class="num" style="width:46px">逾期</th>
+              <th class="num" style="width:46px">阻塞</th>
+              <th class="num" style="width:70px">测试</th>
+              <th class="num" style="width:46px">文档</th>
+              <th style="width:26px"></th>
+            </tr></thead>
+            <tbody id="memberBody"></tbody>
+            <tfoot id="memberFoot"></tfoot>
+          </table>
+        </div>
+        <div class="more-row" id="memberMoreRow" hidden>
+          <button class="btn" type="button" id="memberMore">加载更多成员</button>
+        </div>
+        <p class="tbl-note"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.2v3.2M8 5.5h.01"/></svg><span>点成员行打开本期明细：完成 / 在手 / 风险 / 工时。完成与工时带环比；在手、逾期、阻塞是当前快照。成员超过 8 人时分页加载，不一次渲染全部。</span></p>
+      </section>
+
+      <p class="footnote"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.2v3.2M8 5.5h.01"/></svg><span>交互稿说明：本月 / 上月、本周 / 上周的数字为示例，用于演示切换与对比；「区间」用于自定义起止日期。AI 入口只示意位置，能力在 C 批接入。</span></p>
+    </main>
+  </div>
+</div>
+
+<!-- 成员抽屉 -->
+<div class="overlay" id="overlay" hidden>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dName">
+    <header class="dhead">
+      <span class="av a1" id="dAvatar">王</span>
+      <div><h3 id="dName">王一帆</h3><p id="dRole">前端 · 客户门户</p></div>
+      <button class="icon-btn" type="button" id="dClose" aria-label="关闭成员明细"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </header>
+    <div class="dbody">
+      <div class="dperiod"><b id="dPeriod">11月</b><span id="dRange">11-01 — 11-30</span><span class="tag warn" id="dLoadTag">负载 115%</span></div>
+      <div class="dkpis" id="dKpis"></div>
+      <div class="callout" id="dCallout"></div>
+      <div class="dcompare" id="dCompare"></div>
+      <div class="dtabs" role="tablist" aria-label="成员明细分类">
+        <button type="button" role="tab" data-tab="done" aria-selected="true">本期完成 <span class="n" id="tabDoneN">5</span></button>
+        <button type="button" role="tab" data-tab="open" aria-selected="false">当前在手 <span class="n" id="tabOpenN">8</span></button>
+        <button type="button" role="tab" data-tab="risk" aria-selected="false">风险与阻塞 <span class="n" id="tabRiskN">2</span></button>
+        <button type="button" role="tab" data-tab="hours" aria-selected="false">工时</button>
+      </div>
+      <div id="dPanel"></div>
+    </div>
+    <footer class="dfoot">
+      <span class="note">成员明细只读 · 完成按进入已完成且未取消</span>
+      <button class="btn" type="button" data-toast="打开该成员工作台（交互稿未接）">工作台</button>
+      <button class="btn" type="button" id="dAi"><span class="phase-tag">C</span> AI 总结此人</button>
+    </footer>
+  </aside>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); };
+  var toastEl = $("#toast"), toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg; toastEl.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function(){ toastEl.hidden = true; }, 2200);
+  }
+  document.addEventListener("click", function(e){
+    var b = e.target.closest("[data-toast]");
+    if(b){ toast(b.getAttribute("data-toast")); }
+  });
+
+  var MONTHS = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"];
+  var state = { scope:"team", period:"month", offset:0, member:null, tab:"done", mfilter:"all", shown:8 };
+
+  var PEOPLE = [
+    { name:"王一帆", role:"前端 · 客户门户", av:"a1", m:{created:8,started:7,done:5,open:8,min:46,load:115,overdue:1,blocked:0,test:null,docs:6,dd:2,dm:6}, w:{created:3,started:3,done:2,open:8,min:17,load:43,overdue:1,blocked:0,test:null,docs:2,dd:1,dm:3} },
+    { name:"陈昊", role:"后端 · 订单中心", av:"a2", m:{created:6,started:6,done:3,open:9,min:41,load:103,overdue:2,blocked:1,test:null,docs:1,dd:1,dm:4}, w:{created:2,started:3,done:1,open:9,min:15,load:38,overdue:2,blocked:1,test:null,docs:0,dd:0,dm:1} },
+    { name:"周媛", role:"测试 · 客户门户", av:"a3", m:{created:4,started:5,done:2,open:5,min:38,load:95,overdue:1,blocked:1,test:"86 / 6",docs:3,dd:-1,dm:0}, w:{created:2,started:2,done:1,open:5,min:14,load:35,overdue:1,blocked:1,test:"32 / 2",docs:1,dd:0,dm:-1} },
+    { name:"李婷", role:"产品 · 兼测试", av:"a4", m:{created:6,started:4,done:3,open:7,min:34,load:85,overdue:1,blocked:0,test:"24 / 2",docs:4,dd:1,dm:-2}, w:{created:3,started:2,done:1,open:7,min:12,load:30,overdue:1,blocked:0,test:"9 / 1",docs:2,dd:0,dm:1} },
+    { name:"张启明", role:"负责人 · 兼测试", av:"a5", m:{created:3,started:2,done:4,open:6,min:18,load:45,overdue:0,blocked:0,test:"18 / 1",docs:3,dd:2,dm:3}, w:{created:1,started:1,done:2,open:6,min:6,load:15,overdue:0,blocked:0,test:"6 / 0",docs:1,dd:1,dm:1} },
+    { name:"林可", role:"后端 · 数据看板", av:"a6", m:{created:5,started:2,done:3,open:4,min:9.5,load:24,overdue:0,blocked:0,test:null,docs:2,dd:0,dm:-1}, w:{created:2,started:1,done:1,open:4,min:3.5,load:9,overdue:0,blocked:0,test:null,docs:1,dd:0,dm:0} },
+    { name:"孙悦", role:"前端 · 移动端", av:"a7", m:{created:4,started:3,done:2,open:4,min:0,load:0,overdue:0,blocked:0,test:null,docs:0,dd:0,dm:0}, w:{created:2,started:1,done:1,open:4,min:0,load:0,overdue:0,blocked:0,test:null,docs:0,dd:0,dm:0} },
+    { name:"赵子墨", role:"设计 · 客户门户", av:"a8", m:{created:2,started:2,done:1,open:3,min:0,load:0,overdue:0,blocked:0,test:null,docs:0,dd:0,dm:0}, w:{created:1,started:1,done:0,open:3,min:0,load:0,overdue:0,blocked:0,test:null,docs:0,dd:0,dm:0} },
+    { name:"何雨", role:"前端 · 数据看板", av:"a3", m:{created:3,started:1,done:2,open:5,min:22,load:55,overdue:0,blocked:0,test:null,docs:1,dd:1,dm:2}, w:{created:1,started:1,done:1,open:5,min:8,load:20,overdue:0,blocked:0,test:null,docs:0,dd:0,dm:1} },
+    { name:"郑凯", role:"后端 · 客户门户", av:"a5", m:{created:2,started:2,done:1,open:4,min:28,load:70,overdue:1,blocked:0,test:null,docs:0,dd:-1,dm:0}, w:{created:1,started:1,done:1,open:4,min:9,load:23,overdue:1,blocked:0,test:null,docs:0,dd:0,dm:-1} }
+  ];
+
+  var DONE = [
+    { t:"对账导出优化：补上失败重试与断点续传", m:"客户门户 · 2.4.0 · 12.5h", at:"11-14", tag:["已发布","ok"] },
+    { t:"客户标签筛选组件与列表联动", m:"客户门户 · 2.4.0 · 6.5h", at:"11-12", tag:["按期","ok"] },
+    { t:"登录态失败率修复与埋点补齐", m:"客户门户 · 热修 · 3.0h", at:"11-11", tag:["延期 1 天","warn"] },
+    { t:"报表订阅前端路由与权限校验", m:"数据看板 · 1.8.4 · 5.0h", at:"11-15", tag:["按期","ok"] },
+    { t:"首页改版联调与灰度开关", m:"移动端 App · 2.0 · 4.0h", at:"11-16", tag:["未发布","gray"] },
+    { t:"客户标签同步接口兼容旧字段", m:"客户门户 · 2.4.1 · 2.5h", at:"11-18", tag:["按期","ok"] }
+  ];
+  var OPEN = [
+    { t:"2.4.1 回归：客户标签筛选边界", m:"客户门户 · P1 · 进行中", at:"11-22", tag:["进行中","blue"] },
+    { t:"订单中心 1.8.3 联调剩余 2 个场景", m:"订单中心 · P1 · 进行中", at:"11-24", tag:["阻塞","bad"] },
+    { t:"数据看板权限模型前端改造", m:"数据看板 · P2 · 进行中", at:"11-28", tag:["进行中","blue"] },
+    { t:"移动端首页埋点补齐", m:"移动端 App · P2 · 待测试", at:"11-26", tag:["待测试","gray"] },
+    { t:"客户门户 2.4.1 兼容性验证", m:"客户门户 · P2 · 待测试", at:"11-27", tag:["待测试","gray"] },
+    { t:"报表订阅后端接口联调", m:"数据看板 · P3 · 待处理", at:"11-30", tag:["待处理","gray"] },
+    { t:"导出模板自定义（已排期）", m:"客户门户 · P3 · 待处理", at:"12-05", tag:["待处理","gray"] },
+    { t:"移动端 2.0 范围确认", m:"移动端 App · P3 · 待处理", at:"无截止", tag:["待处理","gray"] }
+  ];
+  var RISKS = [
+    { t:"订单中心 1.8.3 联调阻塞", d:"依赖的支付回调字段在测试环境缺失，已阻塞 2 天；同项目另有 1 项工作项逾期。", a:"建议：今天确认字段提供方，必要时把该项移出本周期并同步项目负责人。", tag:"阻塞", cls:"bad" },
+    { t:"客户门户 2.4.1 截止日临近", d:"当前仍在进行中，剩余 3 个边界场景；按当前节奏预计晚 1 天。", a:"建议：优先完成 P1 场景，P2 场景评估顺延或拆分。", tag:"逾期风险", cls:"warn" }
+  ];
+  var HOURS = [{ k:"客户门户", v:26 }, { k:"订单中心", v:12 }, { k:"数据看板", v:8 }];
+  var WEEK_HOURS = [6, 8.5, 7, 9, 8, 4.5, 2.5];
+
+  function periodInfo(){
+    if(state.period === "week"){
+      return state.offset === 0
+        ? { label:"上周", range:"12-01 — 12-07", brief:"上周", factor:1, cmp:"前一周" }
+        : { label:"前一周", range:"11-24 — 11-30", brief:"前一周", factor:.86, cmp:"再前一周" };
+    }
+    if(state.period === "range"){
+      var from = $("#rangeFrom").value || "2026-12-01";
+      var to = $("#rangeTo").value || "2026-12-12";
+      return { label:"自定义区间", range:from.slice(5) + " — " + to.slice(5), brief:"本期", factor:.72, cmp:"前一区间" };
+    }
+    return state.offset === 0
+      ? { label:"12月", range:"12-01 — 12-31", brief:"本月", factor:1, cmp:"11月" }
+      : { label:"11月", range:"11-01 — 11-30", brief:"上月", factor:.85, cmp:"10月" };
+  }
+  function scaled(v, f){ return typeof v === "number" ? Math.round(v * f * 10) / 10 : v; }
+  function memberRows(){
+    var f = periodInfo().factor;
+    var key = state.period === "week" ? "w" : "m";
+    var DECIMAL = { min:1 };
+    return PEOPLE.map(function(p){
+      var raw = p[key], out = { name:p.name, role:p.role, av:p.av };
+      Object.keys(raw).forEach(function(k){
+        out[k] = typeof raw[k] === "number" ? (DECIMAL[k] ? Math.round(raw[k] * f * 10) / 10 : Math.round(raw[k] * f)) : raw[k];
+      });
+      out.load = out.min ? Math.round(out.min * 100 / 40) : 0;
+      return out;
+    });
+  }
+  function totals(rows){
+    var t = { created:0, started:0, done:0, open:0, min:0, overdue:0, blocked:0, docs:0, runs:0, defects:0 };
+    rows.forEach(function(r){
+      t.created += r.created; t.started += r.started; t.done += r.done; t.open += r.open;
+      t.min += r.min || 0; t.overdue += r.overdue || 0; t.blocked += r.blocked || 0; t.docs += r.docs || 0;
+      if(r.test){ var a = String(r.test).split("/"); t.runs += Number(a[0].trim()) || 0; t.defects += Number(a[1].trim()) || 0; }
+    });
+    t.created = Math.round(t.created); t.started = Math.round(t.started); t.done = Math.round(t.done); t.open = Math.round(t.open);
+    t.overdue = Math.round(t.overdue); t.blocked = Math.round(t.blocked); t.docs = Math.round(t.docs);
+    t.runs = Math.round(t.runs); t.defects = Math.round(t.defects);
+    t.min = Math.round(t.min * 10) / 10;
+    return t;
+  }
+  function fmtH(n){ return (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, "") + "h"; }
+  function delta(n, unit, invert){
+    if(!n) return '<span class="delta flat">持平</span>';
+    var up = n > 0, good = invert ? !up : up;
+    return '<span class="delta ' + (good ? "up" : "down") + '">' + (up ? "↑" : "↓") + Math.abs(n) + (unit || "") + "</span>";
+  }
+
+  function compareValues(t){
+    var p = periodInfo();
+    var pf = state.period === "range" ? .8 : (state.offset === 0 ? .86 : .9);
+    var demBase = state.period === "week" ? 4 : 9;
+    var cur = { done:t.done, dem:Math.max(1, Math.round(demBase * p.factor)), min:Math.round(t.min * 10) / 10, rate:Math.round(84 + (p.factor - 1) * 6) };
+    var prev = { done:Math.round(cur.done * pf), dem:Math.max(1, Math.round(cur.dem * pf)), min:Math.round(cur.min * pf * 10) / 10, rate:cur.rate - 3 };
+    return { cur:cur, prev:prev, p:p };
+  }
+  function renderCompare(rows, t){
+    var c = compareValues(t), p = c.p, cur = c.cur, prev = c.prev;
+    var items = [
+      { k:"完成工作项", v:cur.done, u:"项", d:cur.done - prev.done, unit:"项" },
+      { k:"完成需求", v:cur.dem, u:"个", d:cur.dem - prev.dem, unit:"个" },
+      { k:"登记工时", v:fmtH(cur.min), u:"", d:Math.round(cur.min - prev.min), unit:"h" },
+      { k:"完成按期率", v:cur.rate, u:"%", d:cur.rate - prev.rate, unit:"pp" }
+    ];
+    $("#cmpTitle").textContent = p.label + " vs " + p.cmp;
+    $("#cmpGrid").innerHTML = items.map(function(it){
+      return '<div class="cmp"><div class="k">' + it.k + '</div><div class="v">' + it.v + '<small>' + it.u + '</small></div>' +
+        '<div class="d">' + delta(it.d, it.unit) + '<span>较' + p.cmp + '</span></div></div>';
+    }).join("");
+
+    var bars = state.period === "week" ? [9,11,10,13,12,14,11,t.done] : [14,17,16,19,21,23,22,t.done];
+    var labels = state.period === "week" ? ["W-7","W-6","W-5","W-4","W-3","W-2","前一周",p.label] : ["7月","8月","9月","10月","11月",p.label];
+    if(state.period === "week") bars = bars.slice(-8);
+    if(state.period !== "week") { bars = bars.slice(-6); labels = labels.slice(-6); }
+    var max = Math.max.apply(null, bars.concat([1]));
+    $("#trendTitle").textContent = state.period === "week" ? "近 8 周完成工作项" : "近 6 个月完成工作项";
+    $("#trend").innerHTML = bars.map(function(v, i){
+      var h = Math.max(4, Math.round(v / max * 62));
+      return '<div class="tbar' + (i === bars.length - 1 ? " cur" : "") + '"><span class="n">' + v + '</span><span class="b" style="height:' + h + 'px"></span><span class="l">' + labels[i] + '</span></div>';
+    }).join("");
+    $("#trendNote").textContent = state.period === "week" ? "最后一位为当前查看周" : "最后一位为当前查看月";
+  }
+
+  function renderBrief(rows, t){
+    var c = compareValues(t), p = c.p;
+    $("#headTitle").textContent = p.label + "团队回顾";
+    $("#briefText").innerHTML = '<strong>' + p.label + '</strong>团队完成 <strong>' + t.done + '</strong> 个工作项、<strong>' + c.cur.dem + '</strong> 个需求，登记 <strong>' + fmtH(t.min) + '</strong>；' +
+      '当前在手 <strong>' + t.open + '</strong> 项，<strong class="danger-n">' + t.overdue + '</strong> 项逾期、<strong class="danger-n">' + t.blocked + '</strong> 项阻塞。' +
+      '本期发布覆盖与质量数据沿用统计矩阵。';
+    $("#briefMeta").innerHTML = '较' + p.cmp + ' ' + delta(c.cur.done - c.prev.done, "项") + '<span class="sep">·</span>' + delta(Math.round(c.cur.min - c.prev.min), "h");
+  }
+
+  function renderStats(t, p){
+    $("#statHint").textContent = p.label + " · 需求 / 工作项 / 测试 / 文档";
+    var f = state.period === "week" ? .45 : p.factor;
+    var rows = [
+      ["需求","需求池", Math.round(12 * f), "评审 " + Math.round(8*f) + " · 排期 " + Math.round(7*f), Math.round(9*f), "关闭 " + Math.round(2*f) + " · 取消 1"],
+      ["工作项","故事 / 任务 / 缺陷", t.created, "推进 " + t.started + " 项 · 进入处理中 " + Math.round(t.started*.65), t.done, "取消 " + Math.round(3*f)],
+      ["测试","用例与缺陷", Math.round(18*f), "执行 " + t.runs + " 条 · 通过率 91%", Math.round(12*f), "失败 " + t.defects + " · 待回归 " + Math.round(7*f)],
+      ["文档","需求文档", Math.round(9*f), "更新 " + Math.round(11*f) + " · 发布 " + Math.round(5*f), Math.round(5*f), "草稿积压 " + Math.round(4*f)]
+    ];
+    $("#statBody").innerHTML = rows.map(function(r){
+      return '<tr><td class="obj">' + r[0] + '<span>' + r[1] + '</span></td>' +
+        '<td class="num"><span class="big">' + r[2] + '</span></td>' +
+        '<td><span style="font-size:11px;color:var(--text-2)">' + r[3] + '</span></td>' +
+        '<td class="num"><span class="big">' + r[4] + '</span></td>' +
+        '<td><span style="font-size:10.5px;color:var(--text-3)">' + r[5] + '</span></td></tr>';
+    }).join("");
+  }
+
+  function memberHTML(r, i){
+    var loadCls = !r.load ? "none" : r.load >= 100 ? "over" : r.load >= 85 ? "near" : "";
+    var pct = !r.load ? "未登记" : r.load + "%";
+    var dd = r.dd || 0, dm = r.dm || 0;
+    return '<tr tabindex="0" data-member="' + esc(r.name) + '" title="打开' + esc(r.name) + '的本期明细">' +
+      '<td><span class="who"><span class="av ' + r.av + '">' + esc(r.name.slice(0,1)) + '</span><span><span class="wn">' + esc(r.name) + '</span><span class="wr">' + esc(r.role) + '</span></span></span></td>' +
+      '<td class="num">' + r.created + '</td>' +
+      '<td class="num">' + r.started + '</td>' +
+      '<td class="num"><b>' + r.done + '</b>' + (dd ? '<span class="mchange ' + (dd > 0 ? "up" : "down") + '">' + (dd > 0 ? "↑" : "↓") + Math.abs(dd) + '</span>' : '') + '</td>' +
+      '<td class="num">' + r.open + '</td>' +
+      '<td class="num">' + (r.min ? fmtH(r.min) : '<span class="muted">0h</span>') + (dm ? '<span class="mchange ' + (dm > 0 ? "up" : "down") + '">' + (dm > 0 ? "↑" : "↓") + Math.abs(dm) + 'h</span>' : '') + '</td>' +
+      '<td><span class="load ' + loadCls + '"><span class="lb"><i style="width:' + Math.min(100, r.load) + '%"></i></span><span class="pct">' + pct + '</span></span></td>' +
+      '<td class="num' + (r.overdue ? " danger-n" : "") + '">' + r.overdue + '</td>' +
+      '<td class="num' + (r.blocked ? " danger-n" : "") + '">' + r.blocked + '</td>' +
+      '<td class="num' + (r.test ? "" : " muted") + '">' + (r.test || "—") + '</td>' +
+      '<td class="num">' + r.docs + '</td>' +
+      '<td><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3 8 6l-3.5 3"/></svg></td></tr>';
+  }
+
+  function renderMembers(rows, t){
+    var visible = rows.filter(function(r){
+      if(state.mfilter === "over") return r.load >= 100;
+      if(state.mfilter === "none") return !r.min;
+      return true;
+    });
+    var slice = visible.slice(0, state.shown);
+    $("#memberBody").innerHTML = slice.map(memberHTML).join("") || '<tr><td colspan="12" style="height:70px;text-align:center;color:var(--text-3)">该筛选下暂无成员</td></tr>';
+    $("#memberFoot").innerHTML = '<tr><td style="font-weight:600">合计</td><td class="num">' + t.created + '</td><td class="num">' + t.started + '</td><td class="num"><b>' + t.done + '</b></td><td class="num">' + t.open + '</td><td class="num">' + fmtH(t.min) + '</td><td><span class="load ' + (t.min ? "" : "none") + '"><span class="lb"><i style="width:' + Math.min(100, Math.round(t.min * 100 / 400)) + '%"></i></span><span class="pct">' + (t.min ? Math.round(t.min * 100 / 400) + "%" : "未登记") + '</span></span></td><td class="num danger-n">' + t.overdue + '</td><td class="num danger-n">' + t.blocked + '</td><td class="num">' + t.runs + ' / ' + t.defects + '</td><td class="num">' + t.docs + '</td><td></td></tr>';
+    var over = rows.filter(function(r){ return r.load >= 100; }).length;
+    var none = rows.filter(function(r){ return !r.min; }).length;
+    $("#memberHint").textContent = rows.length + " 人 · 新增 " + t.created + " · 完成 " + t.done + " · 登记 " + fmtH(t.min) + " / 容量 " + fmtH(rows.length * 40);
+    $("#chipAll").textContent = rows.length; $("#chipOver").textContent = over; $("#chipNone").textContent = none;
+    var more = visible.length > state.shown;
+    $("#memberMoreRow").hidden = !more;
+    if(more) $("#memberMore").textContent = "加载更多成员（已显示 " + Math.min(state.shown, visible.length) + " / 共 " + visible.length + " 人）";
+  }
+
+  function render(){
+    var p = periodInfo();
+    $("#periodLabel").textContent = p.label;
+    $("#periodRange").textContent = p.range;
+    $("#asOf").textContent = "统计截至 12-12 10:20 · 快照不随周期切换";
+    $("#prevPeriod").disabled = false;
+    $("#nextPeriod").disabled = state.offset >= 0 || state.period === "range";
+    $("#rangeBox").hidden = state.period !== "range";
+    $("#rangeBox").style.display = state.period === "range" ? "inline-flex" : "none";
+    $$("[data-period]").forEach(function(b){ b.setAttribute("aria-selected", String(b.dataset.period === state.period)); });
+    $$("[data-scope]").forEach(function(b){ b.setAttribute("aria-selected", String(b.dataset.scope === state.scope)); });
+    var rows = memberRows(); var t = totals(rows);
+    renderBrief(rows, t); renderCompare(rows, t); renderStats(t, p); renderMembers(rows, t);
+  }
+
+  /* ---------------- 成员抽屉 ---------------- */
+  var lastTrigger = null;
+  function currentMember(){
+    return memberRows().filter(function(r){ return r.name === state.member; })[0];
+  }
+  function drawerDonePage(){
+    var n = state.doneShown || 4;
+    var list = DONE.slice(0, n).map(function(it){
+      return '<li><div><div class="t">' + esc(it.t) + '</div><div class="m"><span>' + esc(it.m) + '</span></div></div><div style="text-align:right"><span class="tag ' + it.tag[1] + '">' + it.tag[0] + '</span><time style="display:block;margin-top:3px">' + it.at + '</time></div></li>';
+    }).join("");
+    var more = DONE.length > n ? '<button class="btn dmore" type="button" id="doneMore">加载更多（已显示 ' + n + ' / 共 ' + DONE.length + ' 项）</button>' : '';
+    return '<p class="dsec-note">完成按进入已完成列且未取消；「已发布」表示该项所属需求被本周期成功生产发布覆盖。</p><ul class="dlist">' + list + '</ul>' + more;
+  }
+  function drawerOpenPage(){
+    var n = state.openShown || 4;
+    var list = OPEN.slice(0, n).map(function(it){
+      return '<li><div><div class="t">' + esc(it.t) + '</div><div class="m"><span>' + esc(it.m) + '</span></div></div><div style="text-align:right"><span class="tag ' + it.tag[1] + '">' + it.tag[0] + '</span><time style="display:block;margin-top:3px">' + it.at + '</time></div></li>';
+    }).join("");
+    var more = OPEN.length > n ? '<button class="btn dmore" type="button" id="openMore">加载更多（已显示 ' + n + ' / 共 ' + OPEN.length + ' 项）</button>' : '';
+    return '<p class="dsec-note">手在是当前快照，不随周期切换；按截止日与优先级排序。这里只显示该成员负责的工作项。</p><ul class="dlist">' + list + '</ul>' + more;
+  }
+  function drawerRiskPage(){
+    if(!RISKS.length) return '<div class="dempty">本期没有逾期、阻塞或停滞项。</div>';
+    return RISKS.map(function(r){
+      return '<div class="risk"><div class="rh"><span class="tag ' + r.cls + '">' + r.tag + '</span>' + esc(r.t) + '</div><div class="rd">' + esc(r.d) + '</div><div class="ra">' + esc(r.a) + '</div></div>';
+    }).join("");
+  }
+  function drawerHoursPage(){
+    var max = Math.max.apply(null, HOURS.map(function(h){ return h.v; }));
+    var bars = HOURS.map(function(h){ return '<div class="hbar"><span class="bl">' + esc(h.k) + '</span><span class="bt"><i style="width:' + Math.round(h.v / max * 100) + '%"></i></span><span class="bv">' + fmtH(h.v) + '</span></div>'; }).join("");
+    var wmax = Math.max.apply(null, WEEK_HOURS);
+    var wh = WEEK_HOURS.map(function(v, i){ return '<div class="wh' + (i === WEEK_HOURS.length - 1 ? " cur" : "") + '"><i style="height:' + Math.max(3, Math.round(v / wmax * 46)) + 'px"></i><span>' + (i === WEEK_HOURS.length - 1 ? "本周" : "W-"+ (WEEK_HOURS.length - 1 - i)) + '</span></div>'; }).join("");
+    return '<p class="dsec-note">工时按项目与周分布；登记值不等于完成耗时。未登记时负载无法判断。</p><div class="hbars">' + bars + '</div><div class="weekhours" aria-label="按周工时">' + wh + '</div>';
+  }
+  function renderDrawer(){
+    var m = currentMember(); if(!m) return;
+    var p = periodInfo();
+    $("#dAvatar").textContent = m.name.slice(0,1);
+    $("#dAvatar").className = "av " + m.av;
+    $("#dName").textContent = m.name;
+    $("#dRole").textContent = m.role;
+    $("#dPeriod").textContent = p.label;
+    $("#dRange").textContent = p.range;
+    var loadCls = !m.load ? "gray" : m.load >= 100 ? "bad" : m.load >= 85 ? "warn" : "ok";
+    $("#dLoadTag").className = "tag " + loadCls;
+    $("#dLoadTag").textContent = m.load ? "负载 " + m.load + "%" : "负载未登记";
+    var kpis = [
+      ["新增", m.created], ["完成", m.done], ["推进", m.started],
+      ["在手", m.open], ["登记工时", m.min ? fmtH(m.min) : "0h"], ["负载", m.load ? m.load + "%" : "—"]
+    ];
+    $("#dKpis").innerHTML = kpis.map(function(k){ return '<div><b>' + k[1] + '</b><span>' + k[0] + '</span></div>'; }).join("");
+    $("#dCallout").className = "callout" + (m.overdue || m.blocked ? "" : " ok");
+    $("#dCallout").textContent = m.overdue || m.blocked
+      ? "风险提示：" + m.overdue + " 项逾期、" + m.blocked + " 项阻塞；建议先处理截止日最近的一项，并确认依赖方。"
+      : "本期没有逾期或阻塞；在手 " + m.open + " 项，负载 " + (m.load ? m.load + "%" : "未登记") + "。";
+    var dd = m.dd || 0, dm = m.dm || 0;
+    $("#dCompare").innerHTML = "较" + p.cmp + ' <span class="delta ' + (dd >= 0 ? "up" : "down") + '">' + (dd >= 0 ? "↑" : "↓") + Math.abs(dd) + ' 项完成</span> <span class="delta ' + (dm >= 0 ? "up" : "down") + '">' + (dm >= 0 ? "↑" : "↓") + Math.abs(dm) + "h 工时</span>";
+    $("#tabDoneN").textContent = m.done; $("#tabOpenN").textContent = m.open;
+    $("#tabRiskN").textContent = (m.overdue || 0) + (m.blocked || 0) + 1;
+    $$(".dtabs button").forEach(function(b){ b.setAttribute("aria-selected", String(b.dataset.tab === state.tab)); });
+    var panel = $("#dPanel");
+    if(state.tab === "done") panel.innerHTML = drawerDonePage();
+    else if(state.tab === "open") panel.innerHTML = drawerOpenPage();
+    else if(state.tab === "risk") panel.innerHTML = drawerRiskPage();
+    else panel.innerHTML = drawerHoursPage();
+    bindDrawerPaging();
+  }
+  function bindDrawerPaging(){
+    var dm = $("#doneMore"), om = $("#openMore");
+    if(dm) dm.addEventListener("click", function(){ state.doneShown = DONE.length; renderDrawer(); });
+    if(om) om.addEventListener("click", function(){ state.openShown = OPEN.length; renderDrawer(); });
+  }
+  function openMember(name, trigger){
+    state.member = name; state.tab = "done"; state.doneShown = 4; state.openShown = 4;
+    lastTrigger = trigger || null;
+    renderDrawer();
+    $("#overlay").hidden = false;
+    document.body.style.overflow = "hidden";
+    setTimeout(function(){ try{ $("#dClose").focus({ preventScroll:true }); }catch(e){} }, 30);
+  }
+  function closeMember(){
+    $("#overlay").hidden = true;
+    document.body.style.overflow = "";
+    state.member = null;
+    if(lastTrigger && document.contains(lastTrigger)){ try{ lastTrigger.focus({ preventScroll:true }); }catch(e){} }
+  }
+  $("#dClose").addEventListener("click", closeMember);
+  $("#overlay").addEventListener("click", function(e){ if(e.target === $("#overlay")) closeMember(); });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape" && !$("#overlay").hidden) closeMember(); });
+  $("#dAi").addEventListener("click", function(){ toast("AI 按人总结在 C 批接入：会基于此人的完成、在手、风险与工时生成，可继续追问调整"); });
+  $$(".dtabs button").forEach(function(b){
+    b.addEventListener("click", function(){ state.tab = b.dataset.tab; renderDrawer(); });
+  });
+
+  /* ---------------- 事件 ---------------- */
+  $("#memberBody").addEventListener("click", function(e){
+    var tr = e.target.closest("tr[data-member]"); if(tr) openMember(tr.dataset.member, tr);
+  });
+  $("#memberBody").addEventListener("keydown", function(e){
+    var tr = e.target.closest("tr[data-member]");
+    if(tr && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); openMember(tr.dataset.member, tr); }
+  });
+  $("#memberMore").addEventListener("click", function(){
+    state.shown = 99; render();
+  });
+  $$("[data-mfilter]").forEach(function(b){
+    b.addEventListener("click", function(){
+      state.mfilter = b.dataset.mfilter; state.shown = 8;
+      $$("[data-mfilter]").forEach(function(x){ x.setAttribute("aria-pressed", String(x === b)); });
+      render();
+    });
+  });
+  $$("[data-period]").forEach(function(b){
+    b.addEventListener("click", function(){
+      state.period = b.dataset.period; state.offset = 0; state.shown = 8;
+      if(state.period === "range"){ $("#rangeFrom").value = "2026-12-01"; $("#rangeTo").value = "2026-12-12"; }
+      render();
+    });
+  });
+  $$("[data-scope]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var scope = b.dataset.scope;
+      if(scope === "me"){ toast("「我」沿用现有个人回顾；交互稿 B 只演示团队视图"); return; }
+      state.scope = scope; render();
+    });
+  });
+  $("#prevPeriod").addEventListener("click", function(){ if(state.period === "range") return; state.offset = -1; state.shown = 8; render(); });
+  $("#nextPeriod").addEventListener("click", function(){ if(state.period === "range") return; state.offset = 0; state.shown = 8; render(); });
+  ["rangeFrom","rangeTo"].forEach(function(id){
+    $("#" + id).addEventListener("change", function(){ if(state.period === "range") render(); });
+  });
+  $("#projSel").addEventListener("change", function(){ toast("项目范围示例：" + $("#projSel").value + "（交互稿未接数据）"); });
+  $("#roleSel").addEventListener("change", function(){ toast("角色筛选示例：" + $("#roleSel").value + "（只过滤成员明细）"); });
+
+  /* URL 参数便于截图：?period=month|week|range&member=王一帆&tab=done|open|risk|hours */
+  var qs = new URLSearchParams(location.search);
+  state.period = qs.get("period") || "month";
+  if(state.period === "week") state.period = "week";
+  render();
+  var member = qs.get("member");
+  if(member){
+    state.tab = qs.get("tab") || "done";
+    openMember(member, null);
+    state.tab = qs.get("tab") || "done";
+    renderDrawer();
+  }
+})();
+</script>
+</body>
+</html>

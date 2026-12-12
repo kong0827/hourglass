@@ -4,6 +4,7 @@ import com.hourglass.dto.ReviewTeamAggRow;
 import com.hourglass.dto.ReviewTeamCompletionRow;
 import com.hourglass.dto.ReviewTeamDetailRow;
 import com.hourglass.dto.ReviewTeamDueRow;
+import com.hourglass.dto.ReviewTeamMemberItem;
 import com.hourglass.dto.ReviewTeamPlanRow;
 import com.hourglass.dto.ReviewTeamReleaseRow;
 import org.apache.ibatis.annotations.Mapper;
@@ -123,7 +124,8 @@ public interface ReviewTeamMapper {
 
     List<ReviewTeamDetailRow> dueItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                        @Param("from") LocalDate from, @Param("to") LocalDate to,
-                                       @Param("state") String state, @Param("limit") int limit);
+                                       @Param("state") String state, @Param("offset") int offset,
+                                       @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> nextDueItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                            @Param("from") LocalDate from, @Param("to") LocalDate to,
@@ -263,63 +265,93 @@ public interface ReviewTeamMapper {
 
     List<ReviewTeamDetailRow> demandCreatedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                  @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                                 @Param("limit") int limit);
+                                                 @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> demandLogItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                              @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                             @Param("action") String action, @Param("limit") int limit);
+                                             @Param("action") String action, @Param("offset") int offset,
+                                             @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> demandClosedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                 @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                                @Param("limit") int limit);
+                                                @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> demandCancelledItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                    @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                                   @Param("limit") int limit);
+                                                   @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> demandReleasedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                   @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                                  @Param("limit") int limit);
+                                                  @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> taskCreatedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                               @Param("limit") int limit);
+                                               @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> taskTransitionItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                   @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                                  @Param("toColumn") String toColumn, @Param("limit") int limit);
+                                                  @Param("toColumn") String toColumn, @Param("offset") int offset,
+                                                  @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> taskCompletedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                  @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                                 @Param("itemType") String itemType, @Param("limit") int limit);
+                                                 @Param("itemType") String itemType, @Param("offset") int offset,
+                                                 @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> taskCancelledItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                  @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                                 @Param("limit") int limit);
+                                                 @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> caseCreatedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                               @Param("limit") int limit);
+                                               @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> caseRunItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                            @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                           @Param("status") String status, @Param("limit") int limit);
+                                           @Param("status") String status, @Param("offset") int offset,
+                                           @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> pendingRetestItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
-                                                 @Param("limit") int limit);
+                                                 @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> docCreatedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                               @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                              @Param("limit") int limit);
+                                              @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> docUpdatedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                               @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                              @Param("limit") int limit);
+                                              @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> docPublishedItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                                 @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
-                                                @Param("limit") int limit);
+                                                @Param("offset") int offset, @Param("limit") int limit);
 
     List<ReviewTeamDetailRow> draftItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
-                                         @Param("before") LocalDateTime before, @Param("limit") int limit);
+                                         @Param("before") LocalDateTime before, @Param("offset") int offset,
+                                         @Param("limit") int limit);
+
+    /* ---------------- 成员下钻 ---------------- */
+
+    int countMemberDone(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                        @Param("userId") String userId,
+                        @Param("from") LocalDateTime from, @Param("before") LocalDateTime before);
+
+    List<ReviewTeamMemberItem> memberDoneItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                                               @Param("userId") String userId,
+                                               @Param("from") LocalDateTime from, @Param("before") LocalDateTime before,
+                                               @Param("offset") int offset, @Param("limit") int limit);
+
+    int countMemberOpen(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                        @Param("userId") String userId);
+
+    List<ReviewTeamMemberItem> memberOpenItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                                               @Param("userId") String userId, @Param("today") LocalDate today,
+                                               @Param("offset") int offset, @Param("limit") int limit);
+
+    int countMemberRisk(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                        @Param("userId") String userId, @Param("today") LocalDate today);
+
+    List<ReviewTeamMemberItem> memberRiskItems(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                                               @Param("userId") String userId, @Param("today") LocalDate today,
+                                               @Param("offset") int offset, @Param("limit") int limit);
 }

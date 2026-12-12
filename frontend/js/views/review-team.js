@@ -15,6 +15,13 @@ var detailLoading = false;
 var detailError = "";
 var detailTrigger = null;
 var memberFilter = "all";
+var memberShown = 8;
+/* 成员抽屉：本期完成 / 当前在手 / 风险 / 工时，四类都按 offset 分页 */
+var memberPage = null;
+var memberRow = null;
+var memberLoading = false;
+var memberError = "";
+var memberTrigger = null;
 /* 团队周回顾 AI 起草：按「周 + 项目」保存，编辑中切周前不应串到另一周 */
 var draft = null;
 
@@ -109,6 +116,8 @@ function trendHTML(d) {
   var t = d.trend || {};
   var labels = t.labels || [];
   if (!labels.length) return "";
+  var isWeek = (d.period || "week") === "week";
+  var unit = isWeek ? "周" : ((d.period || "") === "month" ? "月" : "段");
   var rows = [
     { key: "completed", label: "完成", tone: "ok" },
     { key: "created", label: "新增", tone: "blue" },
@@ -125,13 +134,58 @@ function trendHTML(d) {
     return '<div class="rv-trend-row"><span class="rk">' + r.label + "</span>" +
       sparkline(vals, r.tone) + '<b class="rv-tv">' + last + "</b>" + delta + "</div>";
   }).join("");
-  return '<div class="rv-trend" aria-label="近四周工作项趋势">' +
-    '<div class="rv-trend-head"><b>近 4 周</b><span>' + esc(labels[0]) + " 起 · 按周对齐</span></div>" +
+  return '<div class="rv-trend" aria-label="近 ' + labels.length + " " + unit + '工作项趋势">' +
+    '<div class="rv-trend-head"><b>近 ' + labels.length + " " + unit + '</b><span>' + esc(labels[0]) + " 起 · " +
+      (isWeek ? "按周对齐" : ((d.period || "") === "month" ? "按自然月" : "等长区间")) + "</span></div>" +
     body + "</div>";
 }
 
 function tag(text, cls) {
   return '<span class="rv-tag' + (cls ? " " + cls : "") + '">' + esc(text) + "</span>";
+}
+
+/* 周期参数：周用 weekOffset，月用 offset，区间用起止日期（与服务端 ReviewPeriod 同口径） */
+function periodQueryTeam(d) {
+  var period = (d && d.period) || "week";
+  if (period === "month") return { period: "month", offset: Number(d.offset) || 0 };
+  if (period === "range") return { period: "range", from: d.weekStart, to: d.weekEnd };
+  return { period: "week", weekOffset: Number(d.offset) || 0 };
+}
+
+function cmpDelta(n, unit, text0) {
+  var v = Number(n) || 0;
+  if (!v) return '<span class="rv-cmp-d eq">' + (text0 || "持平") + "</span>";
+  return '<span class="rv-cmp-d ' + (v > 0 ? "up" : "down") + '">' + (v > 0 ? "↑" : "↓") +
+    Math.abs(v) + (unit || "") + "</span>";
+}
+
+/* 本期 vs 上一期：只比同口径事件；在手、风险是快照，不参与环比 */
+function compareHTML(d) {
+  var c = d.compare || {};
+  var period = d.period || "week";
+  var done = Number(c.completed) || 0;
+  var dem = Number(c.demandCompleted) || 0;
+  var minutes = Number(c.minutes) || 0;
+  var rate = Number(c.onTimeRate) || 0;
+  var items = [
+    { k: "完成工作项", v: done, u: "项", d: done - (Number(c.prevCompleted) || 0), du: "项" },
+    { k: "完成需求", v: dem, u: "个", d: dem - (Number(c.prevDemandCompleted) || 0), du: "个" },
+    { k: "登记工时", v: hoursText(minutes), u: "", d: Math.round((minutes - (Number(c.prevMinutes) || 0)) / 60 * 10) / 10, du: "h" },
+    { k: "完成按期率", v: rate, u: "%", d: rate - (Number(c.prevOnTimeRate) || 0), du: "pp" }
+  ];
+  var cards = items.map(function (it) {
+    return '<div class="rv-cmp"><div class="rv-cmp-k">' + it.k + '</div><div class="rv-cmp-v">' + it.v +
+      (it.u ? "<small>" + it.u + "</small>" : "") + '</div><div class="rv-cmp-s">' +
+      cmpDelta(it.d, it.du) + "<span>较" + esc(d.prevLabel || "上期") + "</span></div></div>";
+  }).join("");
+  return '<section class="rv-card rv-compare" aria-labelledby="rvCmpTitle">' +
+    '<div class="rv-cmp-left">' +
+      '<div class="rv-cmp-head"><b id="rvCmpTitle">' + esc(d.label || "本期") + " vs " + esc(d.prevLabel || "上期") +
+        '</b><span>只比较同口径事件；在手与风险不参与环比</span></div>' +
+      '<div class="rv-cmp-grid">' + cards + "</div>" +
+    "</div>" +
+    '<div class="rv-cmp-right">' + trendHTML(d) + "</div>" +
+    "</section>";
 }
 
 function statTableHTML(d) {
@@ -201,18 +255,21 @@ function statTableHTML(d) {
   }
 
   var pool = d.pool || {};
+  var isWeekPeriod = (d.period || "week") === "week";
+  var trendUnits = isWeekPeriod ? "周" : ((d.period || "") === "month" ? "月" : "段");
+  var trendCount = ((d.trend || {}).labels || []).length || 4;
   return '<section class="rv-card" id="rvStatsCard" aria-labelledby="rvStatsTitle">' +
-    '<div class="rv-card-head"><h2 id="rvStatsTitle">' + wk + '统计</h2>' +
-      '<span class="rv-hint">' + esc(md(d.weekStart)) + " — " + esc(md(d.weekEnd)) + " · 新增 / 流转 / 完成，一行一类对象</span>" +
+    '<div class="rv-card-head"><h2 id="rvStatsTitle">本期总览</h2>' +
+      '<span class="rv-hint">' + esc(d.rangeLabel || (md(d.weekStart) + " — " + md(d.weekEnd))) + " · 完整统计矩阵 · 一行一类对象</span>" +
     "</div>" +
     '<div class="rv-scroll"><table class="rv-tbl rv-stat-tbl">' +
       '<colgroup><col style="width:118"><col style="width:200"><col style="width:310"><col style="width:250"><col></colgroup>' +
       "<thead><tr><th>对象</th><th>" + wk + "新增</th><th>" + wk + "流转</th><th>" + wk + "完成</th><th>" + wk + "退出 / 异常</th></tr></thead>" +
       "<tbody>" + demRow + workRow + testRow + docRow + "</tbody></table></div>" +
     '<div class="rv-stat-foot">' +
-      '<div class="rv-foot-days"><div class="rv-days-head"><b>完成节奏</b><span>按完成时间 · 周末 0</span></div>' +
-        '<div class="rv-days" aria-label="' + wk + '每日完成工作项数">' + bars + "</div></div>" +
-      trendHTML(d) +
+      '<div class="rv-foot-days"><div class="rv-days-head"><b>完成节奏</b><span>' +
+        (isWeekPeriod ? "按完成时间 · 周末 0" : "按星期几分步 · " + wk) + "</span></div>" +
+        '<div class="rv-days" aria-label="' + (isWeekPeriod ? wk + "每日完成工作项数" : wk + "按星期几统计完成数") + '">' + bars + "</div></div>" +
     "</div>" +
     '<div class="rv-stat-mini">' +
       "<span>登记工时 <b>" + hoursText(p.minutes) + "</b></span>" +
@@ -236,7 +293,7 @@ function statTableHTML(d) {
         " / 待处理 " + (pool.taskBacklog || 0) + "</span>" +
       '<span class="rv-pool-note">截至 ' + esc(String(d.asOf || "").slice(5, 16).replace("T", " ")) + " · 不随周切换</span>" +
     "</div>" +
-    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>每行是一种对象，行与行不合计：需求、工作项、用例、文档的数量含义不同。带虚线下划线的数字可点击，右侧抽屉查看明细，Esc 或右上角关闭。新增按创建时间；流转按状态变更日志；完成按进入已完成列且未取消；发布只计成功 + 生产 + 非回滚的全量发布。工作项流转按事件计次，成员表按项去重，两者不相等。缺陷新增 / 修复与测试卡同源，不重复计算；待回归、草稿积压是当前快照，不随周切换。到期兑现按截止日落在" + wk + "的工作项回看：按期 = 完成日不晚于截止日；未完成是当前时点仍未完成。近 4 周趋势与矩阵同口径，最后一位是当前查看周期。</span></p>" +
+    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>每行是一种对象，行与行不合计：需求、工作项、用例、文档的数量含义不同。带虚线下划线的数字可点击，右侧抽屉查看明细，Esc 或右上角关闭。新增按创建时间；流转按状态变更日志；完成按进入已完成列且未取消；发布只计成功 + 生产 + 非回滚的全量发布。工作项流转按事件计次，成员表按项去重，两者不相等。缺陷新增 / 修复与测试卡同源，不重复计算；待回归、草稿积压是当前快照，不随周切换。到期兑现按截止日落在" + wk + "的工作项回看：按期 = 完成日不晚于截止日；未完成是当前时点仍未完成。近 " + trendCount + " " + trendUnits + "趋势与矩阵同口径，见上方环比卡，最后一位是当前查看周期。</span></p>" +
     "</section>";
 }
 
@@ -324,6 +381,213 @@ function closeDetailDrawer(restoreFocus) {
   }
 }
 
+/* -------------------- 成员下钻抽屉 -------------------- */
+
+var memberSeq = 0;
+
+function memberDrawerEl() {
+  return $("rvMemberDrawer");
+}
+
+function memberName(p) {
+  return (p && p.name) || (memberRow && memberRow.name) || "成员";
+}
+
+function memberItemHTML(item) {
+  /* 工时行 kind=hour，但也指向工作项：有 taskId 就能打开 */
+  var clickId = item.taskId || (item.kind === "task" ? item.id : "");
+  var tone = item.tone === "bad" ? "bad" : (item.tone === "warn" ? "warn" : "");
+  var tagText = item.extra || (item.kind === "hour" ? "" : "");
+  var meta = item.meta || item.projectName || "";
+  var atText = item.at || "";
+  if (item.kind === "hour") {
+    /* 右侧放时长，开始时间退到副标题，避免把时间列挤掉 */
+    if (atText) meta += (meta ? " · " : "") + atText.slice(5, 16);
+    atText = item.minutes ? fmtMinutesShort(item.minutes) : "";
+  } else if (item.minutes) {
+    meta += (meta ? " · " : "") + fmtMinutesShort(item.minutes);
+  }
+  return "<li" + (clickId ? ' class="clickable" data-rv-kind="task" data-rv-id="' + esc(clickId) + '"' : "") + ">" +
+    '<span class="rv-md-ty">' + esc(item.typeLabel || item.type || (item.kind === "hour" ? "工时" : "")) + "</span>" +
+    '<span class="rv-md-main"><b>' + esc(item.title || item.projectName || "—") + "</b><span>" +
+      esc(meta) + "</span></span>" +
+    '<span class="rv-md-at">' + esc(atText) + "</span>" +
+    (tagText ? '<span class="rv-md-tag' + (tone ? " " + tone : "") + '">' + esc(tagText) + "</span>" : "") +
+    "</li>";
+}
+
+function memberPanelHTML(p) {
+  if (memberLoading && !p.items.length) {
+    return '<div class="rv-md-loading">' + UI.skeletonRows(4) + "</div>";
+  }
+  if (memberError && !p.items.length) {
+    return '<p class="rv-sd-note">明细加载失败：' + esc(memberError) +
+      '。<button class="rv-sd-retry" type="button" data-rv-mdretry>重试</button></p>';
+  }
+  var empty = {
+    done: "本期没有已完成的工作项。",
+    open: "当前没有在手工作项。",
+    risk: "本期没有逾期或阻塞。",
+    hours: "本期没有计时记录。"
+  }[p.tab] || "暂无记录";
+  if (!p.items.length) return '<p class="rv-sd-note">' + empty + "</p>";
+  var more = p.hasMore
+    ? '<div class="rv-md-more"><button class="btn sm" type="button" data-rv-mdmore>加载更多（已显示 ' +
+      p.items.length + " / 共 " + p.total + " 项）</button></div>"
+    : "";
+  return '<ul class="rv-md-list">' + p.items.map(memberItemHTML).join("") + "</ul>" + more;
+}
+
+function renderMemberDrawer() {
+  var body = $("rvMemberBody");
+  if (!body || !memberPage) return;
+  var p = memberPage;
+  var r = memberRow || {};
+  var load = Number(r.load) || 0;
+  var kpis = [
+    ["新增", Number(r.created) || 0],
+    ["完成", Number(p.done) || 0],
+    ["推进", Number(r.started) || 0],
+    ["在手", Number(p.open) || 0],
+    ["登记工时", hoursText(p.minutes)],
+    ["负载", r.unlogged || !r.minutes ? "未登记" : load + "%"]
+  ].map(function (k) { return "<div><b>" + k[1] + "</b><span>" + k[0] + "</span></div>"; }).join("");
+  var risk = (Number(p.overdue) || 0) + (Number(p.blocked) || 0);
+  var callout = risk
+    ? "风险提示：" + (Number(p.overdue) || 0) + " 项逾期、" + (Number(p.blocked) || 0) + " 项阻塞；建议先处理截止日最近的一项，并确认依赖方。"
+    : "本期没有逾期或阻塞；在手 " + (Number(p.open) || 0) + " 项，负载 " + (load ? load + "%" : "未登记") + "。";
+  var dd = (Number(p.done) || 0) - (Number(p.prevDone) || 0);
+  var dm = Math.round(((Number(p.minutes) || 0) - (Number(p.prevMinutes) || 0)) / 60 * 10) / 10;
+  var tabs = [["done", "本期完成", p.done], ["open", "当前在手", p.open],
+    ["risk", "风险与阻塞", p.risk], ["hours", "工时", null]].map(function (t) {
+    return '<button type="button" role="tab" data-rv-mtab="' + t[0] + '" aria-selected="' + (p.tab === t[0]) + '">' +
+      t[1] + (t[2] == null ? "" : ' <span class="n">' + (Number(t[2]) || 0) + "</span>") + "</button>";
+  }).join("");
+  var range = p.rangeLabel || ((md(p.weekStart) + " — " + md(p.weekEnd)));
+  body.innerHTML =
+    '<div class="rv-md-period"><b>' + esc(p.label || "本期") + "</b><span>" + esc(range) + "</span>" +
+      '<span class="rv-tag ' + (load >= 100 && r.minutes ? "warn" : "") + '">' +
+        (r.unlogged || !r.minutes ? "负载未登记" : "负载 " + load + "%") + "</span></div>" +
+    '<div class="rv-md-kpis">' + kpis + "</div>" +
+    '<div class="rv-md-callout' + (risk ? "" : " ok") + '">' + esc(callout) + "</div>" +
+    '<div class="rv-md-compare">较' + esc(p.prevLabel || "上期") + " " + cmpDelta(dd, "项") + " " + cmpDelta(dm, "h") + "</div>" +
+    '<div class="rv-md-tabs" role="tablist" aria-label="成员明细分类">' + tabs + "</div>" +
+    '<div class="rv-md-panel">' + memberPanelHTML(p) + "</div>" +
+    '<div class="rv-md-foot"><span>成员明细只读 · 完成按进入已完成且未取消</span>' +
+      '<button class="btn sm" type="button" data-rv-mdai>AI 总结此人</button></div>';
+}
+
+function fetchMemberPage(reset) {
+  var d = teamData;
+  var p = memberPage;
+  if (!d || !p) return;
+  var seq = ++memberSeq;
+  var uid = p.userId;
+  var tab = p.tab;
+  memberLoading = true;
+  memberError = "";
+  renderMemberDrawer();
+  API.get("/api/review/team/member", Object.assign({
+    userId: uid,
+    tab: tab,
+    rowOffset: reset ? 0 : p.items.length,
+    limit: 20,
+    reqId: d.reqId || null
+  }, periodQueryTeam(d))).then(function (v) {
+    if (seq !== memberSeq || !memberPage || memberPage.userId !== uid || memberPage.tab !== tab) return;
+    memberLoading = false;
+    var items = (v && v.items) || [];
+    memberPage.items = reset ? items : memberPage.items.concat(items);
+    memberPage.offset = v && v.offset != null ? v.offset : 0;
+    memberPage.total = v && v.total != null ? v.total : memberPage.items.length;
+    memberPage.hasMore = !!(v && v.hasMore);
+    ["done", "open", "risk", "overdue", "blocked", "minutes", "prevDone", "prevMinutes",
+      "label", "prevLabel", "rangeLabel", "weekStart", "weekEnd", "name", "roleTitle", "projects"].forEach(function (k) {
+      if (v && v[k] !== undefined && v[k] !== null) memberPage[k] = v[k];
+    });
+    renderMemberDrawer();
+  }).catch(function (ex) {
+    if (seq !== memberSeq || !memberPage || memberPage.userId !== uid) return;
+    memberLoading = false;
+    memberError = (ex && ex.message) || "网络异常";
+    renderMemberDrawer();
+  });
+}
+
+function openMemberDrawer(userId, tab, trigger) {
+  var d = teamData;
+  if (!d || !userId) return;
+  memberTrigger = trigger || null;
+  memberRow = (d.members || []).filter(function (r) { return r.userId === userId; })[0] || {};
+  memberPage = {
+    userId: userId,
+    name: memberRow.name,
+    tab: tab || "done",
+    items: [],
+    offset: 0,
+    total: 0,
+    hasMore: false,
+    done: memberRow.done || 0,
+    open: memberRow.open || 0,
+    risk: (Number(memberRow.overdue) || 0) + (Number(memberRow.blocked) || 0),
+    overdue: memberRow.overdue || 0,
+    blocked: memberRow.blocked || 0,
+    minutes: memberRow.minutes || 0,
+    prevDone: memberRow.prevDone || 0,
+    prevMinutes: memberRow.prevMinutes || 0,
+    label: d.label,
+    prevLabel: d.prevLabel,
+    rangeLabel: d.rangeLabel,
+    weekStart: d.weekStart,
+    weekEnd: d.weekEnd
+  };
+  var nameEl = $("rvMemberName");
+  if (nameEl) nameEl.textContent = memberRow.name || "成员";
+  var roleEl = $("rvMemberRole");
+  if (roleEl) roleEl.textContent = [memberRow.roleTitle, memberRow.projects].filter(Boolean).join(" · ") || "成员";
+  var av = $("rvMemberAvatar");
+  if (av) {
+    av.textContent = String(memberRow.name || "?").slice(0, 1);
+    av.className = "rv-av rv-av" + ((Number(memberRow.name ? memberRow.name.charCodeAt(0) : 0) % 8) + 1);
+  }
+  renderMemberDrawer();
+  var drawer = memberDrawerEl();
+  if (drawer) {
+    drawer.classList.add("on");
+    UI.syncDrawerFull(drawer);
+    var close = $("rvMemberClose");
+    if (close) setTimeout(function () { try { close.focus({ preventScroll: true }); } catch (e) { /* noop */ } }, 40);
+  }
+  fetchMemberPage(true);
+}
+
+function closeMemberDrawer(restoreFocus) {
+  var drawer = memberDrawerEl();
+  if (!drawer || !drawer.classList.contains("on")) {
+    memberPage = null;
+    return;
+  }
+  drawer.classList.remove("on");
+  memberPage = null;
+  memberRow = null;
+  memberLoading = false;
+  memberError = "";
+  var back = memberTrigger;
+  memberTrigger = null;
+  if (restoreFocus !== false && back && document.contains(back)) {
+    try { back.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+  }
+}
+
+function switchMemberTab(tab) {
+  if (!memberPage || memberPage.tab === tab) return;
+  memberPage.tab = tab;
+  memberPage.items = [];
+  memberPage.total = 0;
+  memberPage.hasMore = false;
+  fetchMemberPage(true);
+}
+
 function typeClass(item) {
   if (item.kind === "demand") return "dem";
   if (item.kind === "case") return "case";
@@ -335,7 +599,9 @@ function typeClass(item) {
 
 function detailCacheKey() {
   var d = teamData || {};
-  return String(d.weekOffset) + "|" + (d.reqId || "") + "|" + detailKey;
+  var period = d.period || "week";
+  var range = period === "range" ? ((d.weekStart || "") + "~" + (d.weekEnd || "")) : "";
+  return period + "|" + (d.offset != null ? d.offset : d.weekOffset) + "|" + range + "|" + (d.reqId || "") + "|" + detailKey;
 }
 
 function briefHTML(d) {
@@ -360,7 +626,7 @@ function briefHTML(d) {
     "、修复缺陷 " + (t.fixed || 0) + "；文档新增 " + (doc.created || 0) + "、更新 " + (doc.updated || 0) +
     "、发布 " + (doc.published || 0) + "。" + (risks.overloaded || 0) + " 人超载，" + (risks.overdue || 0) +
     " 项逾期，" + (risks.testPlanOverdue || 0) + " 个测试计划超期。</span>" +
-    (meta.length ? '<span class="rv-brief-meta">较前一周 <span class="rv-sep">·</span> ' + meta.join(' <span class="rv-sep">·</span> ') + "</span>" : "") +
+    (meta.length ? '<span class="rv-brief-meta">较' + esc(d.prevLabel || "上期") + ' <span class="rv-sep">·</span> ' + meta.join(' <span class="rv-sep">·</span> ') + "</span>" : "") +
     "</div>";
   return brief;
 }
@@ -551,7 +817,8 @@ function membersHTML(d) {
   var body = rows.map(function (r, i) {
     var cls = r.unlogged ? "none" : ((r.load || 0) > 100 ? "over" : ((r.load || 0) >= 85 ? "near" : ""));
     var width = Math.min(100, Math.max(0, r.load || 0));
-    return '<tr data-load="' + cls + '" data-unlogged="' + (r.unlogged ? "1" : "0") + '">' +
+    return '<tr data-member-id="' + esc(r.userId || "") + '" data-idx="' + i + '" data-load="' + cls + '" data-unlogged="' + (r.unlogged ? "1" : "0") +
+      '" tabindex="0" title="打开' + esc(r.name) + '的本期明细">' +
       '<td><span class="rv-who"><span class="rv-av rv-av' + (i % 8 + 1) + '">' + esc(String(r.name || "?").slice(0, 1)) +
         '</span><span><span class="rv-wn">' + esc(r.name) + (r.idle
           ? '<i class="rv-idle-tag" title="' + wk + '没有新增 / 流转 / 完成 / 工时 / 文档 / 测试 / 评论 / 需求动作 / 发布记录；不代表没上班">' + wk + '无记录</i>'
@@ -568,7 +835,8 @@ function membersHTML(d) {
       '<td class="num' + ((r.blocked || 0) > 0 ? " rv-danger-n" : "") + '">' + (r.blocked || 0) + "</td>" +
       '<td class="num' + ((r.testRuns || 0) <= 0 ? " rv-muted" : "") + '">' +
         ((r.testRuns || 0) > 0 ? (r.testRuns + " / " + (r.testDefects || 0)) : "—") + "</td>" +
-      '<td class="num">' + (r.docs || 0) + "</td></tr>";
+      '<td class="num">' + (r.docs || 0) + "</td>" +
+      '<td class="rv-md-chev" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3 8 6l-3.5 3"/></svg></td></tr>';
   }).join("");
   var testTotal = sums.testRuns > 0 ? (sums.testRuns + " / " + sums.testDefects) : "—";
   return '<section class="rv-card" aria-labelledby="rvMemberTitle">' +
@@ -581,17 +849,17 @@ function membersHTML(d) {
         '<button class="rv-chip" type="button" data-rv-mfilter="none" aria-pressed="' + (memberFilter === "none") + '">未登记 <b>' + unlogged + "</b></button>" +
       "</div></div>" +
     '<div class="rv-scroll"><table class="rv-tbl rv-member-tbl">' +
-      '<colgroup><col style="width:176"><col style="width:48"><col style="width:48"><col style="width:48"><col style="width:48"><col style="width:76"><col style="width:118"><col style="width:42"><col style="width:42"><col style="width:84"><col style="width:48"></colgroup>' +
+      '<colgroup><col style="width:176"><col style="width:48"><col style="width:48"><col style="width:48"><col style="width:48"><col style="width:76"><col style="width:118"><col style="width:42"><col style="width:42"><col style="width:84"><col style="width:48"><col style="width:26"></colgroup>' +
       '<thead><tr><th>成员</th><th class="num" title="' + wk + '创建的工作项，按创建人归属">新增</th>' +
         '<th class="num" title="' + wk + '首次进入处理中 / 待测试 / 测试中，按项去重">推进</th>' +
-        "<th class=\"num\">完成</th><th class=\"num\" title=\"当前快照，不随周切换\">在手</th>" +
+        "<th class=\"num\">完成</th><th class=\"num\" title=\"当前快照，不随周期切换\">在手</th>" +
         '<th class="num">登记工时</th><th>负载</th><th class="num">逾期</th><th class="num">阻塞</th>' +
         '<th class="num" title="执行用例 / 发现缺陷；— 表示' + wk + '没有测试参与">测试</th>' +
-        '<th class="num" title="' + wk + '新增或更新文档的次数">文档</th></tr></thead>' +
-      "<tbody>" + (body || '<tr><td colspan="11" class="rv-empty-note">' +
+        '<th class="num" title="' + wk + '新增或更新文档的次数">文档</th><th></th></tr></thead>' +
+      "<tbody>" + (body || '<tr><td colspan="12" class="rv-empty-note">' +
         (d.role && d.role !== "all" ? "该角色下没有成员明细；团队汇总不变" : "当前空间没有成员") +
         '</td></tr>') +
-        '<tr id="rvMemberEmpty" hidden><td colspan="11" class="rv-empty-note">该筛选下没有成员</td></tr></tbody>' +
+        '<tr id="rvMemberEmpty" hidden><td colspan="12" class="rv-empty-note">该筛选下没有成员</td></tr></tbody>' +
       '<tfoot><tr><td>合计</td><td class="num">' + sums.created + '</td><td class="num">' + sums.started +
         '</td><td class="num">' + sums.done + '</td><td class="num">' + sums.open + '</td><td class="num">' +
         hoursText(sums.minutes) + '</td><td>' + (d.role && d.role !== "all"
@@ -601,7 +869,8 @@ function membersHTML(d) {
             (capacity ? Math.round(sums.minutes / capacity * 100) : 0) + '%</span></span>') +
         '</td><td class="num rv-danger-n">' +
         sums.overdue + '</td><td class="num rv-danger-n">' + sums.blocked + '</td><td class="num">' + testTotal +
-        '</td><td class="num">' + sums.docs + "</td></tr></tfoot></table></div>" +
+        '</td><td class="num">' + sums.docs + "</td><td></td></tr></tfoot></table></div>" +
+    '<div class="rv-member-more" id="rvMemberMoreRow" hidden><button class="btn sm" type="button" data-rv-mmore>加载更多成员</button></div>' +
     '<p class="rv-tbl-note">' + icon("infoCircle", 12) + "<span>新增 = " + wk + "创建的工作项，按创建人归属；推进 = " + wk +
       "首次进入处理中 / 待测试 / 测试中，按项去重；完成 = 进入已完成列。在手、负载、逾期、阻塞是当前快照。文档 = " + wk +
       "新增或更新的次数，与文档卡同源。负载 = 剩余预估工时 ÷ 到最晚截止日的容量；0h 且" + wk +
@@ -707,7 +976,7 @@ function emptyHTML(d) {
   return '<div class="rv-bigstate">' +
     '<span class="rv-bico">' + icon("review", 20) + "</span>" +
     "<h3>" + esc(d.label || "上周") + "团队没有可汇总的交付记录</h3>" +
-    "<p>新增工作项、状态流转、进入已完成列、成功生产发布或文档新建 / 更新后，会自动出现在这里。当前周没有事件，不代表团队没有在工作。</p>" +
+    "<p>新增工作项、状态流转、进入已完成列、成功生产发布或文档新建 / 更新后，会自动出现在这里。当前周期没有事件，不代表团队没有在工作。</p>" +
     '<div class="rv-bact"><button class="btn primary" type="button" data-rv-go="workitems">查看工作项列表</button>' +
     '<button class="btn" type="button" data-rv-refresh>刷新</button></div></div>';
 }
@@ -932,28 +1201,34 @@ function onDraftInput(e) {
 
 function renderTeamReview(d) {
   closeDetailDrawer(false);
+  closeMemberDrawer(false);
   teamData = d;
   detailKey = "";
   detailError = "";
   if (memberFilter !== "all") memberFilter = "all";
+  memberShown = 8;
   var el = $("reviewTeamView");
   if (!el) return;
   if (!teamHasEvents(d)) {
     el.innerHTML = emptyHTML(d);
     return;
   }
-  prepareDraft(d);
-  el.innerHTML = briefHTML(d) + draftCardHTML(d) + statTableHTML(d) +
+  /* 周报草稿按周保存，月 / 区间不展示，避免把月度总结写进某一周 */
+  var isWeek = (d.period || "week") === "week";
+  if (isWeek) prepareDraft(d);
+  el.innerHTML = briefHTML(d) + compareHTML(d) + (isWeek ? draftCardHTML(d) : "") + statTableHTML(d) +
     '<div class="rv-grid2">' + completionHTML(d) + releaseHTML(d) + "</div>" +
     qualityHTML(d) +
     docsHTML(d) +
     membersHTML(d) +
     '<div class="rv-grid2">' + projectsHTML(d) + risksHTML(d) + "</div>";
-  hydrateDraft(d);
+  if (isWeek) hydrateDraft(d);
+  applyMemberFilter();
 }
 
 function renderTeamLoading() {
   closeDetailDrawer(false);
+  closeMemberDrawer(false);
   var el = $("reviewTeamView");
   if (!el) return;
   el.innerHTML = '<div class="rv-card"><div class="rv-loading">' + UI.skeletonRows(6) + "</div></div>" +
@@ -962,6 +1237,7 @@ function renderTeamLoading() {
 
 function renderTeamError(msg, retry) {
   closeDetailDrawer(false);
+  closeMemberDrawer(false);
   var el = $("reviewTeamView");
   if (!el) return;
   el.innerHTML = '<div class="rv-bigstate err">' +
@@ -988,12 +1264,11 @@ function fetchDetail() {
   detailLoading = true;
   detailError = "";
   renderDetailBody();
-  API.get("/api/review/team/detail", {
-    weekOffset: d.weekOffset,
+  API.get("/api/review/team/detail", Object.assign({
     reqId: d.reqId || null,
     key: key,
     limit: 20
-  }).then(function (page) {
+  }, periodQueryTeam(d))).then(function (page) {
     if (detailKey !== key) return;
     detailCache[detailCacheKey()] = page;
     detailLoading = false;
@@ -1007,22 +1282,33 @@ function fetchDetail() {
 }
 
 function applyMemberFilter() {
-  var tbody = $("rvMemberEmpty");
-  if (!tbody) return;
   var rows = document.querySelectorAll("#reviewTeamView .rv-member-tbl tbody tr[data-load]");
-  var visible = 0;
+  var matched = 0, visible = 0;
   rows.forEach(function (tr) {
-    var show = memberFilter === "all" ||
+    var hit = memberFilter === "all" ||
       (memberFilter === "over" && tr.dataset.load === "over") ||
       (memberFilter === "none" && tr.dataset.unlogged === "1");
+    var show = hit && (Number(tr.dataset.idx) || 0) < memberShown;
     tr.hidden = !show;
+    if (hit) matched++;
     if (show) visible++;
   });
-  tbody.hidden = visible > 0;
+  var empty = $("rvMemberEmpty");
+  if (empty) empty.hidden = matched > 0;
+  var moreRow = $("rvMemberMoreRow");
+  if (moreRow) {
+    var more = matched > memberShown;
+    moreRow.hidden = !more;
+    var btn = moreRow.querySelector("[data-rv-mmore]");
+    if (btn && more) {
+      btn.textContent = "加载更多成员（已显示 " + Math.min(memberShown, matched) + " / 共 " + matched + " 人）";
+    }
+  }
 }
 
 function setMemberFilter(f) {
   memberFilter = f;
+  memberShown = 8;
   document.querySelectorAll("#reviewTeamView [data-rv-mfilter]").forEach(function (b) {
     b.setAttribute("aria-pressed", String(b.dataset.rvMfilter === f));
   });
@@ -1085,8 +1371,18 @@ if (teamEl) teamEl.addEventListener("click", function (e) {
   }
   var chip = e.target.closest("[data-rv-mfilter]");
   if (chip) { setMemberFilter(chip.dataset.rvMfilter); return; }
+  if (e.target.closest("[data-rv-mmore]")) { memberShown += 8; applyMemberFilter(); return; }
+  var mrow = e.target.closest("tr[data-member-id]");
+  if (mrow && mrow.dataset.memberId) { openMemberDrawer(mrow.dataset.memberId, "done", mrow); return; }
 });
 if (teamEl) teamEl.addEventListener("input", onDraftInput);
+if (teamEl) teamEl.addEventListener("keydown", function (e) {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  var row = e.target.closest ? e.target.closest("tr[data-member-id]") : null;
+  if (!row || !row.dataset.memberId) return;
+  e.preventDefault();
+  openMemberDrawer(row.dataset.memberId, "done", row);
+});
 
 /* 明细抽屉：关闭 / 重试 / 条目跳转都在抽屉内处理，页面只负责打开 */
 (function wireDetailDrawer() {
@@ -1103,13 +1399,49 @@ if (teamEl) teamEl.addEventListener("input", onDraftInput);
   var closeBtn = $("rvDetailClose");
   if (closeBtn) closeBtn.addEventListener("click", function () { closeDetailDrawer(true); });
 })();
+
+/* 成员下钻抽屉：四个页签共用一套分页，只读 */
+(function wireMemberDrawer() {
+  var host = memberDrawerEl();
+  if (!host) return;
+  host.addEventListener("click", function (e) {
+    var tab = e.target.closest("[data-rv-mtab]");
+    if (tab) { switchMemberTab(tab.dataset.rvMtab); return; }
+    if (e.target.closest("[data-rv-mdmore]")) { fetchMemberPage(false); return; }
+    if (e.target.closest("[data-rv-mdretry]")) { fetchMemberPage(!(memberPage && memberPage.items.length)); return; }
+    var item = e.target.closest("[data-rv-id]");
+    if (item) { openItem(item.dataset.rvKind, item.dataset.rvId); return; }
+    if (e.target.closest("[data-rv-mdai]")) { askMemberAi(); return; }
+  });
+  var scrim = $("rvMemberScrim");
+  if (scrim) scrim.addEventListener("click", function () { closeMemberDrawer(true); });
+  var closeBtn = $("rvMemberClose");
+  if (closeBtn) closeBtn.addEventListener("click", function () { closeMemberDrawer(true); });
+})();
+
+/* 交给周回顾 AI 面板：带上成员，让总结落到这个人身上 */
+function askMemberAi() {
+  if (!memberPage) return;
+  window.dispatchEvent(new CustomEvent("ds:review-ai", {
+    detail: { mode: "member", userId: memberPage.userId, name: memberName(memberPage) }
+  }));
+}
+
 document.addEventListener("keydown", function (e) {
   if (e.key !== "Escape" || e.__dsEscHandled) return;
-  var drawer = detailDrawerEl();
-  if (!drawer || !drawer.classList.contains("on")) return;
-  /* 弹窗或工作项抽屉压在明细之上时，交给上层逐层关闭 */
+  /* 弹窗或工作项抽屉压在回顾抽屉之上时，交给上层逐层关闭 */
   if (UI.anyDialogOpen()) return;
   var td = document.getElementById("taskDrawer");
+  var md = memberDrawerEl();
+  if (md && md.classList.contains("on")) {
+    if (td && td.classList.contains("on") &&
+        (parseInt(td.style.zIndex, 10) || 0) >= (parseInt(md.style.zIndex, 10) || 0)) return;
+    e.__dsEscHandled = true;
+    closeMemberDrawer(true);
+    return;
+  }
+  var drawer = detailDrawerEl();
+  if (!drawer || !drawer.classList.contains("on")) return;
   if (td && td.classList.contains("on") &&
       (parseInt(td.style.zIndex, 10) || 0) >= (parseInt(drawer.style.zIndex, 10) || 0)) return;
   e.__dsEscHandled = true;
@@ -1118,7 +1450,7 @@ document.addEventListener("keydown", function (e) {
 /* 离开周回顾页时收起抽屉，别残留在别的页面上 */
 window.addEventListener("ds:view-change", function (e) {
   var view = e && e.detail && e.detail.view;
-  if (view !== "review") closeDetailDrawer(false);
+  if (view !== "review") { closeDetailDrawer(false); closeMemberDrawer(false); }
 });
 
 /* 团队周报纯文本：与页面数字同源，供「复制」直接发给团队或上级。 */
@@ -1127,10 +1459,13 @@ function teamReportText(d) {
   var s = d.stats || {}, w = s.workItems || {}, dm = s.demands || {}, t = s.tests || {}, doc = s.docs || {};
   var p = d.pace || {}, rel = d.releases || {}, risk = d.risks || {}, tr = d.trend || {};
   var wk = d.label || "上周";
+  var isWeekPeriod = (d.period || "week") === "week";
+  var trendUnits = isWeekPeriod ? "周" : ((d.period || "") === "month" ? "月" : "段");
+  var trendN = ((tr.labels || []).length) || 4;
   var label = risk.nextLabel || "下周";
   var labelAt = label + (risk.nextRange ? "（" + risk.nextRange + "）" : "");
   var lines = [];
-  lines.push("沙漏 · 团队周回顾（" + (d.weekStart || "") + " — " + (d.weekEnd || "") + "）" + (d.reqName ? " · " + d.reqName : ""));
+  lines.push("沙漏 · 团队回顾（" + wk + " · " + (d.weekStart || "") + " — " + (d.weekEnd || "") + "）" + (d.reqName ? " · " + d.reqName : ""));
   lines.push("");
   lines.push("【结论】新增 " + (w.created || 0) + " 个工作项（故事 " + (w.story || 0) + " / 任务 " + (w.task || 0) +
     " / 缺陷 " + (w.bug || 0) + "），流转 " + (w.transitionEvents || 0) + " 次、涉及 " + (w.transitionItems || 0) +
@@ -1140,7 +1475,7 @@ function teamReportText(d) {
   lines.push("【计划兑现】截止日落在" + wk + " " + (p.dueTotal || 0) + " 项：按期 " + (p.dueOnTime || 0) + "、延期 " +
     (p.dueLate || 0) + "、仍未完成 " + (p.dueOpen || 0) + "，兑现率 " + (p.dueRate || 0) + "%（当前时点回看）。");
   if ((tr.completed || []).length) {
-    lines.push("【近 4 周】完成 " + tr.completed.join(" → ") + "；新增 " + (tr.created || []).join(" → ") +
+    lines.push("【近 " + trendN + " " + trendUnits + "】完成 " + tr.completed.join(" → ") + "；新增 " + (tr.created || []).join(" → ") +
       "；推进 " + (tr.transitions || []).join(" → ") + "。");
   }
   lines.push("【测试】执行 " + (t.runs || 0) + " 条，通过率 " + (t.passRate || 0) + "%，新增用例 " + (t.newCases || 0) +
@@ -1159,7 +1494,7 @@ function teamReportText(d) {
     });
   }
   lines.push("");
-  lines.push("口径：事件按周统计；在手、负载、逾期、阻塞为截至 " +
+  lines.push("口径：事件按所选周期统计；在手、负载、逾期、阻塞为截至 " +
     String(d.asOf || "").slice(0, 16).replace("T", " ") + " 的快照。");
   return lines.join("\n");
 }

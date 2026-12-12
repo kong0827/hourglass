@@ -242,6 +242,25 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
   </div>
 </div>
 
+<!-- 团队成员周期下钻：本期完成 / 当前在手 / 风险与阻塞 / 工时，四类均分页 -->
+<div class="drawer-layer" id="rvMemberDrawer" role="dialog" aria-modal="true" aria-labelledby="rvMemberName">
+  <div class="drawer-scrim" id="rvMemberScrim"></div>
+  <div class="drawer rv-md-drawer">
+    <div class="drawer-head rv-md-head">
+      <span class="rv-av rv-av1" id="rvMemberAvatar">?</span>
+      <div class="rv-md-id"><h2 id="rvMemberName">成员</h2><p id="rvMemberRole">—</p></div>
+      <button class="icon-btn drawer-full-btn" type="button" data-drawer-full="rvMember" aria-pressed="false" aria-label="放大为全屏" title="放大为全屏">
+        <svg class="ic-expand" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
+        <svg class="ic-contract" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3.4H3.4V9"/><path d="M3.4 3.4 9 9"/><path d="M11 16.6h5.6V11"/><path d="M16.6 16.6 11 11"/></svg>
+      </button>
+      <button class="icon-btn" type="button" id="rvMemberClose" aria-label="关闭成员明细">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body rv-md-body" id="rvMemberBody"></div>
+  </div>
+</div>
+
 <!-- 统一危险确认框 -->
 <div class="modal-layer" id="dlgConfirm" role="dialog" aria-modal="true" aria-labelledby="dlgConfirmTitle">
   <div class="sheet xs confirm-sheet">

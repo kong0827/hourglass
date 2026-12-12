@@ -9,6 +9,10 @@ import java.util.List;
 public class ReviewHourLogPage {
 
     private int weekOffset;
+    /** 周期类型：week / month / range；weekStart/weekEnd 始终给出实际窗口 */
+    private String period = "week";
+    private String label;
+    private String rangeLabel;
     private String weekStart;
     private String weekEnd;
     private int total;

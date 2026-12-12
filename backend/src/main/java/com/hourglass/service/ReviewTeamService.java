@@ -9,9 +9,13 @@ import com.hourglass.dto.ReviewTeamCompletionRow;
 import com.hourglass.dto.ReviewTeamDetailPage;
 import com.hourglass.dto.ReviewTeamDetailRow;
 import com.hourglass.dto.ReviewTeamDueRow;
+import com.hourglass.dto.ReviewTeamMemberItem;
+import com.hourglass.dto.ReviewTeamMemberPage;
 import com.hourglass.dto.ReviewTeamPlanRow;
 import com.hourglass.dto.ReviewTeamReleaseRow;
 import com.hourglass.dto.ReviewTeamResponse;
+import com.hourglass.dto.ReviewHourLog;
+import com.hourglass.dto.ReviewHourLogSummary;
 import com.hourglass.entity.ProjectMemberRole;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Task;
@@ -91,18 +95,29 @@ public class ReviewTeamService {
 
     public ReviewTeamResponse team(String workspaceId, String userId, String reqId,
                                    Integer weekOffset, String role) {
+        return team(workspaceId, userId, reqId, null, weekOffset, null, null, null, role);
+    }
+
+    public ReviewTeamResponse team(String workspaceId, String userId, String reqId, String period,
+                                   Integer weekOffset, Integer offset, String from, String to, String role) {
         requireTeam(workspaceId, userId);
-        Range r = range(weekOffset);
+        ReviewPeriod r = range(period, weekOffset, offset, from, to);
         String scopeReq = normalizeReqId(reqId);
         String roleCode = normalizeRole(role);
 
         ReviewTeamResponse resp = new ReviewTeamResponse();
         resp.setScope("team");
         resp.setRole(roleCode);
+        resp.setPeriod(r.period);
+        resp.setOffset(r.offset);
         resp.setWeekOffset(r.offset);
         resp.setWeekStart(r.start.toString());
         resp.setWeekEnd(r.end.toString());
         resp.setLabel(r.label);
+        resp.setPrevLabel(r.prevLabel);
+        resp.setPrevStart(r.prevStart.toString());
+        resp.setPrevEnd(r.prevEnd.toString());
+        resp.setRangeLabel(r.rangeLabel);
         resp.setAsOf(ZonedDateTime.now().format(AS_OF));
         fillProjectLabel(resp, workspaceId, scopeReq);
 
@@ -126,6 +141,7 @@ public class ReviewTeamService {
         fillDocs(resp.getDocs(), workspaceId, scopeReq, r);
         List<MemberRowCtx> memberCtx = fillMembers(resp.getMembers(), workspaceId, scopeReq, r, members);
         fillProjects(resp.getProjects(), workspaceId, scopeReq, r);
+        fillCompare(resp.getCompare(), resp, workspaceId, scopeReq, r);
         fillRisks(resp.getRisks(), workspaceId, scopeReq, r, resp.getMembers());
         fillIdle(resp);
         applyRoleFilter(resp, memberCtx, roleCode);
@@ -134,22 +150,148 @@ public class ReviewTeamService {
 
     public ReviewTeamDetailPage detail(String workspaceId, String userId, String reqId,
                                        Integer weekOffset, String key, Integer limit) {
+        return detail(workspaceId, userId, reqId, null, weekOffset, null, null, null, key, null, limit);
+    }
+
+    public ReviewTeamDetailPage detail(String workspaceId, String userId, String reqId, String period,
+                                       Integer weekOffset, Integer periodOffset, String from, String to,
+                                       String key, Integer rowOffset, Integer limit) {
         requireTeam(workspaceId, userId);
-        Range r = range(weekOffset);
+        ReviewPeriod r = range(period, weekOffset, periodOffset, from, to);
         String scopeReq = normalizeReqId(reqId);
         int size = limit == null ? DETAIL_LIMIT : Math.max(1, Math.min(DETAIL_MAX_LIMIT, limit));
+        int start = rowOffset == null ? 0 : Math.max(0, rowOffset);
+        int total = total(workspaceId, scopeReq, r, key);
 
         ReviewTeamDetailPage page = new ReviewTeamDetailPage();
         page.setKey(key);
         page.setLimit(size);
-        page.setTotal(total(workspaceId, scopeReq, r, key));
-        page.setItems(toItems(rows(workspaceId, scopeReq, r, key, size)));
+        page.setOffset(start);
+        page.setTotal(total);
+        page.setItems(toItems(rows(workspaceId, scopeReq, r, key, start, size)));
+        page.setHasMore(start + page.getItems().size() < total);
         return page;
+    }
+
+    /**
+     * 成员下钻：本期完成 / 当前在手 / 风险与阻塞 / 工时，全部按 offset + limit 分页。
+     * 四个签页的计数一次性带回，前端切签不再重复请求汇总。
+     */
+    public ReviewTeamMemberPage member(String workspaceId, String userId, String reqId, String period,
+                                       Integer weekOffset, Integer periodOffset, String from, String to,
+                                       String memberUserId, String tab, Integer rowOffset, Integer limit) {
+        requireTeam(workspaceId, userId);
+        String mid = memberUserId == null ? "" : memberUserId.trim();
+        if (mid.isEmpty()) {
+            throw AppException.badRequest("缺少成员 ID");
+        }
+        ReviewPeriod r = range(period, weekOffset, periodOffset, from, to);
+        String scopeReq = normalizeReqId(reqId);
+        String which = tab == null ? "done" : tab.trim().toLowerCase();
+        if (!"open".equals(which) && !"risk".equals(which) && !"hours".equals(which)) {
+            which = "done";
+        }
+        int size = limit == null ? 20 : Math.max(1, Math.min(100, limit));
+        int start = rowOffset == null ? 0 : Math.max(0, rowOffset);
+        LocalDate today = LocalDate.now();
+
+        int done = mapper.countMemberDone(workspaceId, scopeReq, mid, r.from, r.before);
+        int open = mapper.countMemberOpen(workspaceId, scopeReq, mid);
+        int overdue = get(counts(mapper.overdueByOwner(workspaceId, scopeReq, today)), mid);
+        int blocked = get(counts(mapper.blockedByOwner(workspaceId, scopeReq)), mid);
+        int minutes = get(counts(mapper.minutesByUser(workspaceId, scopeReq, r.from, r.before)), mid);
+        int prevDone = get(counts(mapper.taskDoneByOwner(workspaceId, scopeReq, r.prevFrom, r.prevBefore)), mid);
+        int prevMinutes = get(counts(mapper.minutesByUser(workspaceId, scopeReq, r.prevFrom, r.prevBefore)), mid);
+
+        ReviewTeamMemberPage page = new ReviewTeamMemberPage();
+        page.setUserId(mid);
+        page.setTab(which);
+        page.setPeriod(r.period);
+        page.setPeriodOffset(r.offset);
+        page.setWeekStart(r.start.toString());
+        page.setWeekEnd(r.end.toString());
+        page.setLabel(r.label);
+        page.setPrevLabel(r.prevLabel);
+        page.setRangeLabel(r.rangeLabel);
+        page.setOffset(start);
+        page.setLimit(size);
+        page.setDone(done);
+        page.setOpen(open);
+        page.setRisk(mapper.countMemberRisk(workspaceId, scopeReq, mid, today));
+        page.setOverdue(overdue);
+        page.setBlocked(blocked);
+        page.setMinutes(minutes);
+        page.setPrevDone(prevDone);
+        page.setPrevMinutes(prevMinutes);
+        fillMemberIdentity(page, workspaceId, scopeReq, mid);
+
+        if ("hours".equals(which)) {
+            ReviewHourLogSummary sum = timeLogMapper.summaryReviewHourLogs(workspaceId, null, scopeReq, mid,
+                    r.from, r.before);
+            page.setTotal(sum == null ? 0 : sum.getTotal());
+            for (ReviewHourLog row : timeLogMapper.selectReviewHourLogs(workspaceId, null, scopeReq, mid,
+                    r.from, r.before, start, size)) {
+                ReviewTeamMemberItem item = new ReviewTeamMemberItem();
+                item.setId(row.getId() == null ? null : String.valueOf(row.getId()));
+                item.setKind("hour");
+                item.setTaskId(row.getTaskId());
+                item.setTypeLabel("工时");
+                item.setTitle(row.getTitle());
+                item.setProjectName(row.getReqName());
+                item.setAt(row.getStartedAt() == null ? null : row.getStartedAt().format(DATE_TIME));
+                item.setMeta(row.getReqName());
+                item.setExtra(row.getOrigin());
+                item.setMinutes(n(row.getMinutes()));
+                page.getItems().add(item);
+            }
+        } else if ("open".equals(which)) {
+            page.setTotal(open);
+            page.getItems().addAll(mapper.memberOpenItems(workspaceId, scopeReq, mid, today, start, size));
+        } else if ("risk".equals(which)) {
+            page.setTotal(page.getRisk());
+            page.getItems().addAll(mapper.memberRiskItems(workspaceId, scopeReq, mid, today, start, size));
+        } else {
+            page.setTotal(done);
+            page.getItems().addAll(mapper.memberDoneItems(workspaceId, scopeReq, mid, r.from, r.before, start, size));
+        }
+        for (ReviewTeamMemberItem item : page.getItems()) {
+            decorateMemberItem(item);
+        }
+        page.setHasMore(start + page.getItems().size() < page.getTotal());
+        return page;
+    }
+
+    private void fillMemberIdentity(ReviewTeamMemberPage page, String ws, String reqId, String mid) {
+        List<WorkspaceMember> members = activeMembers(ws);
+        for (WorkspaceMember m : members) {
+            if (mid.equals(m.getUserId())) {
+                page.setName(displayName(m));
+                break;
+            }
+        }
+        if (page.getName() == null) {
+            page.setName(mid);
+        }
+        MemberLabels label = memberLabels(ws, reqId, members).get(mid);
+        page.setRoleTitle(label == null ? "成员" : label.title);
+        page.setProjects(label == null ? "" : label.projects);
+    }
+
+    private void decorateMemberItem(ReviewTeamMemberItem item) {
+        if ("task".equals(item.getKind())) {
+            item.setTypeLabel(itemTypeLabel(item.getType()));
+            String extra = item.getExtra();
+            if (extra != null && extra.contains("延期")) {
+                item.setTone("warn");
+            }
+        } else if ("hour".equals(item.getKind())) {
+            item.setTone("");
+        }
     }
 
     /* ==================== 汇总 ==================== */
 
-    private void fillDemands(ReviewTeamResponse.Demands d, String ws, String reqId, Range r,
+    private void fillDemands(ReviewTeamResponse.Demands d, String ws, String reqId, ReviewPeriod r,
                              Map<String, Integer> prevActions) {
         d.setCreated(mapper.countDemandCreated(ws, reqId, r.from, r.before));
         Map<String, Integer> actions = counts(mapper.demandActionCounts(ws, reqId, r.from, r.before));
@@ -165,7 +307,7 @@ public class ReviewTeamService {
         d.setCompletedDelta(d.getCompleted() - get(prevActions, "complete"));
     }
 
-    private void fillWork(ReviewTeamResponse.Work w, String ws, String reqId, Range r,
+    private void fillWork(ReviewTeamResponse.Work w, String ws, String reqId, ReviewPeriod r,
                           Map<String, Integer> prevCreatedTypes, Map<String, Integer> prevDoneTypes) {
         Map<String, Integer> createdTypes = counts(mapper.taskCreatedByType(ws, reqId, r.from, r.before));
         w.setCreated(sum(createdTypes));
@@ -191,7 +333,27 @@ public class ReviewTeamService {
         w.setCancelled(mapper.countTaskCancelled(ws, reqId, r.from, r.before));
     }
 
-    private void fillTests(ReviewTeamResponse.Tests t, String ws, String reqId, Range r) {
+    /** 本期与上期对比：当前值直接引用已算好的汇总，只补上期的同口径查询。 */
+    private void fillCompare(ReviewTeamResponse.Compare c, ReviewTeamResponse resp, String ws, String reqId,
+                             ReviewPeriod r) {
+        c.setCompleted(resp.getStats().getWorkItems().getCompleted());
+        c.setDemandCreated(resp.getStats().getDemands().getCreated());
+        c.setDemandCompleted(resp.getStats().getDemands().getCompleted());
+        c.setMinutes(resp.getPace().getMinutes());
+        c.setOnTimeRate(resp.getPace().getOnTimeRate());
+        c.setReleases(resp.getReleases().getReleaseCount());
+        c.setPrevCompleted(sum(counts(mapper.taskDoneByType(ws, reqId, r.prevFrom, r.prevBefore))));
+        c.setPrevDemandCreated(mapper.countDemandCreated(ws, reqId, r.prevFrom, r.prevBefore));
+        c.setPrevDemandCompleted(get(counts(mapper.demandActionCounts(ws, reqId, r.prevFrom, r.prevBefore)), "complete"));
+        c.setPrevMinutes(mapper.sumWeekMinutes(ws, reqId, r.prevFrom, r.prevBefore));
+        ReviewTeamAggRow timing = mapper.completionTiming(ws, reqId, r.prevFrom, r.prevBefore);
+        int prevWithDue = timing == null ? 0 : n(timing.getCount());
+        int prevOnTime = timing == null ? 0 : n(timing.getValue());
+        c.setPrevOnTimeRate(prevWithDue == 0 ? 0 : (int) Math.round(prevOnTime * (double) PERCENT / prevWithDue));
+        c.setPrevReleases(mapper.countReleases(ws, reqId, r.prevFrom, r.prevBefore));
+    }
+
+    private void fillTests(ReviewTeamResponse.Tests t, String ws, String reqId, ReviewPeriod r) {
         t.setNewCases(mapper.countNewCases(ws, reqId, r.from, r.before));
         t.setNewDefects(mapper.countNewDefects(ws, reqId, r.from, r.before));
         Map<String, Integer> runs = counts(mapper.testRunCounts(ws, reqId, r.from, r.before));
@@ -210,14 +372,14 @@ public class ReviewTeamService {
         t.setPendingRetest(mapper.countPendingRetest(ws, reqId));
     }
 
-    private void fillDocSummary(ReviewTeamResponse.DocSummary d, String ws, String reqId, Range r) {
+    private void fillDocSummary(ReviewTeamResponse.DocSummary d, String ws, String reqId, ReviewPeriod r) {
         d.setCreated(mapper.countDocsCreated(ws, reqId, r.from, r.before));
         d.setUpdated(mapper.countDocUpdates(ws, reqId, r.from, r.before));
         d.setPublished(mapper.countDocsPublished(ws, reqId, r.from, r.before));
         d.setDraftBacklog(mapper.countDraftBacklog(ws, reqId, r.before));
     }
 
-    private void fillPace(ReviewTeamResponse.Pace p, String ws, String reqId, Range r, int memberCount) {
+    private void fillPace(ReviewTeamResponse.Pace p, String ws, String reqId, ReviewPeriod r, int memberCount) {
         int[] daily = new int[7];
         for (ReviewTeamAggRow row : mapper.dailyCompleted(ws, reqId, r.from, r.before)) {
             LocalDate day = LocalDate.parse(row.getKey());
@@ -258,12 +420,13 @@ public class ReviewTeamService {
     }
 
     /** 近 4 个周期同口径：工作项新增 / 完成 / 推进（按项去重），最后一位是当前查看周期。 */
-    private void fillTrend(ReviewTeamResponse.Trend t, String ws, String reqId, Range current) {
+    private void fillTrend(ReviewTeamResponse.Trend t, String ws, String reqId, ReviewPeriod current) {
         DateTimeFormatter label = DateTimeFormatter.ofPattern("MM-dd");
-        for (int i = 3; i >= 0; i--) {
-            /* 最早可选周（-52）向前不满 4 周时只返回已有周，避免 range() 钳位后重复同一周 */
-            if (current.offset - i < -52) continue;
-            Range w = range(current.offset - i);
+        int points = current.trendPoints();
+        for (int i = points - 1; i >= 0; i--) {
+            if (current.weekTrend() && current.offset - i < -52) continue;
+            if (ReviewPeriod.MONTH.equals(current.period) && current.offset - i < -24) continue;
+            ReviewPeriod w = current.shift(i);
             t.getLabels().add(w.start.format(label));
             t.getCreated().add(sum(counts(mapper.taskCreatedByType(ws, reqId, w.from, w.before))));
             t.getCompleted().add(sum(counts(mapper.taskDoneByType(ws, reqId, w.from, w.before))));
@@ -285,7 +448,7 @@ public class ReviewTeamService {
         pool.setTaskOpen(sum(tasks));
     }
 
-    private void fillReleases(ReviewTeamResponse.Releases rel, String ws, String reqId, Range r) {
+    private void fillReleases(ReviewTeamResponse.Releases rel, String ws, String reqId, ReviewPeriod r) {
         List<ReviewTeamPlanRow> plans = mapper.releasePlansInWeek(ws, reqId, r.from, r.before);
         rel.setPlanTotal(plans.size());
         int completed = 0;
@@ -313,7 +476,7 @@ public class ReviewTeamService {
         }
     }
 
-    private void fillCompletions(ReviewTeamResponse.Completions c, String ws, String reqId, Range r,
+    private void fillCompletions(ReviewTeamResponse.Completions c, String ws, String reqId, ReviewPeriod r,
                                  ReviewTeamResponse.Work work) {
         c.setTotal(work.getCompleted());
         c.setStory(work.getDoneStory());
@@ -345,7 +508,7 @@ public class ReviewTeamService {
         c.setMoreBug(Math.max(0, c.getBug() - bug));
     }
 
-    private void fillQuality(ReviewTeamResponse.Quality q, String ws, String reqId, Range r,
+    private void fillQuality(ReviewTeamResponse.Quality q, String ws, String reqId, ReviewPeriod r,
                              List<WorkspaceMember> members) {
         ReviewTeamResponse.Tests tests = new ReviewTeamResponse.Tests();
         fillTests(tests, ws, reqId, r);
@@ -421,7 +584,7 @@ public class ReviewTeamService {
         }
     }
 
-    private void fillDocs(ReviewTeamResponse.Docs d, String ws, String reqId, Range r) {
+    private void fillDocs(ReviewTeamResponse.Docs d, String ws, String reqId, ReviewPeriod r) {
         d.setCreated(mapper.countDocsCreated(ws, reqId, r.from, r.before));
         d.setUpdated(mapper.countDocUpdates(ws, reqId, r.from, r.before));
         d.setPublished(mapper.countDocsPublished(ws, reqId, r.from, r.before));
@@ -476,12 +639,14 @@ public class ReviewTeamService {
 
     /** 返回成员标签上下文，角色过滤时不再回查。 */
     private List<MemberRowCtx> fillMembers(List<ReviewTeamResponse.MemberRow> rows, String ws, String reqId,
-                                           Range r, List<WorkspaceMember> members) {
+                                           ReviewPeriod r, List<WorkspaceMember> members) {
         Map<String, Integer> created = counts(mapper.taskCreatedByActor(ws, reqId, r.from, r.before));
         Map<String, Integer> started = counts(mapper.taskStartedByOwner(ws, reqId, r.from, r.before));
         Map<String, Integer> done = counts(mapper.taskDoneByOwner(ws, reqId, r.from, r.before));
         Map<String, Integer> open = counts(mapper.taskOpenByOwner(ws, reqId));
         Map<String, Integer> minutes = counts(mapper.minutesByUser(ws, reqId, r.from, r.before));
+        Map<String, Integer> prevDone = counts(mapper.taskDoneByOwner(ws, reqId, r.prevFrom, r.prevBefore));
+        Map<String, Integer> prevMinutes = counts(mapper.minutesByUser(ws, reqId, r.prevFrom, r.prevBefore));
         Map<String, Integer> overdue = counts(mapper.overdueByOwner(ws, reqId, LocalDate.now()));
         Map<String, Integer> blocked = counts(mapper.blockedByOwner(ws, reqId));
         Map<String, Integer> docsCreated = counts(mapper.docsCreatedByUser(ws, reqId, r.from, r.before));
@@ -512,6 +677,8 @@ public class ReviewTeamService {
             row.setDone(get(done, id));
             row.setOpen(get(open, id));
             row.setMinutes(get(minutes, id));
+            row.setPrevDone(get(prevDone, id));
+            row.setPrevMinutes(get(prevMinutes, id));
             row.setLoad(get(loads, id));
             row.setOverdue(get(overdue, id));
             row.setBlocked(get(blocked, id));
@@ -545,7 +712,7 @@ public class ReviewTeamService {
         return ctx;
     }
 
-    private void fillProjects(List<ReviewTeamResponse.ProjectRow> rows, String ws, String reqId, Range r) {
+    private void fillProjects(List<ReviewTeamResponse.ProjectRow> rows, String ws, String reqId, ReviewPeriod r) {
         List<Requirement> projects = requirementMapper.selectAll(ws);
         Map<String, Requirement> byId = new HashMap<String, Requirement>();
         for (Requirement p : projects) {
@@ -620,7 +787,7 @@ public class ReviewTeamService {
         });
     }
 
-    private void fillRisks(ReviewTeamResponse.Risks risk, String ws, String reqId, Range r,
+    private void fillRisks(ReviewTeamResponse.Risks risk, String ws, String reqId, ReviewPeriod r,
                            List<ReviewTeamResponse.MemberRow> members) {
         LocalDate today = LocalDate.now();
         risk.setOverdue(mapper.countOverdueTasks(ws, reqId, today));
@@ -647,8 +814,10 @@ public class ReviewTeamService {
         risk.setOverloadSample(overloadSample);
         risk.setUnlogged(unlogged);
         risk.setUnloggedSample(unloggedSample);
-        LocalDate nextFrom = r.start.plusWeeks(1);
-        LocalDate nextTo = r.end.plusWeeks(1);
+        LocalDate nextFrom = ReviewPeriod.WEEK.equals(r.period) && r.offset >= -1
+                ? r.start.plusWeeks(1)
+                : today;
+        LocalDate nextTo = nextFrom.plusDays(6);
         risk.setNextLabel(today.isAfter(nextTo) ? "该周" : (today.isBefore(nextFrom) ? "下周" : "本周"));
         risk.setNextRange(nextFrom.format(RANGE_FMT) + " — " + nextTo.format(RANGE_FMT));
         risk.setNextDue(mapper.countTomorrowDue(ws, reqId, nextFrom, nextTo));
@@ -759,7 +928,7 @@ public class ReviewTeamService {
 
     /* ==================== 明细 ==================== */
 
-    private int total(String ws, String reqId, Range r, String key) {
+    private int total(String ws, String reqId, ReviewPeriod r, String key) {
         if ("dem-created".equals(key)) return mapper.countDemandCreated(ws, reqId, r.from, r.before);
         if ("dem-passed".equals(key)) return get(counts(mapper.demandActionCounts(ws, reqId, r.from, r.before)), "pass");
         if ("dem-planned".equals(key)) return get(counts(mapper.demandActionCounts(ws, reqId, r.from, r.before)), "plan");
@@ -790,38 +959,39 @@ public class ReviewTeamService {
         throw AppException.badRequest("未知的周回顾统计项：" + key);
     }
 
-    private List<ReviewTeamDetailRow> rows(String ws, String reqId, Range r, String key, int limit) {
-        if ("dem-created".equals(key)) return mapper.demandCreatedItems(ws, reqId, r.from, r.before, limit);
-        if ("dem-passed".equals(key)) return mapper.demandLogItems(ws, reqId, r.from, r.before, "pass", limit);
-        if ("dem-planned".equals(key)) return mapper.demandLogItems(ws, reqId, r.from, r.before, "plan", limit);
-        if ("dem-completed".equals(key)) return mapper.demandLogItems(ws, reqId, r.from, r.before, "complete", limit);
-        if ("dem-released".equals(key)) return mapper.demandReleasedItems(ws, reqId, r.from, r.before, limit);
-        if ("dem-closed".equals(key)) return mapper.demandClosedItems(ws, reqId, r.from, r.before, limit);
-        if ("dem-cancelled".equals(key)) return mapper.demandCancelledItems(ws, reqId, r.from, r.before, limit);
-        if ("wi-created".equals(key)) return mapper.taskCreatedItems(ws, reqId, r.from, r.before, limit);
-        if ("wi-doing".equals(key)) return mapper.taskTransitionItems(ws, reqId, r.from, r.before, "doing", limit);
-        if ("wi-test".equals(key)) return mapper.taskTransitionItems(ws, reqId, r.from, r.before, "test", limit);
-        if ("wi-testing".equals(key)) return mapper.taskTransitionItems(ws, reqId, r.from, r.before, "testing", limit);
-        if ("wi-done".equals(key)) return mapper.taskCompletedItems(ws, reqId, r.from, r.before, null, limit);
-        if ("wi-cancelled".equals(key)) return mapper.taskCancelledItems(ws, reqId, r.from, r.before, limit);
-        if ("test-cases".equals(key)) return mapper.caseCreatedItems(ws, reqId, r.from, r.before, limit);
-        if ("test-passed".equals(key)) return mapper.caseRunItems(ws, reqId, r.from, r.before, "passed", limit);
-        if ("test-failed".equals(key)) return mapper.caseRunItems(ws, reqId, r.from, r.before, "failed", limit);
-        if ("test-blocked".equals(key)) return mapper.caseRunItems(ws, reqId, r.from, r.before, "blocked", limit);
-        if ("test-skipped".equals(key)) return mapper.caseRunItems(ws, reqId, r.from, r.before, "skipped", limit);
-        if ("test-fixed".equals(key)) return mapper.taskCompletedItems(ws, reqId, r.from, r.before, "bug", limit);
-        if ("test-retest".equals(key)) return mapper.pendingRetestItems(ws, reqId, limit);
-        if ("doc-created".equals(key)) return mapper.docCreatedItems(ws, reqId, r.from, r.before, limit);
-        if ("doc-updated".equals(key)) return mapper.docUpdatedItems(ws, reqId, r.from, r.before, limit);
-        if ("doc-published".equals(key)) return mapper.docPublishedItems(ws, reqId, r.from, r.before, limit);
-        if ("doc-draft".equals(key)) return mapper.draftItems(ws, reqId, r.before, limit);
-        if ("due-ontime".equals(key)) return mapper.dueItems(ws, reqId, r.start, r.end, "ontime", limit);
-        if ("due-late".equals(key)) return mapper.dueItems(ws, reqId, r.start, r.end, "late", limit);
-        if ("due-open".equals(key)) return mapper.dueItems(ws, reqId, r.start, r.end, "open", limit);
+    private List<ReviewTeamDetailRow> rows(String ws, String reqId, ReviewPeriod r, String key,
+                                           int offset, int limit) {
+        if ("dem-created".equals(key)) return mapper.demandCreatedItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("dem-passed".equals(key)) return mapper.demandLogItems(ws, reqId, r.from, r.before, "pass", offset, limit);
+        if ("dem-planned".equals(key)) return mapper.demandLogItems(ws, reqId, r.from, r.before, "plan", offset, limit);
+        if ("dem-completed".equals(key)) return mapper.demandLogItems(ws, reqId, r.from, r.before, "complete", offset, limit);
+        if ("dem-released".equals(key)) return mapper.demandReleasedItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("dem-closed".equals(key)) return mapper.demandClosedItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("dem-cancelled".equals(key)) return mapper.demandCancelledItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("wi-created".equals(key)) return mapper.taskCreatedItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("wi-doing".equals(key)) return mapper.taskTransitionItems(ws, reqId, r.from, r.before, "doing", offset, limit);
+        if ("wi-test".equals(key)) return mapper.taskTransitionItems(ws, reqId, r.from, r.before, "test", offset, limit);
+        if ("wi-testing".equals(key)) return mapper.taskTransitionItems(ws, reqId, r.from, r.before, "testing", offset, limit);
+        if ("wi-done".equals(key)) return mapper.taskCompletedItems(ws, reqId, r.from, r.before, null, offset, limit);
+        if ("wi-cancelled".equals(key)) return mapper.taskCancelledItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("test-cases".equals(key)) return mapper.caseCreatedItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("test-passed".equals(key)) return mapper.caseRunItems(ws, reqId, r.from, r.before, "passed", offset, limit);
+        if ("test-failed".equals(key)) return mapper.caseRunItems(ws, reqId, r.from, r.before, "failed", offset, limit);
+        if ("test-blocked".equals(key)) return mapper.caseRunItems(ws, reqId, r.from, r.before, "blocked", offset, limit);
+        if ("test-skipped".equals(key)) return mapper.caseRunItems(ws, reqId, r.from, r.before, "skipped", offset, limit);
+        if ("test-fixed".equals(key)) return mapper.taskCompletedItems(ws, reqId, r.from, r.before, "bug", offset, limit);
+        if ("test-retest".equals(key)) return mapper.pendingRetestItems(ws, reqId, offset, limit);
+        if ("doc-created".equals(key)) return mapper.docCreatedItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("doc-updated".equals(key)) return mapper.docUpdatedItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("doc-published".equals(key)) return mapper.docPublishedItems(ws, reqId, r.from, r.before, offset, limit);
+        if ("doc-draft".equals(key)) return mapper.draftItems(ws, reqId, r.before, offset, limit);
+        if ("due-ontime".equals(key)) return mapper.dueItems(ws, reqId, r.start, r.end, "ontime", offset, limit);
+        if ("due-late".equals(key)) return mapper.dueItems(ws, reqId, r.start, r.end, "late", offset, limit);
+        if ("due-open".equals(key)) return mapper.dueItems(ws, reqId, r.start, r.end, "open", offset, limit);
         throw AppException.badRequest("未知的周回顾统计项：" + key);
     }
 
-    private ReviewTeamDueRow dueOutcome(String ws, String reqId, Range r) {
+    private ReviewTeamDueRow dueOutcome(String ws, String reqId, ReviewPeriod r) {
         ReviewTeamDueRow row = mapper.dueOutcome(ws, reqId, r.start, r.end);
         if (row == null) {
             row = new ReviewTeamDueRow();
@@ -1110,21 +1280,14 @@ public class ReviewTeamService {
         return Math.max(1, days);
     }
 
-    Range range(Integer weekOffset) {
-        LocalDate today = LocalDate.now();
-        LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
-        int offset = weekOffset == null ? -1 : Math.max(-52, Math.min(0, weekOffset));
-        Range r = new Range();
-        r.offset = offset;
-        r.start = monday.plusWeeks(offset);
-        r.end = r.start.plusDays(6);
-        r.beforeDate = r.end.plusDays(1);
-        r.from = r.start.atStartOfDay();
-        r.before = r.beforeDate.atStartOfDay();
-        r.prevFrom = r.start.minusWeeks(1).atStartOfDay();
-        r.prevBefore = r.start.atStartOfDay();
-        r.label = offset == 0 ? "本周" : (offset == -1 ? "上周" : "该周期");
-        return r;
+    /** 周区间：草稿等复用同一口径，包内可见 */
+    ReviewPeriod range(Integer weekOffset) {
+        return ReviewPeriod.resolve(ReviewPeriod.WEEK, weekOffset, null, null, null);
+    }
+
+    /** 周 / 月 / 自定义区间；周偏移与 month offset 各自钳位，区间参数非法直接 400。 */
+    ReviewPeriod range(String period, Integer weekOffset, Integer offset, String from, String to) {
+        return ReviewPeriod.resolve(period, weekOffset, offset, from, to);
     }
 
     private static String normalizeReqId(String reqId) {
@@ -1227,8 +1390,10 @@ public class ReviewTeamService {
     private static Map<String, Integer> counts(List<ReviewTeamAggRow> rows) {
         Map<String, Integer> map = new LinkedHashMap<String, Integer>();
         for (ReviewTeamAggRow row : rows) {
-            if (row.getKey() != null) {
-                map.put(row.getKey(), n(row.getCount()));
+            /* 一部分聚合 SQL 用 `key` 别名，按人聚合的用 `userId`；两种都收 */
+            String k = row.getKey() != null ? row.getKey() : row.getUserId();
+            if (k != null) {
+                map.put(k, n(row.getCount()));
             }
         }
         return map;
@@ -1259,19 +1424,6 @@ public class ReviewTeamService {
 
     private static int n(Integer value) {
         return value == null ? 0 : value;
-    }
-
-    /** 周区间：草稿等复用同一口径，包内可见 */
-    static final class Range {
-        int offset;
-        LocalDate start;
-        LocalDate end;
-        LocalDate beforeDate;
-        LocalDateTime from;
-        LocalDateTime before;
-        LocalDateTime prevFrom;
-        LocalDateTime prevBefore;
-        String label;
     }
 
     private static final class Load {

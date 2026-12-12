@@ -25,6 +25,8 @@ import com.hourglass.dto.AiInvestmentSummaryRequest;
 import com.hourglass.dto.AiInvestmentSummaryResponse;
 import com.hourglass.dto.AiPortfolioSummaryRequest;
 import com.hourglass.dto.AiPortfolioSummaryResponse;
+import com.hourglass.dto.AiReviewChatRequest;
+import com.hourglass.dto.AiReviewChatResponse;
 import com.hourglass.dto.AiReviewRequest;
 import com.hourglass.dto.AiReviewResponse;
 import com.hourglass.dto.AiSelectionRequest;
@@ -421,6 +423,20 @@ public class AiController {
         return ApiResult.ok(run(ws.getId(), "report.team_draft",
                 () -> reviewService.teamDraft(userId, ws.getId(), body.getWeekOffset(), body.getReqId()),
                 AiTeamDraftResponse::getUsage));
+    }
+
+    /**
+     * 周期回顾 AI 对话：整体 / 按成员总结，支持继续追问调整；只读、不落库。
+     * 事实由服务端按周期与范围重算，历史对话只作为追问上下文。
+     */
+    @PostMapping("/api/ai/review/chat")
+    public ApiResult<AiReviewChatResponse> reviewChat(@RequestBody(required = false) AiReviewChatRequest req,
+                                                      @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        AiReviewChatRequest body = req == null ? new AiReviewChatRequest() : req;
+        return ApiResult.ok(run(ws.getId(), "report.review_chat",
+                () -> reviewService.chat(userId, ws.getId(), body), AiReviewChatResponse::getUsage));
     }
 
     /** 统一校验额度、计时并写入用量：失败也记一条，管理员能看到哪类能力出错 */

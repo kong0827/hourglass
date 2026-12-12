@@ -9,7 +9,7 @@ import { activeView, showView } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
 import { setPageError } from "../core/utils.js";
-import { avatarHTML, COLUMNS, PRIORITIES, colName, dayDiff, dayKey, fmtMD, fmtMinute, fmtMinutesShort, fmtShortMD, parseDate, priName, priTagHTML, taskPublicationHTML, weekdayCN } from "../lib/format.js";
+import { avatarHTML, COLUMNS, PRIORITIES, colName, dayDiff, dayKey, fmtMD, fmtMinute, fmtMinutesShort, fmtShortMD, mdLite, parseDate, priName, priTagHTML, taskPublicationHTML, weekdayCN } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { loadReqs, pending } from "./board.js";
 import { openLogTable, openTaskTable } from "./manager-shared.js";
@@ -28,8 +28,31 @@ registerHelp({
 });
 initCaliberHelp();
 
-function reviewTitle(off){
-  return off === -1 ? "上周回顾" : (off === 0 ? "本周回顾" : "回顾");
+/* 周期粒度：周 / 月 / 区间。默认周，与历史行为一致；区间为空时由服务端取上一周 */
+var REVIEW_PERIOD_KEY = "ds.reviewPeriod";
+var REVIEW_RANGE_KEY = "ds.reviewRange";
+var reviewPeriod = (function(){
+  try{
+    var v = localStorage.getItem(REVIEW_PERIOD_KEY);
+    return ["week","month","range"].indexOf(v) >= 0 ? v : "week";
+  }catch(e){ return "week"; }
+})();
+var reviewRange = (function(){
+  try{
+    var p = JSON.parse(localStorage.getItem(REVIEW_RANGE_KEY) || "null");
+    return p && p.from && p.to ? {from:p.from, to:p.to} : {from:"", to:""};
+  }catch(e){ return {from:"", to:""}; }
+})();
+function periodMinOffset(){ return reviewPeriod === "month" ? -24 : -52; }
+function reviewRangeText(d){
+  return d.rangeLabel || (fmtMD(parseDate(d.weekStart)) + " — " + fmtMD(parseDate(d.weekEnd)));
+}
+/* 周期参数：周用 weekOffset，月用 offset，区间用起止日期；与服务端 ReviewPeriod 同口径 */
+function periodQuery(d){
+  var period = (d && d.period) || reviewPeriod;
+  if(period === "month") return {period:"month", offset:(d && d.offset) || 0};
+  if(period === "range") return {period:"range", from:d && d.weekStart, to:d && d.weekEnd};
+  return {period:"week", weekOffset:d ? d.offset : null};
 }
 /* 项目维度回顾：选择单个项目时，统计、列表、工时与 AI 周报都只取该项目 */
 var REVIEW_REQ_KEY = "ds.reviewReq";
@@ -86,15 +109,66 @@ function reviewParams(off){
     /* 个人口径：周回顾只算「我负责的工作项」，由服务端按负责人收敛 */
     p.mine = 1;
   }
-  if(off !== undefined && off !== null) p.weekOffset = off;
+  p.period = reviewPeriod;
+  if(reviewPeriod === "week"){
+    if(off !== undefined && off !== null) p.weekOffset = off;
+  }else if(reviewPeriod === "month"){
+    if(off !== undefined && off !== null) p.offset = off;
+  }else{
+    if(reviewRange.from) p.from = reviewRange.from;
+    if(reviewRange.to) p.to = reviewRange.to;
+  }
   if(reviewReqId) p.reqId = reviewReqId;
   return p;
 }
 function applyWeekHeader(d){
-  $("reviewTitle").textContent = reviewTitle(d.weekOffset) + (d.reqName ? " · " + d.reqName : "");
-  $("weekLabel").textContent = fmtMD(parseDate(d.weekStart)) + " — " + fmtMD(parseDate(d.weekEnd));
-  $("weekPrev").disabled = d.weekOffset <= -52;
-  $("weekNext").disabled = d.weekOffset >= 0;
+  $("reviewTitle").textContent = (d.label || "该周期") + (d.reqName ? " · " + d.reqName : "");
+  $("weekLabel").textContent = reviewRangeText(d);
+  $("weekPrev").disabled = reviewPeriod === "range" || (Number(d.offset) || 0) <= periodMinOffset();
+  $("weekNext").disabled = reviewPeriod === "range" || (Number(d.offset) || 0) >= 0;
+  var prev = $("weekPrev"), next = $("weekNext");
+  var prevLabel = reviewPeriod === "month" ? "上个月" : (reviewPeriod === "range" ? "区间不支持向前翻" : "上一周");
+  var nextLabel = reviewPeriod === "month" ? "下个月" : (reviewPeriod === "range" ? "区间不支持向后翻" : "下一周");
+  if(prev) prev.setAttribute("aria-label", prevLabel);
+  if(next) next.setAttribute("aria-label", nextLabel);
+}
+function applyReviewPeriodUI(){
+  var seg = $("reviewPeriodSeg");
+  if(seg){
+    seg.querySelectorAll("[data-review-period]").forEach(function(b){
+      b.setAttribute("aria-pressed", String(b.dataset.reviewPeriod === reviewPeriod));
+    });
+  }
+  var box = $("reviewRangeBox");
+  if(box) box.hidden = reviewPeriod !== "range";
+  if($("reviewRangeFrom") && reviewRange.from) $("reviewRangeFrom").value = reviewRange.from;
+  if($("reviewRangeTo") && reviewRange.to) $("reviewRangeTo").value = reviewRange.to;
+}
+function localISODate(offsetDays){
+  var d = new Date();
+  d.setDate(d.getDate() + (offsetDays || 0));
+  function p(n){ return n < 10 ? "0" + n : "" + n; }
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function setReviewPeriod(period){
+  if(["week","month","range"].indexOf(period) < 0 || period === reviewPeriod){ applyReviewPeriodUI(); return; }
+  reviewPeriod = period;
+  try{ localStorage.setItem(REVIEW_PERIOD_KEY, period); }catch(e){ /* 受限环境忽略 */ }
+  if(period === "range" && (!reviewRange.from || !reviewRange.to)){
+    reviewRange = {from:localISODate(-7), to:localISODate(-1)};
+    try{ localStorage.setItem(REVIEW_RANGE_KEY, JSON.stringify(reviewRange)); }catch(e){ /* 忽略 */ }
+  }
+  rt.reviewTarget = null;
+  applyReviewPeriodUI();
+  fetchReview(null);
+}
+function setReviewRange(from, to){
+  if(!from || !to) return;
+  if(from > to){ toast("开始日期不能晚于结束日期", "warn"); return; }
+  reviewRange = {from:from, to:to};
+  try{ localStorage.setItem(REVIEW_RANGE_KEY, JSON.stringify(reviewRange)); }catch(e){ /* 忽略 */ }
+  rt.reviewTarget = null;
+  fetchReview(null);
 }
 function applyReviewScopeUI(){
   var team = reviewScope === "team" && canReviewTeam();
@@ -129,12 +203,12 @@ function setReviewScope(scope){
   scope = scope === "team" ? "team" : "me";
   if(scope === "team" && !canReviewTeam()) return;
   if(scope === reviewScope){ applyReviewScopeUI(); return; }
-  /* 切换范围保留当前周：先按旧范围取正在看的那一周 */
+  /* 切换范围保留当前周期：先按旧范围取正在看的那个周期 */
   var keepWeek = rt.reviewTarget;
   if(keepWeek === null){
     keepWeek = isTeamScope()
-      ? (lastTeamData ? lastTeamData.weekOffset : null)
-      : (state.reviewData ? state.reviewData.weekOffset : null);
+      ? (lastTeamData ? lastTeamData.offset : null)
+      : (state.reviewData ? state.reviewData.offset : null);
   }
   reviewScope = scope;
   try{ localStorage.setItem(REVIEW_SCOPE_KEY, scope); }catch(e){ /* 受限环境忽略 */ }
@@ -276,7 +350,7 @@ function mergeReviewQuality(parts){
 }
 function mergeReviewData(parts){
   var out = mergeReviewValues(parts);
-  ["weekOffset","weekStart","weekEnd","label","scope","role"].forEach(function(k){ if(parts[0] && parts[0][k] !== undefined) out[k] = parts[0][k]; });
+  ["weekOffset","offset","period","weekStart","weekEnd","label","prevLabel","prevStart","prevEnd","rangeLabel","scope","role"].forEach(function(k){ if(parts[0] && parts[0][k] !== undefined) out[k] = parts[0][k]; });
   if(out.pace && parts[0] && parts[0].pace) out.pace.capacityMinutes = parts[0].pace.capacityMinutes;
   if(parts.some(function(p){ return p.members && p.members.some(function(m){ return m && m.userId; }); })) out.members = mergeReviewTeamMembers(parts);
   if(out.quality){
@@ -326,7 +400,7 @@ function fetchReview(weekOffset){
   rt.reviewTarget = weekOffset === undefined ? null : weekOffset;
   fetchReviewData(weekOffset, team).then(function(d){
     if(seq !== rt.reviewSeq) return;
-    rt.reviewTarget = d.weekOffset;
+    rt.reviewTarget = d.offset;
     if(team){
       lastTeamData = teamResultData(d);
       applyWeekHeader(d);
@@ -351,6 +425,7 @@ function fetchReview(weekOffset){
 }
 function enterReviewView(){
   applyReviewScopeUI();
+  applyReviewPeriodUI();
   renderReviewReqOptions();
   loadReqs().then(function(){
     if(activeView !== "review") return;
@@ -361,25 +436,26 @@ function enterReviewView(){
   });
   fetchReview(null);
 }
-function navWeek(delta){
+function navPeriod(delta){
+  if(reviewPeriod === "range") return;
   var team = isTeamScope();
   var base = rt.reviewTarget !== null ? rt.reviewTarget
-    : (team ? (lastTeamData ? lastTeamData.weekOffset : -1)
-            : (state.reviewData ? state.reviewData.weekOffset : -1));
-  var off = Math.max(-52, Math.min(0, base + delta));
+    : (team ? (lastTeamData ? lastTeamData.offset : -1)
+            : (state.reviewData ? state.reviewData.offset : -1));
+  var off = Math.max(periodMinOffset(), Math.min(0, (Number(base) || 0) + delta));
   if(off === base) return;
-  /* 先记下目标周：响应回来前连点，以目标周为基准继续翻，不会两次都落在同一周 */
+  /* 先记下目标周期：响应回来前连点，以目标周期为基准继续翻，不会两次都落在同一周期 */
   rt.reviewTarget = off;
   setReviewLoading();
   var seq = ++rt.reviewSeq;
   fetchReviewData(off, team).then(function(d){
     if(seq !== rt.reviewSeq) return;
-    rt.reviewTarget = d.weekOffset;
+    rt.reviewTarget = d.offset;
     if(team){
       lastTeamData = teamResultData(d);
       applyWeekHeader(d);
       renderTeamReview(d);
-      setReviewCopyable(teamHasEvents(d), "该周没有可复制的团队事件");
+      setReviewCopyable(teamHasEvents(d), "该周期没有可复制的团队事件");
     }else{
       state.reviewData = d;
       renderReview(d);
@@ -388,18 +464,18 @@ function navWeek(delta){
   }).catch(function(ex){
     if(seq !== rt.reviewSeq) return;
     if(team){
-      rt.reviewTarget = lastTeamData ? lastTeamData.weekOffset : null;
+      rt.reviewTarget = lastTeamData ? lastTeamData.offset : null;
       if(lastTeamData){
         applyWeekHeader(lastTeamData);
         renderTeamReview(lastTeamData);
-        setReviewCopyable(teamHasEvents(lastTeamData), "该周没有可复制的团队事件");
+        setReviewCopyable(teamHasEvents(lastTeamData), "该周期没有可复制的团队事件");
       }else{
         renderTeamError((ex && ex.message) || "网络异常");
         setReviewCopyable(false, "团队回顾加载失败，恢复后可复制");
       }
     }else{
-      rt.reviewTarget = state.reviewData ? state.reviewData.weekOffset : null;
-      /* 骨架屏已覆盖内容：有上一周数据就恢复，否则给可重试的错误态 */
+      rt.reviewTarget = state.reviewData ? state.reviewData.offset : null;
+      /* 骨架屏已覆盖内容：有上一周期数据就恢复，否则给可重试的错误态 */
       if(state.reviewData){
         renderReview(state.reviewData);
         setReviewCopyable(true);
@@ -634,7 +710,7 @@ function openReviewHours(kind){
   var d = state.reviewData;
   if(!d) return;
   var mine = kind === "mine";
-  var params = { weekOffset:d.weekOffset, reqId:d.reqId || null, mine:mine ? 1 : null, limit:100 };
+  var params = Object.assign({ reqId:d.reqId || null, mine:mine ? 1 : null, limit:100 }, periodQuery(d));
   var ids = reviewSetId() ? reviewReqSetIds.slice() : [d.reqId || null];
   function logsPage(offset){
     var sources = ids.map(function(id){ return { id:id, rows:[], loaded:0, total:0, totalMinutes:0, done:false }; });
@@ -720,11 +796,11 @@ function distHTML(list, colorOf, valueOf, attrsOf){
   }).join("");
 }
 function renderReview(d){
-  $("reviewTitle").textContent = reviewTitle(d.weekOffset) + (d.reqName ? " · " + d.reqName : "");
-  $("weekLabel").textContent = fmtMD(parseDate(d.weekStart)) + " — " + fmtMD(parseDate(d.weekEnd));
-  $("weekPrev").disabled = d.weekOffset <= -52;
-  $("weekNext").disabled = d.weekOffset >= 0;
-  var weekWord = d.weekOffset === 0 ? "本周" : (d.weekOffset === -1 ? "上周" : "该周期");
+  $("reviewTitle").textContent = (d.label || "该周期") + (d.reqName ? " · " + d.reqName : "");
+  $("weekLabel").textContent = reviewRangeText(d);
+  $("weekPrev").disabled = reviewPeriod === "range" || (Number(d.offset) || 0) <= periodMinOffset();
+  $("weekNext").disabled = reviewPeriod === "range" || (Number(d.offset) || 0) >= 0;
+  var weekWord = d.label || "该周期";
   if($("donePanelTitle")) $("donePanelTitle").textContent = weekWord + "完成";
   /* 折叠态用两行截断；连续 <br> 折叠成单行、且结尾不留 <br>，否则 clamp 的省略号会单独占一行 */
   $("summaryText").innerHTML = buildSummary(d).replace(/(<br\s*\/?>)+$/, "").replace(/(?:<br\s*\/?>){2,}/g, "<br>");
@@ -834,10 +910,21 @@ function renderReview(d){
   /* AI 周报跟着「当前这一周」走：有缓存还原，没有则空态（函数定义在下方，靠声明提升） */
   syncAiReport(d);
 }
-$("weekPrev").addEventListener("click", function(){ navWeek(-1); });
+$("weekPrev").addEventListener("click", function(){ navPeriod(-1); });
 $("weekNext").addEventListener("click", function(){
-  if(state.reviewData && state.reviewData.weekOffset >= 0) return;
-  navWeek(1);
+  if(reviewPeriod === "range") return;
+  if(state.reviewData && (Number(state.reviewData.offset) || 0) >= 0) return;
+  navPeriod(1);
+});
+if($("reviewPeriodSeg")) $("reviewPeriodSeg").addEventListener("click", function(e){
+  var b = e.target.closest("[data-review-period]");
+  if(b) setReviewPeriod(b.dataset.reviewPeriod);
+});
+if($("reviewRangeFrom")) $("reviewRangeFrom").addEventListener("change", function(){
+  setReviewRange($("reviewRangeFrom").value, $("reviewRangeTo") ? $("reviewRangeTo").value : "");
+});
+if($("reviewRangeTo")) $("reviewRangeTo").addEventListener("change", function(){
+  setReviewRange($("reviewRangeFrom") ? $("reviewRangeFrom").value : "", $("reviewRangeTo").value);
 });
 if($("reviewReq")) $("reviewReq").addEventListener("change", changeReviewReq);
 if($("reviewScopeSeg")) $("reviewScopeSeg").addEventListener("click", function(e){
@@ -874,7 +961,7 @@ function copyReviewPlain(){
   var doneTasks = d.completed || [];
   /* 复制口径与页面一致：先「进行中」（已开工未完成），再「本周 / 上周 / 该周期完成」，
      标题随所选周变化，与页面区块一致。 */
-  var weekWord = d.weekOffset === 0 ? "本周" : (d.weekOffset === -1 ? "上周" : "该周期");
+  var weekWord = d.label || "该周期";
   var text = "沙漏 · " + (d.reqName ? "项目「" + d.reqName + "」· " : "") + (d.label || "") + "工作回顾（" + d.weekStart + " — " + d.weekEnd + "）\n\n"
     + summaryPlain(d) + "\n\n"
     + "进行中（" + progTasks.length + " 项）：\n"
@@ -892,7 +979,7 @@ function copyReviewPlain(){
 }
 function copyReviewAi(){
   var d = state.reviewData;
-  var hit = d ? aiReportCache[aiKey(d.weekOffset, d.reqId)] : null;
+  var hit = d ? aiReportCache[aiKey(d)] : null;
   if(!hit || !hit.report){ toast("先点「生成周报」", "warn"); return; }
   copyToClipboard(hit.report, "已复制周报", "复制失败，请手动选择文本");
 }
@@ -926,8 +1013,11 @@ function copyReviewAi(){
 var aiReportCache = {};
 var aiReportBusy = false;
 var aiReportTimer = null;
-function aiKey(off, reqId){
-  return String(window.CURRENT_WORKSPACE || "") + "#" + (reqId || "") + "#" + off;
+function aiKey(d){
+  var period = (d && d.period) || "week";
+  var range = period === "range" && d ? (d.weekStart || "") + "~" + (d.weekEnd || "") : "";
+  return String(window.CURRENT_WORKSPACE || "") + "#" + ((d && d.reqId) || "") + "#" + period + "#" +
+    (d ? d.offset : -1) + "#" + range;
 }
 function aiReportIdle(){
   var body = $("reviewAiBody");
@@ -943,7 +1033,7 @@ function aiReportIdle(){
 }
 function syncAiReport(d){
   if(!d || !$("reviewAiBody")) return;
-  var hit = aiReportCache[aiKey(d.weekOffset, d.reqId)];
+  var hit = aiReportCache[aiKey(d)];
   if(hit) renderAiReport(hit); else aiReportIdle();
 }
 function reportHTML(text){
@@ -1001,7 +1091,7 @@ function runAiReport(){
     reqId: req || null,
     note: noteEl ? String(noteEl.value || "").trim() : ""
   }).then(function(r){
-    aiReportCache[aiKey(r.weekOffset == null ? week : r.weekOffset, req)] = r;
+    aiReportCache[aiKey(d)] = r;
     /* 生成过程中可能已经翻到别的周/别的项目：存进缓存就好，不要覆盖当前界面 */
     if(state.reviewData && state.reviewData.weekOffset === week && (state.reviewData.reqId || "") === req) renderAiReport(r);
   }).catch(function(ex){
@@ -1020,9 +1110,211 @@ function runAiReport(){
 if($("btnAiReport")) $("btnAiReport").addEventListener("click", runAiReport);
 if($("btnAiReportCopy")) $("btnAiReportCopy").addEventListener("click", function(){
   var d = state.reviewData;
-  var hit = d ? aiReportCache[aiKey(d.weekOffset, d.reqId)] : null;
+  var hit = d ? aiReportCache[aiKey(d)] : null;
   if(!hit || !hit.report){ toast("先点「生成周报」", "warn"); return; }
   copyToClipboard(hit.report, "已复制周报", "复制失败，请手动选择文本");
+});
+
+/* ---------- 周期回顾 AI 对话：整体总结 + 按人总结，可继续追问调整 ---------- */
+var rvAi = null;
+
+function currentReviewData(){
+  return isTeamScope() ? lastTeamData : state.reviewData;
+}
+function rvAiMd(text){
+  var lines = String(text || "").split("\n");
+  var html = "", inList = false;
+  function closeList(){ if(inList){ html += "</ul>"; inList = false; } }
+  lines.forEach(function(line){
+    var h = /^(#{1,4})\s+(.*)$/.exec(line);
+    if(h){ closeList(); var lv = Math.min(4, h[1].length + 1); html += "<h" + lv + ">" + mdLite(h[2]) + "</h" + lv + ">"; return; }
+    var li = /^\s*[-*]\s+(.*)$/.exec(line);
+    if(li){ if(!inList){ html += "<ul>"; inList = true; } html += "<li>" + mdLite(li[1]) + "</li>"; return; }
+    closeList();
+    if(line.trim()) html += "<p>" + mdLite(line) + "</p>";
+  });
+  closeList();
+  return html;
+}
+function rvAiPayload(message){
+  var d = currentReviewData() || {};
+  var team = isTeamScope();
+  var p = {
+    scope: team ? "team" : "me",
+    role: team ? reviewRole : null,
+    memberUserId: rvAi && rvAi.memberUserId ? rvAi.memberUserId : null,
+    message: message || "",
+    history: ((rvAi && rvAi.messages) || []).slice(-8).map(function(m){
+      return { role: m.role, content: m.text };
+    })
+  };
+  /* 重试时最后一条用户消息同时在本轮 message 里，历史里去掉，避免重复两遍 */
+  if(message && p.history.length){
+    var last = p.history[p.history.length - 1];
+    if(last.role === "user" && last.content === message) p.history.pop();
+  }
+  p.period = d.period || reviewPeriod;
+  p.offset = d.offset;
+  p.weekOffset = d.offset;
+  if(p.period === "range"){ p.from = d.weekStart; p.to = d.weekEnd; }
+  p.reqId = d.reqId || null;
+  return p;
+}
+function rvAiDefaultSuggestions(){
+  return rvAi && rvAi.memberUserId
+    ? ["再简短些", "重点说风险和阻塞", "列出在手任务", "给下一步建议"]
+    : ["再简短些", "按人展开", "只看风险与阻塞", "测试和发布推进怎么样", "给下周的建议"];
+}
+function rvAiMessageHTML(m){
+  if(m.role === "user"){
+    return '<div class="rv-ai-msg user"><div class="rv-ai-bubble">' + esc(m.text) + "</div></div>";
+  }
+  if(m.error){
+    return '<div class="rv-ai-msg bot"><div class="rv-ai-bubble err">' + esc(m.text) +
+      ' <button class="rv-link" type="button" data-rv-ai-retry>重试</button></div></div>';
+  }
+  return '<div class="rv-ai-msg bot"><div class="rv-ai-bubble md">' + rvAiMd(m.text) + "</div></div>";
+}
+function renderReviewChat(){
+  if(!rvAi || !rvAi.layer || !rvAi.layer.isConnected) return;
+  var log = rvAi.layer.querySelector("[data-rv-ai-log]");
+  if(!log) return;
+  var html = rvAi.messages.map(rvAiMessageHTML).join("");
+  if(rvAi.busy){
+    html += '<div class="rv-ai-msg bot"><div class="rv-ai-bubble rv-ai-typing">' +
+      '<i></i><i></i><i></i><span>正在读取本期事实并组织语言…</span></div></div>';
+  }
+  log.innerHTML = html;
+  log.scrollTop = log.scrollHeight;
+  var chips = rvAi.layer.querySelector("[data-rv-ai-chips]");
+  var list = (rvAi.suggestions && rvAi.suggestions.length) ? rvAi.suggestions : rvAiDefaultSuggestions();
+  if(chips){
+    chips.innerHTML = list.map(function(s){
+      return '<button class="rv-chip" type="button" data-rv-ai-chip="' + esc(s) + '"' +
+        (rvAi.busy ? " disabled" : "") + ">" + esc(s) + "</button>";
+    }).join("");
+  }
+  var send = rvAi.layer.querySelector("[data-rv-ai-send]");
+  if(send) send.disabled = !!rvAi.busy;
+  var input = rvAi.layer.querySelector("[data-rv-ai-input]");
+  if(input) input.disabled = !!rvAi.busy;
+  var meta = rvAi.layer.querySelector("[data-rv-ai-meta]");
+  if(meta) meta.textContent = rvAi.meta || "事实由系统按周期统计，AI 只负责组织语言；发出前请过目。";
+  var sub = rvAi.layer.querySelector("[data-rv-ai-sub]");
+  if(sub){
+    sub.textContent = [rvAi.memberName ? "成员：" + rvAi.memberName : "",
+      rvAi.label || "", rvAi.rangeLabel || ""].filter(Boolean).join(" · ");
+  }
+}
+function reviewChatSend(text, pushUser){
+  if(!rvAi || rvAi.busy) return;
+  var msg = String(text == null ? "" : text).trim();
+  var payload = rvAiPayload(msg);
+  var seq = ++rvAi.seq;
+  rvAi.busy = true;
+  rvAi.error = "";
+  if(pushUser){
+    rvAi.messages.push({
+      role: "user",
+      text: msg || (rvAi.memberUserId ? ("总结 " + (rvAi.memberName || "这个成员") + " 本期") : "总结本期")
+    });
+  }
+  renderReviewChat();
+  API.post("/api/ai/review/chat", payload).then(function(r){
+    if(!rvAi || seq !== rvAi.seq) return;
+    rvAi.busy = false;
+    if(r && r.memberName) rvAi.memberName = r.memberName;
+    if(r && r.label){ rvAi.label = r.label; rvAi.rangeLabel = r.rangeLabel || ((r.weekStart || "") + " — " + (r.weekEnd || "")); }
+    rvAi.suggestions = (r && r.suggestions) || [];
+    rvAi.meta = (r && r.usage) ? aiUsageText(r.usage) : "";
+    rvAi.messages.push({ role: "assistant", text: (r && r.reply) || "AI 没有返回内容，请重试一次。" });
+    renderReviewChat();
+  }).catch(function(ex){
+    if(!rvAi || seq !== rvAi.seq) return;
+    rvAi.busy = false;
+    rvAi.retryText = msg;
+    rvAi.messages.push({ role: "assistant", text: "生成失败：" + ((ex && ex.message) || "网络异常") + "。", error: true });
+    renderReviewChat();
+  });
+}
+function openReviewChat(opts){
+  opts = opts || {};
+  var d = currentReviewData();
+  if(!d){ toast("回顾还没加载完成，请稍后再试", "warn"); return; }
+  if(String(d.reqId || "").indexOf("set:") === 0){
+    toast("AI 复盘暂只支持单个项目，请选择具体项目后重试", "warn");
+    return;
+  }
+  if(rvAi && rvAi.layer && rvAi.layer.isConnected) UI.closeModal(rvAi.layer);
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", "AI 复盘");
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
+  layer.innerHTML = '<div class="sheet rv-ai-sheet">' +
+    '<div class="sheet-head rv-ai-head">' +
+      '<span class="rv-ai-ic" aria-hidden="true">✦</span>' +
+      '<div class="rv-ai-title"><h2>AI 复盘</h2><div class="desc" data-rv-ai-sub></div></div>' +
+      '<button class="icon-btn sm" type="button" data-rv-ai-close aria-label="关闭">' +
+        '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>' +
+      "</button></div>" +
+    '<div class="sheet-body rv-ai-body" data-rv-ai-log></div>' +
+    '<div class="rv-ai-foot">' +
+      '<div class="rv-ai-chips" data-rv-ai-chips></div>' +
+      '<div class="rv-ai-compose">' +
+        '<textarea data-rv-ai-input rows="1" placeholder="继续追问，例如：只看风险；按人展开；再简短些" aria-label="追问内容"></textarea>' +
+        '<button class="btn sm primary" type="button" data-rv-ai-send>发送</button>' +
+      "</div>" +
+      '<div class="rv-ai-meta" data-rv-ai-meta></div>' +
+    "</div></div>";
+  document.body.appendChild(layer);
+  rvAi = {
+    layer: layer,
+    memberUserId: opts.mode === "member" ? (opts.userId || "") : "",
+    memberName: opts.name || "",
+    messages: [],
+    suggestions: [],
+    busy: false,
+    seq: 0,
+    meta: "",
+    label: d.label || "",
+    rangeLabel: d.rangeLabel || ((d.weekStart || "") + " — " + (d.weekEnd || ""))
+  };
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-rv-ai-close]")){ UI.closeModal(layer); return; }
+    if(e.target.closest("[data-rv-ai-retry]")){
+      if(!rvAi || rvAi.busy) return;
+      if(rvAi.messages.length && rvAi.messages[rvAi.messages.length - 1].error) rvAi.messages.pop();
+      reviewChatSend(rvAi.retryText || "", false);
+      return;
+    }
+    var chip = e.target.closest("[data-rv-ai-chip]");
+    if(chip){ reviewChatSend(chip.dataset.rvAiChip, true); return; }
+    if(e.target.closest("[data-rv-ai-send]")){
+      var input = layer.querySelector("[data-rv-ai-input]");
+      var text = input ? String(input.value || "").trim() : "";
+      if(!text || !rvAi || rvAi.busy) return;
+      if(input) input.value = "";
+      reviewChatSend(text, true);
+    }
+  });
+  layer.addEventListener("keydown", function(e){
+    if(e.key === "Enter" && !e.shiftKey && e.target.closest("[data-rv-ai-input]")){
+      e.preventDefault();
+      layer.querySelector("[data-rv-ai-send]").click();
+    }
+  });
+  UI.openModal(layer);
+  renderReviewChat();
+  var input = layer.querySelector("[data-rv-ai-input]");
+  if(input) setTimeout(function(){ try{ input.focus({ preventScroll: true }); }catch(e){ /* noop */ } }, 60);
+  reviewChatSend("", true);
+}
+if($("btnReviewAi")) $("btnReviewAi").addEventListener("click", function(){ openReviewChat({}); });
+window.addEventListener("ds:review-ai", function(e){
+  var detail = (e && e.detail) || {};
+  if(detail.mode === "member" && detail.userId) openReviewChat(detail);
 });
 
 /* 助手桥：把报表能力落到当前页已有的 AI 生成流程，弹窗、进度与用量仍走原链路 */

@@ -473,6 +473,19 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("weekOffset", false, "相对本周的偏移，默认上周"),
                         AiCapabilityParam.of("reqId", false, "只看某个项目"))));
 
+        /* 周期回顾对话：整体 / 按人总结风险、测试、发布与成员状态，可继续追问调整写法 */
+        list.add(spec("report.review_chat", "复盘对话", "按所选周期的事实总结整体与成员情况，可继续追问调整详略与视角",
+                "report", Arrays.asList(CTX_REPORT_WEEKLY), "markdown",
+                "/api/ai/review/chat", null,
+                AiIntents.REVIEW_CHAT, false, false, false, 40,
+                params(AiCapabilityParam.of("period", false, "week / month / range，默认 week"),
+                        AiCapabilityParam.of("offset", false, "周或月偏移；缺省自动定位最近有记录的周期"),
+                        AiCapabilityParam.of("from", false, "区间开始日期（period=range）"),
+                        AiCapabilityParam.of("to", false, "区间结束日期（period=range）"),
+                        AiCapabilityParam.of("reqId", false, "只看某个项目"),
+                        AiCapabilityParam.of("memberUserId", false, "聚焦某个成员"),
+                        AiCapabilityParam.of("message", false, "本轮问题或调整要求"))));
+
         list.add(spec("report.investment", "生成投入总结", "把当前周期与筛选下的投入事实写成团队工作总结",
                 "report", Arrays.asList(CTX_REPORT_INVESTMENT), "markdown",
                 "/api/ai/investment/summary", null,
