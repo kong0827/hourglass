@@ -501,8 +501,8 @@ body.mob-sheet-open{overflow:hidden;}
   display:inline-grid;place-items:center;background:var(--surface-sunken);
   color:var(--text-3);font-size:12px;font-weight:700;
 }
-[data-layout="mobile"] .mob-group-caret{margin-left:auto;color:var(--text-3);transition:transform .18s ease;}
-[data-layout="mobile"] .mob-group-caret.open{transform:rotate(180deg);}
+[data-layout="mobile"] .mob-group-caret{margin-left:auto;color:var(--text-3);display:inline-flex;align-items:center;transition:transform .18s ease;}
+[data-layout="mobile"] .mob-group-caret.open{transform:rotate(90deg);}
 [data-layout="mobile"] .mob-list-group{margin-bottom:14px;}
 [data-layout="mobile"] button.mob-group-head{
   width:100%;border:0;background:transparent;padding:0;text-align:left;

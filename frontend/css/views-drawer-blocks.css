@@ -101,7 +101,7 @@
   display:flex;align-items:center;gap:var(--space-2);padding:2px 0;}
 .entity-log summary::-webkit-details-marker{display:none;}
 .entity-log summary:hover{color:var(--text);}
-.entity-log summary .caret{color:var(--text-3);font-size:11px;transition:transform var(--dur-base) var(--ease-out);}
+.entity-log summary .caret{display:inline-flex;align-items:center;color:var(--text-3);transition:transform var(--dur-base) var(--ease-out);}
 .entity-log[open] summary .caret{transform:rotate(90deg);}
 .entity-log summary .cnt{font-size:12px;font-weight:600;color:var(--text-3);font-variant-numeric:tabular-nums;}
 .entity-log .timeline{margin-top:10px;max-height:300px;}

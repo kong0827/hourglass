@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文档树展开图标 · 4 版对比 · 2026-12-12</title>
+<style>
+  :root{
+    --primary:#3370ff; --primary-fg:#2b5fd9; --primary-soft:#ecf2ff; --primary-border:#c3d6ff;
+    --surface:#ffffff; --surface-2:#f7f8fa; --surface-sunken:#f2f4f7; --surface-active:#eef2f8;
+    --border:#e5e8ef; --border-strong:#d5dae4;
+    --text:#1f2329; --text-2:#4e5969; --text-3:#86909c; --text-4:#a9aeb8;
+    --success:#389e0d; --success-soft:#f0f9eb; --success-border:#c8e6b9;
+    --warn:#d48806; --warn-soft:#fff7e6; --warn-border:#ffd591;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-pill:999px;
+    --shadow-sm:0 1px 2px rgba(16,24,40,.06);
+    --shadow-xs:0 1px 3px rgba(16,24,40,.10);
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;padding:26px 28px 30px;font-family:var(--font);font-size:13px;color:var(--text);background:#eef1f5;-webkit-font-smoothing:antialiased;}
+  svg{display:block;}
+
+  .head{max-width:1342px;margin:0 auto 18px;}
+  .head h1{margin:0 0 6px;font-size:20px;line-height:1.3;font-weight:700;letter-spacing:.2px;}
+  .head .sub{margin:0;font-size:12.5px;line-height:1.9;color:var(--text-2);max-width:1000px;}
+  .head .sub b{color:var(--text);font-weight:600;}
+  .head .legend{display:flex;gap:18px;margin-top:9px;font-size:11.5px;color:var(--text-3);}
+  .head .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .head .legend svg{color:var(--text-3);}
+
+  .grid{display:grid;grid-template-columns:repeat(4,308px);gap:18px;max-width:1342px;margin:0 auto;align-items:start;}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;box-shadow:var(--shadow-sm);}
+  .card-head{display:flex;align-items:center;gap:9px;padding:11px 12px 10px;border-bottom:1px solid var(--border);}
+  .letter{flex:none;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:11.5px;font-weight:750;background:var(--surface-sunken);color:var(--text-2);border:1px solid var(--border);}
+  .card.rec .letter{background:var(--primary);border-color:var(--primary);color:#fff;}
+  .card-head .h-txt{min-width:0;display:flex;flex-direction:column;gap:1px;}
+  .card-head .h-txt b{font-size:12.5px;font-weight:650;color:var(--text);white-space:nowrap;}
+  .card-head .h-txt span{font-size:10.5px;color:var(--text-3);white-space:nowrap;}
+  .badge{margin-left:auto;flex:none;font-size:10px;line-height:16px;padding:0 6px;border-radius:var(--r-pill);border:1px solid var(--border-strong);color:var(--text-3);background:var(--surface);}
+  .card.rec .badge{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:650;}
+
+  .tree{padding:7px 7px 9px;}
+  .row{position:relative;display:flex;align-items:center;gap:6px;width:100%;height:30px;padding:0 8px;border-radius:var(--r-xs);color:var(--text-2);}
+  .row:hover{background:var(--surface-2);}
+  .row.space{background:var(--surface-sunken);}
+  .row.set{padding-left:13px;}
+  .row.set::before{content:"";position:absolute;left:3px;top:8px;bottom:8px;width:3px;border-radius:2px;background:#4f5bd5;}
+  .row.proj{padding-left:24px;}
+  .row.cat{padding-left:40px;}
+  .row.doc{padding-left:60px;}
+  .row.doc.active{background:var(--primary-soft);padding-right:56px;}
+  .row.doc.active .t{color:var(--primary-fg);font-weight:650;}
+
+  .caret{flex:none;width:16px;height:16px;display:grid;place-items:center;color:var(--text-3);}
+  .caret svg{transition:transform .14s ease;}
+  .caret.closed svg{transform:rotate(-90deg);}
+  .caret.ph{visibility:hidden;}
+  /* D：只加大热区，图形不变 */
+  .caret.hit{width:22px;height:22px;margin:0 -3px;border-radius:50%;}
+  .row.demo-hover .caret.hit{background:#e4ecfa;color:var(--text);box-shadow:inset 0 0 0 1px #d5e3fb;}
+
+  .sico{flex:none;color:var(--primary-fg);display:grid;place-items:center;}
+  .fld{flex:none;color:var(--text-3);display:grid;place-items:center;}
+  .name{font-size:12px;font-weight:650;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .row.space .name{color:var(--text);}
+  .row.proj .name{font-size:12px;font-weight:650;color:var(--text-2);}
+  .row.cat .name{font-weight:600;color:var(--text-2);}
+  .tag{flex:none;font-size:10px;line-height:15px;padding:0 4px;border:1px solid var(--border-strong);border-radius:4px;color:var(--text-3);background:var(--surface);}
+  .tail{margin-left:auto;flex:none;display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .chip{font-size:10px;line-height:16px;padding:0 5px;border-radius:4px;border:1px solid var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:650;}
+
+  .doc .main{flex:1;min-width:0;display:flex;align-items:center;gap:6px;}
+  .doc .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text);}
+  .st{flex:none;font-size:10px;line-height:15px;padding:0 4px;border-radius:4px;font-weight:600;}
+  .st.pub{color:var(--success);background:var(--success-soft);border:1px solid var(--success-border);}
+  .st.draft{color:var(--warn);background:var(--warn-soft);border:1px solid var(--warn-border);}
+  .cmt{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:10px;line-height:16px;padding:0 4px;border-radius:4px;color:#ad6800;background:var(--warn-soft);border:1px solid var(--warn-border);}
+  .acts{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:1px;padding:2px;background:var(--surface);border:1px solid var(--border);border-radius:7px;box-shadow:var(--shadow-xs);color:var(--text-2);}
+  .acts i{display:grid;place-items:center;width:19px;height:19px;border-radius:4px;}
+  .acts i:hover{background:var(--surface-2);}
+
+  .card-foot{border-top:1px solid var(--border);padding:9px 12px 11px;background:var(--surface-2);}
+  .metrics{display:flex;gap:14px;font-size:10.5px;color:var(--text-3);}
+  .metrics span{display:inline-flex;align-items:center;gap:4px;}
+  .dots{display:inline-flex;gap:2px;}
+  .dot{width:5px;height:5px;border-radius:50%;background:var(--border-strong);}
+  .dot.on{background:var(--text-3);}
+  .card.rec .metrics .dot.on{background:var(--primary);}
+  .note{margin-top:7px;font-size:11px;line-height:1.65;color:var(--text-2);}
+
+  .macro{max-width:1342px;margin:18px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-sm);}
+  .macro-head{display:flex;align-items:baseline;gap:10px;padding:11px 14px 0;font-size:12.5px;font-weight:650;color:var(--text);}
+  .macro-head span{font-size:10.5px;font-weight:400;color:var(--text-3);}
+  .macro-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:8px 14px 14px;}
+  .mcell{display:flex;align-items:center;gap:14px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface);}
+  .mcell b{flex:none;width:18px;height:18px;border-radius:6px;display:grid;place-items:center;font-size:10.5px;background:var(--surface-sunken);color:var(--text-2);}
+  .mcell.rec b{background:var(--primary);color:#fff;}
+  .mpair{display:flex;align-items:center;gap:12px;}
+  .msvg{display:grid;place-items:center;width:42px;height:42px;border-radius:8px;background:var(--surface-2);color:var(--text-3);}
+  .mcell .cap{font-size:10.5px;color:var(--text-3);line-height:1.6;}
+
+  .concl{max-width:1342px;margin:16px auto 0;display:flex;gap:10px;padding:12px 14px;border-radius:10px;border:1px solid var(--primary-border);background:var(--primary-soft);font-size:11.5px;line-height:1.8;color:var(--primary-fg);}
+  .concl b{flex:none;font-weight:700;color:var(--primary-fg);}
+</style>
+</head>
+<body>
+<div class="head">
+  <h1>文档树展开 / 收起图标 · 4 版对比</h1>
+  <p class="sub">场景取自「支付业务部」目录，四列除图标外完全一致（行高、缩进、颜色、徽标均未变）。参考主线：<b>带杆直箭头</b>（截图现状）、<b>实心三角</b>（Notion / Ant Design Tree / macOS Finder）、<b>描边三角</b>、<b>细 chevron + 大热区</b>（VS Code / GitHub / Linear 的常见形态）。截图按 2× 输出，已是真实像素密度。</p>
+  <div class="legend">
+    <span><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.8 10 12.8 15 7.8"/></svg>展开态</span>
+    <span><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 4.6 13 10l-5.4 5.4"/></svg>收起态</span>
+    <span>同一形状只做 90° 旋转，不做两套图标</span>  </div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<div class="macro">
+  <div class="macro-head">放大 3× 看形态 <span>左侧为展开态，右侧为收起态；D 列另外展示 22px 悬停热区</span></div>
+  <div class="macro-grid" id="macro"></div>
+</div>
+
+<div class="concl">
+  <b>建议</b>
+  <span>首选 D：chevron 是文件树最常见的形态，视觉最轻，也沿用现有 90° 旋转逻辑；同时把命中区从 16px 扩到 22px，悬停给浅圆底反馈。若更在意层级暗示、能接受整棵树更「重」，再选 B（实心三角）；不建议 B / D 混用，也不建议继续用 A 的带杆直箭头——箭头语义偏「跳转、移动」，小字号下杆线更容易糊。</span>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* 四种展开图标：展开态统一指向下，收起态旋转 -90° */
+  var OPTIONS = [
+    {
+      key:"A", name:"带杆直箭头", ref:"截图现状（↓ / →）", badge:"现状",
+      caret:function(open){
+        return '<span class="caret'+(open?"":" closed")+'">'
+          + '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.8v11.4M10 15.2 5.6 10.8M10 15.2l4.4-4.4"/></svg>'
+          + '</span>';
+      },
+      metrics:[2,2,"16px"],
+      note:"带杆箭头在文件树里少见，语义更像「跳转 / 移动」而不是「展开」。12px 下杆线和箭头都很细，浅灰底上容易糊，命中区也只有 16px。"
+    },
+    {
+      key:"B", name:"实心小三角", ref:"Notion / Ant Design / Finder", badge:"",
+      caret:function(open){
+        return '<span class="caret'+(open?"":" closed")+'">'
+          + '<svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M3.6 5.4 12.4 5.4 8 11.4Z"/></svg>'
+          + '</span>';
+      },
+      metrics:[3,3,"16px"],
+      note:"一眼可辨、方向明确，展开 / 收起不会误读。代价是深色实心点在 12px 行里比标题还抢眼，整棵树显得更「重」。"
+    },
+    {
+      key:"C", name:"描边三角", ref:"介于 A、B 之间", badge:"",
+      caret:function(open){
+        return '<span class="caret'+(open?"":" closed")+'">'
+          + '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.9 5.6 12.1 5.6 8 11.4Z"/></svg>'
+          + '</span>';
+      },
+      metrics:[2,2,"16px"],
+      note:"比 A 更实、比 B 更轻的折中。但小尺寸下斜边与尖角容易糊成一团，2× 下尚可，低分屏会更明显。"
+    },
+    {
+      key:"D", name:"chevron + 大热区", ref:"VS Code / GitHub / Linear", badge:"推荐", rec:true,
+      caret:function(open,hoverDemo){
+        return '<span class="caret hit'+(open?"":" closed")+'">'
+          + '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.8 10 12.8 15 7.8"/></svg>'
+          + '</span>';
+      },
+      metrics:[2,1,"22px"],
+      note:"换成最通用的细 chevron，视觉最轻、与现有 90° 旋转逻辑一致；命中区从 16px 扩到 22px，悬停显浅圆底（第二行演示）。改动小、风险低。"
+    }
+  ];
+
+  var ROWS = [
+    {type:"space", name:"支付业务部", tag:"空间", meta:"1 个项目集 · 92 篇", open:true, demoHover:false},
+    {type:"set", name:"支付核心", meta:"7 个项目 · 88 篇", open:true, demoHover:true},
+    {type:"proj", name:"统一支付网关", count:"13", open:true},
+    {type:"cat", name:"支付下单", count:"4", open:true},
+    {type:"doc", title:"支付网关 v2....", status:"pub", comments:1},
+    {type:"doc", title:"支付网关 v2.2 发布说...", status:"draft"},
+    {type:"doc", title:"支付网关 v2.2 联调...", active:true},
+    {type:"doc", title:"支付网关 v2.2...", status:"draft", comments:1},
+    {type:"cat", name:"退款", chip:"默认 3 人", count:"3", open:false},
+    {type:"cat", name:"渠道网关", count:"3", open:false},
+    {type:"cat", name:"对账", count:"3", open:false},
+    {type:"proj", name:"清结算与对账平台", count:"13", open:false},
+    {type:"proj", name:"风控规则引擎", count:"11", open:false}
+  ];
+
+  var ICO = {
+    globe:'<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.4 2.6 2.4 11.4 0 14-2.4-2.6-2.4-11.4 0-14Z"/></svg>',
+    folder:'<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3.2 6A2 2 0 0 1 5.2 4h3.2l1.8 2.2h5.6a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H5.2a2 2 0 0 1-2-2Z"/></svg>',
+    comment:'<svg width="10" height="10" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.6 6.2A2.2 2.2 0 0 1 5.8 4h8.4a2.2 2.2 0 0 1 2.2 2.2v4.6a2.2 2.2 0 0 1-2.2 2.2H8.6L4.9 16.2v-3.2H5.8a2.2 2.2 0 0 1-2.2-2.2Z"/></svg>',
+    more:'<svg width="13" height="13" viewBox="0 0 20 20" fill="currentColor"><circle cx="4.6" cy="10" r="1.35"/><circle cx="10" cy="10" r="1.35"/><circle cx="15.4" cy="10" r="1.35"/></svg>',
+    edit:'<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M13.6 3.2l3.2 3.2L7 16.2l-4.2.8.8-4.2Z"/><path d="M12.2 4.6l3.2 3.2"/></svg>'
+  };
+
+  function caretCell(opt, open, hasToggle, demoHover){
+    if(!hasToggle) return '<span class="caret ph"></span>';
+    return opt.caret(open, demoHover);
+  }
+
+  function rowHTML(opt, r){
+    if(r.type === "doc"){
+      var chips = "";
+      if(r.status === "pub") chips += '<span class="st pub">已发布</span>';
+      if(r.status === "draft") chips += '<span class="st draft">草稿</span>';
+      if(r.comments) chips += '<span class="cmt">'+ICO.comment+r.comments+'</span>';
+      var acts = r.active
+        ? '<span class="acts"><i>'+ICO.more+'</i><i>'+ICO.edit+'</i></span>'
+        : '';
+      return '<div class="row doc'+(r.active?" active":"")+'">'
+        + caretCell(opt, true, false, false)
+        + '<span class="main"><span class="t">'+r.title+'</span>'+chips+'</span>'
+        + acts
+        + '</div>';
+    }
+    if(r.type === "space"){
+      return '<div class="row space'+(r.demoHover&&opt.key==="D"?" demo-hover":"")+'">'
+        + caretCell(opt, r.open, true, r.demoHover)
+        + '<span class="sico">'+ICO.globe+'</span>'
+        + '<span class="name">'+r.name+'</span>'
+        + '<span class="tag">'+r.tag+'</span>'
+        + '<span class="tail">'+r.meta+'</span>'
+        + '</div>';
+    }
+    if(r.type === "set"){
+      return '<div class="row set'+(r.demoHover&&opt.key==="D"?" demo-hover":"")+'">'
+        + caretCell(opt, r.open, true, r.demoHover)
+        + '<span class="name">'+r.name+'</span>'
+        + '<span class="tail">'+r.meta+'</span>'
+        + '</div>';
+    }
+    if(r.type === "proj"){
+      return '<div class="row proj">'
+        + caretCell(opt, r.open, true, false)
+        + '<span class="name">'+r.name+'</span>'
+        + '<span class="tail">'+r.count+'</span>'
+        + '</div>';
+    }
+    return '<div class="row cat">'
+      + caretCell(opt, r.open, true, false)
+      + '<span class="fld">'+ICO.folder+'</span>'
+      + '<span class="name">'+r.name+'</span>'
+      + '<span class="tail">'+(r.chip?'<span class="chip">'+r.chip+'</span>':"")+r.count+'</span>'
+      + '</div>';
+  }
+
+  function dots(n){
+    var out = "";
+    for(var i=0;i<3;i++) out += '<i class="dot'+(i<n?" on":"")+'"></i>';
+    return '<span class="dots">'+out+'</span>';
+  }
+
+  var grid = document.getElementById("grid");
+  grid.innerHTML = OPTIONS.map(function(opt){
+    return '<section class="card'+(opt.rec?" rec":"")+'">'
+      + '<header class="card-head">'
+      +   '<span class="letter">'+opt.key+'</span>'
+      +   '<span class="h-txt"><b>'+opt.name+'</b><span>'+opt.ref+'</span></span>'
+      +   (opt.badge?'<span class="badge">'+opt.badge+'</span>':"")
+      + '</header>'
+      + '<div class="tree">'+ROWS.map(function(r){return rowHTML(opt,r);}).join("")+'</div>'
+      + '<footer class="card-foot">'
+      +   '<div class="metrics">'
+      +     '<span>辨识度 '+dots(opt.metrics[0])+'</span>'
+      +     '<span>视觉重量 '+dots(opt.metrics[1])+'</span>'
+      +     '<span>热区 '+opt.metrics[2]+'</span>'
+      +   '</div>'
+      +   '<div class="note">'+opt.note+'</div>'
+      + '</footer>'
+      + '</section>';
+  }).join("");
+
+  /* 3× 放大：用同一份矢量等比放大，而不是截图拉伸 */
+  function bigArrowDown(){
+    return '<svg width="36" height="36" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.8v11.4M10 15.2 5.6 10.8M10 15.2l4.4-4.4"/></svg>';
+  }
+  function bigArrowRight(){
+    return '<svg width="36" height="36" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 10h11.4M16.2 10l-4.4-4.4M16.2 10l-4.4 4.4"/></svg>';
+  }
+  function bigChevron(){
+    return '<svg width="36" height="36" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.8 10 12.8 15 7.8"/></svg>';
+  }
+  function bigTriFill(){
+    return '<svg width="24" height="24" viewBox="0 0 16 16" fill="currentColor"><path d="M3.6 5.4 12.4 5.4 8 11.4Z"/></svg>';
+  }
+  function bigTriLine(){
+    return '<svg width="27" height="27" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.9 5.6 12.1 5.6 8 11.4Z"/></svg>';
+  }
+  function bigChevronRight(){
+    return '<svg width="36" height="36" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 4.6 13 10l-5.4 5.4"/></svg>';
+  }
+  function bigTriFillRight(){
+    return '<svg width="24" height="24" viewBox="0 0 16 16" fill="currentColor"><path transform="rotate(-90 8 8)" d="M3.6 5.4 12.4 5.4 8 11.4Z"/></svg>';
+  }
+  function bigTriLineRight(){
+    return '<svg width="27" height="27" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path transform="rotate(-90 8 8)" d="M3.9 5.6 12.1 5.6 8 11.4Z"/></svg>';
+  }
+
+  var MACRO = [
+    {key:"A", rec:false, down:bigArrowDown(), right:bigArrowRight(), cap:"带杆直箭头<br>展开 / 收起（现状）"},
+    {key:"B", rec:false, down:bigTriFill(), right:bigTriFillRight(), cap:"实心三角<br>展开 / 收起（旋转 90°）"},
+    {key:"C", rec:false, down:bigTriLine(), right:bigTriLineRight(), cap:"描边三角<br>展开 / 收起（旋转 90°）"},
+    {key:"D", rec:true, down:bigChevron(), right:bigChevronRight(), cap:"chevron + 22px 圆底<br>hover 时显形"}
+  ];
+  document.getElementById("macro").innerHTML = MACRO.map(function(m){
+    return '<div class="mcell'+(m.rec?" rec":"")+'">'
+      + '<b>'+m.key+'</b>'
+      + '<div class="mpair"><span class="msvg">'+m.down+'</span><span class="msvg">'+m.right+'</span></div>'
+      + '<span class="cap">'+m.cap+'</span>'
+      + '</div>';
+  }).join("");
+})();
+</script>
+</body>
+</html>

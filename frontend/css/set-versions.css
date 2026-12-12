@@ -92,7 +92,7 @@
 /* VER-1：全空版本默认折叠，展开状态由视图保留 */
 .sv-empty-toggle td{background:var(--surface-sunken);border-top:1px solid var(--border);}
 .sv-empty-toggle-btn{display:inline-flex;align-items:center;gap:6px;color:var(--text-2);font-size:12px;font-weight:600;}
-.sv-empty-caret{display:inline-block;transition:transform var(--dur-base) var(--ease-out);}
+.sv-empty-caret{display:inline-flex;align-items:center;transition:transform var(--dur-base) var(--ease-out);}
 .sv-tbl.show-empty .sv-empty-caret{transform:rotate(90deg);}
 .sv-empty-row{display:none;}
 .sv-tbl.show-empty .sv-empty-row{display:table-row;}

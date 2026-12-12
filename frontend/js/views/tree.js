@@ -202,7 +202,7 @@ function nodeRowHTML(node, depth){
   var isCollapsed = !!collapsed[node.key];
   var cols = listPrefs.columns("task-list");
   return '<div class="tree-row list-row tree-node-row" data-tree-node="' + esc(node.key) + '" tabindex="0" role="treeitem" aria-level="' + (depth + 1) + '" aria-expanded="' + (!isCollapsed) + '">' +
-    '<span><span class="tree-caret' + (isCollapsed ? "" : " open") + '" aria-hidden="true">▸</span></span>' +
+    '<span><span class="tree-caret' + (isCollapsed ? "" : " open") + '" aria-hidden="true">' + icon("chevronRight", 12) + '</span></span>' +
     '<span class="lr-task">' + indentHTML(depth, node) +
       '<span class="tree-node">' + esc(node.label) + '</span>' +
       '<span class="tree-count">' + agg.count + ' 项 · ' + groupDimName(node.dim) + '</span></span>' +
@@ -219,7 +219,7 @@ function leafRowHTML(t, depth, row){
      不能再按列重算一次 taskCell，否则缩进会被覆盖（树被拍平）。 */
   var titleCell = taskCell(t, "title", hasTypeCol).replace('<span class="lr-task">', '<span class="lr-task">' + indentHTML(depth, row));
   return '<div class="tree-row list-row" data-tree-id="' + esc(t.id) + '" tabindex="0" role="treeitem" aria-level="' + (depth + 1) + '">' +
-    '<span><span class="tree-caret leaf" aria-hidden="true">▸</span></span>' +
+    '<span><span class="tree-caret leaf" aria-hidden="true">' + icon("chevronRight", 12) + '</span></span>' +
     cols.map(function(key){ return key === "title" ? titleCell : taskCell(t, key, hasTypeCol, true); }).join("") +
     '<span class="cell-act"></span></div>';
 }
@@ -242,7 +242,7 @@ function nodeRowMobileHTML(node, depth){
   var agg = nodeAgg(node);
   var isCollapsed = !!collapsed[node.key];
   return '<div class="tree-mob-row is-node" data-tree-node="' + esc(node.key) + '" tabindex="0" role="treeitem" aria-level="' + (depth + 1) + '" aria-expanded="' + (!isCollapsed) + '"' + mobDepthAttr(depth) + '>' +
-    '<span class="tree-caret' + (isCollapsed ? "" : " open") + '" aria-hidden="true">▸</span>' +
+    '<span class="tree-caret' + (isCollapsed ? "" : " open") + '" aria-hidden="true">' + icon("chevronRight", 12) + '</span>' +
     '<span class="tmr-title">' + esc(node.label) + '</span>' +
     '<span class="tree-count">' + agg.count + ' 项 · ' + esc(groupDimName(node.dim)) + '</span>' +
     '<span class="tmr-meta">' +
@@ -253,7 +253,7 @@ function nodeRowMobileHTML(node, depth){
 function leafRowMobileHTML(t, depth, row){
   return '<div class="tree-mob-row" data-tree-id="' + esc(t.id) + '" tabindex="0" role="treeitem" aria-level="' + (depth + 1) + '"' + mobDepthAttr(depth) + '>' +
     /* 占位箭头：让叶子标题比父级再右移一档，缩进不会被箭头宽度吃掉 */
-    '<span class="tree-caret leaf" aria-hidden="true">▸</span>' +
+    '<span class="tree-caret leaf" aria-hidden="true">' + icon("chevronRight", 12) + '</span>' +
     '<span class="tmr-title">' + esc(t.title) + '</span>' +
     '<span class="tmr-meta">' +
       taskCell(t, "column") + taskCell(t, "priority", false, true) + taskCell(t, "dueDate", false, true) +

@@ -407,7 +407,7 @@ function projectOptions(){
 function investmentPageActionsHTML(){
   var hasData = !!cache && !loading;
   return '<button class="btn soft" type="button" data-inv-ai' + (hasData ? '' : ' disabled') + '>✦ AI 总结</button>'
-    + '<button class="btn" type="button" data-inv-export' + (hasData ? '' : ' disabled') + '>导出报告 ▾</button>'
+    + '<button class="btn" type="button" data-inv-export' + (hasData ? '' : ' disabled') + '>导出报告' + icon("caretDown", 11) + '</button>'
     + '<button class="btn" type="button" data-inv-csv' + (hasData ? '' : ' disabled') + '>' + icon("download", 14) + '导出 CSV</button>'
     + fullscreenButtonHTML();
 }
@@ -428,7 +428,7 @@ function toolbarHTML(){
   return '<div class="inv-controls">'
     + '<div class="manager-actions manager-actions-mobile">'
     + '<button class="btn sm soft" type="button" data-inv-ai' + (hasData ? '' : ' disabled') + '>✦ AI 总结</button>'
-    + '<button class="btn sm" type="button" data-inv-export' + (hasData ? '' : ' disabled') + '>导出报告 ▾</button>'
+    + '<button class="btn sm" type="button" data-inv-export' + (hasData ? '' : ' disabled') + '>导出报告' + icon("caretDown", 11) + '</button>'
     + '<button class="btn sm" type="button" data-inv-csv' + (hasData ? '' : ' disabled') + '>导出 CSV</button>'
     + fullscreenButtonHTML() + '</div>'
     + '<span class="inv-seg" role="group" aria-label="周期类型">'
@@ -444,7 +444,7 @@ function toolbarHTML(){
           ? '<label class="inv-field">季度<select id="invQuarterSelect" class="mini-select" aria-label="选择季度">' + quarterOptions() + '</select></label>'
           : ''))
     + '<div class="member-picker"><button class="btn sm soft mp-trigger" type="button" data-inv-member aria-haspopup="true">'
-    + '成员' + (memberCount ? '<span class="mp-cnt">' + memberCount + '</span>' : '') + ' ▾</button></div>'
+    + '成员' + (memberCount ? '<span class="mp-cnt">' + memberCount + '</span>' : '') + icon("caretDown", 11) + '</button></div>'
     + (memberCount ? '<span class="mp-chips">' + filters.memberUserIds.map(function(id){
         return '<span class="mp-chip">' + esc(memberNameById(id))
           + '<button type="button" data-inv-member-remove="' + esc(id) + '" aria-label="移除 ' + esc(memberNameById(id)) + '">×</button></span>';
@@ -1102,7 +1102,7 @@ function openAiDrawer(r){
     + '</div>'
     + '<div class="sheet-foot inv-ai-foot">'
     + '<button class="btn sm" type="button" data-ai-regen>重新生成</button>'
-    + '<button class="btn sm primary" type="button" data-ai-export>导出报告 ▾</button>'
+    + '<button class="btn sm primary" type="button" data-ai-export>导出报告' + icon("caretDown", 11) + '</button>'
     + '<span class="inv-ai-usage">' + esc(aiUsageText(r.usage)) + '</span>'
     + '</div></div>';
   document.body.appendChild(layer);

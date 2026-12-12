@@ -925,7 +925,7 @@ function renderMobileListItems(viewRows, groups){
           return '<div class="mob-list-subgroup">' +
             '<button class="mob-subgroup-head" type="button" data-list-subgroup-toggle="' + esc(g.key + "/" + s.key) + '" aria-expanded="' + (!sc) + '">' +
             '<h4>' + esc(s.label) + '</h4><span class="mob-group-n"' + (partialCount ? ' title="仅统计已载入的工作项，可下拉加载更多"' : '') + '>' + s.rows.length + '</span>' +
-            '<span class="mob-group-caret' + (sc ? "" : " open") + '">' + icon("caretDown", 14) + '</span></button>' +
+            '<span class="mob-group-caret' + (sc ? "" : " open") + '">' + icon("chevronRight", 12) + '</span></button>' +
             (sc ? "" : '<div class="mob-card-list">' + cards(s.rows) + '</div>') + '</div>';
         }).join("");
       }else{
@@ -934,7 +934,7 @@ function renderMobileListItems(viewRows, groups){
     }
     return '<div class="mob-list-group"><button class="mob-group-head" type="button" data-list-group-toggle="' + esc(g.key) + '" aria-expanded="' + (!collapsed) + '">' +
       '<h3>' + esc(g.label) + '</h3><span class="mob-group-n"' + (partialCount ? ' title="仅统计已载入的工作项，可下拉加载更多"' : '') + '>' + g.rows.length + '</span>' +
-      '<span class="mob-group-caret' + (collapsed ? "" : " open") + '">' + icon("caretDown", 14) + '</span></button>' +
+      '<span class="mob-group-caret' + (collapsed ? "" : " open") + '">' + icon("chevronRight", 12) + '</span></button>' +
       inner + '</div>';
   }).join("");
 }
@@ -1011,14 +1011,14 @@ function renderListItems(items){
     listBody.innerHTML = groups.map(function(g){
       var collapsed = !!smart.collapsed["$" + g.key];
       var head = '<div class="list-group-row"><button type="button" data-list-group-toggle="' + esc(g.key) + '" aria-expanded="' + (!collapsed) + '">' +
-        '<span class="list-group-caret' + (collapsed ? '' : ' open') + '">▶</span><span class="list-group-name">' + esc(g.label) + '</span>' +
+        '<span class="list-group-caret' + (collapsed ? '' : ' open') + '">' + icon("chevronRight", 12) + '</span><span class="list-group-name">' + esc(g.label) + '</span>' +
         '<span class="list-group-count">' + (partialCount ? "已载入 " : "") + g.rows.length + ' 项</span></button></div>';
       if(collapsed) return head;
       if(!g.subgroups.length) return head + g.rows.map(rowHTML).join("");
       return head + g.subgroups.map(function(s){
         var sc = !!smart.collapsed["$sub:" + g.key + "/" + s.key];
         var subHead = '<div class="list-subgroup-row"><button type="button" data-list-subgroup-toggle="' + esc(g.key + "/" + s.key) + '" aria-expanded="' + (!sc) + '">' +
-          '<span class="list-subgroup-caret' + (sc ? '' : ' open') + '">▶</span><span class="list-subgroup-name">' + esc(s.label) + '</span>' +
+          '<span class="list-subgroup-caret' + (sc ? '' : ' open') + '">' + icon("chevronRight", 12) + '</span><span class="list-subgroup-name">' + esc(s.label) + '</span>' +
           '<span class="list-subgroup-count">' + (partialCount ? "已载入 " : "") + s.rows.length + ' 项</span></button></div>';
         return subHead + (sc ? "" : s.rows.map(rowHTML).join(""));
       }).join("");

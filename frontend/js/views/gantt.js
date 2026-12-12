@@ -654,7 +654,7 @@ function ganttBuildLayout(rows){
 function ganttGroupHeadHTML(e){
   return '<div class="gantt-group">' +
     '<button class="gantt-group-head' + (e.depth === 2 ? " depth-2" : "") + '" type="button" data-gantt-group-toggle="' + esc(e.key) + '" aria-expanded="' + (!e.collapsed) + '">' +
-      '<span class="gantt-group-caret" aria-hidden="true">' + (e.collapsed ? "▸" : "▾") + '</span>' +
+      '<span class="gantt-group-caret' + (e.collapsed ? "" : " open") + '" aria-hidden="true">' + icon("chevronRight", 12) + '</span>' +
       '<span class="gantt-group-name">' + esc(e.name) + '</span>' +
       '<span class="gantt-group-cnt">' + e.count + ' 项</span>' +
     '</button>' +

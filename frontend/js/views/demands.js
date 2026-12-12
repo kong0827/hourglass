@@ -3613,7 +3613,7 @@ function demandMobileList(rows, groups){
           var sc = !!demSmart.collapsed["$sub:" + g.key + "/" + s.key];
           return '<section class="dem-mob-subgroup">'
             + '<button type="button" class="dem-group-toggle dem-mob-subgroup-head" data-dem-subgroup-toggle="' + esc(g.key + "/" + s.key) + '" aria-expanded="' + (!sc) + '">'
-            + '<span class="dem-group-caret' + (sc ? '' : ' open') + '">▶</span>'
+            + '<span class="dem-group-caret' + (sc ? '' : ' open') + '">' + icon("chevronRight", 12) + '</span>'
             + '<span class="dem-group-name">' + esc(s.label) + '</span>'
             + '<span class="dem-group-count">' + s.rows.length + ' 条</span></button>'
             + (sc ? '' : '<div class="dem-mob-cards">' + cards(s.rows) + '</div>')
@@ -3622,7 +3622,7 @@ function demandMobileList(rows, groups){
       }
       return '<section class="dem-mob-group">'
         + '<button type="button" class="dem-group-toggle dem-mob-group-head" data-dem-group-toggle="' + esc(g.key) + '" aria-expanded="' + (!collapsed) + '">'
-        + '<span class="dem-group-caret' + (collapsed ? '' : ' open') + '">▶</span>'
+        + '<span class="dem-group-caret' + (collapsed ? '' : ' open') + '">' + icon("chevronRight", 12) + '</span>'
         + '<span class="dem-group-name">' + esc(g.label) + '</span>'
         + '<span class="dem-group-count">' + g.rows.length + ' 条</span></button>'
         + inner
@@ -4022,14 +4022,14 @@ function renderDemandTable(){
   function groupHead(g){
     var collapsed = !!demSmart.collapsed["$" + g.key];
     return '<tr class="dem-group-row"><td colspan="' + colspan + '"><button type="button" class="dem-group-toggle" data-dem-group-toggle="' + esc(g.key) + '" aria-expanded="' + (!collapsed) + '">' +
-      '<span class="dem-group-caret' + (collapsed ? '' : ' open') + '">▶</span>' +
+      '<span class="dem-group-caret' + (collapsed ? '' : ' open') + '">' + icon("chevronRight", 12) + '</span>' +
       '<span class="dem-group-name">' + esc(g.label) + '</span>' +
       '<span class="dem-group-count">' + g.rows.length + ' 条</span></button></td></tr>';
   }
   function subGroupHead(g, s){
     var collapsed = !!demSmart.collapsed["$sub:" + g.key + "/" + s.key];
     return '<tr class="dem-subgroup-row"><td colspan="' + colspan + '"><button type="button" class="dem-group-toggle" data-dem-subgroup-toggle="' + esc(g.key + "/" + s.key) + '" aria-expanded="' + (!collapsed) + '">' +
-      '<span class="dem-group-caret' + (collapsed ? '' : ' open') + '">▶</span>' +
+      '<span class="dem-group-caret' + (collapsed ? '' : ' open') + '">' + icon("chevronRight", 12) + '</span>' +
       '<span class="dem-group-name">' + esc(s.label) + '</span>' +
       '<span class="dem-group-count">' + s.rows.length + ' 条</span></button></td></tr>';
   }
@@ -4278,7 +4278,7 @@ function demgGroupHeadHTML(g){
   var collapsed = !!demSmart.collapsed["$" + g.key];
   return '<div class="gantt-group"><button class="gantt-group-head" type="button" data-dem-group-toggle="' +
     esc(g.key) + '" aria-expanded="' + (!collapsed) + '">' +
-    '<span class="gantt-group-caret" aria-hidden="true">' + (collapsed ? "▸" : "▾") + '</span>' +
+    '<span class="gantt-group-caret' + (collapsed ? "" : " open") + '" aria-hidden="true">' + icon("chevronRight", 12) + '</span>' +
     '<span class="gantt-group-name">' + esc(g.label) + '</span>' +
     '<span class="gantt-group-cnt">' + g.rows.length + ' 条</span>' +
   '</button></div>';
@@ -4287,7 +4287,7 @@ function demgSubGroupHeadHTML(g, s){
   var collapsed = !!demSmart.collapsed["$sub:" + g.key + "/" + s.key];
   return '<div class="gantt-group"><button class="gantt-group-head depth-2" type="button" data-dem-subgroup-toggle="' +
     esc(g.key + "/" + s.key) + '" aria-expanded="' + (!collapsed) + '">' +
-    '<span class="gantt-group-caret" aria-hidden="true">' + (collapsed ? "▸" : "▾") + '</span>' +
+    '<span class="gantt-group-caret' + (collapsed ? "" : " open") + '" aria-hidden="true">' + icon("chevronRight", 12) + '</span>' +
     '<span class="gantt-group-name">' + esc(s.label) + '</span>' +
     '<span class="gantt-group-cnt">' + s.rows.length + ' 条</span>' +
   '</button></div>';

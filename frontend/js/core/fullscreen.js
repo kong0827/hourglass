@@ -30,6 +30,7 @@ function syncUI(){
     btn.setAttribute("aria-pressed", on ? "true" : "false");
     btn.setAttribute("aria-label", on ? "退出全屏" : "全屏查看");
     btn.setAttribute("title", on ? "退出全屏（Esc）" : "全屏查看（Esc 退出）");
+    if(btn.hasAttribute("data-tip")) btn.setAttribute("data-tip", on ? "退出全屏（Esc）" : "全屏查看（Esc 退出）");
     btn.innerHTML = icon(on ? "compress" : "expand", 15);
   });
   if(exitBtn) exitBtn.hidden = !on || hasVisibleEntry();

@@ -7783,7 +7783,7 @@ function caseDetailOverview(c, writable, testable){
     + caseDetailSteps(c, writable)
     + last
     + '<details class="entity-log case-timeline" id="caseTimeline" hidden>'
-    + '<summary><span class="caret" aria-hidden="true">▶</span>变更记录 <span class="cnt" id="caseTimelineCount"></span></summary>'
+    + '<summary><span class="caret" aria-hidden="true">' + icon("chevronRight", 12) + '</span>变更记录 <span class="cnt" id="caseTimelineCount"></span></summary>'
     + '<div class="timeline" id="caseTimelineList"></div></details>';
 }
 function caseStepCellHTML(step, i, k, writable){
@@ -10461,7 +10461,7 @@ function planTimelineHTML(){
     body = timelineRowsHTML(planTimeline.rows, "暂无变更记录；新建、编辑、圈选与批量执行都会记录在这里。");
   }
   return '<details class="entity-log" data-plan-timeline' + (planTimeline.open ? " open" : "") + '>'
-    + '<summary><span class="caret" aria-hidden="true">▶</span>变更记录 <span class="cnt" data-plan-timeline-count>' + esc(count) + '</span></summary>'
+    + '<summary><span class="caret" aria-hidden="true">' + icon("chevronRight", 12) + '</span>变更记录 <span class="cnt" data-plan-timeline-count>' + esc(count) + '</span></summary>'
     + '<div class="timeline" data-plan-timeline-list>' + body + '</div>'
     + '<p class="foot-note">执行结果与失败证据按用例在「执行历史」中查看；此处只记计划本身的变更。</p>'
     + '</details>';

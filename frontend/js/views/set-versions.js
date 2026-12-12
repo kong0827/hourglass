@@ -6,6 +6,7 @@ import { API } from "../core/api.js";
 import { showView } from "../core/router.js";
 import { canEditReq, rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
+import { icon } from "../core/icons.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
 import { loadReqs } from "./board.js";
@@ -1029,7 +1030,7 @@ function versionsTableHTML(rows){
   if(emptyRows.length){
     html += '<tr class="sv-empty-toggle"><td colspan="9">'
       + '<button class="link-btn sv-empty-toggle-btn" type="button" data-sv-empty-toggle aria-expanded="' + emptyOpen + '">'
-      + '<span class="sv-empty-caret" aria-hidden="true">▸</span>空版本 ' + emptyRows.length + ' 个 · 未挂工作项、未排计划</button>'
+      + '<span class="sv-empty-caret" aria-hidden="true">' + icon("chevronRight", 12) + '</span>空版本 ' + emptyRows.length + ' 个 · 未挂工作项、未排计划</button>'
       + '</td></tr>';
     emptyRows.forEach(function(v){
       var cov = coverageOf(v);

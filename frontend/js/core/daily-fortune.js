@@ -8,6 +8,7 @@
 import { $ } from "./dom.js";
 import { toast, esc } from "./ui.js";
 import { rt } from "./state.js";
+import { icon } from "./icons.js";
 import {
   isoDate, isFoolDay, pairOfDate, pickFortune, normalizeSignals, statFor, chipsFor, actionFor
 } from "./fortune-model.js";
@@ -397,7 +398,7 @@ function renderCard(){
         '<span class="df-seal" aria-hidden="true">签</span>' +
         '<span class="df-kick">今日沙签 · ' + dateShort(m.date) + ' ' + weekOf(m.date) + '</span>' +
         '<span class="df-peek">宜 ' + esc(m.yi) + '</span>' +
-        '<span class="df-caret" aria-hidden="true">▾</span>' +
+        '<span class="df-caret" aria-hidden="true">' + icon("down", 12) + '</span>' +
       '</summary>' +
       '<div class="df-body">' +
         (m.fool ? '<div class="df-fool">愚人节特别版 · 宜忌互换，别当真</div>' : '') +

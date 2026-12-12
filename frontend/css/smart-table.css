@@ -76,7 +76,7 @@ body[data-view="list"] .filterbar{border-radius:11px 11px 0 0;border-bottom-colo
   box-shadow:inset 3px 0 0 0 var(--group-band-bar);
 }
 #view-list .list-group-row > button:hover{background:var(--group-band-hover);}
-#view-list .list-group-caret{display:inline-block;color:var(--text-3);font-size:var(--fs-micro);transition:transform var(--dur-fast) var(--ease-out);}
+#view-list .list-group-caret{display:inline-flex;align-items:center;color:var(--text-3);transition:transform var(--dur-fast) var(--ease-out);}
 #view-list .list-group-caret.open{transform:rotate(90deg);}
 #view-list .list-group-name{font-size:13px;font-weight:600;color:var(--text);}
 /* 分组计数与「我的工作」同款胶囊，避免纯文字数字被底色吞掉 */
@@ -92,7 +92,7 @@ body[data-view="list"] .filterbar{border-radius:11px 11px 0 0;border-bottom-colo
   background:transparent;color:var(--text-2);font:inherit;text-align:left;cursor:pointer;
 }
 #view-list .list-subgroup-row > button:hover{background:var(--surface-hover);}
-#view-list .list-subgroup-caret{display:inline-block;color:var(--text-3);font-size:var(--fs-micro);transition:transform var(--dur-fast) var(--ease-out);}
+#view-list .list-subgroup-caret{display:inline-flex;align-items:center;color:var(--text-3);transition:transform var(--dur-fast) var(--ease-out);}
 #view-list .list-subgroup-caret.open{transform:rotate(90deg);}
 #view-list .list-subgroup-name{font-size:12px;font-weight:600;color:var(--text-2);}
 #view-list .list-subgroup-count{font-size:12px;color:var(--text-3);}
@@ -162,7 +162,7 @@ body[data-view="list"] .filterbar{border-radius:11px 11px 0 0;border-bottom-colo
   background:transparent;color:var(--text-2);font:inherit;font-size:13px;cursor:pointer;
 }
 #view-demands .dem-group-toggle:hover{color:var(--text);}
-#view-demands .dem-group-caret{display:inline-block;color:var(--text-3);font-size:var(--fs-micro);transition:transform var(--dur-fast) var(--ease-out);}
+#view-demands .dem-group-caret{display:inline-flex;align-items:center;color:var(--text-3);transition:transform var(--dur-fast) var(--ease-out);}
 #view-demands .dem-group-caret.open{transform:rotate(90deg);}
 #view-demands .dem-group-name{font-weight:600;color:var(--text);}
 #view-demands .dem-group-count{font-size:12px;color:var(--text-3);}
