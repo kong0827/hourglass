@@ -881,7 +881,7 @@ function docRowHTML(docSel, docId, assocEditable){
     : '<span class="ev-empty">' + esc(text) + '</span>';
   return '<dt>关联文档</dt><dd class="ev-assoc">' + val + edit + '</dd>';
 }
-/* 缺陷反查来源用例：执行流水里把本缺陷记为 bug_task_id 的用例，可点回用例详情 */
+/* 缺陷反查来源用例：执行流水转出的用例 + 导入时显式关联的用例，可点回用例详情 */
 var readSourceCaseSeq = 0;
 function loadReadSourceCases(t){
   var seq = ++readSourceCaseSeq;
@@ -891,7 +891,7 @@ function loadReadSourceCases(t){
     var dd = $("readSourceCase");
     if(!dd) return;
     if(!links || !links.length){
-      dd.innerHTML = '<span class="ev-case-empty">手工创建，无来源用例</span>';
+      dd.innerHTML = '<span class="ev-case-empty">未关联来源用例</span>';
       return;
     }
     dd.innerHTML = links.map(function(l){

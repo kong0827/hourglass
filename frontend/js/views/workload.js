@@ -954,8 +954,9 @@ function tasksPanelHTML(mv){
     + moreHTML("task", shown.length, filtered.length, "项");
 }
 /* 发起的任务：该成员作为提出人（建单账号）创建、尚未完成的工作项。
-   与「手里的工作项」互补——这里的负责人可能是别人；按更新时间倒序，懒加载。 */
-var memberCreatedSeq = 0;
+   与「手里的工作项」互补——这里的负责人可能是别人；按更新时间倒序，分页加载。 */
+var MEMBER_CREATED_PAGE = 50;
+var memberCreated = { userId:"", items:[], total:0, loading:false, seq:0 };
 function createdRowHTML(t){
   return '<tr data-open-task="' + esc(t.id) + '" tabindex="0" title="打开工作项详情">'
     + '<td><div class="manager-task-title">' + typeBadgeHTML(t.itemType) + esc(t.title) + '</div></td>'
@@ -964,39 +965,79 @@ function createdRowHTML(t){
     + '<td>' + (t.owner ? esc(t.owner) : '<span class="roster-empty">未指派</span>') + '</td>'
     + '<td class="num">' + dueCellHTML(t) + '</td></tr>';
 }
-function createdPanelHTML(items, total){
+function createdPanelHTML(items, total, loadingMore){
   var body = items.length
     ? items.map(createdRowHTML).join("")
     : '<tr><td colspan="5" class="manager-empty-cell">该成员暂无未完成的发起任务</td></tr>';
-  return '<div class="manager-panel-head"><b>发起的任务</b><span>该成员创建、尚未完成 · 共 ' + total + ' 项'
-    + (total > items.length ? '（显示最近 ' + items.length + ' 项）' : '') + '</span></div>'
+  var more = total > items.length
+    ? '<div class="member-more"><button class="btn sm" type="button" data-member-created-more'
+      + (loadingMore ? ' disabled' : '') + '>'
+      + (loadingMore ? '加载中…' : '加载更多（已显示 ' + items.length + ' / 共 ' + total + ' 项）')
+      + '</button></div>'
+    : '';
+  return '<div class="manager-panel-head"><b>发起的任务</b><span>该成员创建、尚未完成 · 共 ' + total + ' 项</span></div>'
     + '<div class="tbl-wrap"><table class="manager-tbl member-drill-tbl"><thead><tr>'
     + '<th>工作项</th><th>项目</th><th>状态</th><th>负责人</th><th class="num">截止</th>'
-    + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+    + '</tr></thead><tbody>' + body + '</tbody></table></div>' + more;
 }
-function loadMemberCreated(m){
+function createdEmptyHTML(message){
+  return '<div class="manager-panel-head"><b>发起的任务</b></div>'
+    + '<p class="manager-empty-cell">' + message + '</p>';
+}
+function loadMemberCreated(m, append){
   var panel = document.querySelector("[data-member-created-panel]");
   if(!panel) return;
   if(!m || !m.userId){
-    panel.innerHTML = '<div class="manager-panel-head"><b>发起的任务</b></div>'
-      + '<p class="manager-empty-cell">该成员未绑定账号，无法按提出人回溯</p>';
+    panel.innerHTML = createdEmptyHTML("该成员未绑定账号，无法按提出人回溯");
     return;
   }
-  var seq = ++memberCreatedSeq;
-  panel.setAttribute("aria-busy", "true");
-  panel.innerHTML = '<div class="manager-panel-head"><b>发起的任务</b><span>加载中…</span></div>';
-  var q = "?creators=" + encodeURIComponent(m.userId) + "&completion=open&sort=updated&limit=50";
+  var more = !!append && memberCreated.userId === m.userId && !memberCreated.loading;
+  if(append && !more) return;
+  if(memberCreated.userId !== m.userId){
+    memberCreated.userId = m.userId;
+    memberCreated.items = [];
+    memberCreated.total = 0;
+  }
+  var seq = ++memberCreated.seq;
+  memberCreated.loading = true;
+  if(more){
+    panel.innerHTML = createdPanelHTML(memberCreated.items, memberCreated.total, true);
+  }else{
+    memberCreated.items = [];
+    memberCreated.total = 0;
+    panel.setAttribute("aria-busy", "true");
+    panel.innerHTML = '<div class="manager-panel-head"><b>发起的任务</b><span>加载中…</span></div>';
+  }
+  var offset = more ? memberCreated.items.length : 0;
+  var q = "?creators=" + encodeURIComponent(m.userId) + "&completion=open&sort=updated&offset=" + offset + "&limit=" + MEMBER_CREATED_PAGE;
   API.get("/api/tasks/list" + q).then(function(d){
-    if(seq !== memberCreatedSeq) return;
+    if(seq !== memberCreated.seq) return;
     var el = document.querySelector("[data-member-created-panel]");
     if(!el) return;
-    var items = (d && d.items) || [];
+    memberCreated.loading = false;
     el.removeAttribute("aria-busy");
-    el.innerHTML = createdPanelHTML(items, Number(d && d.total) || items.length);
+    var items = (d && d.items) || [];
+    if(more){
+      var known = Object.create(null);
+      memberCreated.items.forEach(function(t){ known[t.id] = 1; });
+      items.forEach(function(t){ if(!known[t.id]){ known[t.id] = 1; memberCreated.items.push(t); } });
+    }else{
+      memberCreated.items = items;
+    }
+    memberCreated.total = Number(d && d.total) || memberCreated.items.length;
+    el.innerHTML = createdPanelHTML(memberCreated.items, memberCreated.total, false);
   }).catch(function(){
-    if(seq !== memberCreatedSeq) return;
+    if(seq !== memberCreated.seq) return;
     var el = document.querySelector("[data-member-created-panel]");
-    if(el){ el.removeAttribute("aria-busy"); el.innerHTML = '<div class="manager-panel-head"><b>发起的任务</b></div><p class="manager-empty-cell">加载失败，请稍后重试</p>'; }
+    if(!el) return;
+    memberCreated.loading = false;
+    el.removeAttribute("aria-busy");
+    if(more){
+      el.innerHTML = createdPanelHTML(memberCreated.items, memberCreated.total, false);
+      toast("加载更多失败，请稍后重试", "bad");
+    }else{
+      el.innerHTML = createdEmptyHTML("加载失败，请稍后重试");
+    }
   });
 }
 function logsForScope(m){
@@ -1307,6 +1348,7 @@ if($("workloadBody")) $("workloadBody").addEventListener("click", function(e){
   if(proj){ memberUi.projectId = proj.dataset.memberProject || ""; memberUi.taskFilter = "all"; memberUi.taskShown = TASK_PAGE; paintMemberTasks(); return; }
   var task = e.target.closest("[data-open-task]");
   if(task){ openTaskById(task.dataset.openTask); return; }
+  if(e.target.closest("[data-member-created-more]")){ loadMemberCreated(memberByKey(memberUi.key), true); return; }
 
   var opener = e.target.closest("[data-member-open]");
   if(opener && cache && !loading && filterWorkspace === workloadWorkspace()){
