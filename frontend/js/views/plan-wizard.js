@@ -10,6 +10,7 @@ import { rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { loadView } from "../core/view-loader.js";
 import { versionStatusTagHTML, priTagHTML, colName, taskVersionsText } from "../lib/format.js";
+import { versionSetChipHTML } from "../lib/version-chips.js";
 
 var host = null;
 var W = null;
@@ -473,6 +474,7 @@ function versionRowHTML(r){
     + '<input type="checkbox" data-pw-version="' + esc(r.versionId) + '"' + (on ? " checked" : "") + (dis ? " disabled" : "") + '>'
     + '<span class="pw-vtx"><b>' + esc(r.versionName)
     + (r.versionId === W.anchor ? ' <span class="tag tag-info">当前版本</span>' : "") + '</b>'
+    + versionSetChipHTML(r, null)
     + '<i>' + esc(dayText(r.targetDate)) + ' · 工作项 ' + (Number(r.doneTaskCount) || 0) + '/' + (Number(r.taskCount) || 0) + '</i></span>'
     + right + '</label>';
 }

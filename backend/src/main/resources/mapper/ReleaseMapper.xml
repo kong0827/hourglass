@@ -71,10 +71,15 @@
       AND t.deleted_at IS NULL
       AND t.item_type = 'bug'
       AND (t.board_column IS NULL OR t.board_column NOT IN ('done', 'canceled'))
+      <!-- 绑定路径与发布范围同口径：缺陷项目必须是版本宿主或覆盖项目，历史脏绑定/跨项目改绑残留不进门禁 -->
       AND (t.found_version_id = #{versionId} OR EXISTS (
             SELECT 1 FROM version_task vt
+            INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
             WHERE vt.workspace_id = t.workspace_id AND vt.task_id = t.id
-              AND vt.version_id = #{versionId}))
+              AND vt.version_id = #{versionId}
+              AND (t.req_id = pv.req_id OR EXISTS (SELECT 1 FROM version_project vp
+                    WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+                      AND vp.project_id = t.req_id))))
     ORDER BY t.id
   </select>
   <select id="selectScopeForVersions" resultType="Task" useCache="false" flushCache="true">
@@ -241,6 +246,11 @@
         WHERE x2.workspace_id = rp.workspace_id AND x2.plan_id = rp.id) AS projectNames,
       (SELECT COUNT(*) FROM version_release_plan_version x2
         WHERE x2.workspace_id = rp.workspace_id AND x2.plan_id = rp.id) AS versionCount,
+      <!-- 已发进度与 selectPlanVersions 的 released 同口径（pv.status='released'）；无覆盖行的旧计划为 0，前端不展示 -->
+      (SELECT COUNT(*) FROM version_release_plan_version x3
+        INNER JOIN project_version v3 ON v3.workspace_id = x3.workspace_id AND v3.id = x3.version_id
+        WHERE x3.workspace_id = rp.workspace_id AND x3.plan_id = rp.id
+          AND v3.status = 'released') AS releasedVersionCount,
       rp.plan_no AS planNo, rp.name AS name, rp.planned_at AS plannedAt, rp.created_at AS createdAt,
       rp.updated_at AS updatedAt,
       (SELECT MAX(vr.occurred_at) FROM version_release vr

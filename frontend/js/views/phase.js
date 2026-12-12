@@ -23,6 +23,7 @@ import { STAGE_META, stageActualOf, summarizeStages } from "../lib/stage-hours.j
 import { stagePanelHTML, stageRowHTML, stageDrillRows, stageHoursText, openStageDrill } from "../lib/stage-panel.js";
 import { openPeoplePicker, peopleFieldHTML, memberToOption } from "../lib/people-picker.js";
 import { buildUnitIndex, emptyUnitIndex, loadRepos } from "../lib/release-units.js";
+import { versionSetChipHTML } from "../lib/version-chips.js";
 
 /* datetime-local 按分钟记录：秒级差异既不可读，也会让未改动的计划被误判为有草稿 */
 function localMinute(s){ var text = localDatetime(s); return text ? text.slice(0, 16) : text; }
@@ -266,7 +267,7 @@ function loadPhaseData(){
   return Promise.all([
     API.get("/api/phase/stats", { reqId: reqId }),
     API.get("/api/versions/stats", { reqId: reqId }),
-    API.get("/api/versions", { reqId: reqId }),
+    API.get("/api/versions", { reqId: reqId, includeCovering: 1 }),
     API.get("/api/versions/task-options", { reqId: reqId }),
     /* 里程碑只读展示：失败不影响版本页主体 */
     API.get("/api/milestones", { reqId: reqId }).catch(function(){ return []; }),
@@ -1801,6 +1802,18 @@ function mergedVersionRow(s){
   Object.keys(s).forEach(function(k){ if(s[k] !== undefined) out[k] = s[k]; });
   return out;
 }
+/* vstats 只统计本项目自有版本；覆盖进来的集级版本从 cache.versions（includeCovering）并入，
+   mergedVersionRow 会用缓存行补齐 coverageProjects / canManageReleasePlan 等字段，
+   vstats 专属字段（分支、发布快照计数）缺失按空处理。项目自己的「下一版」焦点卡仍只看 vstats。 */
+function versionStatRowsWithCovering(){
+  var stats = ((cache && cache.vstats && cache.vstats.versions) || []).map(mergedVersionRow);
+  var seen = {};
+  stats.forEach(function(v){ seen[v.id] = 1; });
+  ((cache && cache.versions) || []).forEach(function(v){
+    if(v && v.id && !seen[v.id] && v.reqId && v.reqId !== rt.phaseReqId) stats.push(mergedVersionRow(v));
+  });
+  return stats;
+}
 /* ---------- 阶段投入（列表页头与行内构成） ---------- */
 function stageCatName(id){
   var cats = (rollupUi && rollupUi.cats) || [];
@@ -1870,7 +1883,7 @@ function verRiskText(r){
 }
 function versionListRows(){
   var q = (verListUi.q || "").trim().toLowerCase();
-  var rows = ((cache && cache.vstats && cache.vstats.versions) || []).map(mergedVersionRow).filter(function(v){
+  var rows = versionStatRowsWithCovering().filter(function(v){
     if(verListUi.riskOnly && !verRisk(v).atRisk) return false;
     if(!q) return true;
     return (v.name || "").toLowerCase().indexOf(q) !== -1
@@ -1897,7 +1910,8 @@ function versionListRows(){
 }
 function versionListCounts(){
   var c = { all:0, planned:0, active:0, released:0, closed:0, canceled:0, risk:0 };
-  ((cache && cache.vstats && cache.vstats.versions) || []).forEach(function(v){
+  /* 与列表行同源（vstats + 覆盖行），否则「共 N 个版本」与实际行数对不上 */
+  versionStatRowsWithCovering().forEach(function(v){
     c.all++;
     if(c[v.status] !== undefined) c[v.status]++;
     if(verRisk(v).atRisk) c.risk++;
@@ -1923,11 +1937,16 @@ function verRowFlags(v){
   var perm = findVersion(v.id) || v;
   var locked = versionContentLocked(perm) || versionContentLocked(v);
   var done = versionEnded(perm) || versionEnded(v);
+  /* 覆盖进来的集级版本：写权限按宿主项目（后端逐版本给 canManageReleasePlan），不能用当前项目权限冒充 */
+  var covering = !!(v.reqId && rt.phaseReqId && v.reqId !== rt.phaseReqId);
+  var editable = !locked && !done
+    && (covering ? perm.canManageReleasePlan === true : canWritePhase());
   return {
     locked:locked,
     ended:done,
+    covering:covering,
     readOnly:locked || done,
-    editable:!locked && !done && canWritePhase(),
+    editable:editable,
     canPublish:perm.canPublish === true,
     canManagePlan:perm.canManageReleasePlan === true
   };
@@ -2078,6 +2097,7 @@ function versionRowHTML(v){
   var nameCell = '<div class="vl-name">'
     + (editingName ? inlineNameEditor(v)
       : '<div class="vl-name-row"><button class="vl-name-link" type="button" data-ver-open="' + esc(id) + '" data-ver-req="' + esc(req) + '" title="打开「' + esc(v.name) + '」的版本详情页">' + esc(v.name) + '</button>'
+        + versionSetChipHTML(v, rt.phaseReqId)
         + '<span class="vl-chev" aria-hidden="true">' + icon("chevronRight", 12) + '</span>'
         + (flags.editable ? '<button class="vl-pencil" type="button" data-ver-inline="name" data-ver-id="' + esc(id) + '" title="直接编辑版本名称" aria-label="直接编辑版本名称">' + icon("edit", 12) + '</button>' : '')
         + '</div><div class="vl-sub"' + (v.description ? ' title="' + esc(v.description) + '"' : '') + '>' + sub + '</div>')
@@ -3036,14 +3056,18 @@ function fireVersionCreated(v){
   try{ fn(v); }catch(e){ /* 回调失败不影响创建结果 */ }
 }
 function openVersionDialog(id, fresh){
-  if(!canWritePhase()){ denyPhaseReadOnly(); return; }
+  /* 覆盖进来的集级版本写权限按宿主：当前项目只读但有宿主管理权时也放行进弹窗（保存仍由后端校验） */
+  var v0 = id ? findVersion(id) : null;
+  var coveringEditable = !!(v0 && v0.reqId && v0.reqId !== rt.phaseReqId && v0.canManageReleasePlan === true);
+  if(!canWritePhase() && !coveringEditable){ denyPhaseReadOnly(); return; }
   versionCreatedHook = null;
   if(!fresh){
     var seq = ++versionDialogSeq, reqId = rt.phaseReqId, wsId = (rt.currentWs || {}).id, userId = (rt.currentUser || {}).id, route = document.body.dataset.view;
     versionDialogContext = {seq:seq, reqId:reqId, wsId:wsId, userId:userId, route:route};
     if(id){
       btnSaveVer.disabled = true;
-      Promise.all([API.get("/api/versions", {reqId:reqId})]).then(function(rs){
+      /* 带覆盖项目：覆盖进来的集级版本也要能取到，否则详情弹窗报「版本已不可见」 */
+      Promise.all([API.get("/api/versions", {reqId:reqId, includeCovering: 1})]).then(function(rs){
         if(!versionDialogCurrent() || seq !== versionDialogSeq || !cache) return;
         cache.versions = rs[0];
         var v = findVersion(id);
@@ -3068,7 +3092,7 @@ function openVersionDialog(id, fresh){
   fVerName.classList.remove("invalid");
   verFormTitle.textContent = id ? "编辑版本" : "新建版本";
   btnSaveVer.textContent = id ? "保存" : "新建版本";
-  if($("vProjectName")) $("vProjectName").textContent = reqNameById(rt.phaseReqId) || "—";
+  if($("vProjectName")) $("vProjectName").textContent = reqNameById(v ? v.reqId : rt.phaseReqId) || "—";
   UI.openModal($("dlgVersion"), "input");
 }
 function saveVersion(){

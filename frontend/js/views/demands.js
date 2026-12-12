@@ -23,6 +23,7 @@ import { icon } from "../core/icons.js";
 import { isMobile } from "../core/layout.js";
 import { listDensitySegHTML } from "../core/list-density.js";
 import { demLogMergeMinutes } from "../lib/dem-log-prefs.js";
+import { versionSetChipHTML, versionSetTextSuffix } from "../lib/version-chips.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
 import { mountSingleScope, openProjectScope } from "../core/project-scope-selector.js";
@@ -204,6 +205,7 @@ var planVersionsError = "";  /* 排期弹窗版本加载失败原因，空串表
 var versionNames = {};       /* 列表模式：全空间 versionId → 名称 */
 var editingDemandId = null;
 var planDemandId = null;
+var planDemandReqId = null;  /* 排期弹窗所属项目：集级版本候选的覆盖/宿主判定用 */
 var demandDetailLayer = null;  /* 当前打开的需求详情，供动作成功后一并关闭 */
 var demandCommentReplyTo = null;   /* 当前回复的顶层评论 ID（一层回复） */
 var demandCommentCtx = null;       /* 正在渲染的评论所属需求：给每条评论铺「提醒我」入口 */
@@ -2221,13 +2223,13 @@ function demVersionMenuMeta(v){
   return bits.join(" · ");
 }
 /* 列表里的版本菜单与排期弹窗同口径：名称之外给出状态、计划区间、进度与说明，并留一个详情出口 */
-function demVersionMenuRowHTML(v, current){
+function demVersionMenuRowHTML(v, current, d){
   var meta = demVersionMenuMeta(v);
   return '<div class="plan-ver-row dem-ver-opt">'
     + '<button class="menu-item dem-ver-item" type="button" role="option" aria-selected="' + current + '" data-dem-ver="' + esc(v.id) + '">'
       + '<span class="dem-ver-opt-main">'
         + '<span class="dem-ver-opt-top"><span class="dem-ver-opt-name">' + esc(v.name) + '</span>'
-          + versionStatusTagHTML(v.status) + (current ? '<span class="k">当前</span>' : '') + '</span>'
+          + versionStatusTagHTML(v.status) + versionSetChipHTML(v, d.reqId) + (current ? '<span class="k">当前</span>' : '') + '</span>'
         + (meta ? '<span class="dem-ver-opt-meta">' + esc(meta) + '</span>' : '')
         + (v.description ? '<span class="dem-ver-opt-desc" title="' + esc(v.description) + '">' + esc(v.description) + '</span>' : '')
       + '</span>'
@@ -2244,7 +2246,7 @@ function demVersionRowsHTML(d, usable, query){
       || String(v.description || "").toLowerCase().indexOf(q) !== -1;
   }) : usable;
   return '<button class="menu-item" type="button" data-dem-ver="">未指定' + (!d.versionId ? '<span class="k">当前</span>' : '') + '</button>'
-    + list.map(function(v){ return demVersionMenuRowHTML(v, v.id === d.versionId); }).join("")
+    + list.map(function(v){ return demVersionMenuRowHTML(v, v.id === d.versionId, d); }).join("")
     + (list.length ? "" : '<p class="foot-note dem-ver-empty" style="padding:8px 10px;margin:0">'
       + (q ? '没有匹配「' + esc(query.trim()) + '」的版本' : '该项目还没有可选版本') + '</p>');
 }
@@ -5266,6 +5268,7 @@ function openPlanDialog(id, replan){
   if(!d) return;
   if(!canScheduleDemand(d)){ denySchedule(); return; }
   planDemandId = id;
+  planDemandReqId = d.reqId;
   planDemandRevision = d.revision;
   planAction = replan ? "replan" : "plan";
   syncPlanPriOptions();
@@ -5312,7 +5315,8 @@ function loadPlanVersions(d, id){
   });
 }
 function planVersionLabel(v){
-  return v.name + (v.targetDate ? (" · 目标 " + String(v.targetDate).substring(5, 10)) : "");
+  /* 触发器/选项行都是纯文本：集级身份只能用文字后缀表达，覆盖名单在菜单里看 chip 的 title */
+  return v.name + versionSetTextSuffix(v, planDemandReqId) + (v.targetDate ? (" · 目标 " + String(v.targetDate).substring(5, 10)) : "");
 }
 function syncPlanVersionTrigger(){
   if(!dpVersionBtn) return;

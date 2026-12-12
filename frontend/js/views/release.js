@@ -373,6 +373,15 @@ function planScopeSub(r){
   if(versionCount > 1) return versionCount + " 个版本";
   return "";
 }
+/* 部分发布进度：与版本详情 planCardHTML「已发 x/y」同口径（版本级，releasedVersionCount 来自覆盖版本 status），
+   只标部分态——全发未收口版本详情已有「按事实收口」按钮，清单不重复提示。 */
+function planReleasedBadge(r){
+  var versions = Number(r.versionCount) || planReqIds(r).length || 1;
+  var released = Number(r.releasedVersionCount) || 0;
+  if(!(versions > 1) || released <= 0 || released >= versions) return "";
+  return '<span class="tag tag-warning rel-partial-badge" title="已发 ' + released + "/" + versions
+    + ' 个版本；其余版本发布后计划自动收口">已发 ' + released + "/" + versions + '</span>';
+}
 function planRowHTML(r, now){
   var late = r.status !== "completed" && r.status !== "canceled"
     && r.plannedAt && new Date(r.plannedAt).getTime() < now;
@@ -403,7 +412,7 @@ function planRowHTML(r, now){
   return '<tr data-plan-row="' + esc(r.id) + '">'
     + '<td data-l="计划"><b>' + esc(planTitle(r)) + '</b><div class="allv-vsub">' + esc(meta)
       + (late ? ' <span class="tag tag-warning">已过期</span>' : "") + '</div></td>'
-    + '<td data-l="覆盖版本">' + planChips(r)
+    + '<td data-l="覆盖版本">' + planChips(r) + planReleasedBadge(r)
       + (scopeSub ? '<div class="allv-vsub" title="' + esc(scopeSub) + '">' + esc(scopeSub) + '</div>' : "") + '</td>'
     + '<td data-l="环境">' + envDot(r.environment) + '</td>'
     + '<td data-l="计划窗口"><span class="pl-win">' + esc(fmtPlanWindow(r.plannedAt)) + '</span>' + actual + '</td>'

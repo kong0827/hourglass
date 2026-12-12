@@ -446,6 +446,8 @@ input[type="week"]::-webkit-calendar-picker-indicator:hover{opacity:.85;}
 /* 中性灰底标签（P2-11）：此前 tag-neutral 未定义、回落到基础 .tag，观感靠运气。
    显式定义后用于发布事实等「中性、不承载强语义」的状态；安静终态（计划中/草稿/已关闭/已取消）统一走 ghost。 */
 .tag.tag-neutral{background:var(--surface-sunken);color:var(--text-2);}
+/* 集级版本身份标（需求/排期/发布向导/项目总览候选共用）：跟在版本名后，与状态标签同排 */
+.ver-set-chip{margin-left:6px;vertical-align:middle;flex:0 0 auto;max-width:180px;overflow:hidden;}
 /* 公司标签：自由文本 + 确定性色点；只做识别，不承载语义权限 */
 .org-chip{
   display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;

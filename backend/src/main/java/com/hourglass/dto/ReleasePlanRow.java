@@ -25,6 +25,8 @@ public class ReleasePlanRow {
     private String versionReqIds;
     private String projectNames;
     private Integer versionCount;
+    /** 已发版本数：覆盖版本中 status=released 的个数（与 selectPlanVersions 的 released 口径一致），清单上标部分发布进度。 */
+    private Integer releasedVersionCount;
     private Integer planNo;
     /** 计划名称（sql/138）；空时前端回退「版本名 + 环境」 */
     private String name;

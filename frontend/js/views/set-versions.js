@@ -1559,7 +1559,11 @@ function renderDetailSheet(){
     var checked = detailEdit ? !!detailCov[pid] : !!(c && c.released);
     var mainTag = pid === v.reqId ? ' <span class="tag tag-ghost">主项目</span>' : "";
     if(detailEdit){
-      var canPick = canEditReq(pid) && !(p && p.id === v.reqId);
+      /* 已发布的覆盖项目在首发后冻结：勾选禁用 + 行内说明，别让用户勾完保存才吃 422 */
+      var canPick = canEditReq(pid) && !(p && p.id === v.reqId) && !(c && c.released);
+      var frozenNote = c && c.released
+        ? '<span class="sv-sub">已随发布记录上线 · 范围冻结，纠正走发布记录回滚</span>'
+        : "";
       if(!c){
         return '<label class="sv-cov-row edit">'
           + '<input type="checkbox" data-sv-cov-toggle="' + esc(pid) + '"' + (checked ? " checked" : "") + (canPick ? "" : " disabled") + '>'
@@ -1574,6 +1578,7 @@ function renderDetailSheet(){
         + '<input type="checkbox" data-sv-cov-toggle="' + esc(pid) + '"' + (checked ? " checked" : "") + (canPick ? "" : " disabled") + '>'
         + '<span class="sv-cov-name">' + esc(projectName(pid)) + mainTag + '</span>'
         + '<span class="spacer"></span>'
+        + frozenNote
         + (c.released ? '<span class="tag tag-success">已发布</span>' : canPick ? '' : '<span class="tag tag-ghost">只读</span>')
         + '</label>';
     }
