@@ -143,7 +143,8 @@ var SUBNAV = {
     { view:"riskregister", label:"风险登记", title:"概率 × 影响 · 复盘提醒 · 关闭留痕" }
   ]
 };
-/* 风险与负载是「洞察」下的一个分区：页内页签在成员负载 / 逾期与阻塞 / 风险登记之间切换 */
+/* 洞察子菜单直接列出运营概览 / 投入结构 / 成员负载 / 逾期与阻塞 / 风险登记；
+   后三者仍保留页内页签，方便在同一业务域内切换 */
 function subnavKey(navKey, name){
   return (name === "workload" || name === "risks" || name === "riskregister") ? "riskload" : navKey;
 }
@@ -154,7 +155,7 @@ var NAV_GROUPS = [
   { title:"我的", items:[["mine","我的工作"],["reminders","我的提醒"],["review","周回顾"]] },
   { title:"规划", items:[["demands","需求池"],["portfolio","组合概览"],["phase","版本总览"],["release","发布计划"],["release-feed","发布记录"]] },
   { title:"交付", items:[["requirements","文档"],["testcases","测试"],["branches","分支"]] },
-  { title:"分析", items:[["insight","洞察"],["investment","投入"],["workload","风险与负载"]] },
+  { title:"分析", items:[["insight","洞察"],["investment","投入结构"],["workload","成员负载"],["risks","逾期与阻塞"],["riskregister","风险登记"]] },
   { title:"", items:[["settings","设置"]] }
 ];
 var TAB_OF = {

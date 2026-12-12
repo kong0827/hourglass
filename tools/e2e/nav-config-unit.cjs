@@ -57,7 +57,7 @@ while ((sub = subRe.exec(navHtml))) subItems[sub[1]] = sub[2].trim();
 /* 移动端底栏已覆盖的一级入口 */
 const TAB_COVERED = ["mine", "projects", "workitems"];
 /* 移动端把二级入口提为一级，侧栏没有对应一级按钮 */
-const FLATTENED = ["portfolio", "delivery", "investment", "workload"];
+const FLATTENED = ["portfolio", "release", "release-feed", "investment", "workload", "risks", "riskregister"];
 
 /* 从 router.js 取 NAV_GROUPS */
 const ngStart = router.indexOf("var NAV_GROUPS = [");
@@ -84,9 +84,12 @@ assert.deepEqual(extra.slice().sort(), FLATTENED.slice().sort(), "手机提级�
 
 /* 2) 标签与侧栏一致（二级提级项比对子导航文案） */
 NAV_GROUPS.forEach(g => g.items.forEach(([key, label]) => {
-  const item = sidebarKeys.indexOf(key) >= 0
-    ? sidebarTop.flatMap(s => s.items).find(i => i.key === key)
-    : { label: subItems[key] };
+  /* phase 在侧栏一级叫「版本」、二级叫「版本总览」，手机菜单用的是二级文案 */
+  const item = key === "phase"
+    ? { label: subItems["set-versions"] }
+    : (sidebarKeys.indexOf(key) >= 0
+      ? sidebarTop.flatMap(s => s.items).find(i => i.key === key)
+      : { label: subItems[key] });
   assert.ok(item && item.label, `菜单入口 ${key} 在侧栏找不到文案`);
   assert.equal(label, item.label, `菜单入口 ${key} 文案「${label}」与侧栏「${item.label}」不一致`);
 }));
@@ -94,9 +97,9 @@ NAV_GROUPS.forEach(g => g.items.forEach(([key, label]) => {
 /* 3) 规划/交付/分析 的归属与顺序：交付报告收在「版本」组二级菜单，不再占一级 */
 const byTitle = {};
 NAV_GROUPS.forEach(g => { byTitle[g.title] = g.items.map(i => i[0]); });
-assert.deepEqual(byTitle["规划"], ["demands", "portfolio", "phase", "delivery"], "规划组入口不符（交付报告应随版本组）");
-assert.deepEqual(byTitle["交付"], ["requirements", "testcases"], "交付组入口不符");
-assert.deepEqual(byTitle["分析"], ["insight", "investment", "workload"], "分析组入口不符");
+assert.deepEqual(byTitle["规划"], ["demands", "portfolio", "phase", "release", "release-feed"], "规划组入口不符");
+assert.deepEqual(byTitle["交付"], ["requirements", "testcases", "branches"], "交付组入口不符");
+assert.deepEqual(byTitle["分析"], ["insight", "investment", "workload", "risks", "riskregister"], "分析组入口不符");
 
 assert.equal(topHtml.indexOf('data-view="delivery"'), -1, "交付报告不应再占侧栏一级入口");
 const deliverySecIdx = topHtml.indexOf('<span class="nav-sec">交付</span>');
@@ -134,9 +137,13 @@ const flat = list => list.map(it => it.view + "|" + (it.tab || "") + "|" + it.la
   assert.equal(JSON.stringify(flat(sidebarSubEntries(key))), JSON.stringify(flat(SUBNAV[key])),
     "侧栏「" + key + "」子菜单须与页内二级导航同项同序");
 });
-/* 版本组没有页内二级导航，子菜单按固定顺序：版本列表 / 发布计划 / 交付报告 */
+/* 洞察子菜单已扁平化：运营概览 / 投入结构 / 成员负载 / 逾期与阻塞 / 风险登记 */
+assert.equal(JSON.stringify(flat(sidebarSubEntries("insight"))),
+  JSON.stringify(["analysis||运营概览", "investment||投入结构", "workload||成员负载", "risks||逾期与阻塞", "riskregister||风险登记"]),
+  "侧栏「洞察」子菜单应为运营概览 / 投入结构 / 成员负载 / 逾期与阻塞 / 风险登记");
+/* 版本组没有页内二级导航，子菜单按固定顺序：版本总览 / 发布计划 / 发布记录 */
 assert.equal(JSON.stringify(flat(sidebarSubEntries("phase"))),
-  JSON.stringify(["phase||版本列表", "release||发布计划", "delivery||交付报告"]),
-  "侧栏「版本」子菜单应为版本列表 / 发布计划 / 交付报告");
+  JSON.stringify(["set-versions||版本总览", "release||发布计划", "release-feed||发布记录"]),
+  "侧栏「版本」子菜单应为版本总览 / 发布计划 / 发布记录");
 
 console.log("nav-config: 分组/入口/标签/归位/命名/子菜单断言通过");
