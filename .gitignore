@@ -1,6 +1,8 @@
 # 构建产物
 target/
 dist/
+# Vditor 发行包自带的 dist/ 是运行时资源（lute 解析器、主题、表情图），不是构建产物，需随仓库分发
+!frontend/vendor/vditor/dist/
 deploy/dz-hourglass/
 bin-debug/
 bin-release/
