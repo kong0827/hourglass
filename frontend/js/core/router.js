@@ -86,6 +86,7 @@ var VIEWS = {
   requirements: { title:"文档", sub:"空间文档、分类与协作记录", enter:enterRequirementsLazy },
   dochistory: { title:"文档历史", sub:"历史版本的正文与修订", enter:enterDocHistoryLazy },
   testcases: { title:"测试", sub:"用例、计划与执行结果", enter:lazyEnter("testcases", "enterTestCasesView") },
+  health:   { title:"链路体检", sub:"需求 → 工作项 → 用例 → 计划 → 发布 的缺口与修复建议", enter:lazyEnter("health", "enterHealthView") },
   branches: { title:"分支", sub:"分支与工作项的关联 · 阶段与停留时间来自状态变更", enter:lazyEnter("branches", "enterBranchesView") },
   review:   { title:"周回顾", sub:"本周完成、进行中与风险", enter:lazyEnter("review", "enterReviewView") },
   analysis: { title:"运营概览", sub:"统计、完成记录与流程体检", enter:lazyEnter("analysis", "enterAnalysisView") },
@@ -103,7 +104,7 @@ var VIEWS = {
 /* 视图 → 侧栏一级入口。多个视图共用一个入口时，靠页内子导航切换 */
 var NAV_OF = {
   mine:"mine", reminders:"reminders", catchup:"mine", review:"review", messages:"messages",
-  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", "release-feed":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
+  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", health:"phase", "set-versions":"phase", "release-feed":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
   board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems", trash:"workitems",
   requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"branches",
   analysis:"insight", report:"insight", investment:"insight",
@@ -164,7 +165,7 @@ var TAB_OF = {
   mine: "mine", reminders: "mine", catchup: "mine", review: "mine",
   board: "board", list: "board", calendar: "board", gantt: "board", branches: "projects", workcolumn: "board", canceled: "board", trash: "board",
   projects: "projects", requirements: "projects", dochistory: "projects", demands: "projects", testcases: "projects",
-  portfolio: "projects", project: "projects", phase: "projects", "set-versions": "projects", "release-feed": "projects", "version-guide": "projects", version: "projects", delivery: "projects",
+  portfolio: "projects", project: "projects", phase: "projects", health: "projects", "set-versions": "projects", "release-feed": "projects", "version-guide": "projects", version: "projects", delivery: "projects",
   messages: "messages",
   settings: "me", profile: "me"
 };
@@ -498,7 +499,7 @@ function syncViewHash(name){
   if(window.location.hash === h) return;
   /* 分支、工作项列、需求主状态工作页、版本详情与文档深链：保留查询参数，避免 showView 抹掉下钻位置；
      phase/testcases/requirements/branches/demands 还承载全局「新建」菜单的 ?new=1 跨视图创建参数 */
-  if((name === "branches" || name === "workcolumn" || name === "canceled" || name === "delivery" || name === "demands" || name === "version" || name === "record" || name === "release" || name === "plan-wizard" || name === "requirements" || name === "dochistory" || name === "workload" || name === "phase" || name === "set-versions" || name === "testcases")
+  if((name === "branches" || name === "workcolumn" || name === "canceled" || name === "delivery" || name === "demands" || name === "version" || name === "record" || name === "release" || name === "plan-wizard" || name === "requirements" || name === "dochistory" || name === "workload" || name === "phase" || name === "set-versions" || name === "testcases" || name === "health")
       && String(window.location.hash || "").indexOf(h + "?") === 0) return;
   /* pushState：让浏览器后退能回到上一个视图；file:// 等受限环境降级为直接改 hash */
   try{ history.pushState(null, "", h); }
@@ -549,6 +550,10 @@ window.addEventListener("popstate", function(){
     /* 发布工作台：后退/前进换页签或换版本都交给子页对齐，不整页重进 */
     var relMod = viewModule("release");
     if(relMod && relMod.refreshFromHash) relMod.refreshFromHash();
+  }else if(n === "health"){
+    /* 链路体检：同一页内后退/前进换项目或版本，按新范围重取 */
+    var hlMod = viewModule("health");
+    if(hlMod && hlMod.refreshFromHash) hlMod.refreshFromHash();
   }else if(n === "plan-wizard"){
     var pwMod = viewModule("plan-wizard");
     if(pwMod && pwMod.refreshFromHash) pwMod.refreshFromHash();

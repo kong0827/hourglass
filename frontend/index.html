@@ -52,6 +52,7 @@
 <link rel="stylesheet" href="css/views-review.css" />
 <link rel="stylesheet" href="css/catchup.css" />
 <link rel="stylesheet" href="css/reminders.css" />
+<link rel="stylesheet" href="css/chain-health.css" />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#2563EB" />
 <link rel="apple-touch-icon" href="icons/icon-1024.png" />
@@ -70,6 +71,7 @@
 <link rel="modulepreload" href="js/core/combo.js" />
 <link rel="modulepreload" href="js/core/comment-ai.js" />
 <link rel="modulepreload" href="js/core/date-picker.js" />
+<link rel="modulepreload" href="js/core/delete-task-dialog.js" />
 <link rel="modulepreload" href="js/core/desc-image.js" />
 <link rel="modulepreload" href="js/core/dom.js" />
 <link rel="modulepreload" href="js/core/emoji-kit.js" />
@@ -1314,6 +1316,11 @@
       <!-- ===== 发布记录：只读动态（#/release-feed） ===== -->
       <section class="view" id="view-release-feed" aria-label="发布记录">
         <div id="releaseFeedBody"></div>
+      </section>
+
+      <!-- ===== 链路体检：需求 → 工作项 → 用例 → 计划 → 发布 的缺口（#/health?reqId=&versionId=） ===== -->
+      <section class="view" id="view-health" aria-label="链路体检">
+        <div class="view-page wide" id="healthBody"></div>
       </section>
 
       <!-- ===== 版本与发布引导：怎么建、怎么排、怎么推（#/version-guide） ===== -->

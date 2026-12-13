@@ -153,18 +153,18 @@ function rowHTML(row){
 function feedHTML(rows){
   if(!rows.length){
     if(!versions.length){
-      return '<div class="rf-empty"><b>还没有可看的版本</b><p>先在项目集里新建版本并记录一次生产发布，这里会按天汇总。</p>'
-        + '<div class="rf-empty-acts"><button class="btn sm primary" type="button" data-rf-overview>打开版本总览</button></div></div>';
+      return '<div class="rf-empty-state"><b>还没有可看的版本</b><p>先在项目集里新建版本并记录一次生产发布，这里会按天汇总。</p>'
+        + '<div class="rf-empty-state-acts"><button class="btn sm primary" type="button" data-rf-overview>打开版本总览</button></div></div>';
     }
     if(!feed.some(function(row){ return row.ts >= Date.now() - state.days * 86400000; })){
-      return '<div class="rf-empty"><b>近 ' + state.days + ' 天没有成功的生产发布</b>'
+      return '<div class="rf-empty-state"><b>近 ' + state.days + ' 天没有成功的生产发布</b>'
         + '<p>换一个更长的时间范围，或去版本总览看看待发布的版本。</p>'
-        + '<div class="rf-empty-acts"><button class="btn sm" type="button" data-rf-days="90">看近 90 天</button>'
+        + '<div class="rf-empty-state-acts"><button class="btn sm" type="button" data-rf-days="90">看近 90 天</button>'
         + '<button class="btn sm" type="button" data-rf-record>记录一次发布</button>'
         + '<button class="btn sm ghost" type="button" data-rf-overview>版本总览</button></div></div>';
     }
-    return '<div class="rf-empty"><b>没有匹配的发布</b><p>调整项目或搜索词后重试。</p>'
-      + '<div class="rf-empty-acts"><button class="btn sm" type="button" data-rf-reset>清除筛选</button></div></div>';
+    return '<div class="rf-empty-state"><b>没有匹配的发布</b><p>调整项目或搜索词后重试。</p>'
+      + '<div class="rf-empty-state-acts"><button class="btn sm" type="button" data-rf-reset>清除筛选</button></div></div>';
   }
   var groups = [], byKey = {};
   rows.forEach(function(row){

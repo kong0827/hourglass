@@ -1,0 +1,310 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.HealthMapper">
+
+  <!--
+    链路体检口径（与前端提示一一对应）：
+    1) 需求无工作项：范围需求里没有任何未删除、未取消的工作项；
+    2) 工作项无用例：范围内已开始（非待处理）且未取消/未删除的工作项，没有任何用例关联；
+    3) 用例不在计划：与范围相关的用例没有进入任何非草稿测试计划；
+    4) 发布无证据：状态为已发布、存在成功的生产发布记录，但发布快照没有 testEvidence。
+    所有查询只读，不改任何业务数据。
+  -->
+
+  <sql id="demandScope">
+    <choose>
+      <when test="versionId != null and versionId != ''">
+        AND (
+          d.version_id = #{versionId}
+          OR EXISTS (
+            SELECT 1 FROM task sdt
+            INNER JOIN version_task svt ON svt.workspace_id = sdt.workspace_id AND svt.task_id = sdt.id
+            WHERE sdt.workspace_id = d.workspace_id AND sdt.demand_id = d.id
+              AND sdt.deleted_at IS NULL AND sdt.board_column &lt;&gt; 'canceled'
+              AND svt.version_id = #{versionId}
+          )
+        )
+      </when>
+      <otherwise>
+        AND d.req_id = #{reqId}
+      </otherwise>
+    </choose>
+  </sql>
+
+  <sql id="taskScope">
+    <choose>
+      <when test="versionId != null and versionId != ''">
+        AND EXISTS (
+          SELECT 1 FROM version_task vt
+          INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+          WHERE vt.workspace_id = t.workspace_id AND vt.task_id = t.id AND vt.version_id = #{versionId}
+            AND (t.req_id = pv.req_id OR EXISTS (
+              SELECT 1 FROM version_project vp
+              WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+                AND vp.project_id = t.req_id
+            ))
+        )
+      </when>
+      <otherwise>
+        AND t.req_id = #{reqId}
+      </otherwise>
+    </choose>
+  </sql>
+
+  <!-- 用例范围：版本走「工作项 → 用例」，项目走用例自身归属 -->
+  <sql id="caseScope">
+    <choose>
+      <when test="versionId != null and versionId != ''">
+        AND EXISTS (
+          SELECT 1 FROM test_case_task sct
+          INNER JOIN task sct_t ON sct_t.id = sct.task_id AND sct_t.workspace_id = sct.workspace_id
+          WHERE sct.workspace_id = c.workspace_id AND sct.case_id = c.id
+            AND sct_t.deleted_at IS NULL AND sct_t.board_column &lt;&gt; 'canceled'
+            AND EXISTS (
+              SELECT 1 FROM version_task svt
+              INNER JOIN project_version spv ON spv.workspace_id = svt.workspace_id AND spv.id = svt.version_id
+              WHERE svt.workspace_id = sct_t.workspace_id AND svt.task_id = sct_t.id
+                AND svt.version_id = #{versionId}
+                AND (sct_t.req_id = spv.req_id OR EXISTS (
+                  SELECT 1 FROM version_project svp
+                  WHERE svp.workspace_id = svt.workspace_id AND svp.version_id = svt.version_id
+                    AND svp.project_id = sct_t.req_id
+                ))
+            )
+        )
+      </when>
+      <otherwise>
+        AND c.req_id = #{reqId}
+      </otherwise>
+    </choose>
+  </sql>
+
+  <!-- 计划范围：版本计划只看关联本版本的计划；项目计划看项目内全部计划 -->
+  <sql id="planScopeForCase">
+    <choose>
+      <when test="versionId != null and versionId != ''">
+        AND tp.version_id = #{versionId}
+      </when>
+      <otherwise>
+        AND tp.req_id = #{reqId}
+      </otherwise>
+    </choose>
+  </sql>
+
+  <!-- ==== 分母 ==== -->
+
+  <select id="countDemands" resultType="int">
+    SELECT COUNT(*) FROM demand d
+    WHERE d.workspace_id = #{workspaceId}
+      AND d.deleted_at IS NULL
+      AND d.status &lt;&gt; 'closed'
+    <include refid="demandScope"/>
+  </select>
+
+  <select id="countTasks" resultType="int">
+    SELECT COUNT(*) FROM task t
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.board_column &lt;&gt; 'canceled'
+    <include refid="taskScope"/>
+  </select>
+
+  <select id="countCases" resultType="int">
+    SELECT COUNT(*) FROM test_case c
+    WHERE c.workspace_id = #{workspaceId}
+    <include refid="caseScope"/>
+  </select>
+
+  <select id="countPlans" resultType="int">
+    SELECT COUNT(*) FROM test_plan tp
+    WHERE tp.workspace_id = #{workspaceId} AND tp.status &lt;&gt; 'draft'
+    <choose>
+      <when test="versionId != null and versionId != ''">AND tp.version_id = #{versionId}</when>
+      <otherwise>AND tp.req_id = #{reqId}</otherwise>
+    </choose>
+  </select>
+
+  <select id="countReleasedVersions" resultType="int">
+    SELECT COUNT(*) FROM project_version v
+    WHERE v.workspace_id = #{workspaceId} AND v.status = 'released'
+    <choose>
+      <when test="versionId != null and versionId != ''">AND v.id = #{versionId}</when>
+      <otherwise>AND v.req_id = #{reqId}</otherwise>
+    </choose>
+  </select>
+
+  <!-- ==== 需求无工作项 ==== -->
+
+  <select id="countNoTask" resultType="int">
+    SELECT COUNT(*) FROM demand d
+    WHERE d.workspace_id = #{workspaceId}
+      AND d.deleted_at IS NULL
+      AND d.status &lt;&gt; 'closed'
+    <include refid="demandScope"/>
+      AND NOT EXISTS (
+        SELECT 1 FROM task nt
+        WHERE nt.workspace_id = d.workspace_id AND nt.demand_id = d.id
+          AND nt.deleted_at IS NULL AND nt.board_column &lt;&gt; 'canceled'
+      )
+  </select>
+
+  <select id="selectNoTask" resultType="com.hourglass.dto.HealthDemandRow">
+    SELECT d.id AS demand_id, d.demand_no, d.title, d.req_id,
+           r.name AS project_name, d.status, d.priority, d.item_kind,
+           u.display_name AS owner_name,
+           DATE_FORMAT(d.created_at, '%Y-%m-%d') AS created_at
+    FROM demand d
+    LEFT JOIN requirement r ON r.id = d.req_id AND r.workspace_id = d.workspace_id
+    LEFT JOIN app_user u ON u.id = d.reviewer_user_id
+    WHERE d.workspace_id = #{workspaceId}
+      AND d.deleted_at IS NULL
+      AND d.status &lt;&gt; 'closed'
+    <include refid="demandScope"/>
+      AND NOT EXISTS (
+        SELECT 1 FROM task nt
+        WHERE nt.workspace_id = d.workspace_id AND nt.demand_id = d.id
+          AND nt.deleted_at IS NULL AND nt.board_column &lt;&gt; 'canceled'
+      )
+    ORDER BY d.updated_at DESC, d.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <!-- ==== 工作项无用例 ==== -->
+
+  <select id="countNoCase" resultType="int">
+    SELECT COUNT(*) FROM task t
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.board_column &lt;&gt; 'canceled'
+      AND t.board_column &lt;&gt; 'backlog'
+    <include refid="taskScope"/>
+      AND NOT EXISTS (
+        SELECT 1 FROM test_case_task ct
+        WHERE ct.workspace_id = t.workspace_id AND ct.task_id = t.id
+      )
+  </select>
+
+  <select id="selectNoCase" resultType="com.hourglass.dto.HealthTaskRow">
+    SELECT t.id AS task_id, t.item_no, t.title, t.req_id,
+           r.name AS project_name, cg.name AS module_name,
+           t.board_column, t.priority,
+           COALESCE(u.display_name, t.owner) AS owner_name,
+           t.demand_id, d.title AS demand_title,
+           DATE_FORMAT(t.updated_at, '%Y-%m-%d') AS updated_at
+    FROM task t
+    LEFT JOIN requirement r ON r.id = t.req_id AND r.workspace_id = t.workspace_id
+    LEFT JOIN category cg ON cg.id = t.category_id AND cg.workspace_id = t.workspace_id
+    LEFT JOIN demand d ON d.id = t.demand_id AND d.workspace_id = t.workspace_id
+    LEFT JOIN app_user u ON u.id = t.owner_user_id
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.board_column &lt;&gt; 'canceled'
+      AND t.board_column &lt;&gt; 'backlog'
+    <include refid="taskScope"/>
+      AND NOT EXISTS (
+        SELECT 1 FROM test_case_task ct
+        WHERE ct.workspace_id = t.workspace_id AND ct.task_id = t.id
+      )
+    ORDER BY FIELD(t.board_column, 'done'), t.priority, t.updated_at DESC, t.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <!-- ==== 用例不在计划 ==== -->
+
+  <select id="countNoPlan" resultType="int">
+    SELECT COUNT(*) FROM test_case c
+    WHERE c.workspace_id = #{workspaceId}
+    <include refid="caseScope"/>
+      AND NOT EXISTS (
+        SELECT 1 FROM test_plan_case npc
+        INNER JOIN test_plan tp ON tp.id = npc.plan_id AND tp.workspace_id = c.workspace_id
+        WHERE npc.case_id = c.id
+          AND tp.status &lt;&gt; 'draft'
+        <include refid="planScopeForCase"/>
+      )
+  </select>
+
+  <select id="selectNoPlan" resultType="com.hourglass.dto.HealthCaseRow">
+    SELECT c.id AS case_id, c.case_no, c.title, c.req_id,
+           r.name AS project_name, c.module AS module_name, c.priority,
+           c.demand_id, d.title AS demand_title, c.latest_status,
+           DATE_FORMAT(c.latest_at, '%Y-%m-%d') AS last_run_at,
+           (SELECT COUNT(*) FROM test_case_run rr
+            WHERE rr.workspace_id = c.workspace_id AND rr.case_id = c.id
+              AND rr.status IN ('failed', 'blocked')
+              AND rr.created_at &gt;= DATE_SUB(NOW(), INTERVAL 90 DAY)) AS failed_count
+    FROM test_case c
+    LEFT JOIN requirement r ON r.id = c.req_id AND r.workspace_id = c.workspace_id
+    LEFT JOIN demand d ON d.id = c.demand_id AND d.workspace_id = c.workspace_id
+    WHERE c.workspace_id = #{workspaceId}
+    <include refid="caseScope"/>
+      AND NOT EXISTS (
+        SELECT 1 FROM test_plan_case npc
+        INNER JOIN test_plan tp ON tp.id = npc.plan_id AND tp.workspace_id = c.workspace_id
+        WHERE npc.case_id = c.id
+          AND tp.status &lt;&gt; 'draft'
+        <include refid="planScopeForCase"/>
+      )
+    ORDER BY FIELD(c.priority, 'P0', 'P1', 'P2', 'P3'), c.latest_at IS NOT NULL, c.latest_at DESC, c.case_no, c.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <!-- ==== 发布无证据 ==== -->
+
+  <sql id="versionScope">
+    <choose>
+      <when test="versionId != null and versionId != ''">AND v.id = #{versionId}</when>
+      <otherwise>AND v.req_id = #{reqId}</otherwise>
+    </choose>
+  </sql>
+
+  <sql id="releasedNoEvidenceInner">
+    SELECT v.id AS version_id, v.name AS version_name, v.req_id,
+           r.name AS project_name,
+           COALESCE(
+             DATE_FORMAT(v.released_at, '%Y-%m-%d'),
+             (SELECT DATE_FORMAT(MAX(vrx.occurred_at), '%Y-%m-%d') FROM version_release vrx
+              WHERE vrx.workspace_id = v.workspace_id AND vrx.version_id = v.id
+                AND vrx.result = 'success' AND vrx.environment = 'production'
+                AND vrx.operation &lt;&gt; 'rollback')
+           ) AS released_at,
+           (SELECT COUNT(*) FROM version_task vtk
+            WHERE vtk.workspace_id = v.workspace_id AND vtk.version_id = v.id) AS task_count,
+           (SELECT COUNT(*) FROM test_plan vp
+            WHERE vp.workspace_id = v.workspace_id AND vp.version_id = v.id
+              AND vp.status &lt;&gt; 'draft') AS plan_count,
+           (SELECT COUNT(*) FROM test_plan_case vpc
+            INNER JOIN test_plan vpp ON vpp.id = vpc.plan_id AND vpp.workspace_id = v.workspace_id
+            WHERE vpp.workspace_id = v.workspace_id AND vpp.version_id = v.id
+              AND vpp.status &lt;&gt; 'draft' AND vpc.result IS NOT NULL) AS executed_count,
+           (SELECT COUNT(*) FROM version_release vrl
+            WHERE vrl.workspace_id = v.workspace_id AND vrl.version_id = v.id
+              AND vrl.result = 'success' AND vrl.environment = 'production'
+              AND vrl.operation &lt;&gt; 'rollback') AS release_count,
+           (SELECT COUNT(*) FROM version_release vre
+            WHERE vre.workspace_id = v.workspace_id AND vre.version_id = v.id
+              AND vre.result = 'success' AND vre.environment = 'production'
+              AND vre.operation &lt;&gt; 'rollback'
+              AND vre.plan_snapshot LIKE '%"testEvidence"%') AS evidence_count
+    FROM project_version v
+    LEFT JOIN requirement r ON r.id = v.req_id AND r.workspace_id = v.workspace_id
+    WHERE v.workspace_id = #{workspaceId}
+      AND v.status = 'released'
+    <include refid="versionScope"/>
+  </sql>
+
+  <select id="countNoEvidence" resultType="int">
+    SELECT COUNT(*) FROM (<include refid="releasedNoEvidenceInner"/>) x
+    WHERE x.release_count &gt; 0 AND x.evidence_count = 0
+  </select>
+
+  <select id="selectNoEvidence" resultType="com.hourglass.dto.HealthVersionRow">
+    SELECT x.version_id, x.version_name, x.req_id, x.project_name, x.released_at,
+           x.task_count, x.plan_count, x.executed_count
+    FROM (<include refid="releasedNoEvidenceInner"/>) x
+    WHERE x.release_count &gt; 0 AND x.evidence_count = 0
+    ORDER BY x.released_at DESC, x.version_name
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+</mapper>

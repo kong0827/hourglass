@@ -601,7 +601,10 @@ function syncVersionListPageHead(rows, scoped){
   var hideNew = listUi.scopeType === "proj" && !writable;
   var reason = multi ? "新建版本需先选定一个具体项目" : "";
   if(acts){
-    acts.innerHTML = '<button class="btn" type="button" data-vlist-export>导出</button>'
+    var healthReason = multi ? "链路体检需先选定一个具体项目" : "";
+    acts.innerHTML = '<button class="btn ghost" type="button" data-vlist-health'
+      + (multi ? ' disabled title="' + esc(healthReason) + '"' : ' title="核对需求、工作项、用例、计划与发布证据的缺口"') + '>链路体检</button>'
+      + '<button class="btn" type="button" data-vlist-export>导出</button>'
       + (hideNew ? "" : '<button class="btn primary" type="button" data-vlist-new'
       + (multi ? ' disabled title="' + esc(reason) + '"' : '') + '>'
       + '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 4.4v11.2M4.4 10h11.2"/></svg>新建版本</button>');
@@ -1051,6 +1054,16 @@ function wireVersionList(){
   if(fresh) fresh.addEventListener("click", openNewVersionFromList);
   var exp = document.querySelector("#pageActions [data-vlist-export]");
   if(exp) exp.addEventListener("click", exportVersionListCSV);
+  var healthBtn = document.querySelector("#pageActions [data-vlist-health]");
+  if(healthBtn) healthBtn.addEventListener("click", function(){
+    var reqId = listUi.scopeType === "proj" ? (listUi.scopeId || rt.phaseReqId) : "";
+    if(!reqId){ toast("链路体检需先选定一个具体项目", "warn"); return; }
+    rt.phaseReqId = reqId;
+    var h = "#/health?reqId=" + encodeURIComponent(reqId);
+    try{ history.pushState(null, "", h); }
+    catch(e){ try{ window.location.hash = h; }catch(e2){ /* noop */ } }
+    showView("health");
+  });
   var ai = phaseBody.querySelector("[data-vlist-ai]");
   if(ai) ai.addEventListener("click", openVlistAi);
 }

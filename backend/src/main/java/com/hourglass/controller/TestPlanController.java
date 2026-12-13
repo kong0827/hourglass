@@ -6,9 +6,12 @@ import com.hourglass.dto.EntityTimelineItem;
 import com.hourglass.dto.PageResult;
 import com.hourglass.dto.PlanBatchRequest;
 import com.hourglass.dto.PlanBatchRunResult;
+import com.hourglass.dto.RegressionJoinRequest;
+import com.hourglass.dto.RegressionSuggestionResponse;
 import com.hourglass.dto.TestPlanSaveRequest;
 import com.hourglass.dto.TestPlanView;
 import com.hourglass.entity.Workspace;
+import com.hourglass.service.RegressionSuggestionService;
 import com.hourglass.service.TestPlanBatchService;
 import com.hourglass.service.TestPlanService;
 import com.hourglass.service.WorkspaceService;
@@ -34,12 +37,15 @@ public class TestPlanController {
 
     private final TestPlanService planService;
     private final TestPlanBatchService batchService;
+    private final RegressionSuggestionService regressionService;
     private final WorkspaceService workspaceService;
 
     public TestPlanController(TestPlanService planService, TestPlanBatchService batchService,
+                              RegressionSuggestionService regressionService,
                               WorkspaceService workspaceService) {
         this.planService = planService;
         this.batchService = batchService;
+        this.regressionService = regressionService;
         this.workspaceService = workspaceService;
     }
 
@@ -270,5 +276,26 @@ public class TestPlanController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(planService.batchRun(userId, ws.getId(), id, req));
+    }
+
+    /** 智能回归范围推荐：变更直连 / 同模块历史失败 / 版本需求覆盖缺口；只读生成候选 */
+    @GetMapping("/api/test-plans/{id}/regression-suggestions")
+    public ApiResult<RegressionSuggestionResponse> regressionSuggestions(
+            @PathVariable String id,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(regressionService.suggest(userId, ws.getId(), id));
+    }
+
+    /** 把勾选的回归候选加入计划：重复跳过，P0/P1 自动标记发布必测 */
+    @PostMapping("/api/test-plans/{id}/regression-cases")
+    public ApiResult<Map<String, Object>> addRegressionCases(
+            @PathVariable String id,
+            @Valid @RequestBody RegressionJoinRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(regressionService.addCases(userId, ws.getId(), id, req.getCaseIds()));
     }
 }

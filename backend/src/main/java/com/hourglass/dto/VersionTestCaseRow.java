@@ -11,6 +11,10 @@ public class VersionTestCaseRow {
     private String title;
     private String priority;
     private String latestStatus;
+    /** 展示快照（test_case.module） */
+    private String moduleName;
+    private String demandId;
+    private String demandTitle;
     private String taskId;
     private String taskTitle;
 }

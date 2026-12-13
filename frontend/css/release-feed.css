@@ -48,11 +48,12 @@
 .rf-demand-t{min-width:0;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rf-acts{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;}
 
-.rf-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:44px 20px;text-align:center;
+/* 独立命名：概览事实条里的“暂无”占位也用了 .rf-empty（仅改字色），不能共用大卡片样式 */
+.rf-empty-state{display:flex;flex-direction:column;align-items:center;gap:6px;padding:44px 20px;text-align:center;
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);}
-.rf-empty b{font-size:13px;color:var(--text);}
-.rf-empty p{margin:0;font-size:12.5px;line-height:19px;color:var(--text-3);}
-.rf-empty-acts{margin-top:6px;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;}
+.rf-empty-state b{font-size:13px;color:var(--text);}
+.rf-empty-state p{margin:0;font-size:12.5px;line-height:19px;color:var(--text-3);}
+.rf-empty-state-acts{margin-top:6px;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;}
 
 @media (max-width:760px){
   .rf-day{grid-template-columns:1fr;gap:6px;}

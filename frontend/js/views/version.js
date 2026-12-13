@@ -1199,6 +1199,16 @@ function openVersionBranches(){
   setReturnOrigin({ view:"version", label:"版本 " + versionName() });
   showView("branches");
 }
+/* 链路体检：从当前版本进，范围固定在本版本覆盖的项目；返回时回到本版本 */
+function openChainHealth(){
+  var qs = [];
+  if(st.reqId) qs.push("reqId=" + encodeURIComponent(st.reqId));
+  if(st.id) qs.push("versionId=" + encodeURIComponent(st.id));
+  var h = "#/health" + (qs.length ? "?" + qs.join("&") : "");
+  try{ history.pushState(null, "", h); }catch(e){ try{ window.location.hash = h; }catch(e2){ /* noop */ } }
+  setReturnOrigin({ view:"version", label:"版本 " + versionName() });
+  showView("health");
+}
 function reload(){
   closeHoursSheet();
   if(!st.id){ renderPicker(); return; }
@@ -3240,7 +3250,7 @@ function planStatusName(s){
 function releasesHTML(){
   if(releaseScopeBlocked()) return '<div class="vd-rel-split">' + '<section class="panel vd-panel">'
     + releaseScopeStateHTML() + '</section></div>';
-  return '<div class="vd-ready">' + readyUpstreamHTML()
+  return '<div class="vd-ready">' + releaseInsightHTML() + readyUpstreamHTML()
     + '<div class="vd-ready-grid"><div class="vd-ready-main">' + readyChecklistHTML() + '</div>'
     + '<aside class="vd-ready-side">' + readyVerdictHTML() + '</aside></div>'
     + '<div class="vd-rel-split">' + plansPanel() + recordsPanel() + '</div></div>';
@@ -3430,6 +3440,99 @@ function readyVerdictHTML(){
     + '</b> · ' + (c.policy === "strict" ? "所有未关闭缺陷都会卡发布" : (c.policy === "loose" ? "阻断缺陷只提醒，不卡发布" : "阻断 / 严重缺陷未关闭会卡发布")) + '</p>'
     + '</section>';
 }
+
+/* 发布体检结论条：把发布检查已经算好的事实压成一句话，AI 只负责起草处理清单 / 通知，
+   不修改任何状态；结论与原因全部可回指到下方清单与链路体检。 */
+function releaseInsightStamp(){
+  var d = new Date();
+  var pad = function(n){ return (n < 10 ? "0" : "") + n; };
+  return pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+function releaseInsightHTML(){
+  if(releaseScopeBlocked()) return "";
+  var c = readyCheck();
+  var head = '<div class="rel-insight-head"><span class="ch-badge"><span class="spark">✦</span>发布体检结论</span>'
+    + '<span class="tag tag-plum">规则体检 · 只读</span>'
+    + '<span class="ch-insight-meta">范围：本版本全部测试计划与工作项 · 数据截至 '
+    + esc(releaseInsightStamp()) + '</span></div>';
+  if(!c){
+    return '<section class="rel-insight">' + head + '<div class="rel-insight-body">'
+      + (extra.check.error
+        ? '<p class="ch-degraded">' + icon("alert", 13) + '<span>' + esc(extra.check.error) + '；结论与清单暂不可用，可稍后重新体检。</span></p>'
+        : '<div class="skel skel-line w40" style="height:13px"></div><div class="skel skel-line w80"></div><div class="skel skel-line w60"></div>')
+      + '</div></section>';
+  }
+  var blockers = (c.blockers || []).length, reminders = (c.reminders || []).length;
+  var uncovered = Math.max(0, num(c.demandsTotal) - num(c.demandsCovered));
+  var failed = num(c.caseFailed), blocked = num(c.caseBlocked);
+  var requiredUntested = num(c.requiredUntested);
+  var defectKey = c.policy === "strict" ? "defectOpen" : "defectBlocking";
+  var defects = num(c[defectKey]);
+  var bits = [];
+  if(uncovered) bits.push("<b>" + uncovered + " 条需求</b>没有用例");
+  if(failed || blocked) bits.push("<b>" + (failed + blocked) + " 条用例</b>失败或阻塞");
+  if(requiredUntested) bits.push("<b>" + requiredUntested + " 条必测</b>未执行");
+  if(defects) bits.push("<b>" + defects + " 个" + (c.policy === "strict" ? "未关闭" : "阻断 / 严重") + "缺陷</b>");
+  var verdict = c.verdict === "block" ? "block" : (c.verdict === "pass" ? "pass" : "warn");
+  var title = verdict === "block" ? "暂不具备发布条件"
+    : (verdict === "pass" ? "具备发布条件" : "有提醒，可以记录发布");
+  var reason;
+  if(verdict === "block"){
+    reason = ((c.blockers && c.blockers[0]) || "存在阻断项")
+      + (bits.length ? "；连同 " + bits.join("、") + " 一起处理后，或填写偏差原因即可放行。" : "；处理完或填写偏差原因后可记录发布。");
+  }else if(verdict === "warn"){
+    reason = ((c.reminders && c.reminders[0]) || reminders + " 项提醒")
+      + (bits.length ? "；另需确认 " + bits.join("、") + "。" : "。")
+      + "确认后可记录发布，记录后交付报告草稿自动生成。";
+  }else{
+    reason = "阻断项与提醒均已清零" + (bits.length ? "，但仍需留意 " + bits.join("、") + "。" : "；记录发布后交付报告草稿会自动生成。");
+  }
+  var canRecord = st.version && st.version.canPublish === true && !readOnly();
+  var aiOn = isAssistantEnabled();
+  var acts = "";
+  if(aiOn){
+    if(blockers || reminders) acts += '<button class="btn sm soft" type="button" data-vd-rel-ai="tasks">生成处理清单</button>';
+    acts += '<button class="btn sm ghost" type="button" data-vd-rel-ai="notice">生成发布通知草稿</button>';
+  }
+  acts += '<button class="btn sm ghost" type="button" data-vd-recheck>' + icon("refresh", 13) + '重新体检</button>';
+  return '<section class="rel-insight">' + head + '<div class="rel-insight-body">'
+    + '<div class="ch-verdict">' + esc(title)
+    + '<span class="tag ' + (blockers ? "tag-danger" : "tag-success") + '">' + blockers + ' 项阻断</span>'
+    + '<span class="tag ' + (reminders ? "tag-warning" : "tag-neutral") + '">' + reminders + ' 项提醒</span></div>'
+    + '<p class="ch-reason">' + reason + '</p>'
+    + '<div class="ch-acts">' + acts + '</div>'
+    + (aiOn ? '' : '<p class="ch-degraded">' + icon("alert", 13)
+      + '<span>问沙漏已在个人设置中关闭：规则结论与下方清单不受影响，处理清单与通知草稿需开启后生成。</span></p>')
+    + '<div class="rel-insight-foot"><span>结论只汇总已存在的缺陷、用例、工作项与版本范围事实，不修改任何状态</span>'
+    + '<span class="sp"></span><button class="ch-link" type="button" data-vd-health>查看链路体检</button>'
+    + (canRecord ? '<button class="ch-link" type="button" data-vd-tool="actual">记录发布</button>' : '')
+    + '</div></div></section>';
+}
+/* 只带发布检查已有的字段：不替助手补人名、时间或未发生的发布事实 */
+function releaseInsightPrompt(kind){
+  var c = readyCheck();
+  if(!c) return "";
+  var lines = [];
+  lines.push("版本：" + versionName() + "（项目：" + (reqNameById(st.reqId) || st.reqId || "未标注") + "）");
+  lines.push("发布检查策略：" + (READY_POLICY[c.policy] || "标准")
+    + "；结论：" + (c.verdict === "block" ? "暂不可发布" : (c.verdict === "pass" ? "可以发布" : "有提醒")));
+  (c.blockers || []).forEach(function(b, i){ lines.push("阻断 " + (i + 1) + "：" + b); });
+  (c.reminders || []).forEach(function(r, i){ lines.push("提醒 " + (i + 1) + "：" + r); });
+  lines.push("需求覆盖：" + num(c.demandsCovered) + " / " + num(c.demandsTotal) + " 个需求有用例");
+  lines.push("必测用例：" + num(c.requiredPassed) + " / " + num(c.requiredTotal) + " 通过；未执行或跳过 " + num(c.requiredUntested) + " 条");
+  lines.push("版本内用例：通过 " + num(c.casePassed) + "，失败 " + num(c.caseFailed) + "，阻塞 " + num(c.caseBlocked) + "，跳过 " + num(c.caseSkipped));
+  lines.push("缺陷：未关闭 " + num(c.defectOpen) + " 个，其中阻断 / 严重 " + num(c.defectBlocking) + " 个");
+  var facts = lines.join("\n");
+  if(kind === "notice"){
+    return "请基于以下只读事实，为「" + versionName() + "」起草一份发布通知，面向项目干系人："
+      + "说明发布范围、测试结论、已知风险与上线后需要观察的点；语气平实、可直接发群。"
+      + "只输出草稿，不要编造未列出的功能、人名或时间，不要承诺未确认的上线时间。\n\n" + facts;
+  }
+  return "请基于以下只读事实，为「" + versionName() + "」发布起草一份处理清单："
+    + "按阻断优先、提醒其次排序，每项写清来源、建议动作和负责人角色（不要编造具体人名），标出哪些可以填写偏差原因放行。"
+    + "只输出草稿供人工确认，不要创建或修改任何对象状态。\n\n" + facts;
+}
+
 function planDisplayName(p){
   var custom = String(p.name || "").trim();
   if(custom) return custom;
@@ -6009,6 +6112,25 @@ function wire(){
       focusAssistantInput();
       return;
     }
+    var relAi = e.target.closest("[data-vd-rel-ai]");
+    if(relAi){
+      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+      if(isAssistantBusy()){ toast("助手正在回答，等这一轮结束后再继续", "warn"); return; }
+      openAssistantWith(releaseInsightPrompt(relAi.getAttribute("data-vd-rel-ai")), { send:true });
+      focusAssistantInput();
+      return;
+    }
+    if(e.target.closest("[data-vd-recheck]")){
+      if(!st.id) return;
+      extra.check.rows = null;
+      extra.check.error = "";
+      if(st.tab === "releases" || st.tab === "home") renderAll();
+      fetchSide("check", st.seq, function(){
+        return API.get("/api/versions/" + encodeURIComponent(st.id) + "/release-check");
+      });
+      return;
+    }
+    if(e.target.closest("[data-vd-health]")){ openChainHealth(); return; }
     var tab = e.target.closest("[data-vd-tab]");
     if(tab){ setTab(tab.dataset.vdTab); return; }
     var hoursBtn = e.target.closest("[data-vd-hours]");

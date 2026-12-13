@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.RegressionMapper">
+
+  <!-- 版本范围内工作项所属目录：与发布检查的版本范围同口径（含覆盖项目） -->
+  <select id="selectVersionCategoryIds" resultType="string">
+    SELECT DISTINCT t.category_id
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND (t.req_id = pv.req_id OR EXISTS (
+        SELECT 1 FROM version_project vp
+        WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+          AND vp.project_id = t.req_id
+      ))
+      AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
+      AND t.category_id IS NOT NULL AND t.category_id &lt;&gt; ''
+  </select>
+
+  <!-- 近 90 天失败 / 阻塞过、验证的工作项与本次改动同目录的用例；已在计划内的排除 -->
+  <select id="selectRecentFailedCases" resultType="com.hourglass.dto.RegressionCaseRow">
+    SELECT c.id AS case_id, c.case_no, c.title, c.priority, c.module AS module_name,
+           c.demand_id, d.title AS demand_title,
+           c.latest_status,
+           DATE_FORMAT(MAX(f.created_at), '%Y-%m-%d') AS last_failed_at,
+           COUNT(*) AS fail_count
+    FROM test_case_run f
+    INNER JOIN test_case c ON c.id = f.case_id AND c.workspace_id = f.workspace_id
+    LEFT JOIN demand d ON d.id = c.demand_id AND d.workspace_id = c.workspace_id
+    WHERE f.workspace_id = #{workspaceId}
+      AND c.req_id = #{reqId}
+      AND f.status IN ('failed', 'blocked')
+      AND f.created_at &gt;= DATE_SUB(NOW(), INTERVAL 90 DAY)
+      AND NOT EXISTS (
+        SELECT 1 FROM test_plan_case pc
+        WHERE pc.plan_id = #{planId} AND pc.case_id = c.id
+      )
+      AND EXISTS (
+        SELECT 1 FROM test_case_task ct
+        INNER JOIN task t ON t.id = ct.task_id AND t.workspace_id = ct.workspace_id
+        WHERE ct.workspace_id = c.workspace_id AND ct.case_id = c.id
+          AND t.deleted_at IS NULL
+        <if test="categoryIds != null and categoryIds.size() > 0">
+          AND t.category_id IN
+          <foreach collection="categoryIds" item="cid" open="(" separator="," close=")">#{cid}</foreach>
+        </if>
+      )
+    GROUP BY c.id, c.case_no, c.title, c.priority, c.module, c.demand_id, d.title, c.latest_status
+    ORDER BY fail_count DESC, MAX(f.created_at) DESC, c.case_no, c.id
+    LIMIT #{limit}
+  </select>
+
+  <!-- 版本需求里没有任何用例的需求：不直接加入计划，先补用例 -->
+  <select id="selectDemandGaps" resultType="com.hourglass.dto.RegressionDemandRow">
+    SELECT d.id AS demand_id, d.demand_no, d.title, d.item_kind, d.priority,
+           u.display_name AS owner_name,
+           DATE_FORMAT(d.created_at, '%Y-%m-%d') AS created_at
+    FROM demand d
+    LEFT JOIN app_user u ON u.id = d.reviewer_user_id
+    WHERE d.workspace_id = #{workspaceId}
+      AND d.version_id = #{versionId}
+      AND d.deleted_at IS NULL
+      AND d.status NOT IN ('closed', 'rej', 'canceled')
+      AND NOT EXISTS (
+        SELECT 1 FROM test_case c
+        WHERE c.workspace_id = d.workspace_id AND c.demand_id = d.id
+      )
+    ORDER BY d.created_at DESC, d.id DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="countVersionDemands" resultType="int">
+    SELECT COUNT(*) FROM demand d
+    WHERE d.workspace_id = #{workspaceId}
+      AND d.version_id = #{versionId}
+      AND d.deleted_at IS NULL
+      AND d.status NOT IN ('closed', 'rej', 'canceled')
+  </select>
+
+  <select id="countVersionDemandsWithCases" resultType="int">
+    SELECT COUNT(*) FROM demand d
+    WHERE d.workspace_id = #{workspaceId}
+      AND d.version_id = #{versionId}
+      AND d.deleted_at IS NULL
+      AND d.status NOT IN ('closed', 'rej', 'canceled')
+      AND EXISTS (
+        SELECT 1 FROM test_case c
+        WHERE c.workspace_id = d.workspace_id AND c.demand_id = d.id
+      )
+  </select>
+
+</mapper>

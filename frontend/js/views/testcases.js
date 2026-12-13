@@ -10927,6 +10927,7 @@ function renderPlanDetail(){
   head += planAssigneeStatsHTML(d.assigneeStats);
   var acts = '<div class="plan-acts">';
   if(editable && p.versionId){
+    acts += '<button class="btn sm soft" type="button" data-plan-regression title="按本次版本变更、同模块近期失败与覆盖缺口推荐回归候选，勾选后加入计划">智能回归范围</button>';
     acts += '<button class="btn sm soft" type="button" data-plan-import-version title="把版本已绑定工作项的用例批量带入本计划，重复不新增">按版本带入用例</button>';
   }
   if(!done && canFileDefect(p.reqId)){
@@ -12313,6 +12314,237 @@ function doVersionCaseImport(){
     vcBusy = false;
     setCaseBusy($("btnDoVersionCases"), false);
     toast(ex.message || "带入失败", "bad");
+  });
+}
+
+/* ---------- 智能回归范围：三组候选勾选后加入计划 ---------- */
+var regPlan = null, regData = null, regSel = {}, regLayer = null, regSeq = 0, regBusy = false;
+
+function openRegressionDrawer(plan){
+  if(!plan || !plan.id){ toast("先打开一个测试计划", "warn"); return; }
+  if(!plan.versionId){ toast("先给计划关联版本，才能按变更范围推荐回归用例", "warn"); return; }
+  closeRegressionDrawer();
+  regPlan = plan;
+  regData = null;
+  regSel = {};
+  regBusy = false;
+  var seq = ++regSeq;
+  var layer = document.createElement("div");
+  layer.className = "modal-layer side";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", "智能回归范围");
+  layer.innerHTML = '<div class="sheet reg-sheet">'
+    + '<div class="sheet-head"><div><h2><span class="tag tag-plum" style="margin-right:6px">智能回归</span>推荐回归范围</h2>'
+    + '<p class="desc">按本次版本变更、同模块近期失败与新需求覆盖缺口生成候选；只读生成，只加入你勾选的用例。</p></div>'
+    + '<span class="sp"></span><button class="icon-btn sm" type="button" data-reg-close aria-label="关闭">×</button></div>'
+    + '<div class="sheet-body"><div id="regIntro" class="reg-intro"></div>'
+    + '<div id="regSummary" class="reg-summary"></div>'
+    + '<div id="regList">' + UI.skeletonRows(4) + '</div></div>'
+    + '<div class="sheet-foot"><span class="reg-foot-sum" id="regFoot">正在读取版本范围与历史执行…</span>'
+    + '<span class="sp"></span><button class="btn sm ghost" type="button" data-reg-close>取消</button>'
+    + '<button class="btn sm primary" type="button" data-reg-join disabled>加入计划</button></div>'
+    + '</div>';
+  document.body.appendChild(layer);
+  regLayer = layer;
+  UI.openModal(layer, "[data-reg-close]");
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-reg-close]")){ closeRegressionDrawer(); return; }
+    var why = e.target.closest("[data-reg-why]");
+    if(why){
+      var box = why.parentNode.querySelector(".reg-why-text");
+      if(box){ box.hidden = !box.hidden; why.setAttribute("aria-expanded", box.hidden ? "false" : "true"); }
+      return;
+    }
+    var gap = e.target.closest("[data-reg-gap]");
+    if(gap){
+      var g = { id: gap.getAttribute("data-reg-gap"), title: gap.getAttribute("data-reg-gap-title") || "本需求" };
+      var reqId = regPlan && regPlan.reqId;
+      closeRegressionDrawer();
+      setTimeout(function(){ openCaseCreateForDemand(reqId, g); }, 200);
+      return;
+    }
+    var all = e.target.closest("[data-reg-all]");
+    if(all){
+      var rows = regActiveRows(all.getAttribute("data-reg-all"));
+      rows.forEach(function(r){
+        if(all.checked) regSel[r.caseId] = true;
+        else delete regSel[r.caseId];
+      });
+      regRender();
+      return;
+    }
+    var hit = e.target.closest("[data-reg-case]");
+    if(hit){
+      var id = hit.getAttribute("data-reg-case");
+      if(hit.checked) regSel[id] = true; else delete regSel[id];
+      regSync();
+      return;
+    }
+    if(e.target.closest("[data-reg-join]")){ regJoin(); return; }
+  });
+  API.get("/api/test-plans/" + encodeURIComponent(plan.id) + "/regression-suggestions").then(function(d){
+    if(seq !== regSeq || !regLayer) return;
+    regData = d || {};
+    /* 默认选中变更直连与历史失败里尚未在计划内的候选；覆盖缺口不可直接勾选 */
+    (regData.direct || []).concat(regData.failed || []).forEach(function(r){
+      if(r && r.caseId && !r.inPlan) regSel[r.caseId] = true;
+    });
+    regRender();
+  }).catch(function(ex){
+    if(seq !== regSeq || !regLayer) return;
+    $("regList").innerHTML = UI.errorState(ex.message || "回归候选加载失败")
+      + '<div style="text-align:center;margin-top:10px"><button class="btn sm ghost" type="button" data-reg-retry>重试</button></div>';
+    $("regIntro").textContent = "";
+    $("regSummary").innerHTML = "";
+    $("regFoot").textContent = "候选加载失败，计划与已有用例不受影响";
+    var retry = regLayer.querySelector("[data-reg-retry]");
+    if(retry) retry.addEventListener("click", function(){ openRegressionDrawer(plan); });
+  });
+}
+function closeRegressionDrawer(){
+  if(!regLayer) return;
+  var layer = regLayer;
+  regLayer = null;
+  regSeq++;
+  UI.closeModal(layer);
+  setTimeout(function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); }, 180);
+}
+function regActiveRows(key){
+  var d = regData || {};
+  var rows = key === "direct" ? (d.direct || []) : (d.failed || []);
+  return rows.filter(function(r){ return r && r.caseId && !r.inPlan; });
+}
+function regCaseRowHTML(r){
+  var pid = String(r.priority || "");
+  var must = pid === "P0" || pid === "P1";
+  var meta = [];
+  if(r.moduleName) meta.push(esc(r.moduleName));
+  if(r.demandTitle) meta.push("需求「" + esc(r.demandTitle) + "」");
+  if(r.taskTitle) meta.push("工作项「" + esc(r.taskTitle) + "」");
+  var meta2 = [];
+  if(r.lastFailedAt) meta2.push("最近失败 " + esc(r.lastFailedAt));
+  if(r.failCount) meta2.push("近 90 天失败 " + num(r.failCount) + " 次");
+  return '<div class="reg-row' + (r.inPlan ? " is-locked" : "") + '">'
+    + '<input type="checkbox" class="cbx" data-reg-case="' + esc(r.caseId) + '" aria-label="选择 ' + esc(r.title || r.caseId) + '"'
+    + (r.inPlan ? " checked disabled" : (regSel[r.caseId] ? " checked" : "")) + ' />'
+    + '<div class="reg-main"><div class="reg-title">' + esc(r.title || "未命名用例")
+    + (r.caseNo ? '<span class="code">#' + esc(r.caseNo) + '</span>' : "")
+    + (r.inPlan ? '<span class="tag tag-neutral">已在计划</span>' : "")
+    + (must ? '<span class="tag tag-plum" title="加入后自动标记发布必测">必测</span>' : "")
+    + '</div><div class="reg-meta">' + meta.join('<span class="sep">·</span>')
+    + (meta.length && meta2.length ? '<span class="sep">·</span>' : "") + meta2.join('<span class="sep">·</span>')
+    + (r.reason ? '<span class="sep">·</span><button class="reg-why" type="button" data-reg-why aria-expanded="false">为什么推荐</button>' : "")
+    + '</div>'
+    + (r.reason ? '<div class="reg-why-text" hidden>' + esc(r.reason) + '</div>' : "")
+    + '</div><div class="reg-side">' + (pid ? '<b>' + esc(pid) + '</b>' : "")
+    + (r.latestStatus ? esc(regStatusText(r.latestStatus)) : "") + '</div></div>';
+}
+function regStatusText(s){
+  return { passed:"最近通过", failed:"最近失败", blocked:"最近阻塞", skipped:"最近跳过", untested:"未执行" }[s] || "";
+}
+function num(v){ var n = Number(v); return isNaN(n) ? 0 : n; }
+function regGroupHTML(key, title, tone, sub, rows, gapRows){
+  var active = rows.filter(function(r){ return r && r.caseId && !r.inPlan; });
+  var selN = active.filter(function(r){ return regSel[r.caseId]; }).length;
+  var head = '<div class="reg-head">';
+  if(active.length){
+    head += '<input type="checkbox" class="cbx" data-reg-all="' + key + '" aria-label="全选' + esc(title) + '"'
+      + (selN === active.length ? " checked" : "") + ' />';
+  }else{
+    head += '<span style="width:16px"></span>';
+  }
+  head += '<b>' + esc(title) + '</b><span class="tag ' + tone + '">' + esc(sub) + '</span>'
+    + '<span class="sp"></span><span class="chip">' + (gapRows ? gapRows.length + " 个需求" : rows.length + " 条"
+      + (active.length ? " · 已选 " + selN : "")) + '</span></div>';
+  if(gapRows){
+    return '<section class="reg-group">' + head + gapRows.map(function(g){
+      return '<div class="reg-row"><span></span><div class="reg-main">'
+        + '<div class="reg-gap-title">' + esc(g.title || "未命名需求")
+        + '<span class="tag tag-warning">无用例</span></div>'
+        + '<div class="reg-meta">' + [esc(g.itemKind || "需求"),
+            g.priority ? esc(String(g.priority)) : "", g.ownerName ? "负责人 " + esc(g.ownerName) : "",
+            g.createdAt ? "创建于 " + esc(g.createdAt) : ""].filter(Boolean).join('<span class="sep">·</span>')
+        + '</div></div>'
+        + '<div class="reg-side"><button class="btn sm ghost" type="button" data-reg-gap="' + esc(g.demandId)
+        + '" data-reg-gap-title="' + esc(g.title || "") + '">补用例</button></div></div>';
+    }).join("") + '</section>';
+  }
+  if(!rows.length){
+    return '<section class="reg-group">' + head + '<p class="foot-note" style="padding:12px 11px">这一组没有候选。</p></section>';
+  }
+  return '<section class="reg-group">' + head + rows.map(regCaseRowHTML).join("") + '</section>';
+}
+function regRender(){
+  if(!regLayer || !regData) return;
+  var d = regData, c = d.counts || {}, cov = d.coverage || {};
+  $("regIntro").textContent = "来源：版本「" + (d.versionName || "当前版本") + "」的工作项 → 用例验证关系，以及同模块近 90 天失败记录。"
+    + (d.generatedAt ? "候选生成于 " + d.generatedAt + "。" : "");
+  var fresh = regActiveRows("direct").length + regActiveRows("failed").length;
+  var miss = num(cov.missing);
+  $("regSummary").innerHTML = '<span class="tag tag-plum">规则推荐 · 只读</span>'
+    + '<span class="v">建议加入 ' + fresh + ' 条</span>'
+    + '<span class="sub">变更直连 ' + (d.direct || []).length + ' · 历史失败 ' + (d.failed || []).length
+    + ' · 已排除计划内 ' + num(c.already) + ' 条</span>'
+    + '<span class="sp"></span>'
+    + '<span class="sub">覆盖 ' + num(cov.covered) + ' / ' + num(cov.demands) + ' 个版本需求'
+    + (miss ? ' · <b>' + miss + ' 个需求还没有用例</b>' : '') + '</span>';
+  var html = regGroupHTML("direct", "变更直连", "tag-plum", "本次改动直接关联", d.direct || [])
+    + regGroupHTML("failed", "同模块历史失败", "tag-warning", "近期失败过，建议重跑", d.failed || [])
+    + (miss || (d.gaps || []).length
+      ? regGroupHTML("gaps", "覆盖缺口", "tag-info", "不直接加入计划，先补用例", [], d.gaps || [])
+      : "");
+  if(!fresh && !miss){
+    html = '<div class="reg-empty"><span class="big">' + icon("checkCircle", 28) + '</span>'
+      + '<b>没有需要新增的回归候选</b><p>本版本的变更用例都已在计划内，也没有同模块近期失败记录。</p></div>';
+  }else{
+    var notes = (d.notes || []).map(function(n){ return '<span>' + esc(n) + '</span>'; }).join("");
+    if(notes) html += '<p class="foot-note" style="margin-top:10px">' + notes + '</p>';
+  }
+  $("regList").innerHTML = html;
+  regSync();
+}
+function regSync(){
+  if(!regLayer) return;
+  var rows = (regData ? (regData.direct || []).concat(regData.failed || []) : [])
+    .filter(function(r){ return r && r.caseId && !r.inPlan; });
+  var n = 0, must = 0;
+  rows.forEach(function(r){ if(regSel[r.caseId]){ n++; if(r.priority === "P0" || r.priority === "P1") must++; } });
+  regLayer.querySelectorAll("[data-reg-all]").forEach(function(box){
+    var act = regActiveRows(box.getAttribute("data-reg-all"));
+    var on = act.filter(function(r){ return regSel[r.caseId]; }).length;
+    box.checked = !!act.length && on === act.length;
+    box.indeterminate = on > 0 && on < act.length;
+  });
+  var join = regLayer.querySelector("[data-reg-join]");
+  join.disabled = regBusy || !n;
+  join.textContent = regBusy ? "加入中…" : (n ? "加入计划（" + n + " 条）" : "加入计划");
+  var cov = (regData && regData.coverage) || {};
+  $("regFoot").innerHTML = "已选 <b>" + n + "</b> 条"
+    + (must ? " · 其中 P0/P1 必测 <b>" + must + "</b> 条" : "")
+    + " · 覆盖 <b>" + num(cov.covered) + "/" + num(cov.demands) + "</b> 个变更需求";
+}
+function regJoin(){
+  if(regBusy || !regPlan || !regData) return;
+  var ids = [];
+  (regData.direct || []).concat(regData.failed || []).forEach(function(r){
+    if(r && r.caseId && !r.inPlan && regSel[r.caseId] && ids.indexOf(r.caseId) < 0) ids.push(r.caseId);
+  });
+  if(!ids.length){ toast("先勾选要加入计划的用例", "warn"); return; }
+  regBusy = true;
+  regSync();
+  API.post("/api/test-plans/" + encodeURIComponent(regPlan.id) + "/regression-cases", { caseIds: ids }).then(function(out){
+    regBusy = false;
+    var added = num(out && out.added), reqN = num(out && out.required);
+    var pid = regPlan.id;
+    closeRegressionDrawer();
+    toast(added ? ("已加入 " + added + " 条用例" + (reqN ? "，其中 " + reqN + " 条自动标记发布必测" : ""))
+      : "没有新增：所选用例都已在计划中", added ? "fs" : "warn");
+    if(planDetail && planDetail.plan && planDetail.plan.id === pid) openPlanDetail(pid);
+  }).catch(function(ex){
+    regBusy = false;
+    regSync();
+    toast(ex.message || "加入失败", "bad");
   });
 }
 
@@ -15645,6 +15877,11 @@ $("tcPlans").addEventListener("click", function(e){
   if((b = e.target.closest("[data-plan-import-version]"))){
     var impPlan = planDetail && planDetail.plan;
     if(impPlan) openVersionCaseImport(impPlan.id, impPlan.versionId, { onDone: function(){ openPlanDetail(impPlan.id); } });
+    return;
+  }
+  if(e.target.closest("[data-plan-regression]")){
+    var regP = planDetail && planDetail.plan;
+    if(regP) openRegressionDrawer(regP);
     return;
   }
   if(e.target.closest("[data-plan-import-bug]")){
