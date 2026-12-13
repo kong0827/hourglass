@@ -229,6 +229,31 @@ class ReportServiceTest {
         verifyNoInteractions(inApp);
     }
 
+    @Test void scheduledVersionReportRequiresEveryCoveredProjectVisible() {
+        /* 定时发送与「立即发我一份」同口径：覆盖项目只可见一部分时整份不发 */
+        ReportSubscription sub = new ReportSubscription();
+        sub.setId("S"); sub.setWorkspaceId("W"); sub.setUserId("U");
+        sub.setChannels("inapp");
+        when(mapper.selectEnabledForWorkspace("W", ReportSubscription.VERSION))
+                .thenReturn(Collections.singletonList(sub));
+        ProjectVersion version = new ProjectVersion();
+        version.setId("V"); version.setWorkspaceId("W"); version.setReqId("P"); version.setName("1.2.0");
+        when(versions.selectById("V")).thenReturn(version);
+        when(workspaces.selectById("W")).thenReturn(ws);
+        when(users.selectById("U")).thenReturn(user);
+        VersionProjectMapper versionProjects = mock(VersionProjectMapper.class);
+        when(versionProjects.selectProjectIds("W", "V")).thenReturn(Arrays.asList("P", "P2"));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionProjects", versionProjects);
+        when(access.canView("W", "U", "P")).thenReturn(true);
+        when(access.canView("W", "U", "P2")).thenReturn(false);
+
+        service.scheduleVersionReport("W", "V", "1.2.0", "项目", 2);
+
+        verifyNoInteractions(versionTasks);
+        verifyNoInteractions(inApp);
+        verify(access).canView("W", "U", "P2");
+    }
+
     @Test void updateRejectsUnknownChannelAndWeekday() {
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("enabled", true);

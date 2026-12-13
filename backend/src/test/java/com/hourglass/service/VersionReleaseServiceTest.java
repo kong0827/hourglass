@@ -230,7 +230,7 @@ class VersionReleaseServiceTest {
         TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCommit());
 
         verifyNoInteractions(notifications);
-        verify(reports).scheduleVersionReport(eq("W"), eq("V"), eq("1.0"), eq("Project"), eq("P"), any());
+        verify(reports).scheduleVersionReport(eq("W"), eq("V"), eq("1.0"), eq("Project"), any());
     }
     @Test void subsetIsExplicitAndOmittedPlanTaskGetsImmutableSnapshot() {
         ReleaseConfirmRequest r = request(plan("production"), "one"); r.setActualTaskIds(Collections.singletonList("T1")); r.setDeviationReason("Only first batch deployed");

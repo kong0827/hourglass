@@ -51,8 +51,9 @@ class ReleasePlanShareServiceTest {
     private final VersionTaskMapper versionTaskMapper = mock(VersionTaskMapper.class);
     private final UserMapper userMapper = mock(UserMapper.class);
     private final WorkspaceMapper workspaceMapper = mock(WorkspaceMapper.class);
+    private final ProjectAccessService projectAccess = mock(ProjectAccessService.class);
     private final ReleasePlanShareService service = new ReleasePlanShareService(shareMapper, releaseMapper,
-            permissions, versionMapper, reqMapper, versionTaskMapper, userMapper, workspaceMapper);
+            permissions, versionMapper, reqMapper, versionTaskMapper, userMapper, workspaceMapper, projectAccess);
 
     @Test
     void blankOrUnknownTokenIsNotFound() {
@@ -123,6 +124,7 @@ class ReleasePlanShareServiceTest {
         when(releaseMapper.selectPlannedTaskIds(WS, PLAN)).thenReturn(Arrays.asList("T1", "T2", "T3"));
         when(releaseMapper.selectScopeForVersions(WS, Collections.singletonList("V1")))
                 .thenReturn(Arrays.asList(task("T1", 35, "已完成"), task("T2", 37, "进行中"), task("T4", 99, "进行中")));
+        when(projectAccess.projectsHiddenFromAnyMember(WS)).thenReturn(Collections.<String>emptySet());
 
         PublicReleasePlanView view = service.publicView("T1");
 
@@ -137,6 +139,51 @@ class ReleasePlanShareServiceTest {
         assertEquals("资金通", view.getTasks().get(0).getProjectName());
         assertEquals("V1.2", view.getTasks().get(0).getVersionNames());
         verify(shareMapper, never()).revoke(anyString(), anyString());
+    }
+
+    @Test
+    void publicViewSkipsProjectsHiddenFromAnyMember() {
+        ReleasePlanShare share = new ReleasePlanShare();
+        share.setWorkspaceId(WS);
+        share.setPlanId(PLAN);
+        when(shareMapper.selectByToken("T1")).thenReturn(share);
+        VersionReleasePlan plan = new VersionReleasePlan();
+        plan.setId(PLAN);
+        plan.setWorkspaceId(WS);
+        when(releaseMapper.selectPlan(WS, PLAN)).thenReturn(plan);
+
+        PlanVersionRow visible = row("V1", "R1");
+        visible.setVersionName("V1.2");
+        visible.setProjectName("资金通");
+        PlanVersionRow hidden = row("V2", "R2");
+        hidden.setVersionName("V2.0");
+        hidden.setProjectName("内部项目");
+        when(releaseMapper.selectPlanVersions(WS, PLAN)).thenReturn(Arrays.asList(visible, hidden));
+        when(projectAccess.projectsHiddenFromAnyMember(WS)).thenReturn(Collections.singleton("R2"));
+
+        Workspace workspace = new Workspace();
+        workspace.setName("运营研发中心");
+        when(workspaceMapper.selectById(WS)).thenReturn(workspace);
+
+        when(releaseMapper.selectPlannedTaskIds(WS, PLAN)).thenReturn(Arrays.asList("T1", "T2"));
+        Task visibleTask = task("T1", 1, "进行中");
+        Task hiddenTask = task("T2", 2, "进行中");
+        hiddenTask.setReqId("R2");
+        hiddenTask.setVersionIds(Collections.singletonList("V2"));
+        when(releaseMapper.selectScopeForVersions(WS, Collections.singletonList("V1")))
+                .thenReturn(Collections.singletonList(visibleTask));
+        when(releaseMapper.selectScopeForVersions(WS, Arrays.asList("V1", "V2")))
+                .thenReturn(Arrays.asList(visibleTask, hiddenTask));
+
+        PublicReleasePlanView view = service.publicView("T1");
+
+        assertEquals(1, view.getVersionCount(), "不可见项目的版本不进入公开页");
+        assertEquals("资金通 · V1.2", view.getTitle());
+        assertEquals(1, view.getTaskCount(), "不可见项目的工作项不计入数量");
+        assertEquals(1, view.getTasks().size());
+        assertEquals(1, view.getTasks().get(0).getItemNo());
+        assertEquals("资金通", view.getTasks().get(0).getProjectName());
+        assertEquals("V1.2", view.getTasks().get(0).getVersionNames());
     }
 
     @Test

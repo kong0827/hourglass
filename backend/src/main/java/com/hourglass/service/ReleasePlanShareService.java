@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -46,11 +47,13 @@ public class ReleasePlanShareService {
     private final VersionTaskMapper versionTaskMapper;
     private final UserMapper userMapper;
     private final WorkspaceMapper workspaceMapper;
+    private final ProjectAccessService projectAccess;
 
     public ReleasePlanShareService(ReleasePlanShareMapper shareMapper, ReleaseMapper releaseMapper,
                                    ReleasePermissionService permissions, ProjectVersionMapper versionMapper,
                                    RequirementMapper reqMapper, VersionTaskMapper versionTaskMapper,
-                                   UserMapper userMapper, WorkspaceMapper workspaceMapper) {
+                                   UserMapper userMapper, WorkspaceMapper workspaceMapper,
+                                   ProjectAccessService projectAccess) {
         this.shareMapper = shareMapper;
         this.releaseMapper = releaseMapper;
         this.permissions = permissions;
@@ -59,6 +62,7 @@ public class ReleasePlanShareService {
         this.versionTaskMapper = versionTaskMapper;
         this.userMapper = userMapper;
         this.workspaceMapper = workspaceMapper;
+        this.projectAccess = projectAccess;
     }
 
     /** 当前有效链接；已停止或未生成返回 null。 */
@@ -104,6 +108,12 @@ public class ReleasePlanShareService {
         if (plan == null) throw AppException.notFound("链接无效或已停止分享");
 
         List<PlanVersionRow> versionRows = planVersions(workspaceId, plan);
+        /* 公开链接没有查看人身份：只要某项目对任一成员显式不可见，就不进入公开页，口径与公开甘特一致 */
+        Set<String> hiddenAny = projectAccess.projectsHiddenFromAnyMember(workspaceId);
+        List<String> allVersionIds = new ArrayList<String>();
+        for (PlanVersionRow row : versionRows) {
+            allVersionIds.add(row.getVersionId());
+        }
         PublicReleasePlanView view = new PublicReleasePlanView();
         view.setPlanNo(plan.getPlanNo());
         view.setStatus(plan.getStatus());
@@ -126,6 +136,9 @@ public class ReleasePlanShareService {
         LinkedHashSet<String> titles = new LinkedHashSet<String>();
         int released = 0;
         for (PlanVersionRow row : versionRows) {
+            if (row.getReqId() != null && hiddenAny.contains(row.getReqId())) {
+                continue;
+            }
             versionIds.add(row.getVersionId());
             versionIdSet.add(row.getVersionId());
             projectNames.put(row.getReqId(), row.getProjectName());
@@ -148,22 +161,39 @@ public class ReleasePlanShareService {
         view.setTitle(String.join(" / ", titles));
 
         List<String> plannedIds = releaseMapper.selectPlannedTaskIds(workspaceId, plan.getId());
-        view.setTaskCount(plannedIds.size());
-        view.setTasks(loadTasks(workspaceId, versionIds, versionIdSet, plannedIds, projectNames, versionNames));
+        List<Task> scope = plannedIds.isEmpty() || versionIds.isEmpty()
+                ? Collections.<Task>emptyList()
+                : releaseMapper.selectScopeForVersions(workspaceId, versionIds);
+        int hiddenPlanned = 0;
+        if (!hiddenAny.isEmpty() && !plannedIds.isEmpty() && !allVersionIds.isEmpty()) {
+            List<Task> allScope = allVersionIds.equals(versionIds)
+                    ? scope : releaseMapper.selectScopeForVersions(workspaceId, allVersionIds);
+            Set<String> planned = new HashSet<String>(plannedIds);
+            for (Task task : allScope) {
+                if (planned.contains(task.getId())
+                        && task.getReqId() != null && hiddenAny.contains(task.getReqId())) {
+                    hiddenPlanned++;
+                }
+            }
+        }
+        view.setTaskCount(plannedIds.size() - hiddenPlanned);
+        view.setTasks(loadTasks(workspaceId, scope, versionIdSet, plannedIds, hiddenAny, projectNames, versionNames));
         return view;
     }
 
-    private List<PublicReleasePlanView.TaskRow> loadTasks(String workspaceId, List<String> versionIds,
+    private List<PublicReleasePlanView.TaskRow> loadTasks(String workspaceId, List<Task> scope,
                                                           Set<String> versionIdSet, List<String> plannedIds,
+                                                          Set<String> hiddenProjects,
                                                           Map<String, String> projectNames,
                                                           Map<String, String> versionNames) {
         List<PublicReleasePlanView.TaskRow> rows = new ArrayList<PublicReleasePlanView.TaskRow>();
-        if (plannedIds.isEmpty() || versionIds.isEmpty()) return rows;
+        if (plannedIds.isEmpty()) return rows;
         Set<String> planned = new HashSet<String>(plannedIds);
-        List<Task> scope = releaseMapper.selectScopeForVersions(workspaceId, versionIds);
         List<Task> plannedTasks = new ArrayList<Task>();
         for (Task task : scope) {
-            if (planned.contains(task.getId())) plannedTasks.add(task);
+            if (!planned.contains(task.getId())) continue;
+            if (task.getReqId() != null && hiddenProjects.contains(task.getReqId())) continue;
+            plannedTasks.add(task);
         }
         if (plannedTasks.isEmpty()) return rows;
         versionTaskMapper.enrichTasks(workspaceId, plannedTasks);

@@ -250,6 +250,16 @@ public class ReportService {
         return ids;
     }
 
+    /** 版本报告是整版本口径：覆盖项目全部可见才发送，避免带出未授权项目的工作项标题。 */
+    private boolean canViewAllCoveredProjects(String workspaceId, String userId, ProjectVersion version) {
+        for (String projectId : coverageProjectIds(workspaceId, version)) {
+            if (!projectAccess.canView(workspaceId, userId, projectId)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /* ---------------------------------------------------------------- 周报 */
 
     public Map<String, Object> sendWeekly(ReportSubscription sub, boolean markSent) {
@@ -340,7 +350,7 @@ public class ReportService {
      * 失败不会回滚发布事实；订阅不存在时直接返回，不产生任何写入。
      */
     public void scheduleVersionReport(String workspaceId, String versionId, String versionName,
-                                      String projectName, String reqId, Integer publishedCount) {
+                                      String projectName, Integer publishedCount) {
         List<ReportSubscription> subs;
         try {
             subs = mapper.selectEnabledForWorkspace(workspaceId, ReportSubscription.VERSION);
@@ -354,13 +364,14 @@ public class ReportService {
         Runnable send = () -> {
             for (ReportSubscription sub : subs) {
                 try {
-                    if (!projectAccess.canView(workspaceId, sub.getUserId(), reqId)) {
-                        continue;
-                    }
                     Workspace ws = workspaceMapper.selectById(workspaceId);
                     AppUser user = userMapper.selectById(sub.getUserId());
                     ProjectVersion version = versionMapper.selectById(versionId);
                     if (ws == null || user == null || version == null) {
+                        continue;
+                    }
+                    /* 报告含整版本工作项标题：覆盖项目全部可见才发，与「立即发我一份」同口径 */
+                    if (!canViewAllCoveredProjects(workspaceId, sub.getUserId(), version)) {
                         continue;
                     }
                     sendVersion(sub, ws, version, projectName, publishedCount);

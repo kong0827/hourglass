@@ -1542,7 +1542,7 @@ public class VersionReleaseService {
                 scheduleNotifications(workspaceId, userId, version, counts);
             if (reports != null)
                 reports.scheduleVersionReport(workspaceId, record.getVersionId(), record.getVersionName(),
-                        record.getProjectName(), record.getReqId(), record.getPublishedCount());
+                        record.getProjectName(), record.getPublishedCount());
         }
         /* 回滚即撤销发布事实：版本不再全量交付时退回进行中，已完成的计划同步重开，留出补发路径 */
         if (success && "production".equals(record.getEnvironment()) && "rollback".equals(request.getOperation())) {
