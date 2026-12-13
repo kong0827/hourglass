@@ -4,6 +4,7 @@ import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
 import com.hourglass.common.AuditSourceContext;
 import com.hourglass.common.DefectMeta;
+import com.hourglass.common.WorkCalendar;
 import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiSplitResponse;
@@ -17,6 +18,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -102,7 +104,14 @@ public class AiDemandSplitService {
                 + "7. 已有工作项已经覆盖的点不要重复拆。如果需求基本都覆盖了，就少拆，宁少勿滥。\n"
                 + "8. 工作项数量控制在 1~" + cap + " 个。\n"
                 + "9. summary 用一句话说明拆法，以及是否覆盖了验收标准（没有验收标准就说明按描述拆）。\n"
+                + "10. 每个工作项给 estimateDays：预计投入天数，0.5 的整数倍，按实际复杂度在 0.5~2 之间估，不要一律填 1。\n"
+                + "11. 每个工作项给 startDate 和 dueDate（yyyy-MM-dd）：只排真实工作日（跳过周末和法定节假日）；"
+                + "有依赖的项开始日期不早于前置项截止后的下一个工作日；互不依赖的可以同一天并行；"
+                + "需求有排期时尽量排在排期窗口内，排不下就按依赖顺延，绝不排到过去。\n"
                 + "只输出 JSON，不要任何解释文字。";
+
+        LocalDate today = LocalDate.now();
+        LocalDate planEnd = demand.getPlannedEnd() != null ? demand.getPlannedEnd() : demand.getExpectDate();
 
         StringBuilder u = new StringBuilder();
         u.append("需求标题：").append(demand.getTitle()).append("\n");
@@ -112,6 +121,9 @@ public class AiDemandSplitService {
         if (demand.getPriority() != null && !demand.getPriority().trim().isEmpty()) {
             u.append("需求优先级：").append(demand.getPriority()).append("\n");
         }
+        u.append("今天：").append(today).append("\n");
+        u.append("需求计划：").append(demand.getPlannedStart() == null ? "未定" : demand.getPlannedStart())
+                .append(" ~ ").append(planEnd == null ? "未定" : planEnd).append("\n");
         if (truncated) {
             u.append("（内容过长，以下只保留了前 ").append(MAX_SOURCE_CHARS).append(" 字）\n");
         }
@@ -119,7 +131,8 @@ public class AiDemandSplitService {
         u.append("\n该需求下已有的工作项（共 ").append(existing.size()).append(" 条，不要重复拆）：\n")
                 .append(existingList);
         u.append("\n请输出 JSON：{\"summary\":\"\",\"tasks\":[{\"title\":\"\",\"description\":\"\","
-                + "\"priority\":\"P2\",\"dependsOnIndex\":-1,\"reason\":\"\"}]}");
+                + "\"priority\":\"P2\",\"dependsOnIndex\":-1,\"reason\":\"\","
+                + "\"estimateDays\":1,\"startDate\":\"yyyy-MM-dd\",\"dueDate\":\"yyyy-MM-dd\"}]}");
 
         AiClient.Reply reply = client.chat(cfg, system, u.toString(), true);
         JsonNode root = AiClient.extractJson(om, reply.content);
@@ -156,6 +169,9 @@ public class AiDemandSplitService {
             t.setDependsOnIndex(dep >= 0 && dep < arr.size() ? dep : -1);
             t.setDraftIndex(rawIndex);
             t.setReason(trim(n.path("reason").asText(""), 120));
+            t.setEstimateDays(normalizeEstimateDays(n.path("estimateDays").asDouble(0)));
+            t.setStartDate(dateText(n.path("startDate").asText("")));
+            t.setDueDate(dateText(n.path("dueDate").asText("")));
             String duplicateOf = existingTitles.get(key);
             if (duplicateOf != null) {
                 t.setDuplicate(true);
@@ -168,6 +184,7 @@ public class AiDemandSplitService {
         if (res.getTasks().isEmpty()) {
             throw new AppException(502, "AI 没有拆出任何工作项，可能是需求信息太少，补充描述后再试");
         }
+        scheduleDrafts(res.getTasks(), demand, today);
         return res;
     }
 
@@ -289,6 +306,127 @@ public class AiDemandSplitService {
     private static java.time.LocalDate draftDateOr(String value, java.time.LocalDate fallback) {
         java.time.LocalDate parsed = AiReqDocService.draftDate(value);
         return parsed != null ? parsed : fallback;
+    }
+
+    /**
+     * 模型没给工时/日期、或给的日期不合法时，按依赖顺序和需求排期补一套默认值。
+     * 只补草稿，不落库；用户在确认台还能逐条改。
+     */
+    static void scheduleDrafts(List<AiSplitResponse.DraftTask> tasks, Demand demand, LocalDate today) {
+        if (tasks == null || tasks.isEmpty()) {
+            return;
+        }
+        LocalDate base = demand != null && demand.getPlannedStart() != null
+                && !demand.getPlannedStart().isBefore(today) ? demand.getPlannedStart() : today;
+        base = workdayOnOrAfter(base);
+        LocalDate end = demand == null ? null
+                : (demand.getPlannedEnd() != null ? demand.getPlannedEnd() : demand.getExpectDate());
+        LocalDate cap = end != null && !end.isBefore(base) ? workdayOnOrBefore(end) : null;
+
+        Map<Integer, AiSplitResponse.DraftTask> byIndex = new LinkedHashMap<Integer, AiSplitResponse.DraftTask>();
+        for (AiSplitResponse.DraftTask t : tasks) {
+            if (t.getDraftIndex() != null) {
+                byIndex.put(t.getDraftIndex(), t);
+            }
+        }
+
+        LocalDate cursor = base;
+        for (AiSplitResponse.DraftTask t : tasks) {
+            double est = t.getEstimateDays() == null ? 1.0 : t.getEstimateDays();
+            est = Math.max(0.5, Math.min(21.0, Math.round(est * 2) / 2.0));
+            t.setEstimateDays(est);
+            int duration = Math.max(1, (int) Math.ceil(est));
+
+            /* 有前置项就从它截止后的下一个工作日开始；否则最早从今天/计划开始排 */
+            LocalDate floor = base;
+            AiSplitResponse.DraftTask prev = t.getDependsOnIndex() >= 0 ? byIndex.get(t.getDependsOnIndex()) : null;
+            if (prev != null && prev != t) {
+                LocalDate prevDue = AiReqDocService.draftDate(prev.getDueDate());
+                if (prevDue != null) {
+                    floor = nextWorkday(prevDue);
+                }
+            }
+
+            LocalDate modelStart = AiReqDocService.draftDate(t.getStartDate());
+            LocalDate start;
+            if (modelStart != null) {
+                start = workdayOnOrAfter(modelStart);
+                if (start.isBefore(base)) {
+                    start = base;
+                }
+                if (start.isBefore(floor)) {
+                    start = floor;
+                }
+            } else {
+                start = floor.isBefore(cursor) ? cursor : floor;
+            }
+
+            LocalDate due = AiReqDocService.draftDate(t.getDueDate());
+            if (due != null) {
+                due = workdayOnOrBefore(due);
+            }
+            if (due == null || due.isBefore(start)) {
+                due = addWorkdays(start, duration - 1);
+            }
+            /* 排得进需求窗口就收口到窗口内；排不进按依赖顺延，不硬塞回过去 */
+            if (cap != null && !start.isAfter(cap) && due.isAfter(cap)) {
+                due = cap;
+            }
+            t.setStartDate(start.toString());
+            t.setDueDate(due.toString());
+
+            LocalDate next = nextWorkday(due);
+            if (next.isAfter(cursor)) {
+                cursor = next;
+            }
+        }
+    }
+
+    /** 模型给的工时只认 0.5~21 天、0.5 步进；不合法当作没估，排期时兜底 1 天 */
+    static Double normalizeEstimateDays(double raw) {
+        if (raw <= 0) {
+            return null;
+        }
+        double value = Math.round(Math.min(raw, 21.0) * 2) / 2.0;
+        return value < 0.5 ? 0.5 : value;
+    }
+
+    /** 模型可能给完整时间戳，这里只取 yyyy-MM-dd；写错当作没填 */
+    static String dateText(String value) {
+        String s = value == null ? "" : value.trim();
+        if (s.length() > 10) {
+            s = s.substring(0, 10);
+        }
+        LocalDate d = AiReqDocService.draftDate(s);
+        return d == null ? "" : d.toString();
+    }
+
+    static LocalDate workdayOnOrAfter(LocalDate day) {
+        LocalDate d = day;
+        for (int i = 0; i < 400 && !WorkCalendar.isWorkingDay(d); i++) {
+            d = d.plusDays(1);
+        }
+        return d;
+    }
+
+    static LocalDate workdayOnOrBefore(LocalDate day) {
+        LocalDate d = day;
+        for (int i = 0; i < 400 && !WorkCalendar.isWorkingDay(d); i++) {
+            d = d.minusDays(1);
+        }
+        return d;
+    }
+
+    static LocalDate nextWorkday(LocalDate day) {
+        return workdayOnOrAfter(day.plusDays(1));
+    }
+
+    static LocalDate addWorkdays(LocalDate start, int offset) {
+        LocalDate d = start;
+        for (int i = 0; i < offset; i++) {
+            d = nextWorkday(d);
+        }
+        return d;
     }
 
     /** 需求描述放前面、验收标准放后面；两段都空才报错 */

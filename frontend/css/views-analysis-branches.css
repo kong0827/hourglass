@@ -1639,6 +1639,9 @@ select.aib-mini{padding:0 17px 0 6px;appearance:none;cursor:pointer;
 .aib-num.is-chg{border-color:var(--warning-border);background:var(--warning-soft);}
 .aib-date{width:112px;height:24px;padding:0 4px;font-size:11px;color:var(--text-2);border:1px solid var(--border);border-radius:5px;background:var(--surface);}
 .aib-date.is-chg{border-color:var(--warning-border);background:var(--warning-soft);}
+.aib-range{display:inline-flex;align-items:center;gap:3px;min-width:0;}
+.aib-range i{font-style:normal;font-size:10.5px;color:var(--text-3);flex:0 0 auto;}
+.aib-range.is-chg .aib-date{border-color:var(--warning-border);background:var(--warning-soft);}
 .aib-more{display:inline-flex;align-items:center;gap:3px;color:var(--text-3);cursor:pointer;background:transparent;border-color:transparent;}
 .aib-more:hover{background:var(--surface-hover);color:var(--text);border-color:var(--border);}
 .aib-more svg{transition:transform var(--dur-fast);}

@@ -837,7 +837,11 @@ export function mountDraftBoard(opts) {
       +     '<select class="aib-mini pri ' + String(it.priority).toLowerCase() + (chg.priority ? " is-chg" : "") + '" data-k="priority" aria-label="优先级" title="优先级">' + priOptions(it.priority) + "</select>"
       +     '<select class="aib-mini aib-owner' + (chg.ownerUserId ? " is-chg" : "") + '" data-k="ownerUserId" aria-label="处理人" title="处理人">' + ownerOptions(it.ownerUserId, it.owner) + "</select>"
       +     '<span class="aib-num' + (chg.estimateDays ? " is-chg" : "") + '" title="预计工时（天）"><input type="number" min="0" max="21" step="0.5" data-k="estimateDays" value="' + esc(it.estimateDays) + '" aria-label="预计工时"><em>天</em></span>'
-      +     '<input class="aib-date' + (chg.dueDate ? " is-chg" : "") + '" type="date" data-k="dueDate" value="' + esc(it.dueDate) + '" aria-label="截止日期" title="截止日期">'
+      +     '<span class="aib-range' + ((chg.startDate || chg.dueDate) ? " is-chg" : "") + '">'
+      +       '<input class="aib-date' + (chg.startDate ? " is-chg" : "") + '" type="date" data-k="startDate" value="' + esc(it.startDate) + '" aria-label="计划开始" title="计划开始">'
+      +       '<i>→</i>'
+      +       '<input class="aib-date' + (chg.dueDate ? " is-chg" : "") + '" type="date" data-k="dueDate" value="' + esc(it.dueDate) + '" aria-label="截止日期" title="截止日期">'
+      +     "</span>"
       +     '<button class="aib-mini aib-more' + (open ? " open" : "") + '" type="button" data-act="toggle">' + (open ? "收起" : "更多字段") + ICO.chev + "</button>"
       +     '<button class="aib-mini aib-one" type="button" data-act="one" title="只调整这条">' + ICO.spark + "</button>"
       +   "</div>"
@@ -854,7 +858,6 @@ export function mountDraftBoard(opts) {
       + '<label class="aib-fld wide"><span>描述 <em>会随工作项一起创建，可改</em></span>'
       +   '<textarea data-k="description" maxlength="1000" rows="3">' + esc(it.description) + "</textarea></label>"
       + '<div class="aib-grid">'
-      +   '<label class="aib-fld"><span>计划开始</span><input type="date" data-k="startDate" value="' + esc(it.startDate) + '"></label>'
       +   '<label class="aib-fld"><span>分类</span><select data-k="categoryId" class="' + (chg.categoryId ? "is-chg" : "") + '">' + catOptions(it.categoryId, catName(it)) + "</select></label>"
       +   '<label class="aib-fld"><span>目标版本</span><select data-k="versionId" class="' + (chg.versionId ? "is-chg" : "") + '">' + versionOptions(it.versionId, versionName(it)) + "</select></label>"
       +   (opts.context && opts.context.showDemand

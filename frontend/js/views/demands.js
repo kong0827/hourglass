@@ -8715,23 +8715,37 @@ function renderDemandAiSplit(res){
   var hasDep = demandAiDrafts.some(function(t){ return t.dependsOnIndex >= 0; });
   var dup = demandAiDrafts.filter(function(t){ return t.duplicate; }).length;
   var batch = !!(demandAiCtx && demandAiCtx.batch);
+  /* 工时和日期由 AI 按需求计划给默认值，这里汇总成一句，逐条仍可改 */
+  var est = 0, starts = [], dues = [];
+  demandAiDrafts.forEach(function(t){
+    var n = Number(t.estimateDays);
+    if(n > 0) est += n;
+    if(t.startDate) starts.push(t.startDate);
+    if(t.dueDate) dues.push(t.dueDate);
+  });
+  starts.sort(); dues.sort();
+  var estText = est > 0 ? "，预计共 " + (Math.round(est * 2) / 2) + " 天" : "";
+  var rangeText = (starts.length && dues.length)
+    ? "，计划 " + starts[0].slice(5) + " 至 " + dues[dues.length - 1].slice(5)
+    : "";
   var msg;
   if(batch){
     var errs = demandAiCtx.batchErrors || [];
     msg = "已逐条拆解 " + (demandAiCtx.batchDemands || []).length + " 条需求，共拆出 "
-      + demandAiDrafts.length + " 条草稿"
+      + demandAiDrafts.length + " 条草稿" + estText
       + (dup ? "，其中 " + dup + " 条已有同名工作项（默认不勾选）" : "")
       + (errs.length ? "；" + errs.length + " 条拆解失败：" + (errs[0].error || "") : "")
       + (demandAiCtx.batchQuotaHit ? "；额度已用完，剩余需求下次再拆" : "")
       + "。草稿按来源需求排序，标题前标了来源；勾选的会创建到各自需求下，"
-      + "标题、描述、类型、优先级、处理人、工时、日期、分类、版本和测试负责人都能直接改；没勾的不会创建"
+      + "工时、日期已按需求计划给出默认值，标题、描述、类型、优先级、处理人、分类、版本和测试负责人都能直接改；没勾的不会创建"
       + (hasDep ? "；同一条需求里有依赖的两条都勾选时会自动连上依赖" : "") + "。";
   }else{
     msg = "「" + (res.demandTitle || d.title || "") + "」描述与验收共 " + (res.demandChars || 0)
-      + " 字，AI 拆出 " + demandAiDrafts.length + " 条"
+      + " 字，AI 拆出 " + demandAiDrafts.length + " 条" + estText + rangeText
       + (dup ? "，其中 " + dup + " 条已有同名工作项（默认不勾选）" : "")
       + "。勾选的会创建到" + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本需求，"
-      + "标题、描述、类型、优先级、处理人、工时、日期、分类、版本和测试负责人都能直接改；没勾的不会创建"
+      + "工时、日期已按需求计划给出默认值，标题、描述、类型、优先级、处理人、分类、版本和测试负责人"
+      + "都能直接改；没勾的不会创建"
       + (hasDep ? "；有依赖的两条都勾选时会自动连上依赖" : "") + "。";
     if(res.summary) msg += " " + res.summary;
   }

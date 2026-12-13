@@ -63,11 +63,12 @@ public class AiSplitResponse {
         /** 确认弹窗里选的版本；须属于文档所属项目 */
         @Size(max = 32, message = "版本ID不合法")
         private String versionId;
-        /** 确认弹窗里改过的预计工时（天，0.5 步进）；空或 0 表示没估 */
+        /** AI 预估 / 确认弹窗改过的预计工时（天，0.5 步进）；缺省按 1 天排期 */
         private Double estimateDays;
-        /** 确认弹窗里改过的计划开始 / 截止（yyyy-MM-dd）；为空沿用需求计划 */
+        /** AI 预估 / 确认弹窗改过的计划开始（yyyy-MM-dd）；缺省由服务端按依赖排 */
         @Size(max = 10, message = "开始日期不合法")
         private String startDate;
+        /** AI 预估 / 确认弹窗改过的截止（yyyy-MM-dd）；缺省按工时和依赖排 */
         @Size(max = 10, message = "截止日期不合法")
         private String dueDate;
         /** 确认弹窗里改过的分类（category.id）；为空沿用需求分类或项目默认 */

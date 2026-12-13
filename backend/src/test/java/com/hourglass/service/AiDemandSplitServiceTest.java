@@ -120,6 +120,83 @@ class AiDemandSplitServiceTest {
     }
 
     @Test
+    void splitFillsDefaultEstimateAndScheduleWhenModelOmitsThem() {
+        when(demands.getVisible(WS, USER, DEMAND)).thenReturn(demand("pass"));
+        when(tasks.selectByDemand(WS, DEMAND)).thenReturn(Collections.emptyList());
+        AiClient.Reply reply = new AiClient.Reply();
+        reply.content = "{\"summary\":\"分两步\",\"tasks\":["
+                + "{\"title\":\"实现出金接口\",\"priority\":\"P1\",\"dependsOnIndex\":-1},"
+                + "{\"title\":\"补幂等校验\",\"priority\":\"P1\",\"dependsOnIndex\":0}"
+                + "]}";
+        when(client.chat(any(), anyString(), anyString(), eq(true))).thenReturn(reply);
+
+        AiSplitResponse res = service.split(USER, WS, DEMAND, null);
+
+        AiSplitResponse.DraftTask first = res.getTasks().get(0);
+        AiSplitResponse.DraftTask second = res.getTasks().get(1);
+        assertEquals(1.0, first.getEstimateDays(), 0.001, "没给工时时默认按 1 天估");
+        LocalDate base = AiDemandSplitService.workdayOnOrAfter(LocalDate.now());
+        assertEquals(base.toString(), first.getStartDate(), "需求计划已过期，默认从今天后的第一个工作日开始");
+        assertEquals(base.toString(), first.getDueDate(), "1 天工时当天完成");
+        assertEquals(AiDemandSplitService.nextWorkday(base), LocalDate.parse(second.getStartDate()),
+                "后置工作项排在前置项截止后的下一个工作日");
+        assertEquals(second.getStartDate(), second.getDueDate(), "0.5~1 天默认占一个工作日");
+    }
+
+    @Test
+    void splitHonorsModelEstimateAndClampsToPlanWindow() {
+        LocalDate start = AiDemandSplitService.workdayOnOrAfter(LocalDate.now().plusDays(7));
+        LocalDate end = AiDemandSplitService.addWorkdays(start, 9);
+        Demand d = demand("pass");
+        d.setPlannedStart(start);
+        d.setPlannedEnd(end);
+        when(demands.getVisible(WS, USER, DEMAND)).thenReturn(d);
+        when(tasks.selectByDemand(WS, DEMAND)).thenReturn(Collections.emptyList());
+        AiClient.Reply reply = new AiClient.Reply();
+        reply.content = "{\"summary\":\"按计划排\",\"tasks\":["
+                + "{\"title\":\"实现回调\",\"dependsOnIndex\":-1,\"estimateDays\":1.5,"
+                + "\"startDate\":\"" + start + "\"},"
+                + "{\"title\":\"补绑定页\",\"dependsOnIndex\":0,\"estimateDays\":0.5},"
+                + "{\"title\":\"整理上线检查\",\"dependsOnIndex\":-1,\"estimateDays\":1,"
+                + "\"startDate\":\"" + start + "\",\"dueDate\":\"" + end.plusDays(30) + "\"}"
+                + "]}";
+        when(client.chat(any(), anyString(), anyString(), eq(true))).thenReturn(reply);
+
+        AiSplitResponse res = service.split(USER, WS, DEMAND, null);
+
+        AiSplitResponse.DraftTask first = res.getTasks().get(0);
+        assertEquals(1.5, first.getEstimateDays(), 0.001);
+        assertEquals(start.toString(), first.getStartDate(), "模型给的计划开始保留");
+        assertEquals(AiDemandSplitService.addWorkdays(start, 1).toString(), first.getDueDate(),
+                "1.5 天按 2 个工作日排");
+        AiSplitResponse.DraftTask second = res.getTasks().get(1);
+        assertEquals(AiDemandSplitService.nextWorkday(LocalDate.parse(first.getDueDate())).toString(),
+                second.getStartDate(), "依赖项自动接在前置项之后");
+        AiSplitResponse.DraftTask third = res.getTasks().get(2);
+        assertEquals(end.toString(), third.getDueDate(), "超出需求计划窗口的截止收口到窗口末日");
+    }
+
+    @Test
+    void promptCarriesTodayPlanWindowAndEstimateFields() {
+        when(demands.getVisible(WS, USER, DEMAND)).thenReturn(demand("pass"));
+        when(tasks.selectByDemand(WS, DEMAND)).thenReturn(Collections.emptyList());
+        AiClient.Reply reply = new AiClient.Reply();
+        reply.content = "{\"summary\":\"一条\",\"tasks\":[{\"title\":\"实现出金接口\"}]}";
+        when(client.chat(any(), anyString(), anyString(), eq(true))).thenReturn(reply);
+
+        service.split(USER, WS, DEMAND, null);
+
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(), system.capture(), user.capture(), eq(true));
+        assertTrue(system.getValue().contains("estimateDays"));
+        assertTrue(system.getValue().contains("startDate"));
+        assertTrue(user.getValue().contains("今天：" + LocalDate.now()));
+        assertTrue(user.getValue().contains("需求计划："));
+        assertTrue(user.getValue().contains("estimateDays"));
+    }
+
+    @Test
     void applyUsesManualSplitDefaultsAndLinksDependency() {
         when(demands.getVisible(WS, USER, DEMAND)).thenReturn(demand("pass"));
         when(tasks.selectByDemand(WS, DEMAND)).thenReturn(Collections.singletonList(existing("已有项")));

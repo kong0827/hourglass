@@ -67,8 +67,10 @@ class Cdp {
 
 const TASK_DRAFTS = [
   { title: "企业微信免登回调处理", description: "接收企微回调并校验签名，换发登录态", priority: "P1",
+    estimateDays: 1.5, startDate: "2026-12-14", dueDate: "2026-12-15",
     reason: "独立可交付：回调与校验", dependsOnIndex: -1, draftIndex: 0 },
   { title: "账号绑定关系维护", description: "维护企微 userid 与站内账号绑定", priority: "P2",
+    estimateDays: 1, startDate: "2026-12-21", dueDate: "2026-12-21",
     reason: "依赖回调拿到的 userid", dependsOnIndex: 0, draftIndex: 1 }
 ];
 /* 15 条（后端单次上限）：验证结果板内部滚动、页头与底栏固定 */
@@ -76,6 +78,7 @@ const TASK_DRAFTS_MANY = Array.from({ length: 15 }, (_, i) => ({
   title: "批量草稿 " + (i + 1) + " · 免登链路拆解",
   description: "第 " + (i + 1) + " 条：拆分后的独立交付单元",
   priority: "P" + (i % 3), reason: "批量验证滚动",
+  estimateDays: 1, startDate: "2026-12-14", dueDate: "2026-12-14",
   dependsOnIndex: -1, draftIndex: i
 }));
 const CASE_DRAFTS = [
@@ -332,11 +335,17 @@ try{
   assert(!!(await cardField("#demandAiSplitList", 0, "itemType")), "卡片可就地改类型");
   assert(await evaluate(`!!document.querySelector('#demandAiSplitList .aib-item [data-k="estimateDays"]')`), "卡片可就地改预计工时");
   assert(await evaluate(`!!document.querySelector('#demandAiSplitList .aib-item [data-k="dueDate"]')`), "卡片可就地改截止日期");
+  assert(await evaluate(`!!document.querySelector('#demandAiSplitList .aib-item .aib-meta [data-k="startDate"]')`), "卡片顶部直接显示计划开始");
+  assert((await cardField("#demandAiSplitList", 0, "estimateDays")) === "1.5", "预计工时默认值来自 AI");
+  assert((await cardField("#demandAiSplitList", 0, "startDate")) === "2026-12-14", "计划开始默认值来自 AI");
+  assert((await cardField("#demandAiSplitList", 0, "dueDate")) === "2026-12-15", "截止默认值来自 AI");
+  const splitMsg = await evaluate(`(document.getElementById("dlgDemandAiSplitMsg")||{}).textContent || ""`);
+  assert(splitMsg.indexOf("预计共 2.5 天") >= 0, "说明汇总预计工时：" + splitMsg);
+  assert(splitMsg.indexOf("计划 12-14 至 12-21") >= 0, "说明汇总计划区间：" + splitMsg);
   assert((await footText("#dlgDemandAiSplitOk")).indexOf("新建选中 2 个工作项") >= 0, "底部按钮带勾选数：" + (await footText("#dlgDemandAiSplitOk")));
 
   await click("#demandAiSplitList .aib-item .aib-more");
   await waitFor(`!!document.querySelector('#demandAiSplitList [data-k="description"]')`, "展开更多字段", 5000);
-  assert(!!(await evaluate(`!!document.querySelector('#demandAiSplitList [data-k="startDate"]')`)), "更多字段含计划开始");
   assert(!!(await evaluate(`!!document.querySelector('#demandAiSplitList [data-k="categoryId"]')`)), "更多字段含分类");
   assert(!!(await evaluate(`!!document.querySelector('#demandAiSplitList [data-k="versionId"]')`)), "更多字段含目标版本");
   assert(!!(await evaluate(`!!document.querySelector('#demandAiSplitList [data-k="testOwnerUserId"]')`)), "更多字段含测试负责人");
@@ -369,7 +378,7 @@ try{
   await click('#demandAiSplitList [data-act="undo"]');
   await waitFor(`!document.querySelector("#demandAiSplitList .aib-applied")`, "撤销结果条", 5000);
   assert((await cardField("#demandAiSplitList", 0, "priority")) === "P1", "撤销恢复优先级 P1");
-  assert((await cardField("#demandAiSplitList", 0, "dueDate")) === "", "撤销恢复截止为空");
+  assert((await cardField("#demandAiSplitList", 0, "dueDate")) === "2026-12-15", "撤销恢复截止为 AI 默认值");
 
   await click("#dlgDemandAiSplitOk");
   await waitFor(`!document.getElementById("dlgDemandAiSplit").classList.contains("open")`, "需求拆分创建后关闭", 10000);
@@ -380,6 +389,8 @@ try{
   assert(task0 && task0.priority === "P1", "优先级进入创建请求");
   assert(task0 && task0.itemType === "task", "类型进入创建请求");
   assert(task0 && task0.description && task0.description.indexOf("回调") >= 0, "描述进入创建请求");
+  assert(task0 && task0.estimateDays === 1.5, "预计工时进入创建请求");
+  assert(task0 && task0.startDate === "2026-12-14" && task0.dueDate === "2026-12-15", "计划日期进入创建请求");
   assert(task0 && task0.draftIndex === 0, "回传 draftIndex 用于解析依赖");
   assert(demandApply.tasks.length === 2, "只提交勾选的草稿");
 
