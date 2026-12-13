@@ -251,9 +251,15 @@ public class TaskCommandService {
      */
     @Transactional
     public Task copy(String userId, String workspaceId, String sourceId) {
+        return copy(userId, workspaceId, sourceId, null);
+    }
+
+    @Transactional
+    public Task copy(String userId, String workspaceId, String sourceId, String titleOverride) {
         Task src = support.require(workspaceId, sourceId);
         TaskSaveRequest req = new TaskSaveRequest();
-        req.setTitle(copyTitle(src.getTitle()));
+        req.setTitle(Texts.trimToNull(titleOverride) == null
+                ? copyTitle(src.getTitle()) : Texts.cut(titleOverride.trim(), 60));
         req.setDescription(src.getDescription());
         req.setPriority(src.getPriority());
         req.setOwner(src.getOwner());

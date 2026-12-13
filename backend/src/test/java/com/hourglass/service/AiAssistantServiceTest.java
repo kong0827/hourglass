@@ -32,6 +32,30 @@ import com.hourglass.dto.DemandActionRequest;
 import com.hourglass.dto.DemandCommentRequest;
 import com.hourglass.dto.DemandCommentView;
 import com.hourglass.dto.DemandPage;
+import com.hourglass.dto.DemandRecycleQuery;
+import com.hourglass.dto.DemandRecycleRow;
+import com.hourglass.dto.DemandReorderRequest;
+import com.hourglass.dto.ReqDocView;
+import com.hourglass.dto.DocCategoryNode;
+import com.hourglass.dto.DocCategorySaveRequest;
+import com.hourglass.dto.DocCategoryVisibilityRequest;
+import com.hourglass.dto.DocTemplateSaveRequest;
+import com.hourglass.dto.DocTemplateView;
+import com.hourglass.dto.ReqDocCommentRequest;
+import com.hourglass.dto.ReqDocCommentView;
+import com.hourglass.dto.ReqDocNotifyRequest;
+import com.hourglass.dto.ReqDocSaveRequest;
+import com.hourglass.entity.ReqDocShare;
+import com.hourglass.entity.Invite;
+import com.hourglass.entity.WorkspaceMember;
+import com.hourglass.entity.Workspace;
+import com.hourglass.dto.InviteCreateRequest;
+import com.hourglass.dto.AccessPolicyDto;
+import com.hourglass.dto.MemberLabelOptions;
+import com.hourglass.dto.ProfileUpdateRequest;
+import com.hourglass.dto.WorkHoursRequest;
+import com.hourglass.dto.NotificationPreferenceItem;
+import com.hourglass.dto.ReleaseAccessScopeDto;
 import com.hourglass.dto.GanttDepRequest;
 import com.hourglass.dto.SubtaskRequest;
 import com.hourglass.entity.Subtask;
@@ -40,15 +64,36 @@ import com.hourglass.entity.TaskDependency;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.DemandSaveRequest;
 import com.hourglass.dto.ReqProgress;
+import com.hourglass.dto.BranchOutcomeRequest;
+import com.hourglass.dto.GanttResponse;
+import com.hourglass.dto.ReleasePrepNotifyRequest;
+import com.hourglass.dto.ReleasePrepTaskRow;
+import com.hourglass.dto.CatchupDecisionRequest;
+import com.hourglass.dto.CatchupDraft;
+import com.hourglass.dto.CatchupRisk;
+import com.hourglass.dto.CatchupTimeGrid;
+import com.hourglass.dto.CatchupTimeRequest;
+import com.hourglass.dto.CatchupView;
+import com.hourglass.entity.WorkspacePriority;
 import com.hourglass.dto.ReqDocReorderRequest;
+import com.hourglass.dto.ReqDocMoveRequest;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TaskMoveRequest;
+import com.hourglass.dto.TaskCancelRequest;
+import com.hourglass.dto.TaskReopenRequest;
+import com.hourglass.dto.TaskRestoreRequest;
 import com.hourglass.dto.TaskPublicationJudgementBatchRequest;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.CaseQuery;
 import com.hourglass.dto.CaseRunRequest;
 import com.hourglass.dto.CaseRunStepResult;
 import com.hourglass.dto.CaseRunView;
+import com.hourglass.dto.CaseModuleNode;
+import com.hourglass.dto.CaseOrderRequest;
+import com.hourglass.dto.CaseSetSaveRequest;
+import com.hourglass.dto.CaseSetView;
+import com.hourglass.dto.TestCaseBatchRequest;
+import com.hourglass.entity.CaseComment;
 import com.hourglass.dto.TestCasePage;
 import com.hourglass.dto.TestCaseSaveRequest;
 import com.hourglass.dto.TestCaseView;
@@ -62,11 +107,38 @@ import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.TestCase;
 import com.hourglass.dto.ProjectVersionSaveRequest;
 import com.hourglass.dto.BranchStatusRequest;
+import com.hourglass.dto.BranchSaveRequest;
+import com.hourglass.dto.MilestoneActionRequest;
+import com.hourglass.dto.MilestoneView;
+import com.hourglass.dto.ProjectRiskView;
+import com.hourglass.dto.ColumnRequest;
+import com.hourglass.dto.ProjectSetSaveRequest;
+import com.hourglass.dto.ReqSaveRequest;
+import com.hourglass.dto.RequirementDeleteResult;
+import com.hourglass.entity.BoardColumn;
+import com.hourglass.entity.Category;
 import com.hourglass.entity.DevBranch;
+import com.hourglass.entity.ProjectSet;
+import com.hourglass.entity.Requirement;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.VersionReleasePlan;
+import com.hourglass.entity.VersionRelease;
+import com.hourglass.dto.DemandDeliveryJudgementRequest;
+import com.hourglass.dto.ReleaseConfirmRequest;
 import com.hourglass.dto.ReleasePlanRequest;
+import com.hourglass.dto.ReleasePreviewRequest;
+import com.hourglass.dto.ReleasePreviewResponse;
+import com.hourglass.dto.VersionMembersResponse;
+import com.hourglass.dto.VersionMemberView;
+import com.hourglass.dto.VersionCommentRequest;
+import com.hourglass.dto.VersionCommentView;
+import com.hourglass.dto.VersionTestOverviewResponse;
+import com.hourglass.dto.VersionTestSubmissionView;
+import com.hourglass.dto.DeliveryNoteResponse;
+import com.hourglass.dto.DeliveryNoteSaveRequest;
+import com.hourglass.dto.DeliveryShareResponse;
+import com.hourglass.entity.ReleasePlanShare;
 import com.hourglass.mapper.AiAgentMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.UserMapper;
@@ -95,6 +167,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -135,12 +208,13 @@ class AiAssistantServiceTest {
     private final AiAgentPlanStore planStore = new MemoryPlanStore();
     private final AiAgentGovernanceService governance = mock(AiAgentGovernanceService.class);
     private final AiOpsService opsService = mock(AiOpsService.class);
+    private final ProjectRiskService riskService = mock(ProjectRiskService.class);
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
             new AssistantManualService(),
             demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService,
             userMapper, insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-            demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), testPlanService, testCaseService, null, opsService);
+            demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), testPlanService, testCaseService, riskService, opsService);
 
     @org.junit.jupiter.api.BeforeEach
     void stubGovernancePreferences() {
@@ -1391,7 +1465,9 @@ class AiAssistantServiceTest {
         DevBranch branch = branch("B1", "P1", "feature/login", "dev");
         when(branchService.list(WS, USER, "P1")).thenReturn(Arrays.asList(branch));
         AiOpsService ops = new AiOpsService(null, null, null, null, branchService,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null);
         AiAssistantService withOps = serviceWithOps(ops);
         modelSays("{\"intent\":\"set_branch_status\",\"draft\":{\"reqId\":\"P1\","
                 + "\"branchQuery\":\"feature/login\",\"status\":\"testing\",\"note\":\"测试环境已部署\"}}");
@@ -1431,7 +1507,9 @@ class AiAssistantServiceTest {
         when(publicationService.markBatch(eq(USER), eq(WS), any(TaskPublicationJudgementBatchRequest.class)))
                 .thenReturn(marked);
         AiOpsService ops = new AiOpsService(null, null, null, null, null, null, null, null, null, null,
-                publicationService);
+                null, publicationService, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null);
         AiAssistantService withOps = serviceWithOps(ops);
         modelSays("{\"intent\":\"publication_judge\",\"draft\":{\"judgeAction\":\"mark\",\"reqId\":\"P1\","
                 + "\"scopeCompletion\":\"done\",\"scopePubState\":\"unpublished\",\"note\":\"历史数据补录\"}}");
@@ -1507,6 +1585,488 @@ class AiAssistantServiceTest {
                 () -> withOps.confirm(USER, WS, confirmOf(chat.getRequestId())));
         assertEquals(400, error.getCode());
         assertTrue(error.getMessage().contains("超过"));
+    }
+
+    @Test
+    void recordReleasePreviewsAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion version = version("V1", "P1", "1.2", "active", 3L);
+        Task released = task("K1", WS, "done");
+        version.setTasks(Arrays.asList(released));
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(version));
+        AiOpsService ops = mock(AiOpsService.class);
+        ReleasePreviewResponse preview = new ReleasePreviewResponse();
+        preview.getCandidates().add(released);
+        preview.setPlanRevision(3L);
+        preview.setScopeToken("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        preview.setCanPublish(true);
+        when(ops.previewRelease(eq(USER), eq(WS), eq("V1"), any(ReleasePreviewRequest.class))).thenReturn(preview);
+        VersionRelease record = new VersionRelease();
+        record.setReqId("P1");
+        record.setVersionName("1.2");
+        record.setResult("success");
+        when(ops.confirmRelease(eq(USER), eq(WS), eq("V1"), any(ReleaseConfirmRequest.class))).thenReturn(record);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"record_release\",\"draft\":{\"reqId\":\"P1\",\"versionQuery\":\"1.2\","
+                + "\"result\":\"success\",\"notes\":\"灰度全量\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME,
+                request("把项目甲 1.2 版本记录为生产发布成功，说明：灰度全量"));
+        assertEquals("record_release", chat.getIntent());
+        assertEquals("V1", chat.getDraft().getVersionId());
+        assertEquals(Arrays.asList("K1"), chat.getDraft().getReleaseTaskIds());
+        assertEquals(1, chat.getDraft().getReleaseTaskCount());
+        assertEquals("success", chat.getDraft().getReleaseResult());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReleaseConfirmRequest> body = ArgumentCaptor.forClass(ReleaseConfirmRequest.class);
+        verify(ops).confirmRelease(eq(USER), eq(WS), eq("V1"), body.capture());
+        assertEquals("success", body.getValue().getResult());
+        assertEquals(Arrays.asList("K1"), body.getValue().getActualTaskIds());
+        assertEquals(preview.getScopeToken(), body.getValue().getScopeToken());
+        assertEquals(Long.valueOf(3L), body.getValue().getPlanRevision());
+        assertNotNull(body.getValue().getIdempotencyKey());
+        assertFalse(body.getValue().getIdempotencyKey().isEmpty());
+        assertEquals("release", out.getKind());
+        assertEquals("已发布", out.getStatusName());
+        assertEquals("#/version?id=V1&reqId=P1", out.getHref());
+        assertTrue(out.getMessage().contains("1"));
+    }
+
+    @Test
+    void releasePlanActionCompletesAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionService.list(WS, "P1", USER, true))
+                .thenReturn(Arrays.asList(version("V1", "P1", "1.2", "active", 3L)));
+        AiOpsService ops = mock(AiOpsService.class);
+        VersionReleasePlan plan = new VersionReleasePlan();
+        plan.setId("RP1");
+        plan.setWorkspaceId(WS);
+        plan.setVersionId("V1");
+        plan.setName("1.2 回归发布");
+        plan.setStatus("ready");
+        plan.setRevision(1L);
+        when(ops.releasePlans(USER, WS, "V1")).thenReturn(Arrays.asList(plan));
+        VersionReleasePlan completed = new VersionReleasePlan();
+        completed.setId("RP1");
+        completed.setName("1.2 回归发布");
+        completed.setStatus("completed");
+        when(ops.planAction(USER, WS, "V1", "RP1", "complete", "发布已全部完成")).thenReturn(completed);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"release_plan_action\",\"draft\":{\"action\":\"complete\",\"reqId\":\"P1\","
+                + "\"versionQuery\":\"1.2\",\"planQuery\":\"回归\",\"note\":\"发布已全部完成\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME,
+                request("把项目甲 1.2 版本的发布计划按事实收口，原因：发布已全部完成"));
+        assertEquals("release_plan_action", chat.getIntent());
+        assertEquals("complete", chat.getDraft().getReleasePlanAction());
+        assertEquals("V1", chat.getDraft().getVersionId());
+        assertEquals("RP1", chat.getDraft().getReleasePlanId());
+        assertEquals("1.2 回归发布", chat.getDraft().getReleasePlanName());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).planAction(USER, WS, "V1", "RP1", "complete", "发布已全部完成");
+        assertEquals("release_plan", out.getKind());
+        assertEquals("completed", out.getStatusName());
+        assertEquals("1.2 回归发布", out.getTitle());
+    }
+
+    @Test
+    void demandDeliveryJudgeConfirmsStageAndRevision() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(demand("D1", "P1", "done", 20L));
+        DemandDeliveryJudgementService deliveryService = mock(DemandDeliveryJudgementService.class);
+        AiOpsService ops = new AiOpsService(null, null, null, null, null, null, null, null, null,
+                null, null, null, deliveryService, null, null, null, null,
+                null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"demand_delivery_judge\",\"draft\":{\"demandId\":\"D1\",\"action\":\"judge\","
+                + "\"stage\":\"delivered\",\"effectiveOn\":\"2026-12-12\",\"note\":\"线下验收完成\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME,
+                request("把需求 D1 人工判定为已交付，原因：线下验收完成"));
+        assertEquals("demand_delivery_judge", chat.getIntent());
+        assertEquals("D1", chat.getDraft().getDemandId());
+        assertEquals("delivered", chat.getDraft().getDeliveryStage());
+        assertEquals("已交付", chat.getDraft().getDeliveryStageName());
+        assertEquals(LocalDate.of(2026, 12, 12), chat.getDraft().getDeliveryEffectiveOn());
+        assertEquals(Long.valueOf(20L), chat.getDraft().getDeliveryRevision());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<DemandDeliveryJudgementRequest> body =
+                ArgumentCaptor.forClass(DemandDeliveryJudgementRequest.class);
+        verify(deliveryService).judge(eq(USER), eq(WS), eq("D1"), body.capture());
+        assertEquals("delivered", body.getValue().getStage());
+        assertEquals(LocalDate.of(2026, 12, 12), body.getValue().getEffectiveOn());
+        assertEquals("线下验收完成", body.getValue().getNote());
+        assertEquals(Long.valueOf(20L), body.getValue().getRevision());
+        assertEquals("demand", out.getKind());
+        assertEquals("已交付", out.getStatusName());
+        assertEquals("#/demands?demand=D1", out.getHref());
+    }
+
+    @Test
+    void taskLifecycleCancelConfirmsReasonAndNote() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task target = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> target);
+        taskSearchReturns(target);
+        modelSays("{\"intent\":\"task_lifecycle\",\"draft\":{\"action\":\"cancel\",\"taskQuery\":\"登录页改版\","
+                + "\"reason\":\"dup\",\"note\":\"与 K2 重复\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版取消，原因是重复"));
+        assertEquals("task_lifecycle", chat.getIntent());
+        assertEquals("cancel", chat.getDraft().getTaskLifecycleAction());
+        assertEquals("K1", chat.getDraft().getTaskId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<TaskCancelRequest> body = ArgumentCaptor.forClass(TaskCancelRequest.class);
+        verify(taskWorkflow).cancel(eq(USER), eq(WS), eq("K1"), body.capture());
+        assertEquals("dup", body.getValue().getReason());
+        assertEquals("与 K2 重复", body.getValue().getNote());
+        assertEquals("task", out.getKind());
+        assertEquals("已取消", out.getStatusName());
+        assertEquals("#/board?task=K1", out.getHref());
+    }
+
+    @Test
+    void copyTaskConfirmsNewItemAtBacklog() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task source = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> source);
+        taskSearchReturns(source);
+        Task created = task("K2", WS, "backlog");
+        created.setTitle("登录页改版（副本）");
+        when(taskService.copy(USER, WS, "K1", "登录页改版（副本）")).thenReturn(created);
+        when(taskQuery.forDeepLink(USER, "K2")).thenAnswer(invocation -> created);
+        modelSays("{\"intent\":\"copy_task\",\"draft\":{\"taskQuery\":\"登录页改版\",\"title\":\"登录页改版（副本）\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("复制一份登录页改版，改名登录页改版（副本）"));
+        assertEquals("copy_task", chat.getIntent());
+        assertEquals("K1", chat.getDraft().getTaskId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(taskService).copy(USER, WS, "K1", "登录页改版（副本）");
+        assertEquals("task", out.getKind());
+        assertEquals("K2", out.getTaskId());
+        assertEquals("待处理", out.getStatusName());
+    }
+
+    @Test
+    void moveTaskProjectClearsCategoryAndVersionBinding() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        Task original = task("K1", WS, "doing");
+        original.setCategoryId("C1");
+        original.setVersionIds(new ArrayList<String>(Arrays.asList("V1")));
+        Task moved = task("K1", WS, "doing");
+        moved.setReqId("P2");
+        final Task[] current = { original };
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> current[0]);
+        taskSearchReturns(original);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            current[0] = moved;
+            return moved;
+        });
+        modelSays("{\"intent\":\"move_task_project\",\"draft\":{\"taskQuery\":\"登录页改版\","
+                + "\"targetProjectQuery\":\"项目乙\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版移到项目乙"));
+        assertEquals("move_task_project", chat.getIntent());
+        assertEquals("K1", chat.getDraft().getTaskId());
+        assertEquals("P2", chat.getDraft().getTaskMoveProjectId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<TaskSaveRequest> body = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), body.capture());
+        assertEquals("P2", body.getValue().getReqId());
+        assertEquals("", body.getValue().getCategoryId());
+        assertTrue(body.getValue().getVersionIds().isEmpty());
+        assertNotNull(body.getValue().getVersionChangeReason());
+        assertEquals("P2", out.getReqId());
+    }
+
+    @Test
+    void claimTestAndTimerControlUseWorkflowServices() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task testing = task("K1", WS, "testing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> testing);
+        taskSearchReturns(testing);
+        modelSays("{\"intent\":\"claim_test\",\"draft\":{\"action\":\"claim\",\"taskQuery\":\"登录页改版\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("我来认领登录页改版的测试"));
+        assertEquals("claim_test", chat.getIntent());
+        assertTrue(chat.getMissing().isEmpty());
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(taskWorkflow).claimTest(USER, WS, "K1");
+
+        modelSays("{\"intent\":\"timer_control\",\"draft\":{\"action\":\"start\",\"taskQuery\":\"登录页改版\"}}");
+        AiAssistantResponse timer = service.chat(USER, WS, WS_NAME, request("开始给登录页改版计时"));
+        assertEquals("timer_control", timer.getIntent());
+        assertTrue(timer.getMissing().isEmpty());
+        service.confirm(USER, WS, confirmOf(timer.getRequestId()));
+        verify(timeLogService).startManual(USER, WS, "K1");
+    }
+
+    @Test
+    void manageWatchersAddsTaskWatcher() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task target = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> target);
+        taskSearchReturns(target);
+        AppUser watcher = new AppUser();
+        watcher.setId("U2");
+        watcher.setUsername("lilei");
+        watcher.setDisplayName("李雷");
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(watcher));
+        AiOpsService ops = mock(AiOpsService.class);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_watchers\",\"draft\":{\"targetType\":\"task\",\"targetQuery\":\"登录页改版\","
+                + "\"action\":\"add\",\"memberQuery\":\"李雷\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("让李雷关注登录页改版"));
+        assertEquals("manage_watchers", chat.getIntent());
+        assertEquals("K1", chat.getDraft().getWatcherTargetId());
+        assertEquals("U2", chat.getDraft().getWatcherUserId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).addTaskWatcher(USER, WS, "K1", "U2");
+        assertEquals("watch", out.getKind());
+        assertTrue(out.getMessage().contains("李雷"));
+    }
+
+    @Test
+    void demandTrashRestoresFromRecycleBin() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        DemandRecycleRow row = new DemandRecycleRow();
+        row.setId("D9");
+        row.setTitle("登录页改版");
+        row.setReqId("P1");
+        row.setStatus("review");
+        when(demandService.recyclePage(eq(WS), eq(USER), any(DemandRecycleQuery.class)))
+                .thenReturn(PageResult.of(Arrays.asList(row), 1, 0, 20));
+        modelSays("{\"intent\":\"demand_trash\",\"draft\":{\"action\":\"undelete\",\"demandQuery\":\"登录页改版\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版从回收站恢复"));
+        assertEquals("demand_trash", chat.getIntent());
+        assertEquals("D9", chat.getDraft().getDemandId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(demandService).restoreDeleted(USER, WS, "D9");
+        assertEquals("demand", out.getKind());
+        assertTrue(out.getMessage().contains("恢复"));
+    }
+
+    @Test
+    void demandTrashDeletesWithReason() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand target = demand("D1", "P1", "done", 1L);
+        searchReturns(target);
+        modelSays("{\"intent\":\"demand_trash\",\"draft\":{\"action\":\"delete\",\"demandQuery\":\"需求 D1\","
+                + "\"note\":\"与 DR-12 重复\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把需求 D1 移入回收站，重复了"));
+        assertEquals("demand_trash", chat.getIntent());
+        assertEquals("D1", chat.getDraft().getDemandId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(demandService).delete(USER, WS, "D1", "与 DR-12 重复");
+    }
+
+    @Test
+    void manageDemandDocsDetachesLinkedDoc() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand target = demand("D1", "P1", "review", 1L);
+        searchReturns(target);
+        ReqDocView doc = new ReqDocView();
+        doc.setId("R1");
+        doc.setReqId("P1");
+        doc.setTitle("登录页方案");
+        when(docService.docsOfDemand(WS, "D1", USER, 0, 100))
+                .thenReturn(PageResult.of(Arrays.asList(doc), 1, 0, 100));
+        modelSays("{\"intent\":\"manage_demand_docs\",\"draft\":{\"action\":\"detach\",\"demandQuery\":\"需求 D1\","
+                + "\"docQuery\":\"登录页方案\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页方案从需求 D1 上解除关联"));
+        assertEquals("manage_demand_docs", chat.getIntent());
+        assertEquals("D1", chat.getDraft().getDemandId());
+        assertEquals("R1", chat.getDraft().getDocId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(docService).unlinkDemand(WS, "D1", "R1", USER);
+    }
+
+    @Test
+    void manageDemandDocsAttachesSameProjectDoc() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand target = demand("D1", "P1", "review", 1L);
+        searchReturns(target);
+        ReqDocView view = new ReqDocView();
+        view.setId("R1");
+        view.setReqId("P1");
+        view.setTitle("登录页方案");
+        when(docService.list(WS, USER, "登录页方案")).thenReturn(Arrays.asList(view));
+        when(docService.getVisible(WS, USER, "R1")).thenReturn(doc("R1", "P1", "登录页方案", null, 1));
+        modelSays("{\"intent\":\"manage_demand_docs\",\"draft\":{\"action\":\"attach\",\"demandQuery\":\"需求 D1\","
+                + "\"docQuery\":\"登录页方案\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页方案关联到需求 D1"));
+        assertEquals("manage_demand_docs", chat.getIntent());
+        assertEquals("R1", chat.getDraft().getDocId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(docService).linkDemand(WS, "D1", "R1", USER);
+    }
+
+    @Test
+    void reorderDemandMovesToEndOfSameStatusLane() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand d1 = demand("D1", "P1", "plan", 1L);
+        Demand d2 = demand("D2", "P1", "plan", 1L);
+        Demand d3 = demand("D3", "P1", "plan", 1L);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d1);
+        DemandPage lane = new DemandPage();
+        lane.getItems().addAll(Arrays.asList(d1, d2, d3));
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(lane);
+        modelSays("{\"intent\":\"reorder_demand\",\"draft\":{\"demandId\":\"D1\",\"position\":\"last\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把需求 D1 移到同列最后"));
+        assertEquals("reorder_demand", chat.getIntent());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<DemandReorderRequest> body = ArgumentCaptor.forClass(DemandReorderRequest.class);
+        verify(demandService).reorder(eq(USER), eq(WS), body.capture());
+        assertEquals("plan", body.getValue().getStatus());
+        assertEquals(Arrays.asList("D2", "D3", "D1"), body.getValue().getIds());
+    }
+
+    @Test
+    void manageCommentEditsTaskComment() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task target = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> target);
+        taskSearchReturns(target);
+        TaskComment comment = new TaskComment();
+        comment.setId(501L);
+        comment.setTaskId("K1");
+        comment.setWorkspaceId(WS);
+        comment.setContent("请确认下这一版的按钮文案");
+        when(taskCommentService.list(WS, USER, "K1", 0, 100))
+                .thenReturn(PageResult.of(Arrays.asList(comment), 1, 0, 100));
+        modelSays("{\"intent\":\"manage_comment\",\"draft\":{\"targetType\":\"task\",\"action\":\"edit\","
+                + "\"targetQuery\":\"登录页改版\",\"commentQuery\":\"按钮文案\",\"content\":\"已按意见更新\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版那条按钮文案的评论改成已按意见更新"));
+        assertEquals("manage_comment", chat.getIntent(), missingText(chat));
+        assertEquals("501", chat.getDraft().getCommentId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(taskCommentService).update(USER, WS, 501L, "已按意见更新");
+    }
+
+    @Test
+    void manageCommentTurnsDemandCommentIntoTask() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand target = demand("D1", "P1", "review", 1L);
+        searchReturns(target);
+        DemandCommentView comment = new DemandCommentView();
+        comment.setId("C1");
+        comment.setContent("按钮文案要改成提交");
+        when(demandCommentService.list(WS, USER, "D1", false, 0, 100))
+                .thenReturn(PageResult.of(Arrays.asList(comment), 1, 0, 100));
+        Map<String, Object> created = new HashMap<String, Object>();
+        created.put("taskId", "K9");
+        created.put("title", "按钮文案要改成提交");
+        when(demandCommentService.toTask(USER, WS, "D1", "C1")).thenReturn(created);
+        modelSays("{\"intent\":\"manage_comment\",\"draft\":{\"targetType\":\"demand\",\"action\":\"to_task\","
+                + "\"targetQuery\":\"需求 D1\",\"commentQuery\":\"按钮文案\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把需求 D1 里按钮文案那条评论转成工作项"));
+        assertEquals("manage_comment", chat.getIntent());
+        assertEquals("C1", chat.getDraft().getCommentId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(demandCommentService).toTask(USER, WS, "D1", "C1");
+        assertEquals("K9", out.getTaskId());
+    }
+
+    @Test
+    void updateTaskAcceptsEstimateHours() {        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task original = task("K1", WS, "doing");
+        original.setItemType("task");
+        final Task[] current = { original };
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> current[0]);
+        taskSearchReturns(original);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            TaskSaveRequest save = invocation.getArgument(3);
+            Task updated = task("K1", WS, "doing");
+            updated.setEstimateMinutes(save.getEstimateMinutes());
+            updated.setTestEstimateMinutes(save.getTestEstimateMinutes());
+            current[0] = updated;
+            return updated;
+        });
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskQuery\":\"登录页改版\","
+                + "\"estimateHours\":\"1.5\",\"testEstimateHours\":\"1\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版的预估改成 1.5 小时，测试预估 1 小时"));
+        assertEquals("update_task", chat.getIntent());
+        assertEquals(Integer.valueOf(90), chat.getDraft().getTaskEstimateMinutes());
+        assertEquals(Integer.valueOf(60), chat.getDraft().getTaskTestEstimateMinutes());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<TaskSaveRequest> body = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), body.capture());
+        assertEquals(Integer.valueOf(90), body.getValue().getEstimateMinutes());
+        assertEquals(Integer.valueOf(60), body.getValue().getTestEstimateMinutes());
     }
 
     @Test
@@ -1954,8 +2514,8 @@ class AiAssistantServiceTest {
         assertEquals("D1", draft.getDemandId());
         assertEquals("pass", draft.getDemandAction());
         assertEquals("已通过", draft.getTargetStatusName());
-        assertEquals(Arrays.asList("pass", "rej"), values(draft.getAllowedActions()),
-                "没有管理权时不能出现取消等排期类动作");
+        assertEquals(Arrays.asList("pass", "rej", "claim_review"), values(draft.getAllowedActions()),
+                "没有管理权时不能出现取消等排期类动作，但可写用户仍可认领评审");
 
         Demand passed = demand("D1", "P1", "pass", 8L);
         when(demandService.pass(eq(USER), eq(WS), eq("D1"), any(DemandActionRequest.class))).thenReturn(passed);
@@ -2037,6 +2597,98 @@ class AiAssistantServiceTest {
         assertEquals(LocalDate.of(2026, 11, 2), body.getValue().getPlannedStart());
         assertEquals(LocalDate.of(2026, 11, 20), body.getValue().getPlannedEnd());
         assertEquals("依赖延期", body.getValue().getNote());
+    }
+
+    @Test
+    void claimReviewIsOfferedToWriterAndDelegatesWithRevision() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand target = demand("D1", "P1", "review", 9L);
+        target.setCreatedBy("U9");
+        searchReturns(target);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(target);
+        when(releasePermission.canManageProject(USER, WS, "P1")).thenReturn(false);
+        modelSays("{\"intent\":\"demand_action\",\"draft\":{\"demandQuery\":\"需求\",\"demandAction\":\"claim_review\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("我来评审这条需求"));
+        assertEquals("demand_action", chat.getIntent());
+        assertTrue(values(chat.getDraft().getAllowedActions()).contains("claim_review"),
+                "可写且无评审人时由服务端提供认领评审");
+
+        when(demandService.claimReview(USER, WS, "D1")).thenReturn(target);
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(demandService).claimReview(USER, WS, "D1");
+        assertEquals("需求已认领评审，当前「待评审」。", out.getMessage());
+    }
+
+    @Test
+    void candidateHoldAndDeferCarryVersionAndDates() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand target = demand("D1", "P1", "review", 12L);
+        searchReturns(target);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(target);
+        when(releasePermission.canManageProject(USER, WS, "P1")).thenReturn(true);
+        ProjectVersion v = new ProjectVersion();
+        v.setId("V1");
+        v.setName("v1.0");
+        when(versionMapper.selectByReqCovering(WS, "P1")).thenReturn(Arrays.asList(v));
+
+        modelSays("{\"intent\":\"demand_action\",\"draft\":{\"demandQuery\":\"需求\",\"demandAction\":\"candidate\",\"versionId\":\"V1\"}}");
+        AiAssistantResponse candidate = service.chat(USER, WS, WS_NAME, request("把需求列入 v1.0 候选"));
+        assertTrue(values(candidate.getDraft().getAllowedActions()).contains("candidate"));
+        assertEquals(Arrays.asList("V1"), values(candidate.getDraft().getVersions()), "候选版本来自项目可排期版本");
+        when(demandService.candidate(eq(USER), eq(WS), eq("D1"), any(DemandActionRequest.class))).thenReturn(target);
+        service.confirm(USER, WS, confirmOf(candidate.getRequestId()));
+        ArgumentCaptor<DemandActionRequest> candidateBody = ArgumentCaptor.forClass(DemandActionRequest.class);
+        verify(demandService).candidate(eq(USER), eq(WS), eq("D1"), candidateBody.capture());
+        assertEquals("V1", candidateBody.getValue().getVersionId());
+
+        modelSays("{\"intent\":\"demand_action\",\"draft\":{\"demandQuery\":\"需求\",\"demandAction\":\"hold\",\"note\":\"等接口联调\",\"holdUntil\":\"2026-12-20\"}}");
+        AiAssistantResponse hold = service.chat(USER, WS, WS_NAME, request("冻结这条需求，等接口联调"));
+        when(demandService.hold(eq(USER), eq(WS), eq("D1"), any(DemandActionRequest.class))).thenReturn(target);
+        service.confirm(USER, WS, confirmOf(hold.getRequestId()));
+        ArgumentCaptor<DemandActionRequest> holdBody = ArgumentCaptor.forClass(DemandActionRequest.class);
+        verify(demandService).hold(eq(USER), eq(WS), eq("D1"), holdBody.capture());
+        assertEquals("等接口联调", holdBody.getValue().getNote());
+        assertEquals(LocalDate.of(2026, 12, 20), holdBody.getValue().getHoldUntil());
+
+        modelSays("{\"intent\":\"demand_action\",\"draft\":{\"demandQuery\":\"需求\",\"demandAction\":\"defer\",\"note\":\"等预算确认\",\"decisionDueDate\":\"2027-01-05\"}}");
+        AiAssistantResponse defer = service.chat(USER, WS, WS_NAME, request("先暂缓这条需求，明年一月再复核"));
+        assertTrue(values(defer.getDraft().getAllowedActions()).contains("defer"));
+        when(demandService.defer(eq(USER), eq(WS), eq("D1"), any(DemandActionRequest.class))).thenReturn(target);
+        service.confirm(USER, WS, confirmOf(defer.getRequestId()));
+        ArgumentCaptor<DemandActionRequest> deferBody = ArgumentCaptor.forClass(DemandActionRequest.class);
+        verify(demandService).defer(eq(USER), eq(WS), eq("D1"), deferBody.capture());
+        assertEquals(LocalDate.of(2027, 1, 5), deferBody.getValue().getDecisionDueDate());
+        assertEquals("等预算确认", deferBody.getValue().getNote());
+    }
+
+    @Test
+    void uncandidateAndUnholdOnlyAppearWhenApplicable() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand target = demand("D1", "P1", "review", 4L);
+        target.setCandidateVersionId("V1");
+        target.setHeld(true);
+        searchReturns(target);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(target);
+        when(releasePermission.canManageProject(USER, WS, "P1")).thenReturn(true);
+        modelSays("{\"intent\":\"demand_action\",\"draft\":{\"demandQuery\":\"需求\",\"demandAction\":\"unhold\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("解冻这条需求"));
+        List<String> allowed = values(chat.getDraft().getAllowedActions());
+        assertTrue(allowed.contains("unhold"));
+        assertTrue(allowed.contains("uncandidate"));
+        assertFalse(allowed.contains("hold"), "已冻结时不再提供冻结");
+        assertFalse(allowed.contains("defer"), "已冻结时先解冻再暂缓");
+
+        when(demandService.unhold(eq(USER), eq(WS), eq("D1"), any(DemandActionRequest.class))).thenReturn(target);
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(demandService).unhold(eq(USER), eq(WS), eq("D1"), any(DemandActionRequest.class));
     }
 
     @Test
@@ -4302,6 +4954,203 @@ class AiAssistantServiceTest {
         assertTrue(out.getMessage().contains("张三"));
     }
 
+    // ==================== 批次5：用例与测试计划写操作 ====================
+
+    @Test
+    void manageTestCaseBatchDeleteResolvesTargetsAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TestCasePage page = new TestCasePage();
+        page.getItems().addAll(Arrays.asList(caseView("C1", "登录页校验", "P1"), caseView("C2", "支付回调", "P1")));
+        when(testCaseService.page(eq(WS), eq(USER), any(CaseQuery.class))).thenReturn(page);
+        Map<String, Object> result = new HashMap<String, Object>();
+        result.put("deleted", 2);
+        result.put("skipped", 0);
+        when(testCaseService.batchDelete(eq(USER), eq(WS), any(TestCaseBatchRequest.class))).thenReturn(result);
+        modelSays("{\"intent\":\"manage_test_case\",\"draft\":{\"reqId\":\"P1\",\"caseAction\":\"batch_delete\","
+                + "\"caseQueries\":[\"登录页校验\",\"支付回调\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页校验和支付回调两条用例删掉"));
+        assertEquals("manage_test_case", chat.getIntent(), missingText(chat));
+        assertEquals("batch_delete", chat.getDraft().getCaseAction());
+        assertEquals(Arrays.asList("C1", "C2"), chat.getDraft().getCaseTargetIds());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<TestCaseBatchRequest> body = ArgumentCaptor.forClass(TestCaseBatchRequest.class);
+        verify(testCaseService).batchDelete(eq(USER), eq(WS), body.capture());
+        assertEquals(Arrays.asList("C1", "C2"), body.getValue().getIds());
+        assertEquals("case", out.getKind());
+        assertEquals("#/testcases", out.getHref());
+        assertTrue(out.getMessage().contains("2"));
+    }
+
+    @Test
+    void manageTestCaseReorderKeepsSingleDirectoryAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TestCasePage page = new TestCasePage();
+        page.getItems().add(caseView("C1", "登录页校验", "P1"));
+        when(testCaseService.page(eq(WS), eq(USER), any(CaseQuery.class))).thenReturn(page);
+        TestCaseView target = caseView("C1", "登录页校验", "P1");
+        target.setModuleId("M1");
+        when(testCaseService.view(WS, USER, "C1")).thenReturn(target);
+        when(testCaseService.orderIds(USER, WS, "P1", "M1")).thenReturn(Arrays.asList("C2", "C1"));
+        modelSays("{\"intent\":\"manage_test_case\",\"draft\":{\"reqId\":\"P1\",\"caseAction\":\"reorder\","
+                + "\"caseQueries\":[\"登录页校验\"],\"position\":\"first\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页校验这条用例排到最前"));
+        assertEquals("manage_test_case", chat.getIntent(), missingText(chat));
+        assertEquals("first", chat.getDraft().getCaseOrderPosition());
+        assertEquals(Arrays.asList("C1"), chat.getDraft().getCaseTargetIds());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<CaseOrderRequest> body = ArgumentCaptor.forClass(CaseOrderRequest.class);
+        verify(testCaseService).reorder(eq(USER), eq(WS), body.capture());
+        assertEquals(Arrays.asList("C1", "C2"), body.getValue().getIds());
+        assertEquals("P1", body.getValue().getReqId());
+        assertEquals("M1", body.getValue().getModuleId());
+    }
+
+    @Test
+    void manageTestPlanBatchStatusConfirmsEachPlan() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(
+                        plan("TP1", "回归测试", "draft", 3), plan("TP2", "冒烟测试", "draft", 2)), 2, 0, 100));
+        modelSays("{\"intent\":\"manage_test_plan\",\"draft\":{\"reqId\":\"P1\",\"planAction\":\"batch_status\","
+                + "\"planQueries\":[\"回归\",\"冒烟\"],\"planStatus\":\"已完成\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把回归和冒烟两个测试计划都改成已完成"));
+        assertEquals("manage_test_plan", chat.getIntent(), missingText(chat));
+        assertEquals(Arrays.asList("TP1", "TP2"), chat.getDraft().getPlanTargetIds());
+        assertEquals("done", chat.getDraft().getPlanBatchStatus());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(testPlanService).setStatus(eq(USER), eq(WS), eq("TP1"), eq("done"), isNull());
+        verify(testPlanService).setStatus(eq(USER), eq(WS), eq("TP2"), eq("done"), isNull());
+        assertEquals("test_plan", out.getKind());
+        assertEquals("#/testplans", out.getHref());
+    }
+
+    @Test
+    void manageTestPlanBatchVersionUsesSchedulableVersions() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionMapper.selectByReqCovering(WS, "P1"))
+                .thenReturn(Arrays.asList(version("V1", "P1", "V1.0", "active", 4L)));
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(plan("TP1", "回归测试", "draft", 3)), 1, 0, 100));
+        modelSays("{\"intent\":\"manage_test_plan\",\"draft\":{\"reqId\":\"P1\",\"planAction\":\"batch_version\","
+                + "\"planQueries\":[\"回归\"],\"versionQuery\":\"V1.0\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把回归测试计划关联到 V1.0"));
+        assertEquals("manage_test_plan", chat.getIntent(), missingText(chat));
+        assertEquals("V1", chat.getDraft().getPlanBatchVersionId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(testPlanService).setVersion(USER, WS, "TP1", "V1");
+    }
+
+    @Test
+    void manageCaseSetCreateCarriesVisibilityMembersAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(userMapper.selectWorkspaceAssignable(WS))
+                .thenReturn(Arrays.asList(memberUser("U2", "张三", "zhangsan")));
+        CaseSetService caseSets = mock(CaseSetService.class);
+        when(caseSets.list(WS, USER, "P1")).thenReturn(new ArrayList<CaseSetView>());
+        CaseSetView created = new CaseSetView();
+        created.setId("CS1");
+        created.setName("支付冒烟集");
+        when(caseSets.create(eq(USER), eq(WS), any(CaseSetSaveRequest.class))).thenReturn(created);
+        service.setCaseSetService(caseSets);
+        modelSays("{\"intent\":\"manage_case_set\",\"draft\":{\"reqId\":\"P1\",\"caseSetAction\":\"create\","
+                + "\"name\":\"支付冒烟集\",\"visibility\":\"members\",\"memberIds\":[\"U2\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给支付建个冒烟用例集，只给张三看"));
+        assertEquals("manage_case_set", chat.getIntent(), missingText(chat));
+        assertEquals(Arrays.asList("U2"), chat.getDraft().getCaseSetMemberIds());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<CaseSetSaveRequest> body = ArgumentCaptor.forClass(CaseSetSaveRequest.class);
+        verify(caseSets).create(eq(USER), eq(WS), body.capture());
+        assertEquals("P1", body.getValue().getReqId());
+        assertEquals("支付冒烟集", body.getValue().getName());
+        assertEquals("members", body.getValue().getVisibility());
+        assertEquals("manual", body.getValue().getKind());
+        assertEquals(Arrays.asList("U2"), body.getValue().getMemberIds());
+        assertEquals("支付冒烟集", out.getTitle());
+    }
+
+    @Test
+    void manageTestModuleDeleteMigratesCasesAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(testCaseService.moduleTree(WS, USER, "P1"))
+                .thenReturn(Arrays.asList(moduleNode("M1", "支付", ""), moduleNode("M2", "支付旧", "")));
+        TestModuleService modules = mock(TestModuleService.class);
+        service.setTestModuleService(modules);
+        modelSays("{\"intent\":\"manage_test_module\",\"draft\":{\"reqId\":\"P1\",\"caseModuleAction\":\"delete\","
+                + "\"moduleQuery\":\"支付旧\",\"targetQuery\":\"支付\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删掉支付旧目录，用例迁到支付目录"));
+        assertEquals("manage_test_module", chat.getIntent(), missingText(chat));
+        assertEquals("M2", chat.getDraft().getCaseModuleNodeId());
+        assertEquals("M1", chat.getDraft().getCaseModuleTargetId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(modules).delete(USER, WS, "M2", "M1");
+        assertEquals("category", out.getKind());
+    }
+
+    @Test
+    void manageCaseCommentCreateResolvesCaseAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TestCasePage page = new TestCasePage();
+        page.getItems().add(caseView("C1", "登录页校验", "P1"));
+        when(testCaseService.page(eq(WS), eq(USER), any(CaseQuery.class))).thenReturn(page);
+        when(testCaseService.get(WS, "C1")).thenReturn(testCase("C1", "P1", "登录页校验"));
+        CaseCommentService comments = mock(CaseCommentService.class);
+        when(comments.create(eq(USER), eq(WS), eq("C1"), eq("请补充边界场景"), anyList()))
+                .thenReturn(new CaseComment());
+        service.setCaseCommentService(comments);
+        modelSays("{\"intent\":\"manage_case_comment\",\"draft\":{\"reqId\":\"P1\",\"caseCommentAction\":\"create\","
+                + "\"caseQuery\":\"登录页校验\",\"content\":\"请补充边界场景\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("在登录页校验用例下评论：请补充边界场景"));
+        assertEquals("manage_case_comment", chat.getIntent(), missingText(chat));
+        assertEquals("C1", chat.getDraft().getCaseId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(comments).create(eq(USER), eq(WS), eq("C1"), eq("请补充边界场景"), anyList());
+        assertEquals("comment", out.getKind());
+        assertEquals("C1", out.getCaseId());
+    }
+
+    private static CaseModuleNode moduleNode(String id, String name, String parentId) {
+        CaseModuleNode n = new CaseModuleNode();
+        n.setId(id);
+        n.setName(name);
+        n.setParentId(parentId);
+        return n;
+    }
+
     private static TestPlanView plan(String id, String name, String status, int caseCount) {
         TestPlanView v = new TestPlanView();
         v.setId(id);
@@ -4323,11 +5172,29 @@ class AiAssistantServiceTest {
         when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(page);
     }
 
+    private void taskSearchReturns(Task... items) {
+        TaskListResponse resp = new TaskListResponse();
+        resp.getItems().addAll(Arrays.asList(items));
+        when(taskQuery.list(eq(WS), eq(USER), any(BoardQuery.class), eq("updated"), anyInt(), anyInt(), eq(true)))
+                .thenReturn(resp);
+    }
+
     private static AiAssistantConfirmRequest confirmOf(String requestId) {
         assertNotNull(requestId);
         AiAssistantConfirmRequest c = new AiAssistantConfirmRequest();
         c.setRequestId(requestId);
         return c;
+    }
+
+    private static String missingText(AiAssistantResponse res) {
+        StringBuilder sb = new StringBuilder("missing=");
+        if (res.getMissing() != null) {
+            for (AiAssistantMissing m : res.getMissing()) {
+                sb.append(m.getField()).append('[').append(m.getLabel()).append("] ");
+            }
+        }
+        sb.append("draft=").append(res.getDraft());
+        return sb.toString();
     }
 
     private static Demand demand(String id, String reqId, String status, Long revision) {
@@ -4640,6 +5507,544 @@ class AiAssistantServiceTest {
         assertTrue(prompt.getValue().contains("【用例】TC-001 「支付回调幂等」"), "直接使用当前页用例");
     }
 
+    @Test
+    void manageProfileUpdatesNameAndClearsEmail() {
+        member(USER);
+        AppUser current = user(USER, "kong", "孔祥金");
+        current.setEmail("old@example.com");
+        when(userMapper.selectById(USER)).thenReturn(current);
+        AiOpsService ops = mock(AiOpsService.class);
+        AppUser saved = user(USER, "kong", "张三");
+        when(ops.updateProfile(eq(USER), any(ProfileUpdateRequest.class))).thenReturn(saved);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_profile\",\"draft\":{\"displayName\":\"张三\",\"email\":\"\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("显示名改成张三，清空邮箱"));
+        assertEquals("manage_profile", chat.getIntent());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ProfileUpdateRequest> captor = ArgumentCaptor.forClass(ProfileUpdateRequest.class);
+        verify(ops).updateProfile(eq(USER), captor.capture());
+        assertEquals("张三", captor.getValue().getDisplayName());
+        assertNull(captor.getValue().getEmail());
+        assertEquals("profile", out.getKind());
+        assertEquals("#/profile", out.getHref());
+    }
+
+    @Test
+    void manageNotificationPrefsSavesOnlyNamedEvent() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        AiOpsService ops = mock(AiOpsService.class);
+        when(ops.notificationPreferences(USER)).thenReturn(Arrays.asList(
+                new NotificationPreferenceItem("task_assigned", true, false, true),
+                new NotificationPreferenceItem("task_comment", true, false, null)));
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_notification_prefs\",\"draft\":{\"eventType\":\"task_comment\","
+                + "\"inApp\":false,\"email\":true}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("工作项评论的站内通知关掉，邮件打开"));
+        assertEquals("manage_notification_prefs", chat.getIntent());
+        assertEquals("task_comment", chat.getDraft().getNotifyPrefEventType());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).saveNotificationPreference(USER, "task_comment", false, true, null);
+        assertEquals("notification_pref", out.getKind());
+        assertEquals("#/profile", out.getHref());
+    }
+
+    @Test
+    void manageWorkHoursValidatesRangeAndConfirms() {
+        member(USER);
+        AppUser current = user(USER, "kong", "孔祥金");
+        current.setWorkStartHour(9);
+        current.setWorkEndHour(18);
+        current.setWorkMaxHours(8);
+        when(userMapper.selectById(USER)).thenReturn(current);
+        AiOpsService ops = mock(AiOpsService.class);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_work_hours\",\"draft\":{\"startHour\":10,\"endHour\":19,\"maxHours\":6}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("上班时间改成 10 点到 19 点，每天最多计 6 小时"));
+        assertEquals("manage_work_hours", chat.getIntent());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<WorkHoursRequest> captor = ArgumentCaptor.forClass(WorkHoursRequest.class);
+        verify(ops).updateWorkHours(eq(USER), captor.capture());
+        assertEquals(10, captor.getValue().getStartHour().intValue());
+        assertEquals(19, captor.getValue().getEndHour().intValue());
+        assertEquals(6, captor.getValue().getMaxHours().intValue());
+        assertEquals("work_hours", out.getKind());
+        assertTrue(out.getMessage().contains("10:00–19:00"));
+    }
+
+    @Test
+    void manageAutomationRulesSendsOnlyChangedRules() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        Map<String, Object> view = new HashMap<String, Object>();
+        List<Map<String, Object>> rules = new ArrayList<Map<String, Object>>();
+        Map<String, Object> r1 = new HashMap<String, Object>();
+        r1.put("key", "overdue_reminder");
+        r1.put("name", "逾期提醒");
+        r1.put("enabled", true);
+        r1.put("days", 3);
+        Map<String, Object> r2 = new HashMap<String, Object>();
+        r2.put("key", "release_notify");
+        r2.put("name", "发布通知");
+        r2.put("enabled", true);
+        rules.add(r1);
+        rules.add(r2);
+        view.put("rules", rules);
+        when(ops.automationView(WS)).thenReturn(view);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_automation\",\"draft\":{\"automationAction\":\"rules\","
+                + "\"rules\":{\"release_notify\":false},\"overdueDays\":5}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("关掉发布通知，逾期提醒改成 5 天"));
+        assertEquals("manage_automation", chat.getIntent());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<Map> captor = ArgumentCaptor.forClass(Map.class);
+        verify(ops).updateAutomationRules(eq(USER), eq(WS), captor.capture());
+        Map<?, ?> body = captor.getValue();
+        Map<?, ?> savedRules = (Map<?, ?>) body.get("rules");
+        assertEquals(Boolean.FALSE, savedRules.get("release_notify"));
+        assertEquals(Boolean.TRUE, savedRules.get("overdue_reminder"));
+        assertEquals(5, body.get("overdueDays"));
+        assertEquals("automation", out.getKind());
+    }
+
+    @Test
+    void manageAutomationReportSubscribesWeekly() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        Map<String, Object> view = new HashMap<String, Object>();
+        Map<String, Object> weekly = new HashMap<String, Object>();
+        weekly.put("enabled", false);
+        weekly.put("channels", "inapp");
+        weekly.put("weekday", 5);
+        weekly.put("sendHour", 17);
+        view.put("weekly", weekly);
+        view.put("mailEnabled", true);
+        when(ops.reportView(USER, WS)).thenReturn(view);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_automation\",\"draft\":{\"automationAction\":\"report\","
+                + "\"reportType\":\"weekly\",\"enabled\":true,\"channels\":\"email\",\"weekday\":3,\"sendHour\":9}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("每周三 9 点邮件订阅周报"));
+        assertEquals("manage_automation", chat.getIntent());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<Map> captor = ArgumentCaptor.forClass(Map.class);
+        verify(ops).updateReport(eq(USER), eq(WS), eq("weekly"), captor.capture());
+        Map<?, ?> body = captor.getValue();
+        assertEquals(Boolean.TRUE, body.get("enabled"));
+        assertEquals("email", body.get("channels"));
+        assertEquals(3, body.get("weekday"));
+        assertEquals(9, body.get("sendHour"));
+    }
+
+    @Test
+    void manageAutomationSendsReportNow() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        Map<String, Object> result = new HashMap<String, Object>();
+        result.put("sent", true);
+        result.put("message", "周报已发送");
+        when(ops.sendReport(eq(USER), eq(WS), eq("weekly"), isNull())).thenReturn(result);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_automation\",\"draft\":{\"automationAction\":\"report_send\","
+                + "\"reportType\":\"weekly\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("现在给我发一份周报"));
+        assertEquals("manage_automation", chat.getIntent());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).sendReport(eq(USER), eq(WS), eq("weekly"), isNull());
+        assertEquals("automation", out.getKind());
+        assertEquals("已发送每周工作小结", out.getTitle());
+    }
+
+    @Test
+    void managerNudgeResolvesOverdueTaskAndConfirms() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        Map<String, Object> risks = new HashMap<String, Object>();
+        List<Map<String, Object>> overdue = new ArrayList<Map<String, Object>>();
+        Map<String, Object> task = new HashMap<String, Object>();
+        task.put("id", "K1");
+        task.put("title", "登录页改版");
+        task.put("owner", "李雷");
+        task.put("dueDate", "2026-12-01");
+        overdue.add(task);
+        risks.put("overdue", overdue);
+        when(ops.managerRisks(WS, USER)).thenReturn(risks);
+        Map<String, Object> result = new HashMap<String, Object>();
+        result.put("sent", 1);
+        result.put("skipped", 0);
+        result.put("deduped", 0);
+        result.put("failed", 0);
+        when(ops.nudge(eq(WS), eq(USER), eq(Arrays.asList("K1")))).thenReturn(result);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manager_nudge\",\"draft\":{\"nudgeQueries\":[\"登录页\"]}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("催办一下登录页改版"));
+        assertEquals("manager_nudge", chat.getIntent());
+        assertEquals(Arrays.asList("K1"), chat.getDraft().getNudgeTaskIds());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).nudge(eq(WS), eq(USER), eq(Arrays.asList("K1")));
+        assertEquals("nudge", out.getKind());
+        assertEquals("#/risks", out.getHref());
+        assertTrue(out.getMessage().contains("发出 1 条"));
+    }
+
+    @Test
+    void manageNotifyUpdatesSwitchesWithoutCredentials() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        Workspace ws = new Workspace();
+        ws.setType("shared");
+        ws.setNotifyEnabled(false);
+        ws.setNotifyInAppEnabled(true);
+        ws.setNotifyChannel("webhook");
+        ws.setNotifyWebhook("https://example.com/hook");
+        when(ops.requireMember(USER, WS)).thenReturn(ws);
+        when(ops.updateNotifySettings(eq(USER), eq(WS), eq(true), eq(false), eq("serverchan"))).thenReturn(ws);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_notify\",\"draft\":{\"enabled\":true,\"inAppEnabled\":false,"
+                + "\"channel\":\"serverchan\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("打开外部推送，关掉站内推送，渠道换 Server 酱"));
+        assertEquals("manage_notify", chat.getIntent());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).updateNotifySettings(eq(USER), eq(WS), eq(true), eq(false), eq("serverchan"));
+        assertEquals("notify", out.getKind());
+        assertEquals("#/settings", out.getHref());
+    }
+
+    @Test
+    void manageGanttShareCreatesReadOnlyLink() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        when(ops.ganttShareInfo(USER, WS)).thenReturn(null);
+        com.hourglass.entity.GanttShare share = new com.hourglass.entity.GanttShare();
+        share.setToken("tok123");
+        share.setExpiresAt(LocalDateTime.of(2026, 12, 20, 0, 0));
+        when(ops.createGanttShare(USER, WS)).thenReturn(share);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_gantt_share\",\"draft\":{\"shareAction\":\"create\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("生成一个甘特分享链接"));
+        assertEquals("manage_gantt_share", chat.getIntent());
+        assertEquals("create", chat.getDraft().getGanttShareAction());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).createGanttShare(USER, WS);
+        assertEquals("gantt_share", out.getKind());
+        assertEquals("#/gantt", out.getHref());
+        assertTrue(out.getMessage().contains("share.html?token=tok123"));
+    }
+
+    @Test
+    void riskFromTaskCreatesRiskAndReportsReuse() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "doing"));
+        ProjectRiskView item = new ProjectRiskView();
+        item.setId("R1");
+        item.setReqId("P1");
+        item.setTitle("登录页改版 阻塞风险");
+        Map<String, Object> created = new HashMap<String, Object>();
+        created.put("created", Boolean.TRUE);
+        created.put("item", item);
+        when(riskService.fromTask(USER, WS, "K1", "blocked")).thenReturn(created);
+        modelSays("{\"intent\":\"risk_from_task\",\"draft\":{\"taskId\":\"K1\",\"kind\":\"blocked\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版登记为阻塞风险"));
+        assertEquals("risk_from_task", chat.getIntent());
+        assertEquals("K1", chat.getDraft().getTaskId());
+        assertEquals("blocked", chat.getDraft().getRiskKind());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("risk", out.getKind());
+        assertEquals("P1", out.getReqId());
+        assertEquals("登录页改版 阻塞风险", out.getTitle());
+        assertEquals("#/riskregister", out.getHref());
+        assertTrue(out.getMessage().contains("登记为阻塞风险"));
+
+        Map<String, Object> reused = new HashMap<String, Object>();
+        reused.put("created", Boolean.FALSE);
+        reused.put("item", item);
+        when(riskService.fromTask(USER, WS, "K1", "blocked")).thenReturn(reused);
+        AiAssistantResponse again = service.chat(USER, WS, WS_NAME, request("把登录页改版登记为阻塞风险"));
+        AiAssistantConfirmResponse reuseOut = service.confirm(USER, WS, confirmOf(again.getRequestId()));
+        assertTrue(reuseOut.getMessage().contains("直接复用，未重复创建"));
+    }
+
+    @Test
+    void branchOutcomeMarksSingleBranchWithReason() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        List<DevBranch> branches = Arrays.asList(
+                branch("B1", "P1", "feat/login", "open"),
+                branch("B2", "P1", "feat/pay", "open"));
+        DevBranch decided = branch("B1", "P1", "feat/login", "merged");
+        AiOpsService ops = mock(AiOpsService.class);
+        when(ops.branches(USER, WS, "P1")).thenReturn(branches);
+        when(ops.decideBranchOutcome(eq(USER), eq(WS), eq("B1"), any(BranchOutcomeRequest.class)))
+                .thenReturn(decided);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"branch_outcome\",\"draft\":{\"reqId\":\"P1\",\"outcome\":\"canceled\","
+                + "\"reason\":\"需求取消\",\"branchQueries\":[\"feat/login\"]}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("feat/login 分支取消掉，需求取消"));
+        assertEquals("branch_outcome", chat.getIntent());
+        assertEquals("canceled", chat.getDraft().getBranchOutcome());
+        assertEquals(Arrays.asList("B1"), chat.getDraft().getBranchOutcomeIds());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<BranchOutcomeRequest> body = ArgumentCaptor.forClass(BranchOutcomeRequest.class);
+        verify(ops).decideBranchOutcome(eq(USER), eq(WS), eq("B1"), body.capture());
+        assertEquals("canceled", body.getValue().getDecision());
+        assertEquals("需求取消", body.getValue().getReason());
+        assertEquals("branch", out.getKind());
+        assertEquals("feat/login", out.getTitle());
+    }
+
+    @Test
+    void ganttBaselineCaptureWarnsAboutOverwrite() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        GanttResponse.BaselinePointMapHolder holder = new GanttResponse.BaselinePointMapHolder();
+        holder.getBaseline().put("K1", null);
+        holder.getBaseline().put("K2", null);
+        when(ganttService.baselineInfo(WS, USER)).thenReturn(holder);
+        GanttResponse.BaselinePointMapHolder captured = new GanttResponse.BaselinePointMapHolder();
+        captured.getBaseline().put("K1", null);
+        when(ops.captureGanttBaseline(USER, WS)).thenReturn(captured);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_gantt_baseline\",\"draft\":{\"baselineAction\":\"capture\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("按现在的计划重拍甘特基线"));
+        assertEquals("manage_gantt_baseline", chat.getIntent());
+        assertEquals("capture", chat.getDraft().getBaselineAction());
+        assertEquals(Integer.valueOf(2), chat.getDraft().getBaselineCount());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).captureGanttBaseline(USER, WS);
+        assertEquals("gantt", out.getKind());
+        assertTrue(out.getMessage().contains("共 1 个工作项"));
+    }
+
+    @Test
+    void releasePrepNotifyPassesChannelsAndScope() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        Map<String, Object> mine = new HashMap<String, Object>();
+        mine.put("totalMine", 3);
+        mine.put("pendingMine", 2);
+        ReleasePrepTaskRow row = new ReleasePrepTaskRow();
+        row.setId("K1");
+        row.setTitle("登录页联调");
+        mine.put("items", Arrays.asList(row));
+        when(ops.releasePrepMine(USER, WS, "RP1")).thenReturn(mine);
+        Map<String, Object> rec = new HashMap<String, Object>();
+        rec.put("total", 4);
+        rec.put("emailAvailable", Boolean.TRUE);
+        when(ops.releasePrepRecipients(eq(USER), eq(WS), eq("RP1"), eq("owners"), eq(true))).thenReturn(rec);
+        Map<String, Object> pushed = new HashMap<String, Object>();
+        pushed.put("recipientCount", 4);
+        pushed.put("duplicate", Boolean.FALSE);
+        when(ops.releasePrepNotify(eq(USER), eq(WS), eq("RP1"), any(ReleasePrepNotifyRequest.class)))
+                .thenReturn(pushed);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_release_prep\",\"draft\":{\"prepAction\":\"notify\",\"planId\":\"RP1\","
+                + "\"prepScope\":\"owners\",\"prepOnlyUnconfirmed\":true,\"prepChannels\":[\"email\"]}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("只提醒计划负责人里还没确认的，发邮件"));
+        assertEquals("manage_release_prep", chat.getIntent());
+        assertEquals("notify", chat.getDraft().getPrepAction());
+        assertEquals("RP1", chat.getDraft().getReleasePlanId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReleasePrepNotifyRequest> body = ArgumentCaptor.forClass(ReleasePrepNotifyRequest.class);
+        verify(ops).releasePrepNotify(eq(USER), eq(WS), eq("RP1"), body.capture());
+        assertEquals("owners", body.getValue().getScope());
+        assertEquals(Boolean.TRUE, body.getValue().getOnlyUnconfirmed());
+        assertEquals(Arrays.asList("email"), body.getValue().getChannels());
+        assertEquals("release_prep", out.getKind());
+        assertTrue(out.getMessage().contains("4 位成员"));
+    }
+
+    @Test
+    void managePrioritiesUpdatesDisplayNameAndColor() {
+        member(USER);
+        AiOpsService ops = mock(AiOpsService.class);
+        when(ops.priorities(WS)).thenReturn(Arrays.asList(
+                priority("P0", "紧急", "#C4453C"),
+                priority("P1", "高", "#B4752F")));
+        when(ops.updatePriority(USER, WS, "P0", "立刻", "#FF0000"))
+                .thenReturn(priority("P0", "立刻", "#FF0000"));
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_priorities\",\"draft\":{\"priorityAction\":\"update\","
+                + "\"priorityCode\":\"P0\",\"priorityName\":\"立刻\",\"priorityColor\":\"#FF0000\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("把 P0 显示名改成「立刻」，颜色 #FF0000"));
+        assertEquals("manage_priorities", chat.getIntent());
+        assertEquals("update", chat.getDraft().getPriorityAction());
+        assertEquals("P0", chat.getDraft().getPriorityCode());
+        assertEquals("紧急", chat.getDraft().getPriorityCurrentName());
+        assertEquals(2, chat.getDraft().getPriorityRows().size());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantPreview preview = withOps.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("#/settings", preview.getTargetHref());
+        assertEquals("priorityName", preview.getChanges().get(0).getField());
+        assertEquals("紧急", preview.getChanges().get(0).getBefore());
+        assertEquals("立刻", preview.getChanges().get(0).getAfter());
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ops).updatePriority(USER, WS, "P0", "立刻", "#FF0000");
+        assertEquals("priority", out.getKind());
+        assertEquals("#/settings", out.getHref());
+        assertTrue(out.getMessage().contains("立刻"));
+        assertTrue(out.getMessage().contains("仅影响显示"));
+    }
+
+    @Test
+    void manageCatchupDecisionRecordsAccept() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        AiOpsService ops = mock(AiOpsService.class);
+        CatchupView view = catchupView();
+        when(ops.catchupView(eq(USER), eq(WS), any())).thenReturn(view);
+        when(ops.catchupDecide(eq(USER), eq(WS), any(CatchupDecisionRequest.class))).thenReturn(view);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_catchup\",\"draft\":{\"catchupAction\":\"decision\","
+                + "\"taskQuery\":\"登录页联调\",\"decision\":\"accept\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("登录页联调算完成"));
+        assertEquals("manage_catchup", chat.getIntent());
+        assertEquals("task:K1", chat.getDraft().getCatchupDraftKey());
+        assertEquals("work", chat.getDraft().getCatchupKind());
+        assertEquals("accept", chat.getDraft().getCatchupDecision());
+        assertEquals("2026-12-07", chat.getDraft().getCatchupWeek());
+        assertEquals(Integer.valueOf(1), chat.getDraft().getCatchupPendingCount());
+        assertEquals(2, chat.getDraft().getCatchupDraftOptions().size());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantPreview preview = withOps.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("#/catchup", preview.getTargetHref());
+        assertEquals("确认完成", preview.getChanges().get(1).getAfter());
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<CatchupDecisionRequest> body = ArgumentCaptor.forClass(CatchupDecisionRequest.class);
+        verify(ops).catchupDecide(eq(USER), eq(WS), body.capture());
+        assertEquals("task:K1", body.getValue().getDraftKey());
+        assertEquals("work", body.getValue().getKind());
+        assertEquals("accept", body.getValue().getAction());
+        assertEquals("2026-12-07", body.getValue().getWeek());
+        assertEquals("catchup", out.getKind());
+        assertEquals("#/catchup", out.getHref());
+        assertTrue(out.getMessage().contains("确认完成"));
+    }
+
+    @Test
+    void manageCatchupTimeMergesIntoWeeklyGrid() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        AiOpsService ops = mock(AiOpsService.class);
+        CatchupView view = catchupView();
+        when(ops.catchupView(eq(USER), eq(WS), any())).thenReturn(view);
+        when(ops.catchupTime(eq(USER), eq(WS), any(CatchupTimeRequest.class))).thenReturn(view);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"manage_catchup\",\"draft\":{\"catchupAction\":\"time\","
+                + "\"timeCells\":[{\"projectName\":\"项目甲\",\"day\":\"周三\",\"minutes\":120}]}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("周三给项目甲记 2 小时"));
+        assertEquals("manage_catchup", chat.getIntent(), missingText(chat));
+        assertEquals(1, chat.getDraft().getCatchupTimeCells().size());
+        assertEquals("2026-12-09", chat.getDraft().getCatchupTimeCells().get(0).getDay());
+        assertEquals("req:P1", chat.getDraft().getCatchupTimeCells().get(0).getRowKey());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<CatchupTimeRequest> body = ArgumentCaptor.forClass(CatchupTimeRequest.class);
+        verify(ops).catchupTime(eq(USER), eq(WS), body.capture());
+        assertEquals("2026-12-07", body.getValue().getWeek());
+        int mondayMinutes = -1, wednesdayMinutes = -1;
+        for (CatchupTimeRequest.Cell cell : body.getValue().getCells()) {
+            if (!"req:P1".equals(cell.getRowKey())) continue;
+            if ("2026-12-07".equals(cell.getDay())) mondayMinutes = cell.getMinutes();
+            if ("2026-12-09".equals(cell.getDay())) wednesdayMinutes = cell.getMinutes();
+        }
+        assertEquals(60, mondayMinutes);
+        assertEquals(120, wednesdayMinutes);
+        assertEquals("catchup", out.getKind());
+        assertTrue(out.getMessage().contains("2 小时"));
+    }
+
+    private static WorkspacePriority priority(String code, String name, String color) {
+        WorkspacePriority p = new WorkspacePriority();
+        p.setCode(code);
+        p.setName(name);
+        p.setColor(color);
+        return p;
+    }
+
+    private static CatchupView catchupView() {
+        CatchupView view = new CatchupView();
+        view.setWeekStart("2026-12-07");
+        view.setWeekEnd("2026-12-11");
+        view.getSession().put("status", "draft");
+        CatchupDraft draft = new CatchupDraft();
+        draft.setKey("task:K1");
+        draft.setTaskId("K1");
+        draft.setTitle("登录页联调");
+        draft.setDecision("pending");
+        view.getDrafts().add(draft);
+        CatchupRisk risk = new CatchupRisk();
+        risk.setKey("risk:blocked:K1");
+        risk.setKind("danger");
+        risk.setTitle("登录页阻塞");
+        risk.setDecision("pending");
+        view.getRisks().add(risk);
+        view.getCounts().put("pending", 1);
+        view.getCounts().put("total", 1);
+        view.getCounts().put("riskTotal", 1);
+        view.getCounts().put("riskHandled", 0);
+        view.getTime().getDays().addAll(Arrays.asList(
+                "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"));
+        CatchupTimeGrid.Row row = new CatchupTimeGrid.Row();
+        row.setKey("req:P1");
+        row.setReqId("P1");
+        row.setName("项目甲");
+        row.setKind("project");
+        row.setMinutes(new ArrayList<Integer>(Arrays.asList(60, 0, 0, 0, 0)));
+        view.getTime().getRows().add(row);
+        return view;
+    }
+
     private void member(String userId) {
         when(projectAccess.roleOf(WS, userId)).thenReturn(ProjectAccessService.ROLE_MEMBER);
     }
@@ -4849,5 +6254,1779 @@ class AiAssistantServiceTest {
         v.setTitle(title);
         v.setReqId(reqId);
         return v;
+    }
+
+    private static ReqDocView docView(String id, String reqId, String title, String parentId, Integer sortOrder) {
+        ReqDocView v = new ReqDocView();
+        v.setId(id);
+        v.setReqId(reqId);
+        v.setTitle(title);
+        v.setParentId(parentId);
+        v.setSortOrder(sortOrder);
+        return v;
+    }
+
+    private static AppUser memberUser(String id, String displayName, String username) {
+        AppUser u = new AppUser();
+        u.setId(id);
+        u.setDisplayName(displayName);
+        u.setUsername(username);
+        return u;
+    }
+
+    private static WorkspaceMember workspaceMember(String userId, String displayName, String username) {
+        WorkspaceMember m = new WorkspaceMember();
+        m.setUserId(userId);
+        m.setDisplayName(displayName);
+        m.setUsername(username);
+        return m;
+    }
+
+    private static Workspace sharedWorkspace(String name, String myRole) {
+        Workspace ws = new Workspace();
+        ws.setName(name);
+        ws.setType("team");
+        ws.setMyRole(myRole);
+        return ws;
+    }
+
+    /** 文档标题检索返回唯一命中，配合 getVisible 完成 标题 → ID 解析 */
+    private void searchReturnsDoc(String id, String title) {
+        when(docService.list(WS, USER, title))
+                .thenReturn(Arrays.asList(docView(id, "P1", title, null, 10)));
+    }
+
+    // ==================== 批次4：文档写操作 ====================
+
+    @Test
+    void updateDocBodyAppendsToMarkdownBody() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        target.setFormat("markdown");
+        target.setContent("旧正文");
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        when(docService.update(eq(USER), eq(WS), eq("D1"), any(ReqDocSaveRequest.class)))
+                .thenReturn(target);
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"update_doc_body\",\"draft\":{\"docQuery\":\"登录页方案\","
+                + "\"mode\":\"append\",\"content\":\"新段落\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给登录页方案追加一节"));
+        assertEquals("update_doc_body", chat.getIntent(), missingText(chat));
+        assertEquals("D1", chat.getDraft().getDocId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReqDocSaveRequest> save = ArgumentCaptor.forClass(ReqDocSaveRequest.class);
+        verify(docService).update(eq(USER), eq(WS), eq("D1"), save.capture());
+        assertEquals("旧正文\n\n新段落", save.getValue().getContent(), "追加保留原正文");
+        assertEquals("登录页方案", save.getValue().getTitle());
+    }
+
+    @Test
+    void updateDocBodyRejectsSnapshotFormat() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "数据表", null, 10);
+        target.setFormat("sheet");
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        searchReturnsDoc("D1", "数据表");
+        modelSays("{\"intent\":\"update_doc_body\",\"draft\":{\"docQuery\":\"数据表\",\"content\":\"新内容\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("覆盖数据表正文"));
+        assertEquals("update_doc_body", chat.getIntent(), missingText(chat));
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        assertTrue(e.getMessage().contains("表格"));
+        verify(docService, never()).update(anyString(), anyString(), anyString(), any(ReqDocSaveRequest.class));
+    }
+
+    @Test
+    void manageDocPublishesAndFavorites() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"manage_doc\",\"draft\":{\"docQuery\":\"登录页方案\",\"docAction\":\"publish\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("发布登录页方案"));
+        assertEquals("manage_doc", chat.getIntent(), missingText(chat));
+        assertEquals("D1", chat.getDraft().getDocId());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(docService).publish(USER, WS, "D1", true);
+        assertEquals("doc", out.getKind());
+        assertTrue(out.getMessage().contains("已发布"));
+    }
+
+    @Test
+    void manageDocDuplicatesWithNewTitle() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        RequirementDoc copy = doc("D2", "P1", "登录页方案（副本）", null, 20);
+        when(docService.duplicate(USER, WS, "D1")).thenReturn(copy);
+        RequirementDoc renamed = doc("D2", "P1", "登录页方案（二期）", null, 20);
+        when(docService.rename(USER, WS, "D2", "登录页方案（二期）")).thenReturn(renamed);
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"manage_doc\",\"draft\":{\"docQuery\":\"登录页方案\",\"docAction\":\"duplicate\","
+                + "\"copyTitle\":\"登录页方案（二期）\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("复制登录页方案，改名为二期"));
+        assertEquals("manage_doc", chat.getIntent(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(docService).duplicate(USER, WS, "D1");
+        verify(docService).rename(USER, WS, "D2", "登录页方案（二期）");
+        assertEquals("D2", out.getDocId());
+    }
+
+    @Test
+    void manageDocRestoresFromRecycleBin() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDocTrashService trash = mock(RequirementDocTrashService.class);
+        service.setDocTrashService(trash);
+        RequirementDoc deleted = doc("D9", "P1", "登录页方案", null, 10);
+        deleted.setDeletedAt(LocalDateTime.of(2026, 12, 12, 10, 0));
+        when(trash.trash(eq(WS), eq(USER), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(deleted), 1, 0, 100));
+        modelSays("{\"intent\":\"manage_doc\",\"draft\":{\"docAction\":\"restore\",\"docQuery\":\"登录页方案\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页方案从回收站恢复"));
+        assertEquals("manage_doc", chat.getIntent(), missingText(chat));
+        assertEquals("D9", chat.getDraft().getDocId(), "回收站里按标题唯一命中");
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(trash).restore(USER, WS, "D9");
+    }
+
+    @Test
+    void manageDocMovesToWritableProject() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        RequirementDoc moved = doc("D1", "P2", "登录页方案", null, 10);
+        when(docService.moveToProject(eq(USER), eq(WS), eq("D1"), any(ReqDocMoveRequest.class)))
+                .thenReturn(moved);
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"manage_doc\",\"draft\":{\"docQuery\":\"登录页方案\",\"docAction\":\"move_project\","
+                + "\"targetReqId\":\"P2\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页方案移到项目乙"));
+        assertEquals("manage_doc", chat.getIntent(), missingText(chat));
+        assertEquals("P2", chat.getDraft().getDocMoveProjectId());
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReqDocMoveRequest> move = ArgumentCaptor.forClass(ReqDocMoveRequest.class);
+        verify(docService).moveToProject(eq(USER), eq(WS), eq("D1"), move.capture());
+        assertEquals("P2", move.getValue().getReqId());
+        assertEquals("P2", out.getReqId());
+    }
+
+    @Test
+    void manageDocReordersAfterSiblingAnchor() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        when(docService.list(WS, USER)).thenReturn(Arrays.asList(
+                docView("D1", "P1", "登录页方案", null, 10),
+                docView("D2", "P1", "按钮规范", null, 20)));
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"manage_doc\",\"draft\":{\"docQuery\":\"登录页方案\",\"docAction\":\"reorder\","
+                + "\"position\":\"after\",\"anchorQuery\":\"按钮规范\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页方案移到按钮规范之后"));
+        assertEquals("manage_doc", chat.getIntent(), missingText(chat));
+        assertEquals("D2", chat.getDraft().getDocOrderAnchorId());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReqDocReorderRequest> reorder = ArgumentCaptor.forClass(ReqDocReorderRequest.class);
+        verify(docService).reorder(eq(USER), eq(WS), reorder.capture());
+        List<ReqDocReorderRequest.Item> items = reorder.getValue().getItems();
+        assertEquals("D2", items.get(0).getId(), "参照文档在前");
+        assertEquals("D1", items.get(1).getId(), "目标文档排在参照之后");
+    }
+
+    @Test
+    void manageDocShareCreatesLinkWithRestrictions() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        ReqDocShare share = new ReqDocShare();
+        share.setDocId("D1");
+        share.setExpiresAt(LocalDateTime.of(2027, 1, 12, 0, 0));
+        share.setAllowCopy(false);
+        when(docService.createShare(USER, WS, "D1", 7, false, null, "内部资料", 100)).thenReturn(share);
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"manage_doc_share\",\"draft\":{\"docQuery\":\"登录页方案\","
+                + "\"shareAction\":\"create\",\"days\":7,\"allowCopy\":false,"
+                + "\"watermark\":\"内部资料\",\"maxVisits\":100}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给登录页方案生成 7 天分享，禁止复制"));
+        assertEquals("manage_doc_share", chat.getIntent(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(docService).createShare(USER, WS, "D1", 7, false, null, "内部资料", 100);
+        assertTrue(out.getMessage().contains("分享链接"));
+    }
+
+    @Test
+    void manageDocShareNotifiesSelectedMembers() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                memberUser("U2", "李四", "lisi")));
+        Map<String, Object> result = new HashMap<String, Object>();
+        result.put("sent", 1);
+        result.put("skipped", 0);
+        result.put("failed", 0);
+        when(docService.notifyMembers(eq(USER), eq(WS), eq("D1"), any(ReqDocNotifyRequest.class)))
+                .thenReturn(result);
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"manage_doc_share\",\"draft\":{\"docQuery\":\"登录页方案\","
+                + "\"shareAction\":\"notify\",\"notifyScope\":\"users\",\"userIds\":[\"李四\"],"
+                + "\"note\":\"请确认正文\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("通知李四看登录页方案"));
+        assertEquals("manage_doc_share", chat.getIntent(), missingText(chat));
+        assertEquals("U2", chat.getDraft().getShareUserIds().get(0));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReqDocNotifyRequest> notify = ArgumentCaptor.forClass(ReqDocNotifyRequest.class);
+        verify(docService).notifyMembers(eq(USER), eq(WS), eq("D1"), notify.capture());
+        assertEquals("users", notify.getValue().getScope());
+        assertEquals(Arrays.asList("U2"), notify.getValue().getUserIds());
+        assertEquals("请确认正文", notify.getValue().getNote());
+        assertTrue(out.getMessage().contains("成功 1"));
+    }
+
+    @Test
+    void manageDocCommentsCreateWithMentions() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        RequirementDocCommentService comments = mock(RequirementDocCommentService.class);
+        service.setDocCommentService(comments);
+        when(comments.mentionCandidates(USER, WS, "D1")).thenReturn(Arrays.asList(
+                workspaceMember("U2", "李四", "lisi")));
+        when(comments.list(WS, USER, "D1", false, 0, 100))
+                .thenReturn(PageResult.of(new ArrayList<ReqDocCommentView>(), 0, 0, 100));
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"manage_doc_comments\",\"draft\":{\"docQuery\":\"登录页方案\","
+                + "\"commentAction\":\"create\",\"content\":\"请补充异常提示\",\"mentionUserIds\":[\"李四\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("在登录页方案下评论并提醒李四"));
+        assertEquals("manage_doc_comments", chat.getIntent(), missingText(chat));
+        assertEquals("U2", chat.getDraft().getDocMentionUserIds().get(0));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReqDocCommentRequest> comment = ArgumentCaptor.forClass(ReqDocCommentRequest.class);
+        verify(comments).create(eq(USER), eq(WS), eq("D1"), comment.capture());
+        assertEquals("请补充异常提示", comment.getValue().getContent());
+        assertEquals(Arrays.asList("U2"), comment.getValue().getMentionUserIds());
+    }
+
+    @Test
+    void manageDocCommentsReactAndResolve() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "登录页方案", null, 10);
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        RequirementDocCommentService comments = mock(RequirementDocCommentService.class);
+        service.setDocCommentService(comments);
+        ReqDocCommentView view = new ReqDocCommentView();
+        view.setId("C1");
+        view.setContent("按钮文案待确认");
+        when(comments.list(WS, USER, "D1", false, 0, 100))
+                .thenReturn(PageResult.of(Arrays.asList(view), 1, 0, 100));
+        searchReturnsDoc("D1", "登录页方案");
+        modelSays("{\"intent\":\"manage_doc_comments\",\"draft\":{\"docQuery\":\"登录页方案\","
+                + "\"commentAction\":\"react\",\"commentId\":\"C1\",\"emoji\":\"👍\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给按钮文案那条评论点个赞"));
+        assertEquals("manage_doc_comments", chat.getIntent(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(comments).react(USER, WS, "D1", "C1", "👍");
+    }
+
+    @Test
+    void manageDocCategoryCreatesWithMembersAndDeletes() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                memberUser("U2", "李四", "lisi")));
+        DocCategoryService categories = mock(DocCategoryService.class);
+        service.setDocCategoryService(categories);
+        DocCategoryNode node = new DocCategoryNode();
+        node.setId("CAT1");
+        node.setReqId("P1");
+        node.setName("接口规范");
+        when(docService.categoryOptions(WS, USER, "P1")).thenReturn(Arrays.asList(node));
+        when(categories.create(eq(USER), eq(WS), any(DocCategorySaveRequest.class))).thenReturn(node);
+        modelSays("{\"intent\":\"manage_doc_category\",\"draft\":{\"categoryAction\":\"create\",\"reqId\":\"P1\","
+                + "\"name\":\"接口规范\",\"visibility\":\"members\",\"memberIds\":[\"李四\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("在项目甲下新建接口规范分类，只给李四看"));
+        assertEquals("manage_doc_category", chat.getIntent(), missingText(chat));
+        assertEquals("P1", chat.getDraft().getReqId());
+        assertTrue(chat.getMissing().isEmpty());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<DocCategorySaveRequest> save = ArgumentCaptor.forClass(DocCategorySaveRequest.class);
+        verify(categories).create(eq(USER), eq(WS), save.capture());
+        assertEquals("接口规范", save.getValue().getName());
+        assertEquals("members", save.getValue().getVisibility());
+        assertEquals(Arrays.asList("U2"), save.getValue().getMemberIds());
+    }
+
+    @Test
+    void manageDocCategoryVisibilityAndDelete() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        DocCategoryService categories = mock(DocCategoryService.class);
+        service.setDocCategoryService(categories);
+        DocCategoryNode node = new DocCategoryNode();
+        node.setId("CAT1");
+        node.setReqId("P1");
+        node.setName("接口规范");
+        when(docService.categoryOptions(WS, USER, "P1")).thenReturn(Arrays.asList(node));
+        when(categories.changeVisibility(eq(USER), eq(WS), eq("CAT1"), any(DocCategoryVisibilityRequest.class)))
+                .thenReturn(node);
+        modelSays("{\"intent\":\"manage_doc_category\",\"draft\":{\"categoryAction\":\"visibility\",\"reqId\":\"P1\","
+                + "\"categoryQuery\":\"接口规范\",\"visibility\":\"team\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把接口规范分类改成团队共享"));
+        assertEquals("manage_doc_category", chat.getIntent(), missingText(chat));
+        assertEquals("CAT1", chat.getDraft().getDocCategoryTargetId());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<DocCategoryVisibilityRequest> change =
+                ArgumentCaptor.forClass(DocCategoryVisibilityRequest.class);
+        verify(categories).changeVisibility(eq(USER), eq(WS), eq("CAT1"), change.capture());
+        assertEquals("team", change.getValue().getVisibility());
+
+        modelSays("{\"intent\":\"manage_doc_category\",\"draft\":{\"categoryAction\":\"delete\",\"reqId\":\"P1\","
+                + "\"categoryQuery\":\"接口规范\"}}");
+        AiAssistantResponse remove = service.chat(USER, WS, WS_NAME, request("删除接口规范分类"));
+        assertEquals("manage_doc_category", remove.getIntent(), missingText(remove));
+
+        service.confirm(USER, WS, confirmOf(remove.getRequestId()));
+        verify(categories).delete(USER, WS, "CAT1");
+    }
+
+    @Test
+    void manageDocTemplateCreatesUpdatesAndDeletes() {
+        member(USER);
+        DocTemplateService templates = mock(DocTemplateService.class);
+        service.setDocTemplateService(templates);
+        DocTemplateView existing = new DocTemplateView();
+        existing.setId("TP1");
+        existing.setName("技术方案");
+        existing.setBuiltin(false);
+        when(templates.list(WS, USER)).thenReturn(Arrays.asList(existing));
+        DocTemplateView created = new DocTemplateView();
+        created.setId("TP2");
+        created.setName("发布检查");
+        when(templates.create(eq(USER), eq(WS), any(DocTemplateSaveRequest.class))).thenReturn(created);
+        modelSays("{\"intent\":\"manage_doc_template\",\"draft\":{\"templateAction\":\"save\","
+                + "\"name\":\"发布检查\",\"content\":\"## 发布前检查\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("新建一个发布检查模板"));
+        assertEquals("manage_doc_template", chat.getIntent(), missingText(chat));
+        assertNull(chat.getDraft().getDocTemplateId(), "新名称不命中原有模板");
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<DocTemplateSaveRequest> save = ArgumentCaptor.forClass(DocTemplateSaveRequest.class);
+        verify(templates).create(eq(USER), eq(WS), save.capture());
+        assertEquals("发布检查", save.getValue().getName());
+        assertEquals("## 发布前检查", save.getValue().getContent());
+        assertEquals("markdown", save.getValue().getFormat());
+
+        modelSays("{\"intent\":\"manage_doc_template\",\"draft\":{\"templateAction\":\"delete\","
+                + "\"templateQuery\":\"技术方案\"}}");
+        AiAssistantResponse remove = service.chat(USER, WS, WS_NAME, request("删除技术方案模板"));
+        assertEquals("manage_doc_template", remove.getIntent(), missingText(remove));
+        assertEquals("TP1", remove.getDraft().getDocTemplateId());
+
+        service.confirm(USER, WS, confirmOf(remove.getRequestId()));
+        verify(templates).delete(USER, WS, "TP1");
+    }
+
+    // ==================== 批次6：版本与发布补充 ====================
+
+    @Test
+    void manageVersionMemberAddResolvesWorkspaceMemberAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionService.list(WS, "P1", USER, true))
+                .thenReturn(Arrays.asList(version("V1", "P1", "V1.3", "planned", 1L)));
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                memberUser("U2", "李四", "lisi")));
+        VersionMemberService members = mock(VersionMemberService.class);
+        service.setVersionMemberService(members);
+        VersionMembersResponse current = new VersionMembersResponse();
+        current.setTotalCount(1);
+        when(members.list(WS, "V1", USER)).thenReturn(current);
+        VersionMembersResponse added = new VersionMembersResponse();
+        added.setTotalCount(2);
+        when(members.add(USER, WS, "V1", Arrays.asList("U2"))).thenReturn(added);
+        modelSays("{\"intent\":\"manage_version_member\",\"draft\":{\"reqId\":\"P1\",\"versionQuery\":\"V1.3\","
+                + "\"memberAction\":\"add\",\"memberIds\":[\"李四\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把李四加进 V1.3 的相关人员"));
+        assertEquals("manage_version_member", chat.getIntent(), missingText(chat));
+        assertEquals("V1", chat.getDraft().getVersionId());
+        assertEquals(Arrays.asList("U2"), chat.getDraft().getVersionMemberIds());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(members).add(USER, WS, "V1", Arrays.asList("U2"));
+        assertTrue(out.getMessage().contains("2 人"));
+        assertEquals("#/version?id=V1&reqId=P1", out.getHref());
+    }
+
+    @Test
+    void manageVersionCommentCreateAppendsMentions() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionService.list(WS, "P1", USER, true))
+                .thenReturn(Arrays.asList(version("V1", "P1", "V1.3", "planned", 1L)));
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                memberUser("U2", "李四", "lisi")));
+        when(userMapper.selectById("U2")).thenReturn(memberUser("U2", "李四", "lisi"));
+        VersionCommentService comments = mock(VersionCommentService.class);
+        service.setVersionCommentService(comments);
+        modelSays("{\"intent\":\"manage_version_comment\",\"draft\":{\"reqId\":\"P1\",\"versionQuery\":\"V1.3\","
+                + "\"commentAction\":\"create\",\"content\":\"联调完成\",\"mentionUserIds\":[\"李四\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("在 V1.3 下评论联调完成并提醒李四"));
+        assertEquals("manage_version_comment", chat.getIntent(), missingText(chat));
+        assertEquals(Arrays.asList("U2"), chat.getDraft().getMentionUserIds());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<VersionCommentRequest> create = ArgumentCaptor.forClass(VersionCommentRequest.class);
+        verify(comments).create(eq(USER), eq(WS), eq("V1"), create.capture());
+        assertEquals("联调完成 @李四", create.getValue().getContent(), "@ 只作为正文补充，不重复已有 @");
+        assertTrue(out.getMessage().contains("1 位成员"));
+    }
+
+    @Test
+    void manageVersionDocsLinksOnlyCoverageDoc() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion version = version("V1", "P1", "V1.3", "planned", 1L);
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(version));
+        when(versionService.coverageProjectIds(WS, version))
+                .thenReturn(new ArrayList<String>(Arrays.asList("P1")));
+        when(docService.list(WS, USER, "验收报告"))
+                .thenReturn(Arrays.asList(docView("D1", "P1", "验收报告", null, 10)));
+        modelSays("{\"intent\":\"manage_version_docs\",\"draft\":{\"reqId\":\"P1\",\"versionQuery\":\"V1.3\","
+                + "\"docAction\":\"link\",\"docQuery\":\"验收报告\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把验收报告挂到 V1.3"));
+        assertEquals("manage_version_docs", chat.getIntent(), missingText(chat));
+        assertEquals("D1", chat.getDraft().getVersionDocId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(versionService).linkDoc(USER, WS, "V1", "D1");
+        assertTrue(out.getMessage().contains("验收报告"));
+    }
+
+    @Test
+    void receiveTestSubmissionAutoPicksLatestUnreceived() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionService.list(WS, "P1", USER, true))
+                .thenReturn(Arrays.asList(version("V1", "P1", "V1.3", "planned", 1L)));
+        VersionTestService tests = mock(VersionTestService.class);
+        service.setVersionTestService(tests);
+        VersionTestSubmissionView oldRound = submission("S1", "SUB-001", 1, 2, 2, true);
+        VersionTestSubmissionView newRound = submission("S2", "SUB-002", 2, 3, 1, false);
+        VersionTestOverviewResponse overview = new VersionTestOverviewResponse();
+        overview.getSubmissions().addAll(Arrays.asList(newRound, oldRound));
+        when(tests.overview(USER, WS, "V1")).thenReturn(overview);
+        when(tests.receive(USER, WS, "S2")).thenReturn(newRound);
+        modelSays("{\"intent\":\"receive_test_submission\",\"draft\":{\"reqId\":\"P1\",\"versionQuery\":\"V1.3\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("接收 V1.3 的提测"));
+        assertEquals("receive_test_submission", chat.getIntent(), missingText(chat));
+        assertEquals("S2", chat.getDraft().getVersionSubmissionId(), "默认挑本轮还没接收的提测单");
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(tests).receive(USER, WS, "S2");
+        assertTrue(out.getMessage().contains("第2轮"));
+        assertTrue(out.getMessage().contains("SUB-002"));
+    }
+
+    @Test
+    void manageDeliveryNoteSharesAfterFreezingSnapshot() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionService.list(WS, "P1", USER, true))
+                .thenReturn(Arrays.asList(version("V1", "P1", "V1.3", "planned", 1L)));
+        DeliveryNoteService notes = mock(DeliveryNoteService.class);
+        service.setDeliveryNoteService(notes);
+        DeliveryNoteResponse current = new DeliveryNoteResponse();
+        current.setRevision(3L);
+        when(notes.aggregate(WS, USER, "V1", null)).thenReturn(current);
+        DeliveryNoteResponse frozen = new DeliveryNoteResponse();
+        frozen.setSnapshotId("SN1");
+        frozen.setDocNo("DN-001");
+        when(notes.createSnapshot(eq(WS), eq(USER), eq("V1"), any(DeliveryNoteSaveRequest.class)))
+                .thenReturn(frozen);
+        DeliveryShareResponse share = new DeliveryShareResponse();
+        share.setToken("tk9");
+        share.setDocNo("DN-001");
+        when(notes.createShare(eq(WS), eq(USER), eq("SN1"), isNull(), eq(7), isNull(), isNull(), eq("内部资料")))
+                .thenReturn(share);
+        modelSays("{\"intent\":\"manage_delivery_note\",\"draft\":{\"reqId\":\"P1\",\"versionQuery\":\"V1.3\","
+                + "\"noteAction\":\"share\",\"tone\":\"customer\",\"shareDays\":7,"
+                + "\"shareWatermark\":\"内部资料\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给 V1.3 生成交付说明分享链接"));
+        assertEquals("manage_delivery_note", chat.getIntent(), missingText(chat));
+        assertNull(chat.getDraft().getDeliveryNoteSnapshotId(), "还没有快照时先生成");
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(notes).createSnapshot(eq(WS), eq(USER), eq("V1"), any(DeliveryNoteSaveRequest.class));
+        verify(notes).createShare(eq(WS), eq(USER), eq("SN1"), isNull(), eq(7), isNull(), isNull(), eq("内部资料"));
+        assertTrue(out.getMessage().contains("share.html?token=tk9&kind=delivery"));
+        assertTrue(out.getMessage().contains("人工设置"), "密码与域名白名单仍需人工设置");
+    }
+
+    @Test
+    void manageReleasePlanShareCreatesReadOnlyLink() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionService.list(WS, "P1", USER, true))
+                .thenReturn(Arrays.asList(version("V1", "P1", "V1.3", "planned", 1L)));
+        VersionReleasePlan plan = new VersionReleasePlan();
+        plan.setId("LP1");
+        plan.setName("上线计划");
+        plan.setStatus("planned");
+        when(opsService.releasePlans(USER, WS, "V1")).thenReturn(Arrays.asList(plan));
+        ReleasePlanShareService shares = mock(ReleasePlanShareService.class);
+        service.setReleasePlanShareService(shares);
+        ReleasePlanShare share = new ReleasePlanShare();
+        share.setToken("tok9");
+        when(shares.createShare(USER, WS, "LP1")).thenReturn(share);
+        modelSays("{\"intent\":\"manage_release_plan_share\",\"draft\":{\"reqId\":\"P1\","
+                + "\"versionQuery\":\"V1.3\",\"shareAction\":\"create\",\"planQuery\":\"上线计划\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给 V1.3 的上线计划生成分享链接"));
+        assertEquals("manage_release_plan_share", chat.getIntent(), missingText(chat));
+        assertEquals("LP1", chat.getDraft().getPlanId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(shares).createShare(USER, WS, "LP1");
+        assertTrue(out.getMessage().contains("share.html?token=tok9&kind=plan"));
+    }
+
+    @Test
+    void versionActionDeleteCallsVersionService() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionService.list(WS, "P1", USER, true))
+                .thenReturn(Arrays.asList(version("V1", "P1", "V1.3", "planned", 1L)));
+        modelSays("{\"intent\":\"version_action\",\"draft\":{\"reqId\":\"P1\",\"versionId\":\"V1\","
+                + "\"lifecycleAction\":\"删除版本\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删除 V1.3 版本"));
+        assertEquals("version_action", chat.getIntent(), missingText(chat));
+        assertEquals("delete", chat.getDraft().getLifecycleAction());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(versionService).delete(USER, WS, "V1");
+        assertEquals("#/phase?reqId=P1", out.getHref());
+        assertTrue(out.getMessage().contains("已删除"));
+    }
+
+    @Test
+    void manageBranchCreateConfirmsBranchSaveRequest() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.createBranch(eq(USER), eq(WS), any(BranchSaveRequest.class)))
+                .thenReturn(branch("B9", "P1", "feature/login", "testing"));
+        modelSays("{\"intent\":\"manage_branch\",\"draft\":{\"branchAction\":\"create\",\"reqId\":\"P1\","
+                + "\"name\":\"feature/login\",\"status\":\"待测试\",\"targetBranch\":\"main\",\"note\":\"登录改造\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("新建 feature/login 分支，状态待测试"));
+        assertEquals("manage_branch", chat.getIntent(), missingText(chat));
+        assertEquals("create", chat.getDraft().getBranchAction());
+        assertEquals("testing", chat.getDraft().getBranchStatus());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<BranchSaveRequest> save = ArgumentCaptor.forClass(BranchSaveRequest.class);
+        verify(opsService).createBranch(eq(USER), eq(WS), save.capture());
+        assertEquals("feature/login", save.getValue().getName());
+        assertEquals("testing", save.getValue().getStatus());
+        assertEquals("main", save.getValue().getTargetBranch());
+        assertEquals("P1", save.getValue().getReqId());
+        assertEquals("登录改造", save.getValue().getNote());
+        assertEquals("feature/login", out.getTitle());
+        assertEquals("#/branches", out.getHref());
+    }
+
+    @Test
+    void manageBranchDeleteKeepsRemoteBranchUnlessExplicitlyRequested() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.branches(USER, WS, "P1")).thenReturn(Arrays.asList(
+                branch("B1", "P1", "feature/login", "dev"),
+                branch("B2", "P1", "feature/login2", "dev")));
+        modelSays("{\"intent\":\"manage_branch\",\"draft\":{\"branchAction\":\"delete\",\"reqId\":\"P1\","
+                + "\"branchQuery\":\"feature/login\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删掉 feature/login 分支"));
+        assertEquals("delete", chat.getDraft().getBranchAction());
+        assertEquals("branchId", chat.getMissing().get(0).getField(), missingText(chat));
+        assertEquals(2, chat.getMissing().get(0).getOptions().size(), "同名多条分支必须让用户选择");
+
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setBranchId("B1");
+        service.confirm(USER, WS, confirm);
+        verify(opsService).deleteBranch(USER, WS, "B1", false, false);
+    }
+
+    @Test
+    void manageBranchDeleteRemoteOnlyWhenUserAsksForIt() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.branches(USER, WS, "P1"))
+                .thenReturn(Arrays.asList(branch("B1", "P1", "release/1.2", "dev")));
+        modelSays("{\"intent\":\"manage_branch\",\"draft\":{\"branchAction\":\"delete\",\"reqId\":\"P1\","
+                + "\"branchId\":\"B1\",\"deleteRemote\":true}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删除 release/1.2，并删 GitLab 远程分支"));
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+        assertEquals(Boolean.TRUE, chat.getDraft().getBranchDeleteRemote());
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).deleteBranch(USER, WS, "B1", true, false);
+    }
+
+    @Test
+    void manageBranchUpdateWithoutChangesAsksForField() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.branches(USER, WS, "P1"))
+                .thenReturn(Arrays.asList(branch("B1", "P1", "release/1.2", "dev")));
+        modelSays("{\"intent\":\"manage_branch\",\"draft\":{\"branchAction\":\"update\",\"reqId\":\"P1\","
+                + "\"branchQuery\":\"release/1.2\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("更新 release/1.2 分支"));
+
+        assertEquals("B1", chat.getDraft().getBranchId());
+        assertEquals("name", chat.getMissing().get(0).getField(), missingText(chat));
+    }
+
+    @Test
+    void milestoneReschedulePassesRevisionDateAndReason() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        MilestoneView before = milestone("M1", "P1", "1.2 发布", "pending", 3L);
+        before.setTargetDate(LocalDate.of(2026, 12, 15));
+        when(opsService.milestones(USER, WS, "P1")).thenReturn(Arrays.asList(before));
+        when(opsService.milestoneAction(eq(USER), eq(WS), eq("M1"), eq("reschedule"), any(MilestoneActionRequest.class)))
+                .thenReturn(milestone("M1", "P1", "1.2 发布", "pending", 4L));
+        modelSays("{\"intent\":\"milestone_action\",\"draft\":{\"milestoneAction\":\"reschedule\",\"reqId\":\"P1\","
+                + "\"milestoneQuery\":\"1.2\",\"targetDate\":\"2026-12-20\",\"reason\":\"接口延期\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把 1.2 里程碑改到 12 月 20 日，原因是接口延期"));
+        assertEquals("milestone_action", chat.getIntent(), missingText(chat));
+        assertEquals("M1", chat.getDraft().getMilestoneId());
+        assertEquals("进行中", chat.getDraft().getMilestoneCurrentStatusName());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<MilestoneActionRequest> body = ArgumentCaptor.forClass(MilestoneActionRequest.class);
+        verify(opsService).milestoneAction(eq(USER), eq(WS), eq("M1"), eq("reschedule"), body.capture());
+        assertEquals(Long.valueOf(3L), body.getValue().getRevision());
+        assertEquals(LocalDate.of(2026, 12, 20), body.getValue().getTargetDate());
+        assertEquals("接口延期", body.getValue().getReason());
+        assertEquals("#/board", out.getHref());
+    }
+
+    @Test
+    void milestoneCancelRequiresReason() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.milestones(USER, WS, "P1"))
+                .thenReturn(Arrays.asList(milestone("M1", "P1", "1.2 发布", "pending", 3L)));
+        modelSays("{\"intent\":\"milestone_action\",\"draft\":{\"milestoneAction\":\"cancel\",\"reqId\":\"P1\","
+                + "\"milestoneQuery\":\"1.2\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("取消 1.2 里程碑"));
+
+        assertEquals("cancel", chat.getDraft().getMilestoneAction());
+        assertEquals("reason", chat.getMissing().get(0).getField(), missingText(chat));
+    }
+
+    @Test
+    void deleteRiskResolvesByTitleAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectRiskView risk = new ProjectRiskView();
+        risk.setId("R1");
+        risk.setReqId("P1");
+        risk.setTitle("上线窗口冲突");
+        risk.setStatus("open");
+        Map<String, Object> page = new HashMap<String, Object>();
+        page.put("items", Arrays.asList(risk));
+        when(riskService.list(eq(WS), eq(USER), eq("P1"), isNull(), isNull())).thenReturn(page);
+        when(riskService.detail(WS, USER, "R1")).thenReturn(risk);
+        modelSays("{\"intent\":\"delete_risk\",\"draft\":{\"reqId\":\"P1\",\"riskQuery\":\"窗口\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删掉上线窗口冲突这条风险"));
+        assertEquals("delete_risk", chat.getIntent(), missingText(chat));
+        assertEquals("R1", chat.getDraft().getRiskId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(riskService).delete(USER, WS, "R1");
+        assertEquals("#/riskregister", out.getHref());
+        assertTrue(out.getMessage().contains("上线窗口冲突"));
+    }
+
+    @Test
+    void manageCategoryDeleteMigratesContentToNamedTarget() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.categories(WS, "P1")).thenReturn(Arrays.asList(
+                category("C1", null, "前端", 1),
+                category("C2", null, "后端", 2),
+                category("C3", "C1", "子项", 1)));
+        modelSays("{\"intent\":\"manage_category\",\"draft\":{\"categoryAction\":\"delete\",\"reqId\":\"P1\","
+                + "\"categoryQuery\":\"前端\",\"targetQuery\":\"后端\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删掉前端分类，内容迁到后端"));
+        assertEquals("manage_category", chat.getIntent(), missingText(chat));
+        assertEquals("C1", chat.getDraft().getCategoryTargetId());
+        assertEquals("C2", chat.getDraft().getCategoryMoveTargetId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).deleteCategory(WS, USER, "C1", "C2");
+        assertEquals("#/board", out.getHref());
+        assertTrue(out.getMessage().contains("前端"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void manageCategoryReorderMovesAfterSiblingAnchor() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.categories(WS, "P1")).thenReturn(Arrays.asList(
+                category("C1", null, "前端", 1),
+                category("C2", null, "后端", 2),
+                category("C3", "C1", "子项", 1)));
+        modelSays("{\"intent\":\"manage_category\",\"draft\":{\"categoryAction\":\"reorder\",\"reqId\":\"P1\","
+                + "\"categoryQuery\":\"前端\",\"position\":\"after\",\"anchorQuery\":\"后端\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把前端分类移到后端后面"));
+        assertEquals("C2", chat.getDraft().getCategoryOrderAnchorId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<List> ids = ArgumentCaptor.forClass(List.class);
+        verify(opsService).orderCategories(eq(WS), eq(USER), eq("P1"), eq(""), ids.capture());
+        assertEquals(Arrays.asList("C2", "C1"), ids.getValue(), "同级只动目标分类，子分类不参与");
+    }
+
+    @Test
+    void manageCategoryReorderBeforeNeedsSiblingAnchor() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.categories(WS, "P1")).thenReturn(Arrays.asList(
+                category("C1", null, "前端", 1),
+                category("C2", null, "后端", 2)));
+        modelSays("{\"intent\":\"manage_category\",\"draft\":{\"categoryAction\":\"reorder\",\"reqId\":\"P1\","
+                + "\"categoryQuery\":\"前端\",\"position\":\"before\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把前端分类移到某个分类前面"));
+
+        assertEquals("categoryOrderAnchorId", chat.getMissing().get(0).getField(), missingText(chat));
+        assertEquals(1, chat.getMissing().get(0).getOptions().size(), "只能从同级分类里选参照");
+    }
+
+    @Test
+    void manageDependencyUpdateCarriesTypeAndLag() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task from = task("K1", WS, "done");
+        from.setTitle("接口");
+        Task to = task("K2", WS, "backlog");
+        to.setTitle("登录页");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(from);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(to);
+        TaskDependency dep = new TaskDependency();
+        dep.setId("DEP1");
+        dep.setWorkspaceId(WS);
+        dep.setFromTaskId("K1");
+        dep.setToTaskId("K2");
+        dep.setDepType("FS");
+        dep.setLagDays(0);
+        when(ganttService.deps(WS, USER)).thenReturn(Arrays.asList(dep));
+        when(ganttService.updateDep(eq(WS), eq(USER), eq("DEP1"), any(GanttDepRequest.class))).thenReturn(dep);
+        modelSays("{\"intent\":\"manage_dependency\",\"draft\":{\"taskId\":\"K2\",\"dependsOnTaskId\":\"K1\","
+                + "\"dependencyAction\":\"update\",\"dependencyType\":\"SS\",\"lagDays\":3}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                request("把登录页和接口的依赖改成开始-开始，滞后 3 天"));
+        assertEquals("manage_dependency", chat.getIntent(), missingText(chat));
+        assertEquals("DEP1", chat.getDraft().getDependencyId());
+        assertEquals("FS", chat.getDraft().getDependencyCurrentType());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<GanttDepRequest> save = ArgumentCaptor.forClass(GanttDepRequest.class);
+        verify(ganttService).updateDep(eq(WS), eq(USER), eq("DEP1"), save.capture());
+        assertEquals("K1", save.getValue().getFromTaskId());
+        assertEquals("K2", save.getValue().getToTaskId());
+        assertEquals("SS", save.getValue().getDepType());
+        assertEquals(Integer.valueOf(3), save.getValue().getLagDays());
+    }
+
+    @Test
+    void manageDependencyDeleteRemovesExistingEdge() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task from = task("K1", WS, "done");
+        Task to = task("K2", WS, "backlog");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(from);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(to);
+        TaskDependency dep = new TaskDependency();
+        dep.setId("DEP1");
+        dep.setFromTaskId("K1");
+        dep.setToTaskId("K2");
+        dep.setDepType("FS");
+        when(ganttService.deps(WS, USER)).thenReturn(Arrays.asList(dep));
+        modelSays("{\"intent\":\"manage_dependency\",\"draft\":{\"taskId\":\"K2\",\"dependsOnTaskId\":\"K1\","
+                + "\"dependencyAction\":\"delete\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删掉登录页等接口的依赖"));
+        assertEquals("DEP1", chat.getDraft().getDependencyId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(ganttService).deleteDep(WS, USER, "DEP1");
+    }
+
+    private static MilestoneView milestone(String id, String reqId, String name, String status, Long revision) {
+        MilestoneView m = new MilestoneView();
+        m.setId(id);
+        m.setReqId(reqId);
+        m.setName(name);
+        m.setStatus(status);
+        m.setRevision(revision);
+        return m;
+    }
+
+    private static Category category(String id, String parentId, String name, Integer sortOrder) {
+        Category c = new Category();
+        c.setId(id);
+        c.setWorkspaceId(WS);
+        c.setProjectId("P1");
+        c.setParentId(parentId);
+        c.setName(name);
+        c.setSortOrder(sortOrder);
+        return c;
+    }
+
+    private static VersionTestSubmissionView submission(String id, String no, int round,
+                                                        int recipientCount, int receivedCount,
+                                                        boolean currentUserReceived) {
+        VersionTestSubmissionView v = new VersionTestSubmissionView();
+        v.setId(id);
+        v.setVersionId("V1");
+        v.setSubmissionNo(no);
+        v.setRoundNo(round);
+        v.setCreatedByName("王五");
+        v.setRecipientCount(recipientCount);
+        v.setReceivedCount(receivedCount);
+        v.setCurrentUserReceived(currentUserReceived);
+        return v;
+    }
+
+    // ==================== 批次8：项目 / 项目集 / 看板列 / 流转 ====================
+
+    @Test
+    void manageProjectCreateCarriesFieldsAndSet() {
+        member(USER);
+        when(opsService.projectSets(USER, WS)).thenReturn(Arrays.asList(projectSet("PS1", "增长项目集")));
+        when(opsService.createProject(eq(USER), eq(WS), any(ReqSaveRequest.class)))
+                .thenAnswer(invocation -> {
+                    ReqSaveRequest body = invocation.getArgument(2);
+                    Requirement r = requirementEntity("P9", body.getName());
+                    r.setSetId(body.getSetId());
+                    return r;
+                });
+        modelSays("{\"intent\":\"manage_project\",\"draft\":{\"projectAction\":\"create\","
+                + "\"name\":\"增长实验平台\",\"description\":\"承接增长实验\",\"objective\":\"提升转化\","
+                + "\"status\":\"active\",\"template\":\"standard\",\"projectSetId\":\"PS1\","
+                + "\"plannedStart\":\"2027-01-05\",\"plannedEnd\":\"2027-02-01\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                request("新建增长实验平台项目，1 月 5 日到 2 月 1 日，放进增长项目集"));
+        assertEquals("manage_project", chat.getIntent(), missingText(chat));
+        assertEquals("create", chat.getDraft().getProjectAction());
+        assertEquals("PS1", chat.getDraft().getProjectSetId());
+        assertEquals("增长项目集", chat.getDraft().getProjectSetName());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReqSaveRequest> save = ArgumentCaptor.forClass(ReqSaveRequest.class);
+        verify(opsService).createProject(eq(USER), eq(WS), save.capture());
+        assertEquals("增长实验平台", save.getValue().getName());
+        assertEquals("承接增长实验", save.getValue().getDescription());
+        assertEquals("提升转化", save.getValue().getObjective());
+        assertEquals("active", save.getValue().getStatus());
+        assertEquals("standard", save.getValue().getTemplate());
+        assertEquals("PS1", save.getValue().getSetId());
+        assertEquals(LocalDate.of(2027, 1, 5), save.getValue().getPlannedStart());
+        assertEquals(LocalDate.of(2027, 2, 1), save.getValue().getPlannedEnd());
+        assertEquals("project", out.getKind());
+        assertEquals("#/project?id=P9", out.getHref());
+    }
+
+    @Test
+    void manageProjectDeleteAsksForExactNameThenDeletes() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDeleteResult impact = new RequirementDeleteResult();
+        impact.setName("项目甲");
+        impact.setUnlinked(3);
+        impact.setDocs(2);
+        impact.setVersions(1);
+        impact.setDemands(1);
+        when(requirementService.deleteImpact(WS, USER, "P1")).thenReturn(impact);
+        when(opsService.project(USER, WS, "P1")).thenReturn(requirementEntity("P1", "项目甲"));
+        when(opsService.deleteProject(USER, WS, "P1")).thenReturn(impact);
+        modelSays("{\"intent\":\"manage_project\",\"draft\":{\"projectAction\":\"delete\","
+                + "\"projectQuery\":\"项目甲\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删除项目甲"));
+        assertEquals("delete", chat.getDraft().getProjectAction());
+        assertEquals("P1", chat.getDraft().getProjectId());
+        assertEquals("confirmName", chat.getMissing().get(0).getField(), missingText(chat));
+        assertTrue(chat.getMissing().get(0).getHint().contains("项目甲"));
+
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setProjectDeleteConfirm("项目甲");
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirm);
+        verify(opsService).deleteProject(USER, WS, "P1");
+        assertEquals("project", out.getKind());
+        assertEquals("#/projects", out.getHref());
+        assertTrue(out.getMessage().contains("解绑 3 个工作项"));
+    }
+
+    @Test
+    void manageProjectDeleteRejectsMismatchedName() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.project(USER, WS, "P1")).thenReturn(requirementEntity("P1", "项目甲"));
+        modelSays("{\"intent\":\"manage_project\",\"draft\":{\"projectAction\":\"delete\","
+                + "\"projectId\":\"P1\",\"confirmName\":\"项目甲\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删除项目甲"));
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setProjectDeleteConfirm("项目乙");
+        assertThrows(AppException.class, () -> service.confirm(USER, WS, confirm));
+        verify(opsService, never()).deleteProject(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void manageProjectArchiveConfirmsArchivedFlag() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.project(USER, WS, "P1")).thenReturn(requirementEntity("P1", "项目甲"));
+        when(opsService.archiveProject(USER, WS, "P1", true)).thenReturn(requirementEntity("P1", "项目甲"));
+        modelSays("{\"intent\":\"manage_project\",\"draft\":{\"projectAction\":\"archive\","
+                + "\"projectQuery\":\"项目甲\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("归档项目甲"));
+        assertEquals("P1", chat.getDraft().getProjectId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).archiveProject(USER, WS, "P1", true);
+        assertTrue(out.getMessage().contains("已归档"));
+    }
+
+    @Test
+    void manageProjectMoveSetAcceptsUngrouped() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.projectSets(USER, WS)).thenReturn(Arrays.asList(projectSet("PS1", "增长项目集")));
+        when(opsService.project(USER, WS, "P1")).thenReturn(requirementEntity("P1", "项目甲"));
+        modelSays("{\"intent\":\"manage_project\",\"draft\":{\"projectAction\":\"move_set\","
+                + "\"projectQuery\":\"项目甲\",\"setName\":\"未分组\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲移出项目集"));
+        assertEquals("move_set", chat.getDraft().getProjectAction());
+        assertEquals("", chat.getDraft().getProjectSetId());
+        assertEquals("未分组", chat.getDraft().getProjectSetName());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).moveProjectToSet(USER, WS, "P1", "");
+    }
+
+    @Test
+    void manageProjectReorderMovesAfterAnchor() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P2", "项目乙"), project("P3", "项目丙")));
+        allow("P1", true, true);
+        when(opsService.project(USER, WS, "P1")).thenReturn(requirementEntity("P1", "项目甲"));
+        when(opsService.allProjects(USER, WS)).thenReturn(Arrays.asList(
+                requirementEntity("P1", "项目甲"), requirementEntity("P2", "项目乙"),
+                requirementEntity("P3", "项目丙")));
+        modelSays("{\"intent\":\"manage_project\",\"draft\":{\"projectAction\":\"reorder\","
+                + "\"projectQuery\":\"项目甲\",\"position\":\"after\",\"anchorQuery\":\"项目乙\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲移到项目乙后面"));
+        assertEquals("P2", chat.getDraft().getProjectOrderAnchorId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List> ids = ArgumentCaptor.forClass(List.class);
+        verify(opsService).reorderProjects(eq(USER), eq(WS), ids.capture());
+        assertEquals(Arrays.asList("P2", "P1", "P3"), ids.getValue());
+    }
+
+    @Test
+    void manageProjectFirstReleaseCarriesDate() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(opsService.project(USER, WS, "P1")).thenReturn(requirementEntity("P1", "项目甲"));
+        modelSays("{\"intent\":\"manage_project\",\"draft\":{\"projectAction\":\"first_release\","
+                + "\"projectQuery\":\"项目甲\",\"firstReleaseDate\":\"2026-01-15\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲首版上线标记为 2026-01-15"));
+        assertEquals(LocalDate.of(2026, 1, 15), chat.getDraft().getProjectFirstReleaseDate());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).markFirstRelease(USER, WS, "P1", LocalDate.of(2026, 1, 15));
+    }
+
+    @Test
+    void manageProjectUpdateMergesCurrentValues() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Requirement current = requirementEntity("P1", "项目甲");
+        current.setDescription("旧描述");
+        current.setObjective("旧目标");
+        current.setOwnerUserId("U2");
+        current.setPlannedStart(LocalDate.of(2026, 1, 1));
+        LocalDateTime stamp = LocalDateTime.of(2026, 1, 1, 9, 0);
+        current.setUpdatedAt(stamp);
+        when(opsService.project(USER, WS, "P1")).thenReturn(current);
+        when(opsService.updateProject(eq(USER), eq(WS), eq("P1"), any(ReqSaveRequest.class)))
+                .thenAnswer(invocation -> current);
+        modelSays("{\"intent\":\"manage_project\",\"draft\":{\"projectAction\":\"update\","
+                + "\"projectQuery\":\"项目甲\",\"description\":\"新描述\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲的描述改成新描述"));
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ReqSaveRequest> save = ArgumentCaptor.forClass(ReqSaveRequest.class);
+        verify(opsService).updateProject(eq(USER), eq(WS), eq("P1"), save.capture());
+        assertEquals("项目甲", save.getValue().getName());
+        assertEquals("新描述", save.getValue().getDescription());
+        assertEquals("旧目标", save.getValue().getObjective());
+        assertEquals("U2", save.getValue().getOwnerUserId());
+        assertEquals(LocalDate.of(2026, 1, 1), save.getValue().getPlannedStart());
+        assertEquals(stamp, save.getValue().getUpdatedAt());
+    }
+
+    @Test
+    void manageProjectSetCreateConfirmsSaveRequest() {
+        member(USER);
+        when(opsService.createProjectSet(eq(USER), eq(WS), any(ProjectSetSaveRequest.class)))
+                .thenAnswer(invocation -> projectSet("PS9",
+                        ((ProjectSetSaveRequest) invocation.getArgument(2)).getName()));
+        modelSays("{\"intent\":\"manage_project_set\",\"draft\":{\"setAction\":\"create\","
+                + "\"name\":\"增长项目集\",\"description\":\"承接增长实验\",\"status\":\"active\","
+                + "\"color\":\"#336699\",\"plannedStart\":\"2026-03-01\",\"plannedEnd\":\"2026-06-30\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                request("新建增长项目集，3 月 1 日到 6 月 30 日"));
+        assertEquals("manage_project_set", chat.getIntent(), missingText(chat));
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ProjectSetSaveRequest> save = ArgumentCaptor.forClass(ProjectSetSaveRequest.class);
+        verify(opsService).createProjectSet(eq(USER), eq(WS), save.capture());
+        assertEquals("增长项目集", save.getValue().getName());
+        assertEquals("承接增长实验", save.getValue().getDescription());
+        assertEquals("active", save.getValue().getStatus());
+        assertEquals("#336699", save.getValue().getColor());
+        assertEquals(LocalDate.of(2026, 3, 1), save.getValue().getPlannedStart());
+        assertEquals(LocalDate.of(2026, 6, 30), save.getValue().getPlannedEnd());
+        assertEquals("project_set", out.getKind());
+        assertEquals("#/projects", out.getHref());
+    }
+
+    @Test
+    void manageProjectSetDeleteDisbandsGrouping() {
+        member(USER);
+        when(opsService.projectSets(USER, WS)).thenReturn(Arrays.asList(
+                projectSet("PA", "增长项目集"), projectSet("PB", "基础项目集")));
+        modelSays("{\"intent\":\"manage_project_set\",\"draft\":{\"setAction\":\"delete\","
+                + "\"setQuery\":\"增长项目集\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删除增长项目集"));
+        assertEquals("PA", chat.getDraft().getSetId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).deleteProjectSet(USER, WS, "PA");
+        assertTrue(out.getMessage().contains("未分组"));
+    }
+
+    @Test
+    void manageProjectSetReorderMovesBeforeAnchor() {
+        member(USER);
+        when(opsService.projectSets(USER, WS)).thenReturn(Arrays.asList(
+                projectSet("PA", "项目集甲"), projectSet("PB", "项目集乙"), projectSet("PC", "项目集丙")));
+        modelSays("{\"intent\":\"manage_project_set\",\"draft\":{\"setAction\":\"reorder\","
+                + "\"setQuery\":\"项目集丙\",\"position\":\"before\",\"anchorQuery\":\"项目集甲\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目集丙移到项目集甲前面"));
+        assertEquals("PA", chat.getDraft().getSetOrderAnchorId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List> ids = ArgumentCaptor.forClass(List.class);
+        verify(opsService).reorderProjectSets(eq(USER), eq(WS), ids.capture());
+        assertEquals(Arrays.asList("PC", "PA", "PB"), ids.getValue());
+    }
+
+    @Test
+    void manageColumnCreateDefaultsToNormalRule() {
+        member(USER);
+        when(opsService.createColumn(eq(USER), eq(WS), any(ColumnRequest.class)))
+                .thenAnswer(invocation -> {
+                    ColumnRequest body = invocation.getArgument(2);
+                    BoardColumn c = boardColumn("C9", body.getName(), body.getProcessingRule());
+                    c.setColor(body.getColor());
+                    return c;
+                });
+        modelSays("{\"intent\":\"manage_column\",\"draft\":{\"columnAction\":\"create\","
+                + "\"name\":\"待验收\",\"color\":\"#112233\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("新建待验收看板列"));
+        assertEquals("normal", chat.getDraft().getColumnRule());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ColumnRequest> save = ArgumentCaptor.forClass(ColumnRequest.class);
+        verify(opsService).createColumn(eq(USER), eq(WS), save.capture());
+        assertEquals("待验收", save.getValue().getName());
+        assertEquals("#112233", save.getValue().getColor());
+        assertEquals("normal", save.getValue().getProcessingRule());
+        assertEquals("column", out.getKind());
+        assertEquals("#/settings", out.getHref());
+    }
+
+    @Test
+    void manageColumnUpdateKeepsUnchangedFields() {
+        member(USER);
+        when(opsService.boardColumns(WS)).thenReturn(Arrays.asList(
+                boardColumn("C1", "待办", "normal"), boardColumn("C2", "进行中", "waiting")));
+        when(opsService.updateColumn(eq(USER), eq(WS), eq("C2"), any(ColumnRequest.class)))
+                .thenAnswer(invocation -> boardColumn("C2", "进行中", "waiting"));
+        modelSays("{\"intent\":\"manage_column\",\"draft\":{\"columnAction\":\"update\","
+                + "\"columnQuery\":\"进行中\",\"color\":\"#445566\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把进行中列的颜色改成 #445566"));
+        assertEquals("C2", chat.getDraft().getColumnId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<ColumnRequest> save = ArgumentCaptor.forClass(ColumnRequest.class);
+        verify(opsService).updateColumn(eq(USER), eq(WS), eq("C2"), save.capture());
+        assertEquals("进行中", save.getValue().getName());
+        assertEquals("#445566", save.getValue().getColor());
+        assertEquals("waiting", save.getValue().getProcessingRule());
+    }
+
+    @Test
+    void manageColumnOrderMovesAfterAnchor() {
+        member(USER);
+        when(opsService.boardColumns(WS)).thenReturn(Arrays.asList(
+                boardColumn("C1", "待办", "normal"),
+                boardColumn("C2", "进行中", "normal"),
+                boardColumn("C3", "完成", "ended")));
+        modelSays("{\"intent\":\"manage_column\",\"draft\":{\"columnAction\":\"order\","
+                + "\"columnQuery\":\"完成\",\"position\":\"after\",\"anchorQuery\":\"待办\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把完成列移到待办后面"));
+        assertEquals("C1", chat.getDraft().getColumnOrderAnchorId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List> ids = ArgumentCaptor.forClass(List.class);
+        verify(opsService).orderColumns(eq(USER), eq(WS), ids.capture());
+        assertEquals(Arrays.asList("C1", "C3", "C2"), ids.getValue());
+    }
+
+    @Test
+    void manageTransitionSaveConfirmsRule() {
+        member(USER);
+        when(opsService.boardColumns(WS)).thenReturn(Arrays.asList(
+                boardColumn("C1", "待办", "normal"), boardColumn("C2", "进行中", "normal")));
+        modelSays("{\"intent\":\"manage_transition\",\"draft\":{\"transitionAction\":\"save\","
+                + "\"fromColumn\":\"待办\",\"toColumn\":\"进行中\",\"rule\":\"reason\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("设置待办到进行中必须填原因"));
+        assertEquals("C1", chat.getDraft().getTransitionFromId());
+        assertEquals("C2", chat.getDraft().getTransitionToId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).saveTransition(USER, WS, "C1", "C2", "reason");
+        assertEquals("transition", out.getKind());
+        assertEquals("待办 → 进行中", out.getTitle());
+    }
+
+    @Test
+    void manageTransitionSaveRejectsSameColumn() {
+        member(USER);
+        when(opsService.boardColumns(WS)).thenReturn(Arrays.asList(
+                boardColumn("C1", "待办", "normal"), boardColumn("C2", "进行中", "normal")));
+        modelSays("{\"intent\":\"manage_transition\",\"draft\":{\"transitionAction\":\"save\","
+                + "\"fromColumn\":\"待办\",\"toColumn\":\"待办\",\"rule\":\"allow\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("设置待办到待办允许直接移动"));
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        assertThrows(AppException.class, () -> service.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        verify(opsService, never()).saveTransition(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void manageTransitionUnresolvedColumnShowsOptions() {
+        member(USER);
+        when(opsService.boardColumns(WS)).thenReturn(Arrays.asList(
+                boardColumn("C1", "待办", "normal"), boardColumn("C2", "进行中", "normal")));
+        modelSays("{\"intent\":\"manage_transition\",\"draft\":{\"transitionAction\":\"save\","
+                + "\"fromColumn\":\"验收中\",\"toColumn\":\"进行中\",\"rule\":\"allow\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("设置验收中到进行中允许直接移动"));
+
+        assertEquals("fromColumn", chat.getMissing().get(0).getField(), missingText(chat));
+        assertEquals(2, chat.getMissing().get(0).getOptions().size());
+    }
+
+    @Test
+    void manageTransitionResetClearsRules() {
+        member(USER);
+        modelSays("{\"intent\":\"manage_transition\",\"draft\":{\"transitionAction\":\"reset\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("恢复默认流转规则"));
+        assertEquals("reset", chat.getDraft().getTransitionAction());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).resetTransitions(USER, WS);
+        assertTrue(out.getMessage().contains("默认"));
+    }
+
+    @Test
+    void manageMemberRoleConfirmsSingleMember() {
+        member(USER);
+        when(opsService.members(USER, WS)).thenReturn(Arrays.asList(
+                workspaceMember("U1", "张三", "zhangsan"), workspaceMember("U2", "李四", "lisi")));
+        modelSays("{\"intent\":\"manage_member\",\"draft\":{\"memberAction\":\"role\","
+                + "\"memberQuery\":\"张三\",\"role\":\"admin\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把张三设为管理员"));
+        assertEquals("U1", chat.getDraft().getMemberUserId());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).updateMemberRole(USER, WS, "U1", "admin");
+        assertEquals("member", out.getKind());
+        assertTrue(out.getMessage().contains("管理员"));
+    }
+
+    @Test
+    void manageMemberDepartmentBatchResolvesMemberIds() {
+        member(USER);
+        when(opsService.members(USER, WS)).thenReturn(Arrays.asList(
+                workspaceMember("U1", "张三", "zhangsan"), workspaceMember("U2", "李四", "lisi")));
+        modelSays("{\"intent\":\"manage_member\",\"draft\":{\"memberAction\":\"department\","
+                + "\"memberQueries\":[\"张三\",\"李四\"],\"department\":\"研发\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把张三和李四的部门改成研发"));
+        assertEquals(Arrays.asList("U1", "U2"), chat.getDraft().getMemberUserIds());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).batchUpdateMemberDepartment(USER, WS, Arrays.asList("U1", "U2"), "研发");
+    }
+
+    @Test
+    void manageMemberDepartmentEmptyStringClears() {
+        member(USER);
+        when(opsService.members(USER, WS)).thenReturn(Arrays.asList(workspaceMember("U1", "张三", "zhangsan")));
+        modelSays("{\"intent\":\"manage_member\",\"draft\":{\"memberAction\":\"department\","
+                + "\"memberQuery\":\"张三\",\"department\":\"\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("清除张三的部门"));
+        assertEquals("", chat.getDraft().getMemberDepartment());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).updateMemberDepartment(USER, WS, "U1", "");
+    }
+
+    @Test
+    void manageMemberRemoveNeedsExactNameConfirmation() {
+        member(USER);
+        when(opsService.members(USER, WS)).thenReturn(Arrays.asList(workspaceMember("U1", "张三", "zhangsan")));
+        modelSays("{\"intent\":\"manage_member\",\"draft\":{\"memberAction\":\"remove\",\"memberQuery\":\"张三\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把张三移出空间"));
+        assertEquals("confirmName", chat.getMissing().get(0).getField(), missingText(chat));
+
+        AiAssistantConfirmRequest wrong = confirmOf(chat.getRequestId());
+        wrong.setMemberDeleteConfirm("李四");
+        assertThrows(AppException.class, () -> service.confirm(USER, WS, wrong));
+        verify(opsService, never()).removeMember(anyString(), anyString(), anyString());
+
+        AiAssistantConfirmRequest ok = confirmOf(chat.getRequestId());
+        ok.setMemberDeleteConfirm("张三");
+        service.confirm(USER, WS, ok);
+        verify(opsService).removeMember(USER, WS, "U1");
+    }
+
+    @Test
+    void manageMemberPreviewBlocksLastOwnerDowngrade() {
+        member(USER);
+        Workspace ws = new Workspace();
+        ws.setType("team");
+        ws.setMyRole("owner");
+        WorkspaceMember owner = workspaceMember("U1", "张三", "zhangsan");
+        owner.setRole("owner");
+        when(opsService.members(USER, WS)).thenReturn(Arrays.asList(owner));
+        when(opsService.requireManager(USER, WS)).thenReturn(ws);
+        when(opsService.ownerCount(WS)).thenReturn(1);
+        modelSays("{\"intent\":\"manage_member\",\"draft\":{\"memberAction\":\"role\","
+                + "\"memberQuery\":\"张三\",\"role\":\"member\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把张三降为成员"));
+        AiAssistantPreview preview = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+
+        assertFalse(preview.isCanExecute());
+        assertTrue(preview.getWarnings().get(0).contains("最后一位空间主"), preview.getWarnings().toString());
+    }
+
+    @Test
+    void manageMemberUnresolvedQueryShowsCandidates() {
+        member(USER);
+        when(opsService.members(USER, WS)).thenReturn(Arrays.asList(
+                workspaceMember("U1", "张三丰", "zhangsf"), workspaceMember("U2", "张晓", "zhangx")));
+        modelSays("{\"intent\":\"manage_member\",\"draft\":{\"memberAction\":\"company\","
+                + "\"memberQuery\":\"张\",\"company\":\"支付科技\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把张的公司改成支付科技"));
+
+        assertEquals("memberUserId", chat.getMissing().get(0).getField(), missingText(chat));
+        assertEquals(2, chat.getMissing().get(0).getOptions().size());
+    }
+
+    @Test
+    void manageInviteCreateResolvesGrantsAndMasksEmail() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付")));
+        allow("P1", true, true);
+        when(releasePermission.canManageProject(USER, WS, "P1")).thenReturn(true);
+        modelSays("{\"intent\":\"manage_invite\",\"draft\":{\"inviteAction\":\"create\","
+                + "\"inviteEmail\":\"a@b.com\",\"inviteGrants\":[{\"projectQuery\":\"支付\",\"access\":\"read\"}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("生成定向邀请 a@b.com，预分配支付项目只读"));
+        assertEquals("create", chat.getDraft().getInviteAction());
+        assertEquals(Arrays.asList("P1"), chat.getDraft().getInviteGrantProjectIds());
+        assertEquals(Arrays.asList("read"), chat.getDraft().getInviteGrantAccesses());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<InviteCreateRequest> body = ArgumentCaptor.forClass(InviteCreateRequest.class);
+        verify(opsService).createInvite(eq(USER), eq(WS), body.capture());
+        assertEquals("a@b.com", body.getValue().getTargetEmail());
+        assertEquals(1, body.getValue().getGrants().size());
+        assertEquals("P1", body.getValue().getGrants().get(0).getProjectId());
+        assertEquals("read", body.getValue().getGrants().get(0).getAccess());
+        assertFalse(out.getMessage().contains("a@b.com"), "对话不回显完整受邀邮箱");
+    }
+
+    @Test
+    void manageInviteRevokeMatchesEmailWithoutEchoingCode() {
+        member(USER);
+        Invite inv = new Invite();
+        inv.setId("ABCD2345");
+        inv.setWorkspaceId(WS);
+        inv.setTargetEmail("alice@example.com");
+        inv.setStatus("pending");
+        when(opsService.invites(USER, WS)).thenReturn(PageResult.of(Arrays.asList(inv), 1, 0, 100));
+        modelSays("{\"intent\":\"manage_invite\",\"draft\":{\"inviteAction\":\"revoke\",\"inviteQuery\":\"alice@\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("撤销发给 alice@ 的邀请"));
+        assertEquals("ABCD2345", chat.getDraft().getInviteTargetId());
+        assertTrue(chat.getDraft().getInviteTargetName().contains("a***@example.com"));
+        assertFalse(chat.getDraft().getInviteTargetName().contains("ABCD2345"), "邀请码不回显到对话");
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).revokeInvite(USER, WS, "ABCD2345");
+        assertFalse(out.getMessage().contains("ABCD2345"), "完成提示不回显邀请码");
+    }
+
+    @Test
+    void manageInvitePreviewBlocksUnmanageableGrant() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付")));
+        allow("P1", true, true);
+        when(releasePermission.canManageProject(USER, WS, "P1")).thenReturn(false);
+        when(opsService.requireManager(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        modelSays("{\"intent\":\"manage_invite\",\"draft\":{\"inviteAction\":\"create\","
+                + "\"inviteGrants\":[{\"projectQuery\":\"支付\",\"access\":\"write\"}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("生成邀请，预分配支付项目"));
+
+        AiAssistantConfirmRequest req = confirmOf(chat.getRequestId());
+        req.setInviteGrantProjectIds(Arrays.asList("P1"));
+        req.setInviteGrantAccesses(Arrays.asList("write"));
+        AiAssistantPreview preview = service.preview(USER, WS, req);
+        assertFalse(preview.isCanExecute());
+        assertTrue(preview.getWarnings().get(0).contains("管理权限"), preview.getWarnings().toString());
+    }
+
+    @Test
+    void manageSpaceRenameConfirms() {
+        member(USER);
+        when(opsService.requireMember(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        when(opsService.requireOwner(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        when(opsService.renameWorkspace(USER, WS, "支付平台")).thenReturn(sharedWorkspace("支付平台", "owner"));
+        modelSays("{\"intent\":\"manage_space\",\"draft\":{\"spaceAction\":\"rename\",\"spaceName\":\"支付平台\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把空间改名为支付平台"));
+        assertEquals("支付空间", chat.getDraft().getSpaceCurrentName());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).renameWorkspace(USER, WS, "支付平台");
+        assertTrue(out.getMessage().contains("支付平台"));
+    }
+
+    @Test
+    void manageSpaceDeleteNeedsExactName() {
+        member(USER);
+        when(opsService.requireMember(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        when(opsService.requireOwner(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        modelSays("{\"intent\":\"manage_space\",\"draft\":{\"spaceAction\":\"delete\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("删除当前空间"));
+        assertEquals("confirmName", chat.getMissing().get(0).getField(), missingText(chat));
+
+        AiAssistantConfirmRequest wrong = confirmOf(chat.getRequestId());
+        wrong.setSpaceDeleteConfirm("其他空间");
+        assertThrows(AppException.class, () -> service.confirm(USER, WS, wrong));
+        verify(opsService, never()).deleteWorkspace(anyString(), anyString());
+
+        AiAssistantConfirmRequest ok = confirmOf(chat.getRequestId());
+        ok.setSpaceDeleteConfirm("支付空间");
+        service.confirm(USER, WS, ok);
+        verify(opsService).deleteWorkspace(USER, WS);
+    }
+
+    @Test
+    void manageSpacePersonalBlocked() {
+        member(USER);
+        Workspace personal = new Workspace();
+        personal.setName("我的空间");
+        personal.setType("personal");
+        personal.setMyRole("owner");
+        when(opsService.requireMember(USER, WS)).thenReturn(personal);
+        when(opsService.requireOwner(USER, WS)).thenReturn(personal);
+        modelSays("{\"intent\":\"manage_space\",\"draft\":{\"spaceAction\":\"rename\",\"spaceName\":\"新名字\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把空间改名为新名字"));
+        assertTrue(chat.getDraft().isSpacePersonal());
+
+        AiAssistantPreview preview = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertFalse(preview.isCanExecute());
+        assertTrue(preview.getWarnings().get(0).contains("个人空间"), preview.getWarnings().toString());
+    }
+
+    @Test
+    void managePolicyReleaseScopeResolvesAndConfirms() {
+        member(USER);
+        when(opsService.requireManager(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        when(opsService.releaseAccessView(WS)).thenReturn(scopeView(
+                Arrays.asList("owner", "admin", "project_owner"),
+                new String[][]{{"owner", "空间主"}, {"admin", "管理员"},
+                        {"project_owner", "项目负责人"}, {"project_write", "项目可写成员"}}));
+        modelSays("{\"intent\":\"manage_policy\",\"draft\":{\"policyAction\":\"release_access\","
+                + "\"scopes\":[\"空间主\",\"管理员\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("发布维护权限只保留空间主和管理员"));
+        assertEquals("release_access", chat.getDraft().getPolicyAction());
+        assertEquals(Arrays.asList("owner", "admin"), chat.getDraft().getPolicyScopes());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).saveReleaseAccess(USER, WS, Arrays.asList("owner", "admin"));
+        assertTrue(out.getMessage().contains("空间主、管理员"), out.getMessage());
+    }
+
+    @Test
+    void managePolicyScopeUnresolvedShowsOptions() {
+        member(USER);
+        when(opsService.releaseAccessView(WS)).thenReturn(scopeView(
+                Arrays.asList("owner", "admin"),
+                new String[][]{{"owner", "空间主"}, {"admin", "管理员"},
+                        {"project_owner", "项目负责人"}, {"project_write", "项目可写成员"}}));
+        modelSays("{\"intent\":\"manage_policy\",\"draft\":{\"policyAction\":\"release_access\","
+                + "\"scopes\":[\"超级管理员\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("发布维护权限改成超级管理员"));
+
+        assertEquals("scopes", chat.getMissing().get(0).getField(), missingText(chat));
+        assertEquals(4, chat.getMissing().get(0).getOptions().size());
+        assertTrue(chat.getMissing().get(0).getHint().contains("超级管理员"));
+    }
+
+    @Test
+    void managePolicyAccessPolicyAddsCapability() {
+        member(USER);
+        when(opsService.requireManager(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        when(opsService.accessPolicyView(WS)).thenReturn(capView(
+                Arrays.asList("edit_workitem"), Arrays.asList("execute_case")));
+        modelSays("{\"intent\":\"manage_policy\",\"draft\":{\"policyAction\":\"access_policy\","
+                + "\"tier\":\"test\",\"addCapabilities\":[\"提交缺陷\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("可测试档位增加提交缺陷"));
+        assertEquals(Arrays.asList("edit_workitem"), chat.getDraft().getPolicyWriteCaps());
+        assertEquals(Arrays.asList("execute_case", "file_defect"), chat.getDraft().getPolicyTestCaps());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, List<String>>> body = ArgumentCaptor.forClass((Class) Map.class);
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).saveAccessPolicy(eq(USER), eq(WS), body.capture());
+        assertEquals(Arrays.asList("execute_case", "file_defect"), body.getValue().get("test"));
+        assertEquals(Arrays.asList("edit_workitem"), body.getValue().get("write"));
+    }
+
+    @Test
+    void managePolicyAccessPolicyRequiresEditWorkitem() {
+        member(USER);
+        when(opsService.accessPolicyView(WS)).thenReturn(capView(
+                Arrays.asList("edit_workitem"), Arrays.asList("execute_case")));
+        modelSays("{\"intent\":\"manage_policy\",\"draft\":{\"policyAction\":\"access_policy\","
+                + "\"writeCapabilities\":[\"manage_project\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("可参与只保留维护项目资料"));
+        assertEquals("writeCapabilities", chat.getMissing().get(0).getField(), missingText(chat));
+
+        AiAssistantConfirmRequest req = confirmOf(chat.getRequestId());
+        req.setPolicyWriteCaps(Arrays.asList("manage_project"));
+        req.setPolicyTestCaps(Arrays.asList("execute_case"));
+        AiAssistantPreview preview = service.preview(USER, WS, req);
+        assertFalse(preview.isCanExecute());
+        assertTrue(preview.getWarnings().get(0).contains("编辑工作项"), preview.getWarnings().toString());
+    }
+
+    @Test
+    void managePolicyAccessPolicyMissingTierAsked() {
+        member(USER);
+        when(opsService.accessPolicyView(WS)).thenReturn(capView(
+                Arrays.asList("edit_workitem"), Arrays.asList("execute_case")));
+        modelSays("{\"intent\":\"manage_policy\",\"draft\":{\"policyAction\":\"access_policy\","
+                + "\"addCapabilities\":[\"提交缺陷\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("增加提交缺陷能力"));
+
+        assertEquals("tier", chat.getMissing().get(0).getField(), missingText(chat));
+        assertEquals(2, chat.getMissing().get(0).getOptions().size());
+    }
+
+    @Test
+    void managePolicyMemberLabelsAddsCustomValue() {
+        member(USER);
+        when(opsService.requireManager(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        when(opsService.customMemberLabelTitles(WS, "role")).thenReturn(new ArrayList<String>(Arrays.asList("架构师")));
+        when(opsService.customMemberLabelTitles(WS, "company")).thenReturn(new ArrayList<String>(Arrays.asList("支付科技")));
+        modelSays("{\"intent\":\"manage_policy\",\"draft\":{\"policyAction\":\"member_labels\","
+                + "\"labelKind\":\"role\",\"labelAction\":\"add\",\"labelValues\":[\"技术总监\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("职能标签加上技术总监"));
+        assertEquals(Arrays.asList("技术总监"), chat.getDraft().getPolicyLabelValues());
+        assertEquals(Arrays.asList("架构师"), chat.getDraft().getPolicyLabelCurrentValues());
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        ArgumentCaptor<MemberLabelOptions> body = ArgumentCaptor.forClass(MemberLabelOptions.class);
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).saveMemberLabelOptions(eq(USER), eq(WS), body.capture());
+        assertEquals(Arrays.asList("架构师", "技术总监"), body.getValue().getRoleTitles());
+        assertEquals(Arrays.asList("支付科技"), body.getValue().getCompanyNames());
+        assertNull(body.getValue().getDepartmentNames());
+    }
+
+    @Test
+    void managePolicyMemberLabelsRemoveCustomValue() {
+        member(USER);
+        when(opsService.requireManager(USER, WS)).thenReturn(sharedWorkspace("支付空间", "owner"));
+        when(opsService.customMemberLabelTitles(WS, "role"))
+                .thenReturn(new ArrayList<String>(Arrays.asList("架构师", "技术总监")));
+        when(opsService.customMemberLabelTitles(WS, "company")).thenReturn(new ArrayList<String>());
+        modelSays("{\"intent\":\"manage_policy\",\"draft\":{\"policyAction\":\"member_labels\","
+                + "\"labelKind\":\"role\",\"labelAction\":\"remove\",\"labelValues\":[\"架构师\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("职能标签去掉架构师"));
+        assertTrue(chat.getMissing().isEmpty(), missingText(chat));
+
+        ArgumentCaptor<MemberLabelOptions> body = ArgumentCaptor.forClass(MemberLabelOptions.class);
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(opsService).saveMemberLabelOptions(eq(USER), eq(WS), body.capture());
+        assertEquals(Arrays.asList("技术总监"), body.getValue().getRoleTitles());
+    }
+
+    @Test
+    void managePolicyMemberLabelsNeedsKind() {
+        member(USER);
+        modelSays("{\"intent\":\"manage_policy\",\"draft\":{\"policyAction\":\"member_labels\","
+                + "\"labelValues\":[\"架构师\"]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("加一个架构师标签"));
+
+        assertEquals("labelKind", chat.getMissing().get(0).getField(), missingText(chat));
+        assertEquals(3, chat.getMissing().get(0).getOptions().size());
+    }
+
+    private static ReleaseAccessScopeDto scopeView(List<String> selected, String[][] options) {
+        ReleaseAccessScopeDto view = new ReleaseAccessScopeDto();
+        view.setSelected(new ArrayList<String>(selected));
+        List<ReleaseAccessScopeDto.Option> list = new ArrayList<ReleaseAccessScopeDto.Option>();
+        for (String[] pair : options) {
+            list.add(new ReleaseAccessScopeDto.Option(pair[0], pair[1], null));
+        }
+        view.setOptions(list);
+        return view;
+    }
+
+    private static AccessPolicyDto capView(List<String> write, List<String> test) {
+        AccessPolicyDto view = new AccessPolicyDto();
+        Map<String, List<String>> tiers = new HashMap<String, List<String>>();
+        tiers.put("write", new ArrayList<String>(write));
+        tiers.put("test", new ArrayList<String>(test));
+        view.setTiers(tiers);
+        List<AccessPolicyDto.Option> options = new ArrayList<AccessPolicyDto.Option>();
+        String[][] all = {{"edit_workitem", "编辑工作项"}, {"manage_project", "维护项目资料"},
+                {"manage_case", "维护测试用例"}, {"execute_case", "执行用例"},
+                {"manage_test_plan", "维护测试计划"}, {"file_defect", "提交缺陷"},
+                {"claim_test", "认领测试"}};
+        for (String[] pair : all) {
+            options.add(new AccessPolicyDto.Option(pair[0], pair[1], null));
+        }
+        view.setOptions(options);
+        return view;
+    }
+
+    private static Requirement requirementEntity(String id, String name) {
+        Requirement r = new Requirement();
+        r.setId(id);
+        r.setWorkspaceId(WS);
+        r.setName(name);
+        r.setStatus("active");
+        return r;
+    }
+
+    private static ProjectSet projectSet(String id, String name) {
+        ProjectSet s = new ProjectSet();
+        s.setId(id);
+        s.setWorkspaceId(WS);
+        s.setName(name);
+        s.setStatus("active");
+        return s;
+    }
+
+    private static BoardColumn boardColumn(String id, String name, String rule) {
+        BoardColumn c = new BoardColumn();
+        c.setId(id);
+        c.setWorkspaceId(WS);
+        c.setName(name);
+        c.setProcessingRule(rule);
+        return c;
     }
 }

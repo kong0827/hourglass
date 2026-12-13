@@ -47,14 +47,25 @@ import com.hourglass.dto.CaseQuery;
 import com.hourglass.dto.CaseRunRequest;
 import com.hourglass.dto.CaseRunStepResult;
 import com.hourglass.dto.CaseRunView;
+import com.hourglass.dto.BranchSaveRequest;
 import com.hourglass.dto.CategoryRequest;
 import com.hourglass.dto.DemandActionRequest;
+import com.hourglass.dto.MilestoneActionRequest;
 import com.hourglass.dto.DemandCommentRequest;
 import com.hourglass.dto.DemandCommentView;
 import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.DemandSaveRequest;
 import com.hourglass.dto.DocCategoryNode;
+import com.hourglass.dto.DocCategorySaveRequest;
+import com.hourglass.dto.DocCategoryVisibilityRequest;
+import com.hourglass.dto.DocTemplateSaveRequest;
+import com.hourglass.dto.DocTemplateView;
+import com.hourglass.dto.ReqDocCommentEditRequest;
+import com.hourglass.dto.ReqDocCommentRequest;
+import com.hourglass.dto.ReqDocCommentView;
+import com.hourglass.dto.ReqDocMoveRequest;
+import com.hourglass.dto.ReqDocNotifyRequest;
 import com.hourglass.dto.GanttDepRequest;
 import com.hourglass.dto.MilestoneSaveRequest;
 import com.hourglass.dto.MilestoneUpdateRequest;
@@ -66,7 +77,40 @@ import com.hourglass.dto.ReminderCandidateView;
 import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderView;
 import com.hourglass.dto.ProjectVersionSaveRequest;
+import com.hourglass.dto.ProfileUpdateRequest;
+import com.hourglass.dto.WorkHoursRequest;
+import com.hourglass.dto.NotificationPreferenceItem;
+import com.hourglass.dto.CrossProjectVersionRow;
+import com.hourglass.entity.GanttShare;
+import com.hourglass.dto.GanttResponse;
+import com.hourglass.dto.ReleasePrepNotifyRequest;
+import com.hourglass.dto.ReleasePrepCheckRequest;
+import com.hourglass.dto.ReleasePrepTaskRow;
+import com.hourglass.dto.BranchOutcomeRequest;
+import com.hourglass.dto.BranchOutcomeBatchRequest;
+import com.hourglass.dto.BranchOutcomeResult;
+import com.hourglass.dto.CatchupDecisionRequest;
+import com.hourglass.dto.CatchupDraft;
+import com.hourglass.dto.CatchupRisk;
+import com.hourglass.dto.CatchupTimeGrid;
+import com.hourglass.dto.CatchupTimeRequest;
+import com.hourglass.dto.CatchupView;
+import com.hourglass.dto.DemandDeliveryJudgementRequest;
+import com.hourglass.dto.DeliveryNoteResponse;
+import com.hourglass.dto.DeliveryNoteSaveRequest;
+import com.hourglass.dto.DeliveryShareResponse;
+import com.hourglass.entity.ReleasePlanShare;
+import com.hourglass.dto.ReleaseConfirmRequest;
 import com.hourglass.dto.ReleasePlanRequest;
+import com.hourglass.dto.VersionCommentEditRequest;
+import com.hourglass.dto.VersionCommentRequest;
+import com.hourglass.dto.VersionCommentView;
+import com.hourglass.dto.VersionMemberView;
+import com.hourglass.dto.VersionMembersResponse;
+import com.hourglass.dto.VersionTestOverviewResponse;
+import com.hourglass.dto.VersionTestSubmissionView;
+import com.hourglass.dto.ReleasePreviewRequest;
+import com.hourglass.dto.ReleasePreviewResponse;
 import com.hourglass.dto.ReqDocReorderRequest;
 import com.hourglass.dto.ReqDocSaveRequest;
 import com.hourglass.dto.PageResult;
@@ -74,14 +118,28 @@ import com.hourglass.dto.ReqDocView;
 import com.hourglass.entity.DocumentType;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.SubtaskRequest;
+import com.hourglass.dto.TestCasePage;
 import com.hourglass.dto.TestCaseSaveRequest;
 import com.hourglass.dto.TestCaseView;
 import com.hourglass.entity.TaskComment;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TaskMoveRequest;
+import com.hourglass.dto.TaskCancelRequest;
+import com.hourglass.dto.TaskReopenRequest;
+import com.hourglass.dto.TaskRestoreRequest;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.TestPlanSaveRequest;
 import com.hourglass.dto.TestPlanView;
+import com.hourglass.dto.TestCaseBatchRequest;
+import com.hourglass.dto.CaseOrderRequest;
+import com.hourglass.dto.CaseMoveRequest;
+import com.hourglass.dto.CaseSelection;
+import com.hourglass.dto.CaseSetSaveRequest;
+import com.hourglass.dto.CaseSetView;
+import com.hourglass.dto.CaseSetOrderRequest;
+import com.hourglass.dto.TestModuleSaveRequest;
+import com.hourglass.dto.PlanBatchActionRequest;
+import com.hourglass.entity.CaseComment;
 import com.hourglass.dto.VersionTestCaseRow;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.AiAgentRun;
@@ -90,13 +148,29 @@ import com.hourglass.entity.BoardColumn;
 import com.hourglass.entity.Category;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.DevBranch;
+import com.hourglass.entity.ProjectSet;
+import com.hourglass.entity.Requirement;
+import com.hourglass.dto.ColumnRequest;
+import com.hourglass.dto.ProjectSetSaveRequest;
+import com.hourglass.dto.ReqSaveRequest;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.RequirementDoc;
+import com.hourglass.entity.RequirementDocHistory;
+import com.hourglass.entity.ReqDocShare;
+import com.hourglass.entity.WorkspaceMember;
+import com.hourglass.entity.Workspace;
+import com.hourglass.entity.WorkspacePriority;
+import com.hourglass.entity.Invite;
+import com.hourglass.dto.InviteCreateRequest;
+import com.hourglass.dto.AccessPolicyDto;
+import com.hourglass.dto.MemberLabelOptions;
+import com.hourglass.dto.ReleaseAccessScopeDto;
 import com.hourglass.entity.Subtask;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TaskDependency;
 import com.hourglass.entity.TestCase;
 import com.hourglass.entity.TestCaseRun;
+import com.hourglass.entity.VersionRelease;
 import com.hourglass.entity.VersionReleasePlan;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.UserMapper;
@@ -110,10 +184,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -206,11 +283,14 @@ public class AiAssistantService {
     private static final Set<String> ITEM_KINDS = new HashSet<String>(Arrays.asList("新功能", "体验优化", "缺陷", "其他"));
 
     /** 评审类流转：需要项目写权限 */
-    private static final Set<String> REVIEW_ACTIONS = new HashSet<String>(Arrays.asList("pass", "rej", "unpass", "reopen"));
+    private static final Set<String> REVIEW_ACTIONS = new HashSet<String>(Arrays.asList(
+            "pass", "rej", "unpass", "reopen", "claim_review"));
     /** 排期/发布类流转：需要项目管理权（空间主/管理员/项目负责人） */
-    private static final Set<String> SCHEDULE_ACTIONS = new HashSet<String>(Arrays.asList("plan", "replan", "unplan", "cancel", "restore"));
+    private static final Set<String> SCHEDULE_ACTIONS = new HashSet<String>(Arrays.asList(
+            "plan", "replan", "unplan", "cancel", "restore", "candidate", "uncandidate", "hold", "unhold", "defer"));
     /** 必须填写原因的流转 */
-    private static final Set<String> NOTE_REQUIRED = new HashSet<String>(Arrays.asList("rej", "replan", "unplan", "cancel", "restore"));
+    private static final Set<String> NOTE_REQUIRED = new HashSet<String>(Arrays.asList(
+            "rej", "replan", "unplan", "cancel", "restore", "hold", "defer"));
     /** 多步计划白名单：从工具注册表派生，新增写动作自动纳入 */
     private static final Set<String> PLAN_ACTIONS = new HashSet<String>(AiToolRegistry.planActions());
 
@@ -262,6 +342,11 @@ public class AiAssistantService {
     private final AiAssistantInsightService insightService;
     private final AiCapabilityRegistry capabilityRegistry;
     private final RequirementDocService docService;
+    /** 文档回收站 / 分类 / 模板 / 评论：单元测试直接构造时为 null，对应工具按未接入处理 */
+    private RequirementDocTrashService docTrashService;
+    private DocCategoryService docCategoryService;
+    private DocTemplateService docTemplateService;
+    private RequirementDocCommentService docCommentService;
     private final SubtaskService subtaskService;
     private final GanttService ganttService;
     private final TaskCommentService taskCommentService;
@@ -277,6 +362,15 @@ public class AiAssistantService {
     private ReminderService reminderService;
     /** 关注/取关门面：单元测试直接构造时为 null，watch_object 按未接入处理 */
     private ObjectWatchService watchService;
+    /** 用例集 / 用例目录 / 用例评论：单元测试直接构造时为 null，对应工具按未接入处理 */
+    private CaseSetService caseSetService;
+    private TestModuleService testModuleService;
+    private CaseCommentService caseCommentService;
+    private VersionMemberService versionMemberService;
+    private VersionCommentService versionCommentService;
+    private VersionTestService versionTestService;
+    private DeliveryNoteService deliveryNoteService;
+    private ReleasePlanShareService releasePlanShareService;
     /** 发布计划 / 用例评审 / 里程碑 / 分类的领域门面；测试构造可为 null，对应工具按未接入处理 */
     private final AiOpsService opsService;
     /** 计划里每步一个事务；为 null 时不额外开事务（单测直接构造时用） */
@@ -357,6 +451,66 @@ public class AiAssistantService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setWatchService(ObjectWatchService watchService) {
         this.watchService = watchService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDocTrashService(RequirementDocTrashService docTrashService) {
+        this.docTrashService = docTrashService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDocCategoryService(DocCategoryService docCategoryService) {
+        this.docCategoryService = docCategoryService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDocTemplateService(DocTemplateService docTemplateService) {
+        this.docTemplateService = docTemplateService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDocCommentService(RequirementDocCommentService docCommentService) {
+        this.docCommentService = docCommentService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCaseSetService(CaseSetService caseSetService) {
+        this.caseSetService = caseSetService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTestModuleService(TestModuleService testModuleService) {
+        this.testModuleService = testModuleService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCaseCommentService(CaseCommentService caseCommentService) {
+        this.caseCommentService = caseCommentService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setVersionMemberService(VersionMemberService versionMemberService) {
+        this.versionMemberService = versionMemberService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setVersionCommentService(VersionCommentService versionCommentService) {
+        this.versionCommentService = versionCommentService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setVersionTestService(VersionTestService versionTestService) {
+        this.versionTestService = versionTestService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDeliveryNoteService(DeliveryNoteService deliveryNoteService) {
+        this.deliveryNoteService = deliveryNoteService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setReleasePlanShareService(ReleasePlanShareService releasePlanShareService) {
+        this.releasePlanShareService = releasePlanShareService;
     }
 
     // ==================== 启动信息 ====================
@@ -806,7 +960,39 @@ public class AiAssistantService {
                 || "create_doc".equals(intent) || "save_risk".equals(intent)
                 || "version_action".equals(intent) || "set_branch_status".equals(intent)
                 || "set_reminder".equals(intent) || "watch_object".equals(intent)
-                || "publication_judge".equals(intent) || "clarify".equals(intent);
+                || "publication_judge".equals(intent) || "record_release".equals(intent)
+                || "release_plan_action".equals(intent) || "demand_delivery_judge".equals(intent)
+                || "task_lifecycle".equals(intent) || "copy_task".equals(intent)
+                || "move_task_project".equals(intent) || "subtask_action".equals(intent)
+                || "claim_test".equals(intent) || "timer_control".equals(intent)
+                || "manage_watchers".equals(intent)
+                || "demand_trash".equals(intent) || "manage_demand_docs".equals(intent)
+                || "reorder_demand".equals(intent) || "manage_comment".equals(intent)
+                || "update_doc_body".equals(intent) || "manage_doc".equals(intent)
+                || "manage_doc_share".equals(intent) || "manage_doc_comments".equals(intent)
+                || "manage_doc_category".equals(intent) || "manage_doc_template".equals(intent)
+                || "manage_test_case".equals(intent) || "manage_test_plan".equals(intent)
+                || "manage_case_set".equals(intent) || "manage_test_module".equals(intent)
+                || "manage_case_comment".equals(intent)
+                || "manage_version_member".equals(intent) || "manage_version_comment".equals(intent)
+                || "manage_version_docs".equals(intent) || "receive_test_submission".equals(intent)
+                || "manage_delivery_note".equals(intent) || "manage_release_plan_share".equals(intent)
+                || "manage_branch".equals(intent) || "milestone_action".equals(intent)
+                || "delete_risk".equals(intent) || "manage_category".equals(intent)
+                || "manage_dependency".equals(intent)
+                || "manage_project".equals(intent) || "manage_project_set".equals(intent)
+                || "manage_column".equals(intent) || "manage_transition".equals(intent)
+                || "manage_member".equals(intent)
+                || "manage_invite".equals(intent) || "manage_space".equals(intent)
+                || "manage_policy".equals(intent)
+                || "manage_profile".equals(intent) || "manage_notification_prefs".equals(intent)
+                || "manage_work_hours".equals(intent) || "manage_automation".equals(intent)
+                || "manager_nudge".equals(intent) || "manage_notify".equals(intent)
+                || "manage_gantt_share".equals(intent) || "manage_gantt_baseline".equals(intent)
+                || "branch_outcome".equals(intent) || "risk_from_task".equals(intent)
+                || "manage_release_prep".equals(intent)
+                || "manage_priorities".equals(intent) || "manage_catchup".equals(intent)
+                || "clarify".equals(intent);
     }
 
     // ==================== 页面能力路由 ====================
@@ -1594,6 +1780,9 @@ public class AiAssistantService {
         if ("save_risk".equals(intent)) {
             return saveRiskDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
         }
+        if ("risk_from_task".equals(intent)) {
+            return riskFromTaskDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
         if ("version_action".equals(intent)) {
             return versionActionDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
         }
@@ -1614,6 +1803,174 @@ public class AiAssistantService {
         }
         if ("publication_judge".equals(intent)) {
             return publicationJudgeDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("record_release".equals(intent)) {
+            return recordReleaseDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("release_plan_action".equals(intent)) {
+            return releasePlanActionDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("demand_delivery_judge".equals(intent)) {
+            return demandDeliveryDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("task_lifecycle".equals(intent)) {
+            return taskLifecycleDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("copy_task".equals(intent)) {
+            return copyTaskDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("move_task_project".equals(intent)) {
+            return moveTaskProjectDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("subtask_action".equals(intent)) {
+            return subtaskActionDraft(root.get("draft"), root, workspaceId, userId, ctx);
+        }
+        if ("claim_test".equals(intent)) {
+            return claimTestDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("timer_control".equals(intent)) {
+            return timerControlDraft(root.get("draft"), root, workspaceId, userId, ctx);
+        }
+        if ("manage_watchers".equals(intent)) {
+            return manageWatchersDraft(root.get("draft"), root, workspaceId, userId, ctx);
+        }
+        if ("demand_trash".equals(intent)) {
+            return demandTrashDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("manage_demand_docs".equals(intent)) {
+            return manageDemandDocsDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("reorder_demand".equals(intent)) {
+            return reorderDemandDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("manage_comment".equals(intent)) {
+            return manageCommentDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("update_doc_body".equals(intent)) {
+            return updateDocBodyDraft(root.get("draft"), root, workspaceId, userId, ctx);
+        }
+        if ("manage_doc".equals(intent)) {
+            return manageDocDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("manage_doc_share".equals(intent)) {
+            return manageDocShareDraft(root.get("draft"), root, workspaceId, userId, ctx);
+        }
+        if ("manage_doc_comments".equals(intent)) {
+            return manageDocCommentsDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("manage_doc_category".equals(intent)) {
+            return manageDocCategoryDraft(root.get("draft"), root, workspaceId, userId, projects);
+        }
+        if ("manage_doc_template".equals(intent)) {
+            return manageDocTemplateDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_test_case".equals(intent)) {
+            return manageTestCaseDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_test_plan".equals(intent)) {
+            return manageTestPlanDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_case_set".equals(intent)) {
+            return manageCaseSetDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_test_module".equals(intent)) {
+            return manageTestModuleDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_case_comment".equals(intent)) {
+            return manageCaseCommentDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_version_member".equals(intent)) {
+            return manageVersionMemberDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_version_comment".equals(intent)) {
+            return manageVersionCommentDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_version_docs".equals(intent)) {
+            return manageVersionDocsDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("receive_test_submission".equals(intent)) {
+            return receiveTestSubmissionDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_delivery_note".equals(intent)) {
+            return manageDeliveryNoteDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_release_plan_share".equals(intent)) {
+            return manageReleasePlanShareDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_release_prep".equals(intent)) {
+            return manageReleasePrepDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_branch".equals(intent)) {
+            return manageBranchDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("branch_outcome".equals(intent)) {
+            return branchOutcomeDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject);
+        }
+        if ("milestone_action".equals(intent)) {
+            return milestoneActionDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject);
+        }
+        if ("delete_risk".equals(intent)) {
+            return deleteRiskDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("manage_category".equals(intent)) {
+            return manageCategoryDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject);
+        }
+        if ("manage_dependency".equals(intent)) {
+            return manageDependencyDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("manage_project".equals(intent)) {
+            return manageProjectDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("manage_project_set".equals(intent)) {
+            return manageProjectSetDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_column".equals(intent)) {
+            return manageColumnDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_transition".equals(intent)) {
+            return manageTransitionDraft(root.get("draft"), root, workspaceId);
+        }
+        if ("manage_member".equals(intent)) {
+            return manageMemberDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_invite".equals(intent)) {
+            return manageInviteDraft(root.get("draft"), root, workspaceId, userId, projects);
+        }
+        if ("manage_space".equals(intent)) {
+            return manageSpaceDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_policy".equals(intent)) {
+            return managePolicyDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_profile".equals(intent)) {
+            return manageProfileDraft(root.get("draft"), root, userId);
+        }
+        if ("manage_notification_prefs".equals(intent)) {
+            return manageNotificationPrefsDraft(root.get("draft"), root, userId);
+        }
+        if ("manage_work_hours".equals(intent)) {
+            return manageWorkHoursDraft(root.get("draft"), root, userId);
+        }
+        if ("manage_automation".equals(intent)) {
+            return manageAutomationDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manager_nudge".equals(intent)) {
+            return managerNudgeDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_notify".equals(intent)) {
+            return manageNotifyDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_gantt_share".equals(intent)) {
+            return manageGanttShareDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_gantt_baseline".equals(intent)) {
+            return manageGanttBaselineDraft(root.get("draft"), root, workspaceId, userId);
+        }
+        if ("manage_priorities".equals(intent)) {
+            return managePrioritiesDraft(root.get("draft"), root, workspaceId);
+        }
+        if ("manage_catchup".equals(intent)) {
+            return manageCatchupDraft(root.get("draft"), root, workspaceId, userId, projects);
         }
         return null;
     }
@@ -1678,6 +2035,177 @@ public class AiAssistantService {
         }
         if ("publication_judge".equals(intent)) {
             return "请说明要标记哪个项目下哪些工作项为已发布，或撤销哪些标记，并给出原因；例如「把项目甲的已完成工作项都标记为已发布，原因是历史数据补录」。";
+        }
+        if ("record_release".equals(intent)) {
+            return "请说明记录哪个版本的发布、成功还是失败；例如「把项目甲的 1.2 版本记录为生产发布成功，说明：灰度全量」。";
+        }
+        if ("release_plan_action".equals(intent)) {
+            return "请说明对哪个发布计划做什么动作（收口/重开/删除）及原因；例如「把项目甲 1.2 版本的发布计划按事实收口，原因：发布已全部完成」。";
+        }
+        if ("demand_delivery_judge".equals(intent)) {
+            return "请说明对哪条已完成需求做人工交付判定、判定阶段与原因；例如「把需求登录页改版人工判定为已交付，生效日期今天，原因：线下已验收」。";
+        }
+        if ("task_lifecycle".equals(intent)) {
+            return "请说明要取消/恢复/取消完成/删除/还原哪个工作项，以及原因；例如「取消工作项登录页改版，原因延期，说明：下一迭代再做」。";
+        }
+        if ("copy_task".equals(intent)) {
+            return "请说明要复制哪个工作项，可附新标题；例如「复制工作项登录页改版，标题改为登录页改版（二期）」。";
+        }
+        if ("move_task_project".equals(intent)) {
+            return "请说明要把哪个工作项移到哪个项目；例如「把登录页改版移到支付网关项目」。";
+        }
+        if ("subtask_action".equals(intent)) {
+            return "请说明工作项、检查项内容以及要勾选/取消勾选/重命名/删除；例如「把登录页改版的检查项『补异常提示』勾上」。";
+        }
+        if ("claim_test".equals(intent)) {
+            return "请说明要认领或改派测试负责人的工作项；例如「认领登录页改版的测试」或「把登录页改版的测试负责人改为张三」。";
+        }
+        if ("timer_control".equals(intent)) {
+            return "请说明要对哪个工作项开始或停止计时；例如「开始给登录页改版计时」。";
+        }
+        if ("manage_watchers".equals(intent)) {
+            return "请说明要在哪个工作项/需求/发布计划上添加或移除哪位关注者；例如「把张三加到登录页改版的关注人里」。";
+        }
+        if ("demand_trash".equals(intent)) {
+            return "请说明要删除、恢复还是彻底删除哪条需求；例如「把登录页改版移入回收站，原因：需求延期」。";
+        }
+        if ("manage_demand_docs".equals(intent)) {
+            return "请说明要把哪篇文档关联到哪条需求，或解除哪条关联；例如「把支付回调说明关联到登录页改版需求」。";
+        }
+        if ("reorder_demand".equals(intent)) {
+            return "请说明把哪条需求移到什么位置；例如「把登录页改版移到待评审最前面」。";
+        }
+        if ("manage_comment".equals(intent)) {
+            return "请说明要编辑/删除哪条评论，或解决/转工作项哪条需求评论；例如「把登录页改版里说前置条件不全的评论删掉」。";
+        }
+        if ("update_doc_body".equals(intent)) {
+            return "请说明要改哪篇文档、是替换还是追加，以及要写入的正文；例如「把『登录页方案』的正文追加一节『异常处理』：……」。";
+        }
+        if ("manage_doc".equals(intent)) {
+            return "请说明要对哪篇文档做什么：发布/撤回、改状态、收藏、复制、移入回收站、恢复、换项目、回滚历史版本或调整顺序；例如「把『登录页方案』移入回收站」。";
+        }
+        if ("manage_doc_share".equals(intent)) {
+            return "请说明要分享或通知哪篇文档，以及有效期、水印或通知范围；例如「给『登录页方案』生成一个 7 天的分享链接」。";
+        }
+        if ("manage_doc_comments".equals(intent)) {
+            return "请说明在哪篇文档下评论，或要编辑/删除/解决/转工作项哪条评论；例如「在『登录页方案』下评论：按钮文案待确认」。";
+        }
+        if ("manage_doc_category".equals(intent)) {
+            return "请说明分类所属项目、要新建/重命名/调可见范围/删除哪个分类；例如「在支付网关下新建『支付渠道』分类」。";
+        }
+        if ("manage_doc_template".equals(intent)) {
+            return "请说明要新建、更新还是删除哪个自定义模板，以及名称与正文骨架；例如「新建一个叫『技术方案』的模板」。";
+        }
+        if ("manage_test_case".equals(intent)) {
+            return "请说明要复制、删除、批量调整还是移动哪些用例；例如「把支付网关下的登录用例复制一份」「把回归目录的用例都改成 P1」。";
+        }
+        if ("manage_test_plan".equals(intent)) {
+            return "请说明要对哪个测试计划做什么：改名/改日期、删除、批改状态或版本、设置必测、按筛选加用例；例如「把支付网关回归计划改成进行中」。";
+        }
+        if ("manage_case_set".equals(intent)) {
+            return "请说明要新建、编辑还是删除哪个用例集，以及内部可见范围；例如「在支付网关新建一个只有我和张三可见的用例集叫冒烟集」。";
+        }
+        if ("manage_test_module".equals(intent)) {
+            return "请说明要新建、改名、移动还是删除哪个用例目录；例如「在支付网关下新建一个叫『支付渠道』的用例目录」。";
+        }
+        if ("manage_case_comment".equals(intent)) {
+            return "请说明在哪条用例下评论，或删除哪条评论；例如「在登录用例下评论：前置条件需补充」。";
+        }
+        if ("manage_version_member".equals(intent)) {
+            return "请说明哪个项目下的哪个版本、要添加/移出哪位相关人员或手动提醒；例如「把张三加到支付网关 1.2.0 的相关人员里」。";
+        }
+        if ("manage_version_comment".equals(intent)) {
+            return "请说明哪个项目下的哪个版本、要发表/编辑/删除哪条评论或解决讨论；例如「在 1.2.0 下评论：灰度范围已确认」。";
+        }
+        if ("manage_version_docs".equals(intent)) {
+            return "请说明要把哪篇交付文档挂到哪个版本，或解除哪篇文档的挂载；例如「把『支付渠道说明』挂到 1.2.0」。";
+        }
+        if ("receive_test_submission".equals(intent)) {
+            return "请说明哪个项目下的哪个版本要接收提测；例如「接收支付网关 1.2.0 的提测」。";
+        }
+        if ("manage_delivery_note".equals(intent)) {
+            return "请说明哪个项目下的哪个版本要编辑交付说明、冻结快照、生成或撤销分享；例如「给 1.2.0 生成一份面向客户的交付说明」。";
+        }
+        if ("manage_release_plan_share".equals(intent)) {
+            return "请说明哪个版本下的哪个发布计划要生成或停止只读分享；例如「给 1.2.0 的上线计划生成分享链接」。";
+        }
+        if ("manage_branch".equals(intent)) {
+            return "请说明要新建、编辑还是删除哪个分支，以及分支名、所属项目；例如「在支付网关下新建 feature/login 分支」。";
+        }
+        if ("milestone_action".equals(intent)) {
+            return "请说明要改期、取消、确认达成还是撤销哪个里程碑，以及新日期或原因；例如「把支付网关的 V2.1 里程碑推迟到 12 月 20 日，原因：联调延期」。";
+        }
+        if ("delete_risk".equals(intent)) {
+            return "请说明要删除哪个项目下的哪条风险；例如「删除支付网关的支付回调超时风险」。";
+        }
+        if ("manage_category".equals(intent)) {
+            return "请说明要删除还是调整顺序哪个分类，以及迁移目标或排序位置；例如「删除支付网关的『旧渠道』分类，内容迁到『支付渠道』」。";
+        }
+        if ("manage_dependency".equals(intent)) {
+            return "请说明是哪两条工作项之间的依赖，以及要改类型/滞后还是删除；例如「把登录任务对接口任务的依赖改成 SS，滞后 1 天」。";
+        }
+        if ("manage_project".equals(intent)) {
+            return "请说明要新建、修改、归档、删除、换项目集还是调整顺序哪个项目；例如「把支付网关项目移到『支付事业部』项目集」。";
+        }
+        if ("manage_project_set".equals(intent)) {
+            return "请说明要新建、修改、删除还是调整顺序哪个项目集；例如「新建项目集『支付事业部』，负责人张三」。";
+        }
+        if ("manage_column".equals(intent)) {
+            return "请说明要新建、改名、调整顺序还是删除哪个看板列；例如「在『已完成』前新增一个『待验收』列」。";
+        }
+        if ("manage_transition".equals(intent)) {
+            return "请说明从哪一列到哪一列的流转规则，或恢复默认；例如「把『测试中』到『已完成』改成需要填写原因」。";
+        }
+        if ("manage_member".equals(intent)) {
+            return "请说明要调整哪位成员的空间角色、公司/岗位/部门，或要移出哪位成员；例如「把张三设为管理员」「把李四的部门改成研发」。";
+        }
+        if ("manage_invite".equals(intent)) {
+            return "请说明要生成还是撤销邀请链接，以及受邀邮箱和要预分配的项目；例如「给 a@b.com 生成可参与支付平台的邀请」。";
+        }
+        if ("manage_space".equals(intent)) {
+            return "请说明要修改当前共享空间的名称还是删除空间；删除需要输入空间名称确认，例如「把空间改名为 支付事业部」。";
+        }
+        if ("manage_policy".equals(intent)) {
+            return "请说明要调整哪项权限策略或标签字典，例如「发布维护权限只保留空间主和管理员」「可测试档位增加提交缺陷」「职能标签加上架构师」。";
+        }
+        if ("manage_profile".equals(intent)) {
+            return "请说明要修改的个人资料，例如「把我的显示名改成张三」「把邮箱改成 san@example.com」或「清空我的邮箱」。密码与头像不在助手能力范围。";
+        }
+        if ("manage_notification_prefs".equals(intent)) {
+            return "请说明要调整哪类通知、哪个渠道开关，例如「工作项指派的邮件通知关掉」「关注的需求打开企微提醒」；站内消息在定时提醒上不可关闭。";
+        }
+        if ("manage_work_hours".equals(intent)) {
+            return "请说明工作时段与每天上限，例如「工作时间改成 10 点到 19 点，每天最多 8 小时」；只影响之后的计时。";
+        }
+        if ("manage_automation".equals(intent)) {
+            return "请说明要改自动化规则、报告订阅还是立即发送报告，例如「逾期提醒改成 5 天」「周报改成每周五 18 点发到站内和邮件」「现在给我发一份版本报告」。";
+        }
+        if ("manager_nudge".equals(intent)) {
+            return "请说明要催办哪些逾期工作项，可点名标题或负责人；例如「催一下登录页改版和接口联调」「催所有逾期工作项」。仅空间主或管理员可发起。";
+        }
+        if ("manage_notify".equals(intent)) {
+            return "请说明空间推送的开关或渠道，例如「打开站内推送」「把推送渠道改成 PushPlus」「关闭外部推送」。地址与令牌等安全配置需要到设置页手工维护。";
+        }
+        if ("manage_gantt_share".equals(intent)) {
+            return "请说明生成还是停止甘特只读分享，例如「生成甘特分享链接」「停止甘特分享」。仅空间主可执行。";
+        }
+        if ("manage_gantt_baseline".equals(intent)) {
+            return "请说明重拍还是清除甘特基线，例如「把当前计划拍成基线」「清除甘特基线」。重拍仅空间主/管理员，清除仅空间主。";
+        }
+        if ("manage_priorities".equals(intent)) {
+            return "请说明要调整哪一档优先级的显示名或颜色，或恢复默认，例如「把 P1 改名叫重要，颜色 #C4453C」「恢复默认优先级」。档位本身固定，仅空间主/管理员可改。";
+        }
+        if ("manage_catchup".equals(intent)) {
+            return "请说明补记动作，例如「处理登录页改版这条补记，确认完成」「把本周三支付网关记 2 小时」「确认没有其他风险」「提交本周补记」。只处理你自己的补记。";
+        }
+        if ("branch_outcome".equals(intent)) {
+            return "请说明要判定哪个分支以及结果，例如「把 feature/login 标记为已合并」「撤销支付分支的人工判定」「忽略这两个分支」。";
+        }
+        if ("manage_release_prep".equals(intent)) {
+            return "请说明发布准备动作，例如「提醒支付网关 V2.1 的负责人确认」「我负责的工作项都确认了」「把登录联调标记有风险：依赖未就绪」。";
+        }
+        if ("risk_from_task".equals(intent)) {
+            return "请说明哪个工作项要转成风险，例如「把登录页改版转成阻塞风险」。";
         }
         if ("create_test_plan".equals(intent)) {
             return "请说明计划名称和所属项目，例如「在支付网关项目下新建回归测试计划，下周三开始」。";
@@ -2316,6 +2844,1246 @@ public class AiAssistantService {
                 d.setCaseModuleName(optionLabel(d.getCaseModuleOptions(), id));
             }
         }
+    }
+
+    // ==================== 批次5：用例 / 计划 / 用例集 / 目录 / 评论 ====================
+
+    private static String normalizeCaseAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("copy".equals(s) || "复制".equals(v)) return "copy";
+        if ("delete".equals(s) || "删除".equals(v)) return "delete";
+        if ("batch_delete".equals(s) || "批量删除".equals(v) || "全部删除".equals(v)) return "batch_delete";
+        if ("batch_update".equals(s) || "批量更新".equals(v) || "批量调整".equals(v)) return "batch_update";
+        if ("move".equals(s) || "移动".equals(v) || "归类".equals(v)) return "move";
+        if ("reorder".equals(s) || "排序".equals(v) || "调整顺序".equals(v)) return "reorder";
+        return null;
+    }
+
+    private static String caseActionName(String action) {
+        if ("copy".equals(action)) return "复制用例";
+        if ("delete".equals(action)) return "删除用例";
+        if ("batch_delete".equals(action)) return "批量删除用例";
+        if ("batch_update".equals(action)) return "批量调整用例";
+        if ("move".equals(action)) return "移动用例目录";
+        if ("reorder".equals(action)) return "调整用例顺序";
+        return null;
+    }
+
+    private static String normalizeTestPlanManageAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("update".equals(s) || "修改".equals(v) || "编辑".equals(v)) return "update";
+        if ("delete".equals(s) || "删除".equals(v)) return "delete";
+        if ("batch_status".equals(s) || "批量状态".equals(v) || "批量改状态".equals(v)) return "batch_status";
+        if ("batch_version".equals(s) || "批量版本".equals(v) || "批量关联版本".equals(v)) return "batch_version";
+        if ("batch_delete".equals(s) || "批量删除".equals(v)) return "batch_delete";
+        if ("set_required".equals(s) || "必测".equals(v) || "设置必测".equals(v)) return "set_required";
+        if ("add_cases".equals(s) || "加入用例".equals(v) || "按筛选加用例".equals(v)) return "add_cases";
+        if ("add_regression".equals(s) || "回归用例".equals(v) || "加回归用例".equals(v)) return "add_regression";
+        return null;
+    }
+
+    private static String testPlanManageActionName(String action) {
+        if ("update".equals(action)) return "更新测试计划";
+        if ("delete".equals(action)) return "删除测试计划";
+        if ("batch_status".equals(action)) return "批量改计划状态";
+        if ("batch_version".equals(action)) return "批量改计划版本";
+        if ("batch_delete".equals(action)) return "批量删除测试计划";
+        if ("set_required".equals(action)) return "设置发布必测";
+        if ("add_cases".equals(action)) return "加入用例";
+        if ("add_regression".equals(action)) return "加入回归用例";
+        return null;
+    }
+
+    private static String normalizeCaseSetAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("create".equals(s) || "新建".equals(v)) return "create";
+        if ("update".equals(s) || "编辑".equals(v) || "修改".equals(v)) return "update";
+        if ("delete".equals(s) || "删除".equals(v)) return "delete";
+        if ("delete_pack".equals(s) || "整包删除".equals(v)) return "delete_pack";
+        if ("order".equals(s) || "排序".equals(v)) return "order";
+        if ("add_members".equals(s) || "加入用例".equals(v)) return "add_members";
+        if ("remove_members".equals(s) || "移出用例".equals(v)) return "remove_members";
+        return null;
+    }
+
+    private static String caseSetActionName(String action) {
+        if ("create".equals(action)) return "新建用例集";
+        if ("update".equals(action)) return "编辑用例集";
+        if ("delete".equals(action)) return "删除用例集";
+        if ("delete_pack".equals(action)) return "整包删除用例集";
+        if ("order".equals(action)) return "调整用例集顺序";
+        if ("add_members".equals(action)) return "向用例集加入用例";
+        if ("remove_members".equals(action)) return "从用例集移出用例";
+        return null;
+    }
+
+    private static String normalizeCaseModuleAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("create".equals(s) || "新建".equals(v)) return "create";
+        if ("rename".equals(s) || "重命名".equals(v) || "改名".equals(v)) return "rename";
+        if ("move".equals(s) || "移动".equals(v)) return "move";
+        if ("delete".equals(s) || "删除".equals(v)) return "delete";
+        if ("order".equals(s) || "排序".equals(v)) return "order";
+        return null;
+    }
+
+    private static String caseModuleActionName(String action) {
+        if ("create".equals(action)) return "新建用例目录";
+        if ("rename".equals(action)) return "重命名用例目录";
+        if ("move".equals(action)) return "移动用例目录";
+        if ("delete".equals(action)) return "删除用例目录";
+        if ("order".equals(action)) return "调整用例目录顺序";
+        return null;
+    }
+
+    private static String normalizeCaseCommentAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("create".equals(s) || "发表".equals(v) || "评论".equals(v)) return "create";
+        if ("delete".equals(s) || "删除".equals(v)) return "delete";
+        return null;
+    }
+
+    private static String caseCommentActionName(String action) {
+        if ("create".equals(action)) return "发表用例评论";
+        if ("delete".equals(action)) return "删除用例评论";
+        return null;
+    }
+
+    private static String normalizeMovePosition(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("first".equals(s) || "最前".equals(v) || "顶部".equals(v)) return "first";
+        if ("last".equals(s) || "最后".equals(v) || "底部".equals(v)) return "last";
+        return null;
+    }
+
+    /** 测试类写操作的项目解析：模型 → 当前页 → 唯一可见项目，必须命中可见集合 */
+    private String resolveTestReqId(JsonNode node, JsonNode root, List<ProjectRef> projects,
+                                    String contextProject, AiAssistantContext ctx) {
+        String reqId = Texts.trimToNull(firstText(node, "reqId", root));
+        if (reqId == null && ctx != null) {
+            reqId = Texts.trimToNull(ctx.getProjectId());
+        }
+        if (reqId == null) {
+            reqId = projectGuess(projects, contextProject);
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        return reqId;
+    }
+
+    /** 用例目标目录：卡片的移动/批量归档共用 caseMoveModule*，确认时是否可写由服务端复核 */
+    private void fillCaseMoveModule(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getReqId() == null) {
+            return;
+        }
+        for (CaseModuleNode node : testCaseService.moduleTree(workspaceId, userId, d.getReqId())) {
+            d.getCaseModuleOptions().add(new AiAssistantOption(node.getId(), node.getName()));
+        }
+        if (d.getCaseMoveModuleId() != null) {
+            d.setCaseMoveModuleName(optionLabel(d.getCaseModuleOptions(), d.getCaseMoveModuleId()));
+        } else if (d.getCaseMoveModuleQuery() != null) {
+            String id = matchOption(d.getCaseModuleOptions(), d.getCaseMoveModuleQuery());
+            if (id != null) {
+                d.setCaseMoveModuleId(id);
+                d.setCaseMoveModuleName(optionLabel(d.getCaseModuleOptions(), id));
+            }
+        }
+    }
+
+    /** 批量用例目标：逐条关键词唯一命中才算数；目录全选时取该目录当前全部用例 */
+    private void fillCaseTargets(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getReqId() == null) {
+            return;
+        }
+        for (String query : d.getCaseTargetQueries()) {
+            List<TestCaseView> hits = new ArrayList<TestCaseView>();
+            for (TestCaseView c : searchCases(workspaceId, userId, d.getReqId(), query)) {
+                if (queryMatches(c.getTitle(), query)) {
+                    hits.add(c);
+                }
+            }
+            if (hits.size() == 1) {
+                String id = hits.get(0).getId();
+                if (!d.getCaseTargetIds().contains(id)) {
+                    d.getCaseTargetIds().add(id);
+                    d.getCaseTargetTitles().add(hits.get(0).getTitle());
+                }
+            } else {
+                d.getCaseUnmatchedQueries().add(query);
+                for (TestCaseView hit : hits) {
+                    if (d.getCaseCandidates().size() >= MAX_CANDIDATES) {
+                        break;
+                    }
+                    if (!optionExists(d.getCaseCandidates(), hit.getId())) {
+                        d.getCaseCandidates().add(new AiAssistantOption(hit.getId(),
+                                (hit.getCaseNo() == null ? "" : "TC-" + hit.getCaseNo() + " ")
+                                        + Texts.cut(nz(hit.getTitle()), 60)));
+                    }
+                }
+            }
+        }
+        if (d.isCaseModuleAll() && d.getCaseMoveModuleId() != null && d.getCaseTargetIds().isEmpty()) {
+            CaseQuery cq = new CaseQuery();
+            cq.setReqId(d.getReqId());
+            cq.setModuleId(d.getCaseMoveModuleId());
+            cq.setOffset(0);
+            cq.setLimit(MAX_CANDIDATES);
+            try {
+                TestCasePage page = testCaseService.page(workspaceId, userId, cq);
+                if (page != null && page.getItems() != null) {
+                    for (TestCaseView c : page.getItems()) {
+                        d.getCaseTargetIds().add(c.getId());
+                        d.getCaseTargetTitles().add(c.getTitle());
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.debug("目录用例检索无结果：{}", e.getMessage());
+            }
+        }
+    }
+
+    private void fillSingleCaseCandidates(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getReqId() == null || d.getCaseQuery() == null) {
+            return;
+        }
+        for (TestCaseView cand : searchCases(workspaceId, userId, d.getReqId(), d.getCaseQuery())) {
+            if (queryMatches(cand.getTitle(), d.getCaseQuery())) {
+                d.getCaseCandidates().add(new AiAssistantOption(cand.getId(),
+                        (cand.getCaseNo() == null ? "" : "TC-" + cand.getCaseNo() + " ")
+                                + Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+    }
+
+    private AiAssistantDraft manageTestCaseDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                 List<ProjectRef> projects, String contextProject,
+                                                 AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_test_case");
+        String action = normalizeCaseAction(firstText(node, "caseAction", root));
+        if (action == null) {
+            action = normalizeCaseAction(firstText(node, "action", root));
+        }
+        d.setCaseAction(action);
+        d.setCaseActionName(caseActionName(action));
+        d.setReqId(resolveTestReqId(node, root, projects, contextProject, ctx));
+        fillProjectName(d, projects);
+        d.setCaseId(Texts.trimToNull(firstText(node, "caseId", root)));
+        d.setCaseQuery(Texts.trimToNull(firstText(node, "caseQuery", root)));
+        d.setPriority(optionalPriority(firstText(node, "priority", root)));
+        d.setCaseMoveModuleId(Texts.trimToNull(firstText(node, "moduleId", root)));
+        d.setCaseMoveModuleQuery(Texts.trimToNull(firstText(node, "moduleQuery", root)));
+        d.setCaseOrderPosition(normalizeMovePosition(firstText(node, "position", root)));
+        d.setCaseModuleAll(truthy(firstText(node, "caseModuleAll", root)));
+        for (String q : textList(node.get("caseQueries"))) {
+            if (d.getCaseTargetQueries().size() >= 20) {
+                break;
+            }
+            d.getCaseTargetQueries().add(q);
+        }
+        if (d.getReqId() == null) {
+            return d;
+        }
+        fillCaseMoveModule(d, workspaceId, userId);
+        boolean single = "copy".equals(action) || "delete".equals(action);
+        if (single) {
+            TestCase target = resolveCaseTarget(workspaceId, userId, d.getCaseId(), d.getReqId(), d.getCaseQuery());
+            if (target != null) {
+                d.setCaseId(target.getId());
+                d.setCaseTitle(target.getTitle());
+                d.setCaseMoveModuleId(target.getModuleId());
+                d.setCaseMoveModuleName(target.getModule());
+            } else {
+                fillSingleCaseCandidates(d, workspaceId, userId);
+            }
+            return d;
+        }
+        if (action != null) {
+            fillCaseTargets(d, workspaceId, userId);
+        }
+        return d;
+    }
+
+    private void fillPlanTargets(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getReqId() == null) {
+            return;
+        }
+        for (String query : d.getPlanTargetQueries()) {
+            List<TestPlanView> hits = new ArrayList<TestPlanView>();
+            for (TestPlanView p : searchTestPlans(workspaceId, userId, d.getReqId(), query)) {
+                if (queryMatches(p.getName(), query)) {
+                    hits.add(p);
+                }
+            }
+            if (hits.size() == 1) {
+                if (!d.getPlanTargetIds().contains(hits.get(0).getId())) {
+                    d.getPlanTargetIds().add(hits.get(0).getId());
+                    d.getPlanTargetTitles().add(hits.get(0).getName());
+                }
+            } else {
+                d.getPlanUnmatchedQueries().add(query);
+                for (TestPlanView hit : hits) {
+                    if (d.getPlanCandidates().size() >= MAX_CANDIDATES) {
+                        break;
+                    }
+                    if (!optionExists(d.getPlanCandidates(), hit.getId())) {
+                        d.getPlanCandidates().add(new AiAssistantOption(hit.getId(),
+                                Texts.cut(nz(hit.getName()), 60)));
+                    }
+                }
+            }
+        }
+    }
+
+    private void fillPlanBatchVersions(AiAssistantDraft d, String workspaceId) {
+        if (d.getReqId() == null) {
+            return;
+        }
+        for (ProjectVersion v : schedulableVersions(workspaceId, d.getReqId())) {
+            d.getPlanBatchVersionOptions().add(new AiAssistantOption(v.getId(), v.getName()));
+        }
+        if (d.getPlanBatchVersionId() == null && d.getPlanBatchVersionQuery() != null) {
+            String id = matchOption(d.getPlanBatchVersionOptions(), d.getPlanBatchVersionQuery());
+            if (id != null) {
+                d.setPlanBatchVersionId(id);
+                d.setPlanBatchVersionName(optionLabel(d.getPlanBatchVersionOptions(), id));
+            }
+        } else if (d.getPlanBatchVersionId() != null) {
+            d.setPlanBatchVersionName(optionLabel(d.getPlanBatchVersionOptions(), d.getPlanBatchVersionId()));
+        }
+    }
+
+    /** 加用例：在项目内按标题关键词唯一命中；未命中的如实回报，确认时仍按项目/计划复核 */
+    private void fillPlanCaseAdds(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getReqId() == null) {
+            return;
+        }
+        for (String query : d.getPlanCaseQueries()) {
+            List<TestCaseView> hits = new ArrayList<TestCaseView>();
+            for (TestCaseView c : searchCases(workspaceId, userId, d.getReqId(), query)) {
+                if (queryMatches(c.getTitle(), query)) {
+                    hits.add(c);
+                }
+            }
+            if (hits.size() == 1) {
+                if (!d.getPlanCaseIds().contains(hits.get(0).getId())) {
+                    d.getPlanCaseIds().add(hits.get(0).getId());
+                    d.getPlanCaseTitles().add(hits.get(0).getTitle());
+                }
+            } else {
+                d.getPlanCaseUnmatched().add(query);
+                for (TestCaseView hit : hits) {
+                    if (d.getPlanCaseCandidates().size() >= MAX_CANDIDATES) {
+                        break;
+                    }
+                    if (!optionExists(d.getPlanCaseCandidates(), hit.getId())) {
+                        d.getPlanCaseCandidates().add(new AiAssistantOption(hit.getId(),
+                                (hit.getCaseNo() == null ? "" : "TC-" + hit.getCaseNo() + " ")
+                                        + Texts.cut(nz(hit.getTitle()), 60)));
+                    }
+                }
+            }
+        }
+    }
+
+    private AiAssistantDraft manageTestPlanDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                 List<ProjectRef> projects, String contextProject,
+                                                 AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_test_plan");
+        String action = normalizeTestPlanManageAction(firstText(node, "planAction", root));
+        if (action == null) {
+            action = normalizeTestPlanManageAction(firstText(node, "action", root));
+        }
+        d.setPlanAction(action);
+        d.setPlanActionName(testPlanManageActionName(action));
+        d.setReqId(resolveTestReqId(node, root, projects, contextProject, ctx));
+        fillProjectName(d, projects);
+        d.setPlanQuery(Texts.trimToNull(firstText(node, "planQuery", root)));
+        d.setPlanBatchStatus(normalizePlanStatus(firstText(node, "planStatus", root)));
+        d.setPlanBatchVersionQuery(Texts.trimToNull(firstText(node, "versionQuery", root)));
+        d.setPlanBatchReason(cleanText(firstText(node, "note", root), 500));
+        d.setNote(d.getPlanBatchReason());
+        d.setTitle(cleanText(firstText(node, "title", root), 100));
+        d.setPlannedStart(date(firstText(node, "plannedStart", root)));
+        d.setPlannedEnd(date(firstText(node, "plannedEnd", root)));
+        String requiredRaw = Texts.trimToNull(firstText(node, "required", root));
+        if (requiredRaw != null) {
+            d.setPlanRequired(truthy(requiredRaw));
+        }
+        assignOwner(d, workspaceId, userId, firstText(node, "ownerUserId", root));
+        for (String q : textList(node.get("planQueries"))) {
+            if (d.getPlanTargetQueries().size() >= 20) {
+                break;
+            }
+            d.getPlanTargetQueries().add(q);
+        }
+        List<String> caseQueries = textList(node.get("caseQueries"));
+        if (caseQueries.isEmpty()) {
+            String single = Texts.trimToNull(firstText(node, "caseQuery", root));
+            if (single != null) {
+                caseQueries = new ArrayList<String>();
+                caseQueries.add(single);
+            }
+        }
+        for (String q : caseQueries) {
+            if (d.getPlanCaseQueries().size() >= 20) {
+                break;
+            }
+            d.getPlanCaseQueries().add(q);
+        }
+        if (d.getReqId() == null) {
+            return d;
+        }
+        boolean batch = "batch_status".equals(action) || "batch_version".equals(action)
+                || "batch_delete".equals(action);
+        if (batch) {
+            fillPlanTargets(d, workspaceId, userId);
+            fillPlanBatchVersions(d, workspaceId);
+            return d;
+        }
+        TestPlanView target = resolveTestPlan(workspaceId, userId, d.getReqId(), d.getPlanQuery());
+        if (target != null) {
+            fillPlanFromView(d, target);
+            if (d.getPlanAction() == null) {
+                /* 目标已经唯一，动作缺省按用户意图里最常用的更新处理 */
+                d.setPlanAction("update");
+                d.setPlanActionName(testPlanManageActionName("update"));
+            }
+            if ("set_required".equals(d.getPlanAction())) {
+                fillPlanCaseMatches(d, workspaceId, userId);
+            } else if ("add_cases".equals(d.getPlanAction()) || "add_regression".equals(d.getPlanAction())) {
+                fillPlanCaseAdds(d, workspaceId, userId);
+            }
+        } else if (d.getPlanQuery() != null) {
+            for (TestPlanView cand : searchTestPlans(workspaceId, userId, d.getReqId(), d.getPlanQuery())) {
+                d.getPlanCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getName()), 60)));
+            }
+        }
+        return d;
+    }
+
+    private void fillCaseSetMembers(AiAssistantDraft d, String workspaceId, JsonNode node) {
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members == null) {
+            members = new ArrayList<AppUser>();
+        }
+        for (AppUser member : members) {
+            d.getCaseSetMemberOptions().add(new AiAssistantOption(member.getId(), memberName(member)));
+        }
+        for (String raw : textList(node.get("memberIds"))) {
+            String id = matchMember(d.getCaseSetMemberOptions(), raw);
+            if (id != null && !d.getCaseSetMemberIds().contains(id)) {
+                d.getCaseSetMemberIds().add(id);
+            }
+        }
+    }
+
+    private AiAssistantDraft manageCaseSetDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                List<ProjectRef> projects, String contextProject,
+                                                AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_case_set");
+        String action = normalizeCaseSetAction(firstText(node, "caseSetAction", root));
+        if (action == null) {
+            action = normalizeCaseSetAction(firstText(node, "action", root));
+        }
+        d.setCaseSetAction(action);
+        d.setCaseSetActionName(caseSetActionName(action));
+        d.setReqId(resolveTestReqId(node, root, projects, contextProject, ctx));
+        fillProjectName(d, projects);
+        d.setCaseSetId(Texts.trimToNull(firstText(node, "caseSetId", root)));
+        d.setCaseSetQuery(Texts.trimToNull(firstText(node, "caseSetQuery", root)));
+        d.setCaseSetName(cleanText(firstText(node, "name", root), 50));
+        d.setCaseSetKind("dynamic".equals(firstText(node, "kind", root)) ? "dynamic" : "manual");
+        d.setCaseSetVisibility(normalizeVisibility(firstText(node, "visibility", root)));
+        d.setCaseSetNote(cleanText(firstText(node, "note", root), 500));
+        d.setCaseSetParentQuery(Texts.trimToNull(firstText(node, "parentQuery", root)));
+        d.setCaseModuleOrderPosition(normalizeMovePosition(firstText(node, "position", root)));
+        fillCaseSetMembers(d, workspaceId, node);
+        for (String q : textList(node.get("caseQueries"))) {
+            if (d.getCaseTargetQueries().size() >= 20) {
+                break;
+            }
+            d.getCaseTargetQueries().add(q);
+        }
+        if (d.getReqId() == null || caseSetService == null) {
+            return d;
+        }
+        List<CaseSetView> sets;
+        try {
+            sets = caseSetService.list(workspaceId, userId, d.getReqId());
+        } catch (RuntimeException e) {
+            sets = new ArrayList<CaseSetView>();
+        }
+        for (CaseSetView s : sets) {
+            d.getCaseSetCandidates().add(new AiAssistantOption(s.getId(), Texts.cut(nz(s.getName()), 60)));
+            d.getCaseSetParentOptions().add(new AiAssistantOption(s.getId(), Texts.cut(nz(s.getName()), 60)));
+        }
+        CaseSetView target = null;
+        if (d.getCaseSetId() != null) {
+            for (CaseSetView s : sets) {
+                if (d.getCaseSetId().equals(s.getId())) {
+                    target = s;
+                    break;
+                }
+            }
+        }
+        if (target == null && d.getCaseSetQuery() != null) {
+            List<CaseSetView> hits = new ArrayList<CaseSetView>();
+            for (CaseSetView s : sets) {
+                if (queryMatches(s.getName(), d.getCaseSetQuery())) {
+                    hits.add(s);
+                }
+            }
+            if (hits.size() == 1) {
+                target = hits.get(0);
+            }
+        }
+        if (target != null) {
+            d.setCaseSetId(target.getId());
+            d.setCaseSetCurrentName(target.getName());
+            d.setCaseSetCaseCount(target.getCaseCount());
+            if (d.getCaseSetName() == null) {
+                d.setCaseSetName(target.getName());
+            }
+            if (d.getCaseSetVisibility() == null) {
+                d.setCaseSetVisibility(target.getVisibility());
+            }
+            d.setCaseSetKind("dynamic".equals(target.getKind()) ? "dynamic" : "manual");
+            if (d.getCaseSetNote() == null) {
+                d.setCaseSetNote(target.getNote());
+            }
+        }
+        if (d.getCaseSetParentQuery() != null) {
+            String id = matchOption(d.getCaseSetParentOptions(), d.getCaseSetParentQuery());
+            if (id != null && !id.equals(d.getCaseSetId())) {
+                d.setCaseSetParentId(id);
+                d.setCaseSetParentName(optionLabel(d.getCaseSetParentOptions(), id));
+            }
+        }
+        if ("add_members".equals(d.getCaseSetAction()) || "remove_members".equals(d.getCaseSetAction())) {
+            fillCaseTargets(d, workspaceId, userId);
+        }
+        return d;
+    }
+
+    private void fillCaseModuleCandidates(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getReqId() == null) {
+            return;
+        }
+        List<CaseModuleNode> nodes;
+        try {
+            nodes = testCaseService.moduleTree(workspaceId, userId, d.getReqId());
+        } catch (RuntimeException e) {
+            nodes = new ArrayList<CaseModuleNode>();
+        }
+        for (CaseModuleNode n : nodes) {
+            d.getCaseModuleCandidates().add(new AiAssistantOption(n.getId(), n.getName()));
+            d.getCaseModuleOptions().add(new AiAssistantOption(n.getId(), n.getName()));
+        }
+        if (d.getCaseModuleNodeId() == null && d.getCaseModuleNodeQuery() != null) {
+            String id = matchOption(d.getCaseModuleCandidates(), d.getCaseModuleNodeQuery());
+            if (id != null) {
+                d.setCaseModuleNodeId(id);
+                d.setCaseModuleNodeName(optionLabel(d.getCaseModuleCandidates(), id));
+            }
+        } else if (d.getCaseModuleNodeId() != null) {
+            d.setCaseModuleNodeName(optionLabel(d.getCaseModuleCandidates(), d.getCaseModuleNodeId()));
+        }
+        if (d.getCaseModuleParentQuery() != null) {
+            String id = matchOption(d.getCaseModuleOptions(), d.getCaseModuleParentQuery());
+            if (id != null && !id.equals(d.getCaseModuleNodeId())) {
+                d.setCaseModuleParentId(id);
+                d.setCaseModuleParentName(optionLabel(d.getCaseModuleOptions(), id));
+            }
+        }
+        if (d.getCaseModuleTargetQuery() != null) {
+            String id = matchOption(d.getCaseModuleOptions(), d.getCaseModuleTargetQuery());
+            if (id != null && !id.equals(d.getCaseModuleNodeId())) {
+                d.setCaseModuleTargetId(id);
+                d.setCaseModuleTargetName(optionLabel(d.getCaseModuleOptions(), id));
+            }
+        }
+    }
+
+    private AiAssistantDraft manageTestModuleDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                   List<ProjectRef> projects, String contextProject,
+                                                   AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_test_module");
+        String action = normalizeCaseModuleAction(firstText(node, "caseModuleAction", root));
+        if (action == null) {
+            action = normalizeCaseModuleAction(firstText(node, "action", root));
+        }
+        d.setCaseModuleAction(action);
+        d.setCaseModuleActionName(caseModuleActionName(action));
+        d.setReqId(resolveTestReqId(node, root, projects, contextProject, ctx));
+        fillProjectName(d, projects);
+        d.setCaseModuleNodeId(Texts.trimToNull(firstText(node, "moduleId", root)));
+        d.setCaseModuleNodeQuery(Texts.trimToNull(firstText(node, "moduleQuery", root)));
+        d.setCaseModuleParentQuery(Texts.trimToNull(firstText(node, "parentQuery", root)));
+        d.setCaseModuleTargetQuery(Texts.trimToNull(firstText(node, "targetQuery", root)));
+        d.setTitle(cleanText(firstText(node, "name", root), 50));
+        d.setCaseModuleOrderPosition(normalizeMovePosition(firstText(node, "position", root)));
+        fillCaseModuleCandidates(d, workspaceId, userId);
+        return d;
+    }
+
+    private AiAssistantDraft manageCaseCommentDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                    List<ProjectRef> projects, String contextProject,
+                                                    AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_case_comment");
+        String action = normalizeCaseCommentAction(firstText(node, "caseCommentAction", root));
+        if (action == null) {
+            action = normalizeCaseCommentAction(firstText(node, "action", root));
+        }
+        d.setCaseCommentAction(action);
+        d.setCaseCommentActionName(caseCommentActionName(action));
+        d.setReqId(resolveTestReqId(node, root, projects, contextProject, ctx));
+        fillProjectName(d, projects);
+        d.setCaseId(Texts.trimToNull(firstText(node, "caseId", root)));
+        d.setCaseQuery(Texts.trimToNull(firstText(node, "caseQuery", root)));
+        d.setContent(cleanText(firstText(node, "content", root), 2000));
+        d.setCaseCommentQuery(Texts.trimToNull(firstText(node, "commentQuery", root)));
+        String commentIdRaw = Texts.trimToNull(firstText(node, "commentId", root));
+        if (commentIdRaw != null) {
+            try {
+                d.setCaseCommentId(Long.valueOf(commentIdRaw));
+            } catch (NumberFormatException ignored) {
+                d.setCaseCommentId(null);
+            }
+        }
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members == null) {
+            members = new ArrayList<AppUser>();
+        }
+        for (AppUser member : members) {
+            d.getMentionOptions().add(new AiAssistantOption(member.getId(), memberName(member)));
+        }
+        List<String> requested = node.get("mentionUserIds") != null && node.get("mentionUserIds").isArray()
+                ? textList(node.get("mentionUserIds")) : stringList(firstText(node, "mentionNames", root));
+        for (String raw : requested) {
+            AppUser match = null;
+            int count = 0;
+            for (AppUser member : members) {
+                if (raw.equals(member.getId()) || raw.equals(member.getUsername())
+                        || raw.equals(member.getDisplayName())) {
+                    match = member;
+                    count++;
+                }
+            }
+            if (count == 1 && !d.getMentionUserIds().contains(match.getId())) {
+                d.getMentionUserIds().add(match.getId());
+            } else if (count != 1) {
+                d.getMentionNames().add(raw);
+            }
+        }
+        if (d.getReqId() == null) {
+            return d;
+        }
+        if (ctx != null && d.getCaseId() == null && d.getCaseQuery() == null) {
+            d.setCaseId(Texts.trimToNull(ctx.getCaseId()));
+        }
+        TestCase target = resolveCaseTarget(workspaceId, userId, d.getCaseId(), d.getReqId(), d.getCaseQuery());
+        if (target == null) {
+            fillSingleCaseCandidates(d, workspaceId, userId);
+            return d;
+        }
+        d.setCaseId(target.getId());
+        d.setCaseTitle(target.getTitle());
+        if (!"create".equals(d.getCaseCommentAction()) && caseCommentService != null) {
+            fillCaseCommentCandidates(d, workspaceId, userId);
+        }
+        return d;
+    }
+
+    private void fillCaseCommentCandidates(AiAssistantDraft d, String workspaceId, String userId) {
+        if (caseCommentService == null || d.getCaseId() == null) {
+            return;
+        }
+        List<CaseComment> comments;
+        try {
+            PageResult<CaseComment> page = caseCommentService.list(workspaceId, userId, d.getCaseId(), 0, 100);
+            comments = page == null || page.getItems() == null ? new ArrayList<CaseComment>() : page.getItems();
+        } catch (RuntimeException e) {
+            comments = new ArrayList<CaseComment>();
+        }
+        CaseComment hit = null;
+        int count = 0;
+        for (CaseComment c : comments) {
+            d.getCaseCommentCandidates().add(new AiAssistantOption(String.valueOf(c.getId()),
+                    Texts.cut(nz(c.getContent()), 60)));
+            if (d.getCaseCommentId() != null && d.getCaseCommentId().equals(c.getId())) {
+                hit = c;
+                count = 1;
+            } else if (d.getCaseCommentId() == null && d.getCaseCommentQuery() != null
+                    && nz(c.getContent()).contains(d.getCaseCommentQuery())) {
+                hit = c;
+                count++;
+            }
+        }
+        if (count == 1 && hit != null) {
+            d.setCaseCommentId(hit.getId());
+            d.setCaseCommentPreview(hit.getContent());
+        }
+    }
+
+    /* ==================== 批次6：版本人员 / 评论 / 文档挂载 / 提测 / 交付说明 / 计划分享 ==================== */
+
+    /** 统一解析「项目 + 版本」：项目只认可见集合，版本唯一命中才落 ID，多条给候选 */
+    private ProjectVersion fillVersionTarget(AiAssistantDraft d, JsonNode node, JsonNode root,
+                                             String workspaceId, String userId, List<ProjectRef> projects,
+                                             String contextProject, AiAssistantContext ctx) {
+        String reqId = Texts.trimToNull(firstText(node, "reqId", root));
+        if (reqId == null) {
+            reqId = matchProject(text(node, "projectName"), projects);
+        }
+        if (reqId == null && ctx != null) {
+            reqId = Texts.trimToNull(ctx.getProjectId());
+        }
+        if (reqId == null) {
+            reqId = projectGuess(projects, contextProject);
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        d.setVersionId(Texts.trimToNull(firstText(node, "versionId", root)));
+        d.setVersionQuery(Texts.trimToNull(firstText(node, "versionQuery", root)));
+        if (reqId == null) {
+            return null;
+        }
+        ProjectVersion hit = resolveVersionTarget(workspaceId, reqId, userId, d.getVersionId(), d.getVersionQuery());
+        if (hit != null) {
+            d.setVersionId(hit.getId());
+            d.setVersionTitle(hit.getName());
+            d.setVersionCurrentStatus(hit.getStatus());
+            return hit;
+        }
+        if (d.getVersionId() != null) {
+            d.setVersionId(null);
+        }
+        for (ProjectVersion v : versionService.list(workspaceId, reqId, userId, true)) {
+            if (d.getVersionQuery() == null || queryMatches(v.getName(), d.getVersionQuery())) {
+                d.getVersionCandidates().add(new AiAssistantOption(v.getId(), Texts.cut(nz(v.getName()), 60)));
+            }
+        }
+        return null;
+    }
+
+    private AiAssistantDraft manageVersionMemberDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                      List<ProjectRef> projects, String contextProject,
+                                                      AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_version_member");
+        String action = normalizeVersionMemberAction(firstText(node, "memberAction", root));
+        if (action == null) {
+            action = normalizeVersionMemberAction(firstText(node, "action", root));
+        }
+        d.setVersionMemberAction(action);
+        d.setVersionMemberActionName(versionMemberActionName(action));
+        ProjectVersion version = fillVersionTarget(d, node, root, workspaceId, userId, projects, contextProject, ctx);
+        d.setVersionMemberQuery(Texts.trimToNull(firstText(node, "memberQuery", root)));
+        List<String> requested = node.get("memberIds") != null && node.get("memberIds").isArray()
+                ? textList(node.get("memberIds")) : stringList(firstText(node, "memberIds", root));
+        if (requested.isEmpty()) {
+            requested = stringList(firstText(node, "memberNames", root));
+        }
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members == null) {
+            members = new ArrayList<AppUser>();
+        }
+        for (AppUser member : members) {
+            d.getVersionMemberAddOptions().add(new AiAssistantOption(member.getId(), memberName(member)));
+        }
+        for (String raw : requested) {
+            String hit = matchMember(d.getVersionMemberAddOptions(), raw);
+            if (hit != null && !d.getVersionMemberIds().contains(hit)) {
+                d.getVersionMemberIds().add(hit);
+            } else if (hit == null) {
+                d.getVersionMemberNames().add(raw);
+            }
+        }
+        if (version == null || versionMemberService == null) {
+            return d;
+        }
+        VersionMembersResponse current;
+        try {
+            current = versionMemberService.list(workspaceId, version.getId(), userId);
+        } catch (RuntimeException e) {
+            return d;
+        }
+        if (current == null) {
+            return d;
+        }
+        d.setVersionMemberCurrentCount(current.getTotalCount());
+        List<VersionMemberView> manual = current.getManual() == null
+                ? new ArrayList<VersionMemberView>() : current.getManual();
+        for (VersionMemberView row : manual) {
+            if (row.getUserId() == null) {
+                continue;
+            }
+            d.getVersionMemberOptions().add(new AiAssistantOption(row.getUserId(),
+                    Texts.cut(nz(row.getUserName()), 60)));
+        }
+        if (action != null && !"add".equals(action) && d.getVersionMemberId() == null
+                && d.getVersionMemberQuery() != null) {
+            String hit = matchOption(d.getVersionMemberOptions(), d.getVersionMemberQuery());
+            if (hit != null) {
+                d.setVersionMemberId(hit);
+                d.setVersionMemberName(optionLabel(d.getVersionMemberOptions(), hit));
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageVersionCommentDraft(JsonNode node, JsonNode root, String workspaceId,
+                                                       String userId, List<ProjectRef> projects,
+                                                       String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_version_comment");
+        String action = normalizeVersionCommentAction(firstText(node, "commentAction", root));
+        if (action == null) {
+            action = normalizeVersionCommentAction(firstText(node, "action", root));
+        }
+        d.setVersionCommentAction(action);
+        d.setVersionCommentActionName(versionCommentActionName(action));
+        ProjectVersion version = fillVersionTarget(d, node, root, workspaceId, userId, projects, contextProject, ctx);
+        d.setContent(cleanText(firstText(node, "content", root), 1000));
+        d.setVersionCommentQuery(Texts.trimToNull(firstText(node, "commentQuery", root)));
+        d.setVersionCommentId(Texts.trimToNull(firstText(node, "commentId", root)));
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members == null) {
+            members = new ArrayList<AppUser>();
+        }
+        for (AppUser member : members) {
+            d.getMentionOptions().add(new AiAssistantOption(member.getId(), memberName(member)));
+        }
+        List<String> requested = node.get("mentionUserIds") != null && node.get("mentionUserIds").isArray()
+                ? textList(node.get("mentionUserIds")) : stringList(firstText(node, "mentionNames", root));
+        for (String raw : requested) {
+            AppUser match = null;
+            int count = 0;
+            for (AppUser member : members) {
+                if (raw.equals(member.getId()) || raw.equals(member.getUsername())
+                        || raw.equals(member.getDisplayName())) {
+                    match = member;
+                    count++;
+                }
+            }
+            if (count == 1 && !d.getMentionUserIds().contains(match.getId())) {
+                d.getMentionUserIds().add(match.getId());
+            } else if (count != 1) {
+                d.getMentionNames().add(raw);
+            }
+        }
+        if (version == null || versionCommentService == null) {
+            return d;
+        }
+        if (action != null && "create".equals(action)) {
+            return d;
+        }
+        fillVersionCommentCandidates(d, workspaceId, userId);
+        return d;
+    }
+
+    private void fillVersionCommentCandidates(AiAssistantDraft d, String workspaceId, String userId) {
+        if (versionCommentService == null || d.getVersionId() == null) {
+            return;
+        }
+        List<VersionCommentView> comments;
+        try {
+            PageResult<VersionCommentView> page = versionCommentService.list(workspaceId, userId,
+                    d.getVersionId(), false, 0, 100);
+            comments = page == null || page.getItems() == null
+                    ? new ArrayList<VersionCommentView>() : page.getItems();
+        } catch (RuntimeException e) {
+            comments = new ArrayList<VersionCommentView>();
+        }
+        VersionCommentView hit = null;
+        int count = 0;
+        for (VersionCommentView c : comments) {
+            d.getVersionCommentCandidates().add(new AiAssistantOption(c.getId(),
+                    Texts.cut(nz(c.getContent()), 60)));
+            if (d.getVersionCommentId() != null && d.getVersionCommentId().equals(c.getId())) {
+                hit = c;
+                count = 1;
+            } else if (d.getVersionCommentId() == null && d.getVersionCommentQuery() != null
+                    && nz(c.getContent()).contains(d.getVersionCommentQuery())) {
+                hit = c;
+                count++;
+            }
+        }
+        if (count == 1 && hit != null) {
+            d.setVersionCommentId(hit.getId());
+            d.setVersionCommentPreview(hit.getContent());
+        }
+    }
+
+    private AiAssistantDraft manageVersionDocsDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                    List<ProjectRef> projects, String contextProject,
+                                                    AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_version_docs");
+        String action = normalizeVersionDocAction(firstText(node, "docAction", root));
+        if (action == null) {
+            action = normalizeVersionDocAction(firstText(node, "action", root));
+        }
+        d.setVersionDocAction(action);
+        d.setVersionDocActionName(versionDocActionName(action));
+        ProjectVersion version = fillVersionTarget(d, node, root, workspaceId, userId, projects, contextProject, ctx);
+        d.setVersionDocQuery(Texts.trimToNull(firstText(node, "docQuery", root)));
+        d.setVersionDocId(Texts.trimToNull(firstText(node, "docId", root)));
+        if (version == null) {
+            return d;
+        }
+        List<ReqDocView> pool;
+        try {
+            if ("unlink".equals(action)) {
+                pool = versionService.docsForVersion(workspaceId, version.getId(), userId);
+            } else {
+                List<String> coverage = versionService.coverageProjectIds(workspaceId, version);
+                if (version.getReqId() != null && !coverage.contains(version.getReqId())) {
+                    coverage.add(version.getReqId());
+                }
+                pool = new ArrayList<ReqDocView>();
+                for (ReqDocView doc : searchDocs(workspaceId, userId, d.getVersionDocQuery())) {
+                    if (doc.getReqId() != null && coverage.contains(doc.getReqId())) {
+                        pool.add(doc);
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            pool = new ArrayList<ReqDocView>();
+        }
+        if (pool == null) {
+            pool = new ArrayList<ReqDocView>();
+        }
+        for (ReqDocView doc : pool) {
+            d.getVersionDocCandidates().add(new AiAssistantOption(doc.getId(), Texts.cut(nz(doc.getTitle()), 60)));
+        }
+        if (d.getVersionDocId() != null) {
+            for (ReqDocView doc : pool) {
+                if (d.getVersionDocId().equals(doc.getId())) {
+                    d.setVersionDocTitle(doc.getTitle());
+                    break;
+                }
+            }
+        } else if (d.getVersionDocQuery() != null) {
+            String hit = matchOption(d.getVersionDocCandidates(), d.getVersionDocQuery());
+            if (hit != null) {
+                d.setVersionDocId(hit);
+                d.setVersionDocTitle(optionLabel(d.getVersionDocCandidates(), hit));
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft receiveTestSubmissionDraft(JsonNode node, JsonNode root, String workspaceId,
+                                                        String userId, List<ProjectRef> projects,
+                                                        String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("receive_test_submission");
+        ProjectVersion version = fillVersionTarget(d, node, root, workspaceId, userId, projects, contextProject, ctx);
+        Integer round = intValue(firstText(node, "submissionRound", root));
+        d.setVersionSubmissionRound(round);
+        d.setVersionSubmissionId(Texts.trimToNull(firstText(node, "submissionId", root)));
+        if (version == null || versionTestService == null) {
+            return d;
+        }
+        VersionTestOverviewResponse overview;
+        try {
+            overview = versionTestService.overview(userId, workspaceId, version.getId());
+        } catch (RuntimeException e) {
+            return d;
+        }
+        if (overview == null || overview.getSubmissions() == null) {
+            return d;
+        }
+        VersionTestSubmissionView pick = null;
+        for (VersionTestSubmissionView row : overview.getSubmissions()) {
+            d.getVersionSubmissionOptions().add(new AiAssistantOption(row.getId(),
+                    "第" + (row.getRoundNo() == null ? "" : row.getRoundNo()) + "轮 · "
+                            + nz(row.getCreatedByName())
+                            + " · " + (row.getRecipientCount() - row.getReceivedCount()) + " 人待接收"));
+            if (d.getVersionSubmissionId() != null && d.getVersionSubmissionId().equals(row.getId())) {
+                pick = row;
+            } else if (d.getVersionSubmissionId() == null && round != null && round.equals(row.getRoundNo())) {
+                pick = row;
+            } else if (d.getVersionSubmissionId() == null && round == null && pick == null
+                    && !Boolean.TRUE.equals(row.getCurrentUserReceived())) {
+                pick = row;
+            }
+        }
+        if (pick != null) {
+            d.setVersionSubmissionId(pick.getId());
+            d.setVersionSubmissionRound(pick.getRoundNo());
+            d.setVersionSubmissionRecipientCount(pick.getRecipientCount());
+            d.setVersionSubmissionReceivedCount(pick.getReceivedCount());
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageDeliveryNoteDraft(JsonNode node, JsonNode root, String workspaceId,
+                                                     String userId, List<ProjectRef> projects,
+                                                     String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_delivery_note");
+        String action = normalizeDeliveryNoteAction(firstText(node, "noteAction", root));
+        if (action == null) {
+            action = normalizeDeliveryNoteAction(firstText(node, "action", root));
+        }
+        d.setDeliveryNoteAction(action);
+        d.setDeliveryNoteActionName(deliveryNoteActionName(action));
+        ProjectVersion version = fillVersionTarget(d, node, root, workspaceId, userId, projects, contextProject, ctx);
+        d.setDeliveryNoteAudience(cleanText(firstText(node, "audience", root), 120));
+        d.setDeliveryNoteSupportContact(cleanText(firstText(node, "supportContact", root), 200));
+        d.setDeliveryNoteAcceptance(cleanText(firstText(node, "acceptanceNote", root), 1000));
+        d.setDeliveryNoteSummary(cleanText(firstText(node, "summary", root), 2000));
+        d.setDeliveryNoteNote(cleanText(firstText(node, "note", root), 2000));
+        d.setDeliveryNoteTone(normalizeDeliveryTone(firstText(node, "tone", root)));
+        d.setDeliveryNoteDocNo(Texts.trimToNull(firstText(node, "snapshotDocNo", root)));
+        d.setDeliveryShareDays(intValue(firstText(node, "shareDays", root)));
+        String allow = Texts.trimToNull(firstText(node, "shareAllowDownload", root));
+        if (allow != null) {
+            d.setDeliveryShareAllowDownload(boolText(allow));
+        }
+        d.setDeliveryShareWatermark(cleanText(firstText(node, "shareWatermark", root), 60));
+        if (version == null || deliveryNoteService == null) {
+            return d;
+        }
+        DeliveryNoteResponse current;
+        try {
+            current = deliveryNoteService.aggregate(workspaceId, userId, version.getId(), null);
+        } catch (RuntimeException e) {
+            return d;
+        }
+        if (current == null) {
+            return d;
+        }
+        d.setDeliveryNoteRevision(current.getRevision());
+        if (current.getRevisions() != null) {
+            for (DeliveryNoteResponse.RevisionRow row : current.getRevisions()) {
+                String tone = deliveryToneName(row.getTone());
+                d.getDeliveryNoteSnapshotOptions().add(new AiAssistantOption(row.getId(),
+                        nz(row.getDocNo()) + " · " + tone));
+                if (d.getDeliveryNoteSnapshotId() == null
+                        && (d.getDeliveryNoteDocNo() == null || d.getDeliveryNoteDocNo().equals(row.getDocNo()))) {
+                    d.setDeliveryNoteSnapshotId(row.getId());
+                    if (d.getDeliveryNoteDocNo() == null) {
+                        d.setDeliveryNoteDocNo(row.getDocNo());
+                    }
+                }
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageReleasePlanShareDraft(JsonNode node, JsonNode root, String workspaceId,
+                                                         String userId, List<ProjectRef> projects,
+                                                         String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_release_plan_share");
+        String action = normalizePlanShareAction(firstText(node, "shareAction", root));
+        if (action == null) {
+            action = normalizePlanShareAction(firstText(node, "action", root));
+        }
+        d.setPlanShareAction(action);
+        d.setPlanShareActionName(planShareActionName(action));
+        ProjectVersion version = fillVersionTarget(d, node, root, workspaceId, userId, projects, contextProject, ctx);
+        d.setPlanQuery(Texts.trimToNull(firstText(node, "planQuery", root)));
+        d.setPlanId(Texts.trimToNull(firstText(node, "planId", root)));
+        if (version == null || opsService == null) {
+            return d;
+        }
+        List<VersionReleasePlan> plans = opsService.releasePlans(userId, workspaceId, version.getId());
+        if (d.getPlanId() != null) {
+            VersionReleasePlan hit = null;
+            int count = 0;
+            for (VersionReleasePlan plan : plans) {
+                if (d.getPlanId().equals(plan.getId())) {
+                    hit = plan;
+                    count++;
+                }
+            }
+            if (count != 1) {
+                d.setPlanId(null);
+            } else {
+                d.setPlanId(hit.getId());
+                d.setPlanQuery(hit.getName());
+            }
+        } else if (d.getPlanQuery() != null) {
+            VersionReleasePlan hit = resolveReleasePlan(workspaceId, userId, version.getId(), d.getPlanQuery(), d);
+            if (hit != null) {
+                d.setPlanId(hit.getId());
+                d.setPlanQuery(hit.getName());
+            }
+        }
+        if (d.getPlanId() == null) {
+            for (VersionReleasePlan plan : plans) {
+                d.getReleasePlanCandidates().add(new AiAssistantOption(plan.getId(),
+                        Texts.cut(nz(plan.getName()), 60)));
+            }
+        } else if (releasePlanShareService != null) {
+            try {
+                ReleasePlanShare share = releasePlanShareService.shareInfo(userId, workspaceId, d.getPlanId());
+                if (share != null) {
+                    d.setPlanShareUrl("share.html?token=" + share.getToken() + "&kind=plan");
+                }
+            } catch (RuntimeException ignored) {
+                /* 没有分享权限就不展示现有链接，确认时再按服务端校验 */
+            }
+        }
+        return d;
+    }
+
+    private static String normalizeVersionMemberAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        if ("add".equalsIgnoreCase(v) || "加入".equals(v) || "添加".equals(v)) return "add";
+        if ("remove".equalsIgnoreCase(v) || "移出".equals(v) || "移除".equals(v)) return "remove";
+        if ("remind".equalsIgnoreCase(v) || "提醒".equals(v)) return "remind";
+        return null;
+    }
+
+    private static String versionMemberActionName(String action) {
+        if ("add".equals(action)) return "添加相关人员";
+        if ("remove".equals(action)) return "移出相关人员";
+        if ("remind".equals(action)) return "提醒相关人员";
+        return "管理版本相关人员";
+    }
+
+    private static String normalizeVersionCommentAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        if ("create".equalsIgnoreCase(v) || "发表".equals(v) || "评论".equals(v)) return "create";
+        if ("edit".equalsIgnoreCase(v) || "编辑".equals(v)) return "edit";
+        if ("delete".equalsIgnoreCase(v) || "删除".equals(v)) return "delete";
+        if ("resolve".equalsIgnoreCase(v) || "解决".equals(v)) return "resolve";
+        if ("unresolve".equalsIgnoreCase(v) || "reopen".equalsIgnoreCase(v)
+                || "重新打开".equals(v) || "重开".equals(v)) return "unresolve";
+        return null;
+    }
+
+    private static String versionCommentActionName(String action) {
+        if ("create".equals(action)) return "发表评论";
+        if ("edit".equals(action)) return "编辑评论";
+        if ("delete".equals(action)) return "删除评论";
+        if ("resolve".equals(action)) return "标记解决";
+        if ("unresolve".equals(action)) return "重新打开";
+        return "管理版本评论";
+    }
+
+    private static String normalizeVersionDocAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        if ("link".equalsIgnoreCase(v) || "attach".equalsIgnoreCase(v) || "挂载".equals(v) || "关联".equals(v)) return "link";
+        if ("unlink".equalsIgnoreCase(v) || "detach".equalsIgnoreCase(v) || "解除".equals(v) || "取消挂载".equals(v)) return "unlink";
+        return null;
+    }
+
+    private static String versionDocActionName(String action) {
+        if ("link".equals(action)) return "挂载文档";
+        if ("unlink".equals(action)) return "解除文档挂载";
+        return "管理版本文档";
+    }
+
+    private static String normalizeDeliveryNoteAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        if ("save".equalsIgnoreCase(v) || "update".equalsIgnoreCase(v) || "edit".equalsIgnoreCase(v)
+                || "编辑".equals(v) || "保存".equals(v)) return "save";
+        if ("snapshot".equalsIgnoreCase(v) || "freeze".equalsIgnoreCase(v)
+                || "冻结".equals(v) || "快照".equals(v)) return "snapshot";
+        if ("share".equalsIgnoreCase(v) || "分享".equals(v) || "生成链接".equals(v)) return "share";
+        if ("revoke".equalsIgnoreCase(v) || "撤销".equals(v) || "停止分享".equals(v)) return "revoke";
+        return null;
+    }
+
+    private static String deliveryNoteActionName(String action) {
+        if ("save".equals(action)) return "保存交付说明";
+        if ("snapshot".equals(action)) return "冻结快照";
+        if ("share".equals(action)) return "生成分享链接";
+        if ("revoke".equals(action)) return "撤销分享";
+        return "管理交付说明";
+    }
+
+    private static String normalizeDeliveryTone(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        if ("customer".equalsIgnoreCase(v) || "客户".equals(v) || "客户版".equals(v)) return "customer";
+        if ("management".equalsIgnoreCase(v) || "管理".equals(v) || "管理版".equals(v)) return "management";
+        if ("internal".equalsIgnoreCase(v) || "内部".equals(v) || "内部版".equals(v)) return "internal";
+        return null;
+    }
+
+    private static String deliveryToneName(String tone) {
+        if ("management".equals(tone)) return "管理版";
+        if ("internal".equals(tone)) return "内部版";
+        return "客户版";
+    }
+
+    private static String normalizePlanShareAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        if ("create".equalsIgnoreCase(v) || "生成".equals(v) || "分享".equals(v)) return "create";
+        if ("revoke".equalsIgnoreCase(v) || "撤销".equals(v) || "停止".equals(v)) return "revoke";
+        return null;
+    }
+
+    private static String planShareActionName(String action) {
+        if ("create".equals(action)) return "生成分享链接";
+        if ("revoke".equals(action)) return "停止分享";
+        return "管理计划分享";
     }
 
     private AiAssistantDraft updateVersionDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
@@ -3249,6 +5017,60 @@ public class AiAssistantService {
         return d;
     }
 
+    /** 删除风险：复用 save_risk 的定位与回填，只把动作换成删除 */
+    private AiAssistantDraft deleteRiskDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                             List<ProjectRef> projects, String contextProject, AiAssistantContext ctx) {
+        AiAssistantDraft d = saveRiskDraft(node, root, workspaceId, userId, projects, contextProject, ctx);
+        d.setAction("delete_risk");
+        return d;
+    }
+
+    /** 工作项转风险：按标题定位工作项，来源缺省 overdue；风险内容全部由服务端按信号生成 */
+    private AiAssistantDraft riskFromTaskDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                               List<ProjectRef> projects, String contextProject,
+                                               AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("risk_from_task");
+        String query = Texts.trimToNull(firstText(node, "taskQuery", root));
+        if (query == null) {
+            query = Texts.trimToNull(firstText(node, "title", root));
+        }
+        d.setTaskQuery(query);
+        String kind = normalizeRiskFromTaskKind(firstText(node, "kind", root));
+        d.setRiskKind(kind == null ? "overdue" : kind);
+        d.setRiskKindName(riskFromTaskKindName(d.getRiskKind()));
+        Task target = resolveTaskTarget(workspaceId, userId, firstText(node, "taskId", root),
+                ctx == null ? null : ctx.getTaskId(), query);
+        if (target != null) {
+            d.setTaskId(target.getId());
+            d.setTaskTitle(target.getTitle());
+            d.setReqId(target.getReqId());
+            fillProjectName(d, projects, target.getReqId());
+        } else if (query != null) {
+            for (Task cand : searchTasks(workspaceId, userId, query)) {
+                d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        return d;
+    }
+
+    private static String normalizeRiskFromTaskKind(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("overdue".equals(v) || "逾期".equals(raw)) return "overdue";
+        if ("blocked".equals(v) || "阻塞".equals(raw)) return "blocked";
+        if ("stagnant".equals(v) || "stale".equals(v) || "停滞".equals(raw)) return "stagnant";
+        return null;
+    }
+
+    private static String riskFromTaskKindName(String kind) {
+        if ("blocked".equals(kind)) return "阻塞";
+        if ("stagnant".equals(kind)) return "停滞";
+        return "逾期";
+    }
+
     /** 风险定位：riskId 直接取；否则按标题关键词匹配，唯一命中即回填当前值，多条则给候选 */
     private void resolveRiskTarget(AiAssistantDraft d, String workspaceId, String userId, List<ProjectRef> projects) {
         if (d.getRiskId() != null) {
@@ -3396,6 +5218,8 @@ public class AiAssistantService {
                 || "关闭".equals(raw) || "关闭版本".equals(raw)) return "close";
         if ("cancel".equals(v) || "canceled".equals(v) || "cancelled".equals(v)
                 || "取消".equals(raw) || "取消版本".equals(raw)) return "cancel";
+        if ("delete".equals(v) || "remove".equals(v)
+                || "删除".equals(raw) || "删除版本".equals(raw)) return "delete";
         return null;
     }
 
@@ -3403,6 +5227,7 @@ public class AiAssistantService {
         if ("start".equals(action)) return "开始";
         if ("close".equals(action)) return "关闭";
         if ("cancel".equals(action)) return "取消";
+        if ("delete".equals(action)) return "删除";
         return "操作";
     }
 
@@ -3517,6 +5342,160 @@ public class AiAssistantService {
         return status == null ? "" : status;
     }
 
+    /** 分支人工判定：done / canceled / ignored；clear 表示撤销判定并按远程事实重算 */
+    private static String normalizeBranchOutcome(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("done".equals(v) || "merged".equals(v) || "已合并".equals(raw) || "完成".equals(raw)) return "done";
+        if ("canceled".equals(v) || "cancelled".equals(v) || "已取消".equals(raw) || "取消".equals(raw)) return "canceled";
+        if ("ignored".equals(v) || "ignore".equals(v) || "忽略".equals(raw)) return "ignored";
+        if ("clear".equals(v) || "undo".equals(v) || "撤销".equals(raw) || "撤销判定".equals(raw)) return "clear";
+        return null;
+    }
+
+    private static String branchOutcomeName(String outcome) {
+        if ("done".equals(outcome)) return "已合并";
+        if ("canceled".equals(outcome)) return "已取消";
+        if ("ignored".equals(outcome)) return "已忽略";
+        if ("clear".equals(outcome)) return "撤销判定";
+        return "";
+    }
+
+    private AiAssistantDraft branchOutcomeDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                List<ProjectRef> projects, String contextProject) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("branch_outcome");
+        String reqId = matchProject(firstText(node, "reqId", root), projects);
+        if (reqId == null) {
+            reqId = projectGuess(projects, contextProject);
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        d.setBranchOutcome(normalizeBranchOutcome(firstText(node, "outcome", root)));
+        d.setBranchOutcomeName(branchOutcomeName(d.getBranchOutcome()));
+        d.setBranchOutcomeReason(cleanText(firstText(node, "reason", root), 32));
+        d.setBranchOutcomeNote(cleanText(firstText(node, "note", root), 200));
+        List<String> queries = new ArrayList<String>();
+        for (String q : textList(node.get("branchQueries"))) {
+            if (Texts.trimToNull(q) != null) {
+                queries.add(q.trim());
+            }
+        }
+        String singleQuery = Texts.trimToNull(firstText(node, "branchQuery", root));
+        if (queries.isEmpty() && singleQuery != null) {
+            queries.add(singleQuery);
+        }
+        if (opsService == null) {
+            return d;
+        }
+        List<DevBranch> branches = opsService.branches(userId, workspaceId, d.getReqId());
+        if (branches == null) {
+            branches = new ArrayList<DevBranch>();
+        }
+        String explicitId = Texts.trimToNull(firstText(node, "branchId", root));
+        if (explicitId != null) {
+            for (DevBranch b : branches) {
+                if (explicitId.equals(b.getId())) {
+                    addBranchOutcomeTarget(d, b);
+                    break;
+                }
+            }
+        }
+        for (String query : queries) {
+            List<DevBranch> hits = new ArrayList<DevBranch>();
+            for (DevBranch b : branches) {
+                if (queryMatches(nz(b.getName()), query)) {
+                    hits.add(b);
+                }
+            }
+            if (hits.size() == 1) {
+                addBranchOutcomeTarget(d, hits.get(0));
+            } else {
+                d.getBranchUnmatchedQueries().add(query);
+                for (DevBranch b : hits) {
+                    d.getBranchOutcomeCandidates().add(new AiAssistantOption(b.getId(),
+                            Texts.cut(nz(b.getName()), 60)));
+                }
+            }
+        }
+        return d;
+    }
+
+    private void addBranchOutcomeTarget(AiAssistantDraft d, DevBranch b) {
+        if (b == null || d.getBranchOutcomeIds().contains(b.getId())) {
+            return;
+        }
+        d.getBranchOutcomeIds().add(b.getId());
+        d.getBranchOutcomeTitles().add(nz(b.getName()));
+        if (Texts.trimToNull(d.getReqId()) == null && b.getReqId() != null) {
+            d.setReqId(b.getReqId());
+        }
+    }
+
+    /** 分支管理：新建/编辑/删除；编辑与删除按名称定位，删除默认不动远程 */
+    private AiAssistantDraft manageBranchDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                               List<ProjectRef> projects, String contextProject,
+                                               AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_branch");
+        String reqId = Texts.trimToNull(firstText(node, "reqId", root));
+        if (reqId == null && ctx != null) {
+            reqId = Texts.trimToNull(ctx.getProjectId());
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        d.setBranchAction(normalizeBranchAction(firstText(node, "branchAction", root)));
+        d.setBranchId(Texts.trimToNull(firstText(node, "branchId", root)));
+        d.setBranchQuery(Texts.trimToNull(firstText(node, "branchQuery", root)));
+        d.setBranchName(cleanText(firstText(node, "name", root), 80));
+        String rawStatus = firstText(node, "status", root);
+        if (rawStatus == null) {
+            rawStatus = firstText(node, "branchStatus", root);
+        }
+        d.setBranchStatus(normalizeBranchStatus(rawStatus));
+        d.setBranchTargetBranch(cleanText(firstText(node, "targetBranch", root), 80));
+        d.setBranchDeleteRemote(asBool(firstText(node, "deleteRemote", root)));
+        d.setBranchNote(cleanText(firstText(node, "note", root), 200));
+        assignOwner(d, workspaceId, userId, firstText(node, "ownerUserId", root));
+        if (opsService != null && (d.getBranchId() != null || d.getBranchQuery() != null)) {
+            resolveBranchTarget(d, workspaceId, userId);
+        }
+        return d;
+    }
+
+    private static String normalizeBranchAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("create".equals(v) || "new".equals(v) || "新建".equals(raw)) return "create";
+        if ("update".equals(v) || "edit".equals(v) || "编辑".equals(raw) || "修改".equals(raw)) return "update";
+        if ("delete".equals(v) || "remove".equals(v) || "删除".equals(raw)) return "delete";
+        return null;
+    }
+
+    private static String branchActionName(String action) {
+        if ("create".equals(action)) return "新建分支";
+        if ("update".equals(action)) return "编辑分支";
+        if ("delete".equals(action)) return "删除分支";
+        return action;
+    }
+
+    private static Boolean asBool(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(v) || "yes".equals(v) || "是".equals(raw) || "1".equals(v)) return Boolean.TRUE;
+        if ("false".equals(v) || "no".equals(v) || "否".equals(raw) || "0".equals(v)) return Boolean.FALSE;
+        return null;
+    }
+
     private AiAssistantDraft milestoneDraft(JsonNode node, JsonNode fallback, String workspaceId, String userId,
                                             List<ProjectRef> projects, String contextProject) {
         AiAssistantDraft d = new AiAssistantDraft();
@@ -3606,6 +5585,56 @@ public class AiAssistantService {
         return d;
     }
 
+    /** 里程碑动作：复用 save_milestone 的项目/里程碑定位，只保留动作与原因 */
+    private AiAssistantDraft milestoneActionDraft(JsonNode node, JsonNode fallback, String workspaceId, String userId,
+                                                  List<ProjectRef> projects, String contextProject) {
+        AiAssistantDraft d = milestoneDraft(node, fallback, workspaceId, userId, projects, contextProject);
+        d.setAction("milestone_action");
+        d.setMilestoneAction(normalizeMilestoneAction(firstText(node, "milestoneAction", fallback)));
+        d.setMilestoneReason(cleanText(firstText(node, "reason", fallback), 500));
+        /* 复用 milestoneDraft 时会用当前里程碑备注兜底；动作型草稿只保留显式填写的备注 */
+        d.setNote(cleanText(firstText(node, "note", fallback), 500));
+        if (d.getMilestoneId() != null && opsService != null && d.getReqId() != null) {
+            for (MilestoneView m : opsService.milestones(userId, workspaceId, d.getReqId())) {
+                if (d.getMilestoneId().equals(m.getId())) {
+                    d.setMilestoneCurrentStatusName(milestoneStatusText(m.getStatus()));
+                    if (d.getMilestoneRevision() == null) {
+                        d.setMilestoneRevision(m.getRevision());
+                    }
+                    break;
+                }
+            }
+        }
+        return d;
+    }
+
+    private static String normalizeMilestoneAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("reschedule".equals(v) || "delay".equals(v) || "改期".equals(raw) || "延期".equals(raw)) return "reschedule";
+        if ("cancel".equals(v) || "取消".equals(raw)) return "cancel";
+        if ("achieve".equals(v) || "complete".equals(v) || "确认达成".equals(raw) || "达成".equals(raw)) return "achieve";
+        if ("revoke".equals(v) || "撤销达成".equals(raw) || "撤销".equals(raw)) return "revoke";
+        return null;
+    }
+
+    private static String milestoneActionName(String action) {
+        if ("reschedule".equals(action)) return "改期";
+        if ("cancel".equals(action)) return "取消里程碑";
+        if ("achieve".equals(action)) return "确认达成";
+        if ("revoke".equals(action)) return "撤销达成";
+        return action;
+    }
+
+    private static String milestoneStatusText(String status) {
+        if ("canceled".equals(status)) return "已取消";
+        if ("achieved".equals(status)) return "已达成";
+        if ("achieved_rolled_back".equals(status)) return "达成后回滚";
+        if ("evidence_missing".equals(status)) return "缺少证据";
+        if ("overdue".equals(status)) return "已逾期";
+        if ("pending".equals(status)) return "进行中";
+        return status == null ? "" : status;
+    }
+
     private AiAssistantDraft categoryDraft(JsonNode node, JsonNode fallback, String workspaceId, String userId,
                                            List<ProjectRef> projects, String contextProject) {
         AiAssistantDraft d = new AiAssistantDraft();
@@ -3675,6 +5704,177 @@ public class AiAssistantService {
         return d;
     }
 
+    /** 分类删除与同级排序：定位分类、迁移目标与参照分类，排序需拿到完整同级列表 */
+    private AiAssistantDraft manageCategoryDraft(JsonNode node, JsonNode fallback, String workspaceId, String userId,
+                                                 List<ProjectRef> projects, String contextProject) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_category");
+        d.setReqId(matchProject(firstText(node, "reqId", fallback), projects));
+        if (d.getReqId() == null) {
+            d.setReqId(matchProject(text(node, "projectName"), projects));
+        }
+        if (d.getReqId() == null) {
+            d.setReqId(projectGuess(projects, contextProject));
+        }
+        if (d.getReqId() != null && findById(projects, d.getReqId()) == null) {
+            d.setReqId(null);
+        }
+        fillProjectName(d, projects, d.getReqId());
+        d.setCategoryAction(normalizeCategoryManageAction(firstText(node, "categoryAction", fallback)));
+        d.setCategoryQuery(Texts.trimToNull(firstText(node, "categoryQuery", fallback)));
+        d.setCategoryTargetId(Texts.trimToNull(firstText(node, "categoryId", fallback)));
+        d.setCategoryMoveTargetQuery(Texts.trimToNull(firstText(node, "targetQuery", fallback)));
+        d.setCategoryOrderPosition(normalizeCategoryOrderPosition(firstText(node, "position", fallback)));
+        d.setCategoryOrderAnchorQuery(Texts.trimToNull(firstText(node, "anchorQuery", fallback)));
+        if (d.getReqId() == null || opsService == null) {
+            return d;
+        }
+        List<Category> cats = opsService.categories(workspaceId, d.getReqId());
+        Category target = null;
+        if (d.getCategoryTargetId() != null) {
+            for (Category c : cats) {
+                if (d.getCategoryTargetId().equals(c.getId())) {
+                    target = c;
+                    break;
+                }
+            }
+            if (target == null) {
+                d.setCategoryTargetId(null);
+            }
+        }
+        if (target == null && d.getCategoryQuery() != null) {
+            int count = 0;
+            for (Category c : cats) {
+                if (queryMatches(c.getName(), d.getCategoryQuery())) {
+                    target = c;
+                    count++;
+                }
+            }
+            if (count != 1) {
+                target = null;
+                for (Category c : cats) {
+                    if (containsIgnoreCase(c.getName(), d.getCategoryQuery())) {
+                        d.getCategoryTargetOptions().add(new AiAssistantOption(c.getId(), nz(c.getName())));
+                    }
+                }
+            }
+        }
+        if (target != null) {
+            d.setCategoryTargetId(target.getId());
+            d.setCategoryTargetName(target.getName());
+            d.setCategoryParentId(categoryParentKey(target.getParentId()));
+            d.setCategorySiblingCount(countCategorySiblings(cats, target));
+        }
+        if ("delete".equals(d.getCategoryAction())) {
+            resolveCategoryMoveTarget(d, cats);
+        }
+        if ("reorder".equals(d.getCategoryAction()) && target != null) {
+            resolveCategoryOrderAnchor(d, cats, target);
+        }
+        return d;
+    }
+
+    private static String normalizeCategoryManageAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("delete".equals(v) || "remove".equals(v) || "删除".equals(raw)) return "delete";
+        if ("reorder".equals(v) || "order".equals(v) || "move".equals(v) || "排序".equals(raw) || "调整顺序".equals(raw)) {
+            return "reorder";
+        }
+        return null;
+    }
+
+    private static String normalizeCategoryOrderPosition(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("first".equalsIgnoreCase(value) || "最前".equals(value) || "顶部".equals(value)) return "first";
+        if ("last".equalsIgnoreCase(value) || "最后".equals(value) || "底部".equals(value)) return "last";
+        if ("before".equalsIgnoreCase(value) || "之前".equals(value) || "前面".equals(value)) return "before";
+        if ("after".equalsIgnoreCase(value) || "之后".equals(value) || "后面".equals(value)) return "after";
+        return null;
+    }
+
+    private static String categoryParentKey(String parentId) {
+        String s = Texts.trimToNull(parentId);
+        return s == null ? "" : s;
+    }
+
+    private static int countCategorySiblings(List<Category> cats, Category target) {
+        String parentKey = categoryParentKey(target.getParentId());
+        int count = 0;
+        for (Category c : cats) {
+            if (parentKey.equals(categoryParentKey(c.getParentId()))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** 删除分类的迁移目标：按名称在同项目其他分类里匹配；未给或没唯一命中就留空由服务端选 */
+    private void resolveCategoryMoveTarget(AiAssistantDraft d, List<Category> cats) {
+        String query = d.getCategoryMoveTargetQuery();
+        Category hit = null;
+        int count = 0;
+        if (query != null) {
+            for (Category c : cats) {
+                if (c.getId().equals(d.getCategoryTargetId()) || !queryMatches(c.getName(), query)) {
+                    continue;
+                }
+                hit = c;
+                count++;
+            }
+        }
+        if (count == 1) {
+            d.setCategoryMoveTargetId(hit.getId());
+            d.setCategoryMoveTargetName(hit.getName());
+            return;
+        }
+        for (Category c : cats) {
+            if (c.getId().equals(d.getCategoryTargetId())) {
+                continue;
+            }
+            if (query == null || containsIgnoreCase(c.getName(), query)) {
+                d.getCategoryMoveTargetOptions().add(new AiAssistantOption(c.getId(), nz(c.getName())));
+            }
+        }
+    }
+
+    /** 排序参照：只在同一父级的分类里找，自己不算参照 */
+    private void resolveCategoryOrderAnchor(AiAssistantDraft d, List<Category> cats, Category target) {
+        String parentKey = categoryParentKey(target.getParentId());
+        String query = d.getCategoryOrderAnchorQuery();
+        Category hit = null;
+        int count = 0;
+        if (query != null) {
+            for (Category c : cats) {
+                if (c.getId().equals(target.getId())
+                        || !parentKey.equals(categoryParentKey(c.getParentId()))
+                        || !queryMatches(c.getName(), query)) {
+                    continue;
+                }
+                hit = c;
+                count++;
+            }
+        }
+        if (count == 1) {
+            d.setCategoryOrderAnchorId(hit.getId());
+            d.setCategoryOrderAnchorName(hit.getName());
+        }
+        for (Category c : cats) {
+            if (c.getId().equals(target.getId())
+                    || !parentKey.equals(categoryParentKey(c.getParentId()))) {
+                continue;
+            }
+            if (query == null || containsIgnoreCase(c.getName(), query)) {
+                d.getCategoryOrderAnchorOptions().add(new AiAssistantOption(c.getId(), nz(c.getName())));
+            }
+        }
+    }
+
     private AiAssistantDraft grantAccessDraft(JsonNode node, JsonNode fallback, String workspaceId, String userId,
                                               List<ProjectRef> projects, String contextProject) {
         AiAssistantDraft d = new AiAssistantDraft();
@@ -3722,6 +5922,8 @@ public class AiAssistantService {
         d.setDocType(normalizeDocType(firstText(node, "docType", fallback)));
         d.setDocVisibility(normalizeVisibility(firstText(node, "visibility", fallback)));
         d.setDocCategoryQuery(Texts.trimToNull(firstText(node, "categoryQuery", fallback)));
+        d.setDocTemplateQuery(Texts.trimToNull(firstText(node, "templateQuery", fallback)));
+        resolveCreateDocTemplate(d, workspaceId, userId);
         if (d.getReqId() == null) {
             return d;
         }
@@ -3749,6 +5951,39 @@ public class AiAssistantService {
             }
         }
         return d;
+    }
+
+    /** create_doc 按名称套模板：唯一命中回填模板类型与格式；多条或没有命中留给候选/空白文档 */
+    private void resolveCreateDocTemplate(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getDocTemplateQuery() == null || docTemplateService == null) {
+            return;
+        }
+        DocTemplateView hit = null;
+        int count = 0;
+        for (DocTemplateView t : docTemplateService.list(workspaceId, userId)) {
+            if (!queryMatches(t.getName(), d.getDocTemplateQuery())) {
+                continue;
+            }
+            hit = t;
+            count++;
+        }
+        if (count != 1) {
+            for (DocTemplateView t : docTemplateService.list(workspaceId, userId)) {
+                if (t.isBuiltin()) {
+                    continue;
+                }
+                d.getDocTemplateCandidates().add(new AiAssistantOption(t.getId(), t.getName()));
+            }
+            return;
+        }
+        d.setDocTemplateId(hit.getId());
+        d.setDocTemplateName(hit.getName());
+        if (d.getDocType() == null) {
+            d.setDocType(hit.getDocType());
+        }
+        if (d.getDocFormat() == null) {
+            d.setDocFormat(hit.getFormat());
+        }
     }
 
     private List<String> versionTaskIdsOf(String workspaceId, String versionId) {
@@ -4026,6 +6261,2323 @@ public class AiAssistantService {
             d.setDependsOnTaskTitleDisplay(from.getTitle());
         }
         return d;
+    }
+
+    /** 已有依赖：在前驱/后继都定位后，取这两条工作项之间的唯一一条边 */
+    private AiAssistantDraft manageDependencyDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                   List<ProjectRef> projects, AiAssistantContext ctx) {
+        AiAssistantDraft d = dependencyDraft(node, root, workspaceId, userId, projects, ctx);
+        d.setAction("manage_dependency");
+        d.setDependencyAction(normalizeDependencyAction(firstText(node, "dependencyAction", root)));
+        if (d.getTaskId() != null && d.getDependsOnTaskId() != null && ganttService != null) {
+            for (TaskDependency dep : ganttService.deps(workspaceId, userId)) {
+                if (d.getDependsOnTaskId().equals(dep.getFromTaskId())
+                        && d.getTaskId().equals(dep.getToTaskId())) {
+                    d.setDependencyId(dep.getId());
+                    d.setDependencyCurrentType(dep.getDepType());
+                    d.setDependencyCurrentLagDays(dep.getLagDays());
+                    break;
+                }
+            }
+        }
+        return d;
+    }
+
+    private static String normalizeDependencyAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("update".equals(v) || "edit".equals(v) || "修改".equals(raw)) return "update";
+        if ("delete".equals(v) || "remove".equals(v) || "删除".equals(raw)) return "delete";
+        return null;
+    }
+
+    // ==================== 批次8：项目 / 项目集 / 看板列 / 流转矩阵 ====================
+
+    private static String normalizeProjectAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("create".equals(v) || "new".equals(v) || "新建".equals(raw) || "创建".equals(raw)) return "create";
+        if ("update".equals(v) || "edit".equals(v) || "修改".equals(raw) || "编辑".equals(raw)) return "update";
+        if ("archive".equals(v) || "归档".equals(raw)) return "archive";
+        if ("restore".equals(v) || "unarchive".equals(v) || "取消归档".equals(raw) || "恢复".equals(raw)) return "restore";
+        if ("delete".equals(v) || "remove".equals(v) || "删除".equals(raw)) return "delete";
+        if ("move_set".equals(v) || "moveset".equals(v) || "换项目集".equals(raw) || "移入项目集".equals(raw)
+                || "归组".equals(raw) || "移出项目集".equals(raw)) return "move_set";
+        if ("reorder".equals(v) || "order".equals(v) || "排序".equals(raw) || "调整顺序".equals(raw)) return "reorder";
+        if ("first_release".equals(v) || "firstrelease".equals(v) || "标记上线".equals(raw)
+                || "首版上线".equals(raw) || "标记已上线".equals(raw)) return "first_release";
+        return null;
+    }
+
+    private static String projectActionName(String action) {
+        if ("create".equals(action)) return "新建项目";
+        if ("update".equals(action)) return "修改项目";
+        if ("archive".equals(action)) return "归档项目";
+        if ("restore".equals(action)) return "取消归档";
+        if ("delete".equals(action)) return "删除项目";
+        if ("move_set".equals(action)) return "调整项目集";
+        if ("reorder".equals(action)) return "调整项目顺序";
+        if ("first_release".equals(action)) return "标记首版上线";
+        return action;
+    }
+
+    private static String normalizeProjectStatus(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("active".equals(v) || "进行中".equals(raw) || "正常".equals(raw)) return "active";
+        if ("done".equals(v) || "已完成".equals(raw) || "完成".equals(raw)) return "done";
+        if ("hold".equals(v) || "挂起".equals(raw) || "暂停".equals(raw)) return "hold";
+        return null;
+    }
+
+    private static String projectStatusName(String status) {
+        if ("done".equals(status)) return "已完成";
+        if ("hold".equals(status)) return "挂起";
+        if ("active".equals(status)) return "进行中";
+        return status == null ? "" : status;
+    }
+
+    private static String normalizeProjectTemplate(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("blank".equals(v) || "空白".equals(raw)) return "blank";
+        if ("standard".equals(v) || "标准".equals(raw)) return "standard";
+        if ("test".equals(v) || "测试".equals(raw)) return "test";
+        return null;
+    }
+
+    private static String normalizeSetAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("create".equals(v) || "new".equals(v) || "新建".equals(raw) || "创建".equals(raw)) return "create";
+        if ("update".equals(v) || "edit".equals(v) || "修改".equals(raw) || "编辑".equals(raw)) return "update";
+        if ("delete".equals(v) || "remove".equals(v) || "删除".equals(raw)) return "delete";
+        if ("reorder".equals(v) || "order".equals(v) || "排序".equals(raw) || "调整顺序".equals(raw)) return "reorder";
+        return null;
+    }
+
+    private static String setActionName(String action) {
+        if ("create".equals(action)) return "新建项目集";
+        if ("update".equals(action)) return "修改项目集";
+        if ("delete".equals(action)) return "删除项目集";
+        if ("reorder".equals(action)) return "调整项目集顺序";
+        return action;
+    }
+
+    private static String normalizeColumnAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("create".equals(v) || "new".equals(v) || "新建".equals(raw) || "新增".equals(raw)) return "create";
+        if ("update".equals(v) || "edit".equals(v) || "修改".equals(raw) || "编辑".equals(raw) || "改名".equals(raw)) return "update";
+        if ("order".equals(v) || "reorder".equals(v) || "排序".equals(raw) || "调整顺序".equals(raw)) return "order";
+        if ("delete".equals(v) || "remove".equals(v) || "删除".equals(raw)) return "delete";
+        return null;
+    }
+
+    private static String columnActionName(String action) {
+        if ("create".equals(action)) return "新建看板列";
+        if ("update".equals(action)) return "修改看板列";
+        if ("order".equals(action)) return "调整看板列顺序";
+        if ("delete".equals(action)) return "删除看板列";
+        return action;
+    }
+
+    private static String normalizeColumnRule(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("normal".equals(v) || "正常".equals(raw) || "正常计时".equals(raw)) return "normal";
+        if ("waiting".equals(v) || "不计时".equals(raw) || "等待".equals(raw)) return "waiting";
+        if ("ended".equals(v) || "结束计时".equals(raw) || "结束".equals(raw)) return "ended";
+        return null;
+    }
+
+    private static String columnRuleName(String rule) {
+        if ("waiting".equals(rule)) return "不计时";
+        if ("ended".equals(rule)) return "结束计时";
+        if ("normal".equals(rule)) return "正常计时";
+        return rule == null ? "" : rule;
+    }
+
+    private static String normalizeTransitionAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("save".equals(v) || "set".equals(v) || "设置".equals(raw) || "配置".equals(raw)) return "save";
+        if ("reset".equals(v) || "restore".equals(v) || "恢复默认".equals(raw) || "重置".equals(raw)) return "reset";
+        return null;
+    }
+
+    private static String transitionActionName(String action) {
+        if ("save".equals(action)) return "设置流转规则";
+        if ("reset".equals(action)) return "恢复默认流转";
+        return action;
+    }
+
+    private static String normalizeTransitionRule(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("allow".equals(v) || "允许".equals(raw)) return "allow";
+        if ("reason".equals(v) || "需填原因".equals(raw) || "需要原因".equals(raw) || "需要填写原因".equals(raw)) return "reason";
+        if ("deny".equals(v) || "禁止".equals(raw) || "不允许".equals(raw)) return "deny";
+        return null;
+    }
+
+    private static String transitionRuleName(String rule) {
+        if ("allow".equals(rule)) return "允许";
+        if ("reason".equals(rule)) return "需填原因";
+        if ("deny".equals(rule)) return "禁止";
+        return rule == null ? "" : rule;
+    }
+
+    private AiAssistantDraft manageProjectDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_project");
+        String action = normalizeProjectAction(firstText(node, "projectAction", root));
+        d.setProjectAction(action);
+        d.setProjectActionName(projectActionName(action));
+        d.setProjectId(Texts.trimToNull(firstText(node, "projectId", root)));
+        d.setProjectQuery(Texts.trimToNull(firstText(node, "projectQuery", root)));
+        d.setProjectNameValue(cleanText(firstText(node, "name", root), 40));
+        d.setProjectDescription(cleanText(firstText(node, "description", root), 1000));
+        d.setProjectObjective(cleanText(firstText(node, "objective", root), 400));
+        d.setProjectStatus(normalizeProjectStatus(firstText(node, "status", root)));
+        d.setProjectTemplate(normalizeProjectTemplate(firstText(node, "template", root)));
+        d.setProjectPlannedStart(date(firstText(node, "plannedStart", root)));
+        d.setProjectPlannedEnd(date(firstText(node, "plannedEnd", root)));
+        d.setProjectArchived(asBool(firstText(node, "archived", root)));
+        d.setProjectDeleteConfirm(cleanText(firstText(node, "confirmName", root), 40));
+        d.setProjectOrderPosition(normalizeCategoryOrderPosition(firstText(node, "position", root)));
+        d.setProjectOrderAnchorQuery(Texts.trimToNull(firstText(node, "anchorQuery", root)));
+        d.setProjectFirstReleaseDate(date(firstText(node, "firstReleaseDate", root)));
+        String setRaw = cleanText(firstText(node, "setName", root), 60);
+        if (setRaw != null) {
+            d.setProjectSetQuery(setRaw);
+        }
+        assignOwner(d, workspaceId, userId, firstText(node, "ownerUserId", root));
+        d.setProjectOwnerUserId(d.getOwnerUserId());
+        if ("create".equals(action) && d.getProjectStatus() == null) {
+            d.setProjectStatus("active");
+        }
+        if (opsService != null) {
+            resolveProjectSetChoice(d, workspaceId, userId, Texts.trimToNull(firstText(node, "projectSetId", root)), setRaw);
+        }
+        if ("create".equals(action) || requirementService == null) {
+            return d;
+        }
+        List<ReqProgress> all = requirementService.list(workspaceId, userId);
+        ReqProgress target = null;
+        int count = 0;
+        if (d.getProjectId() != null) {
+            for (ReqProgress p : all) {
+                if (d.getProjectId().equals(p.getId())) {
+                    target = p;
+                    break;
+                }
+            }
+        }
+        if (target == null && d.getProjectQuery() != null) {
+            for (ReqProgress p : all) {
+                if (queryMatches(nz(p.getName()), d.getProjectQuery())) {
+                    target = p;
+                    count++;
+                }
+            }
+            if (count != 1) {
+                target = null;
+                for (ReqProgress p : all) {
+                    if (containsIgnoreCase(nz(p.getName()), d.getProjectQuery())) {
+                        d.getProjectCandidates().add(new AiAssistantOption(p.getId(), Texts.cut(nz(p.getName()), 40)));
+                    }
+                }
+            }
+        }
+        if (target != null) {
+            d.setProjectId(target.getId());
+            d.setProjectTitle(target.getName());
+            d.setProjectArchived(target.getArchivedAt() != null);
+        } else if (d.getProjectCandidates().isEmpty()) {
+            for (ReqProgress p : all) {
+                d.getProjectCandidates().add(new AiAssistantOption(p.getId(), Texts.cut(nz(p.getName()), 40)));
+            }
+        }
+        if ("reorder".equals(action) && ("before".equals(d.getProjectOrderPosition())
+                || "after".equals(d.getProjectOrderPosition()))) {
+            ReqProgress anchor = null;
+            int hits = 0;
+            if (d.getProjectOrderAnchorQuery() != null) {
+                for (ReqProgress p : all) {
+                    if (target != null && target.getId().equals(p.getId())) {
+                        continue;
+                    }
+                    if (queryMatches(nz(p.getName()), d.getProjectOrderAnchorQuery())) {
+                        anchor = p;
+                        hits++;
+                    }
+                }
+                if (hits == 1) {
+                    d.setProjectOrderAnchorId(anchor.getId());
+                    d.setProjectOrderAnchorName(anchor.getName());
+                }
+            }
+            for (ReqProgress p : all) {
+                if (target != null && target.getId().equals(p.getId())) {
+                    continue;
+                }
+                d.getProjectOrderAnchorCandidates().add(
+                        new AiAssistantOption(p.getId(), Texts.cut(nz(p.getName()), 40)));
+            }
+        }
+        return d;
+    }
+
+    private void resolveProjectSetChoice(AiAssistantDraft d, String workspaceId, String userId,
+                                         String explicitSetId, String setRaw) {
+        List<ProjectSet> sets = opsService.projectSets(userId, workspaceId);
+        for (ProjectSet s : sets) {
+            d.getProjectSetOptions().add(new AiAssistantOption(s.getId(), nz(s.getName())));
+        }
+        if (explicitSetId != null) {
+            for (ProjectSet s : sets) {
+                if (explicitSetId.equals(s.getId())) {
+                    d.setProjectSetId(s.getId());
+                    d.setProjectSetName(s.getName());
+                    return;
+                }
+            }
+        }
+        if (setRaw == null) {
+            return;
+        }
+        if (setRaw.contains("未分组") || setRaw.contains("移出") || setRaw.contains("不归组")) {
+            d.setProjectSetId("");
+            d.setProjectSetName("未分组");
+            return;
+        }
+        ProjectSet hit = null;
+        int count = 0;
+        for (ProjectSet s : sets) {
+            if (queryMatches(nz(s.getName()), setRaw)) {
+                hit = s;
+                count++;
+            }
+        }
+        if (count == 1) {
+            d.setProjectSetId(hit.getId());
+            d.setProjectSetName(hit.getName());
+        }
+    }
+
+    private AiAssistantDraft manageProjectSetDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_project_set");
+        String action = normalizeSetAction(firstText(node, "setAction", root));
+        d.setSetAction(action);
+        d.setSetActionName(setActionName(action));
+        d.setSetId(Texts.trimToNull(firstText(node, "setId", root)));
+        d.setSetQuery(Texts.trimToNull(firstText(node, "setQuery", root)));
+        d.setSetNameValue(cleanText(firstText(node, "name", root), 60));
+        d.setSetDescription(cleanText(firstText(node, "description", root), 1000));
+        d.setSetStatus(normalizeProjectStatus(firstText(node, "status", root)));
+        d.setSetColor(cleanText(firstText(node, "color", root), 7));
+        d.setSetPlannedStart(date(firstText(node, "plannedStart", root)));
+        d.setSetPlannedEnd(date(firstText(node, "plannedEnd", root)));
+        d.setSetOrderPosition(normalizeCategoryOrderPosition(firstText(node, "position", root)));
+        d.setSetOrderAnchorQuery(Texts.trimToNull(firstText(node, "anchorQuery", root)));
+        assignOwner(d, workspaceId, userId, firstText(node, "ownerUserId", root));
+        d.setSetOwnerUserId(d.getOwnerUserId());
+        if ("create".equals(action) && d.getSetStatus() == null) {
+            d.setSetStatus("active");
+        }
+        if (opsService == null) {
+            return d;
+        }
+        List<ProjectSet> sets = opsService.projectSets(userId, workspaceId);
+        ProjectSet target = null;
+        if (d.getSetId() != null) {
+            for (ProjectSet s : sets) {
+                if (d.getSetId().equals(s.getId())) {
+                    target = s;
+                    break;
+                }
+            }
+        }
+        if (target == null && d.getSetQuery() != null) {
+            int count = 0;
+            for (ProjectSet s : sets) {
+                if (queryMatches(nz(s.getName()), d.getSetQuery())) {
+                    target = s;
+                    count++;
+                }
+            }
+            if (count != 1) {
+                target = null;
+                for (ProjectSet s : sets) {
+                    if (containsIgnoreCase(nz(s.getName()), d.getSetQuery())) {
+                        d.getSetCandidates().add(new AiAssistantOption(s.getId(), Texts.cut(nz(s.getName()), 60)));
+                    }
+                }
+            }
+        }
+        if (target != null) {
+            d.setSetId(target.getId());
+            d.setSetName(target.getName());
+        }
+        if ("reorder".equals(action) && ("before".equals(d.getSetOrderPosition())
+                || "after".equals(d.getSetOrderPosition())) && d.getSetOrderAnchorQuery() != null) {
+            ProjectSet anchor = null;
+            int hits = 0;
+            for (ProjectSet s : sets) {
+                if (target != null && target.getId().equals(s.getId())) {
+                    continue;
+                }
+                if (queryMatches(nz(s.getName()), d.getSetOrderAnchorQuery())) {
+                    anchor = s;
+                    hits++;
+                }
+            }
+            if (hits == 1) {
+                d.setSetOrderAnchorId(anchor.getId());
+                d.setSetOrderAnchorName(anchor.getName());
+            }
+            for (ProjectSet s : sets) {
+                if (target != null && target.getId().equals(s.getId())) {
+                    continue;
+                }
+                if (d.getSetOrderAnchorQuery() == null
+                        || containsIgnoreCase(nz(s.getName()), d.getSetOrderAnchorQuery())) {
+                    d.getSetOrderAnchorCandidates().add(
+                            new AiAssistantOption(s.getId(), Texts.cut(nz(s.getName()), 60)));
+                }
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageColumnDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_column");
+        String action = normalizeColumnAction(firstText(node, "columnAction", root));
+        d.setColumnAction(action);
+        d.setColumnActionName(columnActionName(action));
+        d.setColumnId(Texts.trimToNull(firstText(node, "columnId", root)));
+        d.setColumnQuery(Texts.trimToNull(firstText(node, "columnQuery", root)));
+        d.setColumnNameValue(cleanText(firstText(node, "name", root), 12));
+        d.setColumnColor(cleanText(firstText(node, "color", root), 7));
+        d.setColumnRule(normalizeColumnRule(firstText(node, "processingRule", root)));
+        d.setColumnOrderPosition(normalizeCategoryOrderPosition(firstText(node, "position", root)));
+        d.setColumnOrderAnchorQuery(Texts.trimToNull(firstText(node, "anchorQuery", root)));
+        if ("create".equals(action) && d.getColumnRule() == null) {
+            d.setColumnRule("normal");
+        }
+        if (opsService == null) {
+            return d;
+        }
+        List<BoardColumn> columns = opsService.boardColumns(workspaceId);
+        BoardColumn target = null;
+        if (d.getColumnId() != null) {
+            for (BoardColumn c : columns) {
+                if (d.getColumnId().equals(c.getId())) {
+                    target = c;
+                    break;
+                }
+            }
+        }
+        if (target == null && d.getColumnQuery() != null) {
+            int count = 0;
+            for (BoardColumn c : columns) {
+                if (queryMatches(nz(c.getName()), d.getColumnQuery())) {
+                    target = c;
+                    count++;
+                }
+            }
+            if (count != 1) {
+                target = null;
+                for (BoardColumn c : columns) {
+                    if (containsIgnoreCase(nz(c.getName()), d.getColumnQuery())) {
+                        d.getColumnCandidates().add(new AiAssistantOption(c.getId(), Texts.cut(nz(c.getName()), 12)));
+                    }
+                }
+            }
+        }
+        if (target != null) {
+            d.setColumnId(target.getId());
+            d.setColumnCurrentName(target.getName());
+        }
+        if ("order".equals(action) && ("before".equals(d.getColumnOrderPosition())
+                || "after".equals(d.getColumnOrderPosition())) && d.getColumnOrderAnchorQuery() != null) {
+            BoardColumn anchor = null;
+            int hits = 0;
+            for (BoardColumn c : columns) {
+                if (target != null && target.getId().equals(c.getId())) {
+                    continue;
+                }
+                if (queryMatches(nz(c.getName()), d.getColumnOrderAnchorQuery())) {
+                    anchor = c;
+                    hits++;
+                }
+            }
+            if (hits == 1) {
+                d.setColumnOrderAnchorId(anchor.getId());
+                d.setColumnOrderAnchorName(anchor.getName());
+            }
+            for (BoardColumn c : columns) {
+                if (target != null && target.getId().equals(c.getId())) {
+                    continue;
+                }
+                if (d.getColumnOrderAnchorQuery() == null
+                        || containsIgnoreCase(nz(c.getName()), d.getColumnOrderAnchorQuery())) {
+                    d.getColumnOrderAnchorCandidates().add(
+                            new AiAssistantOption(c.getId(), Texts.cut(nz(c.getName()), 12)));
+                }
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageTransitionDraft(JsonNode node, JsonNode root, String workspaceId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_transition");
+        String action = normalizeTransitionAction(firstText(node, "transitionAction", root));
+        d.setTransitionAction(action);
+        d.setTransitionActionName(transitionActionName(action));
+        d.setTransitionRule(normalizeTransitionRule(firstText(node, "rule", root)));
+        if (!"save".equals(action) || opsService == null) {
+            return d;
+        }
+        List<BoardColumn> columns = opsService.boardColumns(workspaceId);
+        for (BoardColumn c : columns) {
+            AiAssistantOption option = new AiAssistantOption(c.getId(), Texts.cut(nz(c.getName()), 12));
+            d.getTransitionFromOptions().add(option);
+            d.getTransitionToOptions().add(new AiAssistantOption(c.getId(), Texts.cut(nz(c.getName()), 12)));
+        }
+        resolveTransitionColumn(d, columns, firstText(node, "fromColumn", root), true);
+        resolveTransitionColumn(d, columns, firstText(node, "toColumn", root), false);
+        return d;
+    }
+
+    private void resolveTransitionColumn(AiAssistantDraft d, List<BoardColumn> columns, String raw, boolean from) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return;
+        }
+        BoardColumn hit = null;
+        int count = 0;
+        for (BoardColumn c : columns) {
+            if (value.equals(c.getId()) || queryMatches(nz(c.getName()), value)) {
+                hit = c;
+                count++;
+            }
+        }
+        if (count != 1) {
+            return;
+        }
+        if (from) {
+            d.setTransitionFromId(hit.getId());
+            d.setTransitionFromName(hit.getName());
+        } else {
+            d.setTransitionToId(hit.getId());
+            d.setTransitionToName(hit.getName());
+        }
+    }
+
+    // ==================== 批次8：空间成员 ====================
+
+    private static String normalizeMemberAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("role".equals(v) || "角色".equals(raw) || "改角色".equals(raw) || "调整角色".equals(raw)) return "role";
+        if ("department".equals(v) || "部门".equals(raw)) return "department";
+        if ("company".equals(v) || "公司".equals(raw)) return "company";
+        if ("job_title".equals(v) || "jobtitle".equals(v) || "岗位".equals(raw) || "职位".equals(raw)) return "job_title";
+        if ("remove".equals(v) || "delete".equals(v) || "移除".equals(raw) || "移出".equals(raw)
+                || "退出".equals(raw) || "删除成员".equals(raw)) return "remove";
+        return null;
+    }
+
+    private static String memberActionName(String action) {
+        if ("role".equals(action)) return "调整空间角色";
+        if ("department".equals(action)) return "修改部门";
+        if ("company".equals(action)) return "修改公司";
+        if ("job_title".equals(action)) return "修改岗位";
+        if ("remove".equals(action)) return "移出空间";
+        return action;
+    }
+
+    private static String normalizeSpaceRole(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("owner".equals(v) || "空间主".equals(raw) || "所有者".equals(raw)) return "owner";
+        if ("admin".equals(v) || "管理员".equals(raw)) return "admin";
+        if ("member".equals(v) || "成员".equals(raw)) return "member";
+        if ("viewer".equals(v) || "查看者".equals(raw) || "只读".equals(raw)) return "viewer";
+        return null;
+    }
+
+    private static String spaceRoleName(String role) {
+        if ("owner".equals(role)) return "空间主";
+        if ("admin".equals(role)) return "管理员";
+        if ("member".equals(role)) return "成员";
+        if ("viewer".equals(role)) return "查看者";
+        return role == null ? "" : role;
+    }
+
+    private static String memberLabel(WorkspaceMember m) {
+        String name = Texts.trimToNull(m.getDisplayName());
+        String username = Texts.trimToNull(m.getUsername());
+        if (name == null) return username == null ? m.getUserId() : username;
+        return username == null ? name : name + "（" + username + "）";
+    }
+
+    private static String memberNameOf(WorkspaceMember m) {
+        String name = Texts.trimToNull(m.getDisplayName());
+        if (name != null) return name;
+        String username = Texts.trimToNull(m.getUsername());
+        return username == null ? m.getUserId() : username;
+    }
+
+    /** 草稿里显式给出的文本：字段缺失返回 null，显式空串保留为 “” 表示清除。 */
+    private static String presentText(JsonNode node, JsonNode root, String key) {
+        JsonNode v = node.get(key);
+        if (v == null && root != null) v = root.get(key);
+        if (v == null || v.isNull()) return null;
+        return v.asText().trim();
+    }
+
+    private static WorkspaceMember uniqueMember(List<WorkspaceMember> members, String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) return null;
+        WorkspaceMember hit = null;
+        int count = 0;
+        for (WorkspaceMember m : members) {
+            if (value.equals(m.getUserId()) || value.equals(m.getUsername())
+                    || value.equals(m.getDisplayName()) || queryMatches(nz(m.getDisplayName()), value)) {
+                hit = m;
+                count++;
+            }
+        }
+        return count == 1 ? hit : null;
+    }
+
+    private void resolveMemberTarget(AiAssistantDraft d, List<WorkspaceMember> members, String query, String me) {
+        WorkspaceMember hit = uniqueMember(members, query);
+        if (hit != null) {
+            applyMemberTarget(d, hit, me);
+            return;
+        }
+        for (WorkspaceMember m : members) {
+            if (containsIgnoreCase(nz(m.getDisplayName()), query) || containsIgnoreCase(nz(m.getUsername()), query)) {
+                d.getMemberCandidates().add(new AiAssistantOption(m.getUserId(), memberLabel(m)));
+            }
+        }
+    }
+
+    private void applyMemberTarget(AiAssistantDraft d, WorkspaceMember m, String me) {
+        d.setMemberUserId(m.getUserId());
+        d.setMemberName(memberNameOf(m));
+        d.setMemberUsername(m.getUsername());
+        d.setMemberCurrentRole(m.getRole());
+        d.setMemberSelf(me != null && me.equals(m.getUserId()));
+    }
+
+    private AiAssistantDraft manageMemberDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_member");
+        String action = normalizeMemberAction(firstText(node, "memberAction", root));
+        d.setMemberAction(action);
+        d.setMemberActionName(memberActionName(action));
+        d.setMemberQuery(Texts.trimToNull(firstText(node, "memberQuery", root)));
+        d.setMemberRole(normalizeSpaceRole(firstText(node, "role", root)));
+        String company = presentText(node, root, "company");
+        String jobTitle = presentText(node, root, "jobTitle");
+        String department = presentText(node, root, "department");
+        d.setMemberCompany(company == null ? null : Texts.cut(company, 64));
+        d.setMemberJobTitle(jobTitle == null ? null : Texts.cut(jobTitle, 32));
+        d.setMemberDepartment(department == null ? null : Texts.cut(department, 32));
+        d.setMemberDeleteConfirm(cleanText(firstText(node, "confirmName", root), 40));
+        if (opsService == null) {
+            return d;
+        }
+        List<WorkspaceMember> members;
+        try {
+            members = opsService.members(userId, workspaceId);
+        } catch (AppException e) {
+            return d;
+        }
+        if (members == null) members = new ArrayList<WorkspaceMember>();
+        for (WorkspaceMember m : members) {
+            d.getMemberOptions().add(new AiAssistantOption(m.getUserId(), memberLabel(m)));
+        }
+        String explicitId = Texts.trimToNull(firstText(node, "memberUserId", root));
+        if (explicitId != null) {
+            for (WorkspaceMember m : members) {
+                if (explicitId.equals(m.getUserId())) {
+                    applyMemberTarget(d, m, userId);
+                    break;
+                }
+            }
+        }
+        if (d.getMemberUserId() == null && d.getMemberQuery() != null) {
+            resolveMemberTarget(d, members, d.getMemberQuery(), userId);
+        }
+        List<String> queries = textList(node.get("memberQueries"));
+        for (String q : queries) {
+            WorkspaceMember hit = uniqueMember(members, q);
+            if (hit == null) {
+                d.getMemberUnresolvedQueries().add(q);
+                for (WorkspaceMember m : members) {
+                    if (containsIgnoreCase(nz(m.getDisplayName()), q) || containsIgnoreCase(nz(m.getUsername()), q)) {
+                        d.getMemberCandidates().add(new AiAssistantOption(m.getUserId(), memberLabel(m)));
+                    }
+                }
+            } else if (!d.getMemberUserIds().contains(hit.getUserId())) {
+                d.getMemberUserIds().add(hit.getUserId());
+                d.getMemberNames().add(memberNameOf(hit));
+            }
+        }
+        return d;
+    }
+
+    private static String normalizeInviteAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("create".equals(v) || "生成".equals(raw) || "新建".equals(raw) || "邀请".equals(raw)) return "create";
+        if ("revoke".equals(v) || "delete".equals(v) || "撤销".equals(raw) || "取消".equals(raw)) return "revoke";
+        return null;
+    }
+
+    private static String inviteActionName(String action) {
+        if ("create".equals(action)) return "生成邀请链接";
+        if ("revoke".equals(action)) return "撤销邀请链接";
+        return action;
+    }
+
+    private static String normalizeSpaceAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("rename".equals(v) || "改名".equals(raw) || "修改名称".equals(raw) || "重命名".equals(raw)) return "rename";
+        if ("delete".equals(v) || "删除".equals(raw) || "解散".equals(raw)) return "delete";
+        return null;
+    }
+
+    private static String spaceActionName(String action) {
+        if ("rename".equals(action)) return "修改空间名称";
+        if ("delete".equals(action)) return "删除空间";
+        return action;
+    }
+
+    /** 邀请列表只展示打码邮箱或码前缀，邀请码本身不回显到对话 */
+    private static String inviteLabel(Invite inv) {
+        String status = "joined".equals(inv.getStatus()) ? "已加入"
+                : ("expired".equals(inv.getStatus()) ? "已过期" : "待加入");
+        String who = inv.getTargetEmail() == null ? "通用邀请" : maskInviteEmail(inv.getTargetEmail());
+        return who + " · " + status;
+    }
+
+    private static String maskInviteEmail(String email) {
+        if (email == null) return "通用邀请";
+        int at = email.indexOf('@');
+        if (at <= 0) return "***";
+        return email.substring(0, 1) + "***" + email.substring(at);
+    }
+
+    private AiAssistantDraft manageInviteDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                               List<ProjectRef> projects) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_invite");
+        String action = normalizeInviteAction(firstText(node, "inviteAction", root));
+        d.setInviteAction(action);
+        d.setInviteActionName(inviteActionName(action));
+        d.setInviteEmail(cleanText(firstText(node, "inviteEmail", root), 254));
+        d.setInviteQuery(Texts.trimToNull(firstText(node, "inviteQuery", root)));
+        d.setInviteTargetId(Texts.trimToNull(firstText(node, "inviteId", root)));
+        if (opsService == null) {
+            return d;
+        }
+        if ("revoke".equals(action)) {
+            resolveInviteRevoke(d, userId, workspaceId);
+            return d;
+        }
+        if (!"create".equals(action)) {
+            return d;
+        }
+        for (ProjectRef p : projects) {
+            if (releasePermission.canManageProject(userId, workspaceId, p.id)) {
+                d.getInviteGrantProjectOptions().add(new AiAssistantOption(p.id, p.name));
+            }
+        }
+        JsonNode grants = node.get("inviteGrants");
+        if (grants != null && grants.isArray()) {
+            for (JsonNode g : grants) {
+                String raw = Texts.trimToNull(g.isTextual() ? g.asText()
+                        : firstText(g, "projectQuery", null));
+                if (raw == null) raw = Texts.trimToNull(text(g, "projectName"));
+                if (raw == null) raw = Texts.trimToNull(text(g, "projectId"));
+                if (raw == null) continue;
+                String access = normalizeGrantAccess(firstText(g, "access", null));
+                if (access == null) access = "write";
+                if ("none".equals(access)) continue;
+                String projectId = null;
+                for (AiAssistantOption o : d.getInviteGrantProjectOptions()) {
+                    if (raw.equals(o.getValue()) || raw.equals(o.getLabel())) {
+                        projectId = o.getValue();
+                        break;
+                    }
+                }
+                if (projectId == null) {
+                    for (AiAssistantOption o : d.getInviteGrantProjectOptions()) {
+                        if (queryMatches(o.getLabel(), raw)) {
+                            projectId = projectId == null ? o.getValue() : "__multi__";
+                        }
+                    }
+                }
+                if (projectId == null || "__multi__".equals(projectId)) {
+                    d.getInviteUnresolvedGrants().add(raw);
+                    continue;
+                }
+                d.getInviteGrantProjectIds().add(projectId);
+                d.getInviteGrantProjectNames().add(optionLabel(d.getInviteGrantProjectOptions(), projectId));
+                d.getInviteGrantAccesses().add(access);
+            }
+        }
+        return d;
+    }
+
+    private void resolveInviteRevoke(AiAssistantDraft d, String userId, String workspaceId) {
+        List<Invite> invites;
+        try {
+            PageResult<Invite> page = opsService.invites(userId, workspaceId);
+            invites = page == null || page.getItems() == null ? new ArrayList<Invite>() : page.getItems();
+        } catch (AppException e) {
+            return;
+        }
+        String q = d.getInviteQuery() != null ? d.getInviteQuery() : d.getInviteTargetId();
+        List<Invite> matches = new ArrayList<Invite>();
+        for (Invite inv : invites) {
+            if (q == null) {
+                matches.add(inv);
+            } else if (q.equalsIgnoreCase(inv.getId())
+                    || (inv.getTargetEmail() != null && (q.equalsIgnoreCase(inv.getTargetEmail())
+                            || containsIgnoreCase(inv.getTargetEmail(), q)))) {
+                matches.add(inv);
+            }
+        }
+        if (matches.size() == 1) {
+            Invite hit = matches.get(0);
+            d.setInviteTargetId(hit.getId());
+            d.setInviteTargetName(inviteLabel(hit));
+            return;
+        }
+        List<Invite> pool = matches.isEmpty() ? invites : matches;
+        for (Invite inv : pool) {
+            d.getInviteCandidates().add(new AiAssistantOption(inv.getId(), inviteLabel(inv)));
+        }
+    }
+
+    private AiAssistantDraft manageSpaceDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_space");
+        String action = normalizeSpaceAction(firstText(node, "spaceAction", root));
+        d.setSpaceAction(action);
+        d.setSpaceActionName(spaceActionName(action));
+        d.setSpaceName(cleanText(firstText(node, "spaceName", root), 20));
+        d.setSpaceDeleteConfirm(cleanText(firstText(node, "confirmName", root), 40));
+        if (opsService == null) {
+            return d;
+        }
+        try {
+            Workspace ws = opsService.requireMember(userId, workspaceId);
+            if (ws != null) {
+                d.setSpaceCurrentName(ws.getName());
+                d.setSpacePersonal("personal".equals(ws.getType()));
+                d.setSpaceSoleOwner("owner".equals(ws.getMyRole()) && opsService.ownerCount(workspaceId) <= 1);
+            }
+        } catch (AppException e) {
+            /* 非成员由聊天入口拦截，这里不额外暴露空间存在性 */
+        }
+        return d;
+    }
+
+    private static String normalizePolicyAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("release_access".equals(v) || "release".equals(v) || "发布维护".equals(raw) || "发布权限".equals(raw)) {
+            return "release_access";
+        }
+        if ("publication_access".equals(v) || "publication".equals(v) || "人工标记发布".equals(raw)
+                || "标记发布".equals(raw)) {
+            return "publication_access";
+        }
+        if ("bug_close_access".equals(v) || "bug_close".equals(v) || "缺陷关闭".equals(raw) || "关闭缺陷".equals(raw)) {
+            return "bug_close_access";
+        }
+        if ("access_policy".equals(v) || "tier".equals(v) || "档位".equals(raw) || "能力".equals(raw)) {
+            return "access_policy";
+        }
+        if ("member_labels".equals(v) || "labels".equals(v) || "标签".equals(raw) || "标签字典".equals(raw)) {
+            return "member_labels";
+        }
+        return null;
+    }
+
+    private static String policyActionName(String action) {
+        if ("release_access".equals(action)) return "发布维护权限";
+        if ("publication_access".equals(action)) return "人工标记发布权限";
+        if ("bug_close_access".equals(action)) return "缺陷关闭权限";
+        if ("access_policy".equals(action)) return "档位能力配置";
+        if ("member_labels".equals(action)) return "成员标签字典";
+        return action;
+    }
+
+    private static String normalizePolicyTier(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("write".equals(v) || "可参与".equals(raw)) return "write";
+        if ("test".equals(v) || "可测试".equals(raw)) return "test";
+        return null;
+    }
+
+    private static String normalizeLabelKind(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("role".equals(v) || "职能".equals(raw) || "角色".equals(raw)) return "role";
+        if ("company".equals(v) || "公司".equals(raw)) return "company";
+        if ("department".equals(v) || "部门".equals(raw)) return "department";
+        return null;
+    }
+
+    private static String labelKindName(String kind) {
+        if ("role".equals(kind)) return "职能";
+        if ("company".equals(kind)) return "公司";
+        if ("department".equals(kind)) return "部门";
+        return kind;
+    }
+
+    private static String normalizeLabelAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("add".equals(v) || "新增".equals(raw) || "添加".equals(raw)) return "add";
+        if ("remove".equals(v) || "移除".equals(raw) || "删除".equals(raw)) return "remove";
+        if ("replace".equals(v) || "替换".equals(raw) || "覆盖".equals(raw)) return "replace";
+        return null;
+    }
+
+    private static List<String> policyTokens(JsonNode node, String field, JsonNode root) {
+        JsonNode v = node == null ? null : node.get(field);
+        if ((v == null || v.isNull()) && root != null) v = root.get(field);
+        List<String> out = new ArrayList<String>();
+        if (v == null || v.isNull()) return out;
+        if (v.isArray()) {
+            for (JsonNode item : v) {
+                if (item.isValueNode()) out.addAll(splitPolicyTokens(item.asText()));
+            }
+        } else if (v.isValueNode()) {
+            out.addAll(splitPolicyTokens(v.asText()));
+        }
+        return out;
+    }
+
+    private static List<String> splitPolicyTokens(String raw) {
+        List<String> out = new ArrayList<String>();
+        if (raw == null) return out;
+        for (String part : raw.split("[,，、;；\\n]")) {
+            String item = Texts.trimToNull(part);
+            if (item != null) out.add(item);
+        }
+        return out;
+    }
+
+    private static boolean policyFieldPresent(JsonNode node, String field, JsonNode root) {
+        if (node != null && node.has(field) && !node.get(field).isNull()) return true;
+        return root != null && root.has(field) && !root.get(field).isNull();
+    }
+
+    private static String matchPolicyScopeToken(ReleaseAccessScopeDto view, String raw) {
+        String q = Texts.trimToNull(raw);
+        if (q == null || view == null || view.getOptions() == null) return null;
+        String key = q.toLowerCase(Locale.ROOT);
+        for (ReleaseAccessScopeDto.Option o : view.getOptions()) {
+            if (o.getValue() != null && key.equals(o.getValue().toLowerCase(Locale.ROOT))) return o.getValue();
+        }
+        for (ReleaseAccessScopeDto.Option o : view.getOptions()) {
+            if (q.equals(o.getLabel())) return o.getValue();
+        }
+        for (ReleaseAccessScopeDto.Option o : view.getOptions()) {
+            if (queryMatches(o.getLabel(), q)) return o.getValue();
+        }
+        return null;
+    }
+
+    private static String matchPolicyCapToken(List<AccessPolicyDto.Option> options, String raw) {
+        String q = Texts.trimToNull(raw);
+        if (q == null || options == null) return null;
+        String key = q.toLowerCase(Locale.ROOT);
+        for (AccessPolicyDto.Option o : options) {
+            if (o.getValue() != null && key.equals(o.getValue().toLowerCase(Locale.ROOT))) return o.getValue();
+        }
+        for (AccessPolicyDto.Option o : options) {
+            if (q.equals(o.getLabel())) return o.getValue();
+        }
+        for (AccessPolicyDto.Option o : options) {
+            if (queryMatches(o.getLabel(), q)) return o.getValue();
+        }
+        return null;
+    }
+
+    /** 解析能力清单并按后端固定顺序回填；未识别项收集到 unresolved。 */
+    private static List<String> resolvePolicyCaps(List<AccessPolicyDto.Option> options, List<String> raw,
+                                                  List<String> unresolved) {
+        Set<String> picked = new LinkedHashSet<String>();
+        for (String item : raw) {
+            String match = matchPolicyCapToken(options, item);
+            if (match == null) {
+                if (!unresolved.contains(item)) unresolved.add(item);
+            } else {
+                picked.add(match);
+            }
+        }
+        List<String> ordered = new ArrayList<String>();
+        for (AccessPolicyDto.Option o : options) {
+            if (picked.contains(o.getValue())) ordered.add(o.getValue());
+        }
+        return ordered;
+    }
+
+    private static List<String> orderedPolicyCaps(List<AccessPolicyDto.Option> options, Set<String> values) {
+        List<String> ordered = new ArrayList<String>();
+        for (AccessPolicyDto.Option o : options) {
+            if (values.contains(o.getValue())) ordered.add(o.getValue());
+        }
+        return ordered;
+    }
+
+    private static List<String> cleanLabelValues(String kind, List<String> raw) {
+        int max = "company".equals(kind) ? 64 : 32;
+        Set<String> values = new LinkedHashSet<String>();
+        for (String item : raw) {
+            String value = Texts.trimToNull(item);
+            if (value != null) values.add(Texts.cut(value, max));
+        }
+        return new ArrayList<String>(values);
+    }
+
+    private AiAssistantDraft managePolicyDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_policy");
+        String action = normalizePolicyAction(firstText(node, "policyAction", root));
+        d.setPolicyAction(action);
+        d.setPolicyActionName(policyActionName(action));
+        if (opsService == null || action == null) {
+            return d;
+        }
+        if ("release_access".equals(action) || "publication_access".equals(action)
+                || "bug_close_access".equals(action)) {
+            ReleaseAccessScopeDto view;
+            try {
+                view = "release_access".equals(action) ? opsService.releaseAccessView(workspaceId)
+                        : ("publication_access".equals(action) ? opsService.publicationAccessView(workspaceId)
+                        : opsService.bugCloseAccessView(workspaceId));
+            } catch (AppException e) {
+                return d;
+            }
+            if (view == null) return d;
+            if (view.getSelected() != null) d.getPolicyCurrentScopes().addAll(view.getSelected());
+            d.getPolicyScopes().addAll(d.getPolicyCurrentScopes());
+            if (view.getOptions() != null) {
+                for (ReleaseAccessScopeDto.Option o : view.getOptions()) {
+                    d.getPolicyScopeOptions().add(new AiAssistantOption(o.getValue(), o.getLabel()));
+                }
+            }
+            List<String> requested = policyTokens(node, "scopes", root);
+            if (requested.isEmpty()) requested = policyTokens(node, "policyScopes", root);
+            if (!requested.isEmpty()) {
+                d.getPolicyScopes().clear();
+                for (String raw : requested) {
+                    String token = matchPolicyScopeToken(view, raw);
+                    if (token == null) {
+                        if (!d.getPolicyUnresolvedScopes().contains(raw)) d.getPolicyUnresolvedScopes().add(raw);
+                    } else if (!d.getPolicyScopes().contains(token)) {
+                        d.getPolicyScopes().add(token);
+                    }
+                }
+            }
+            return d;
+        }
+        if ("access_policy".equals(action)) {
+            AccessPolicyDto view;
+            try {
+                view = opsService.accessPolicyView(workspaceId);
+            } catch (AppException e) {
+                return d;
+            }
+            if (view == null) return d;
+            d.getPolicyTierOptions().add(new AiAssistantOption("write", "可参与"));
+            d.getPolicyTierOptions().add(new AiAssistantOption("test", "可测试"));
+            List<AccessPolicyDto.Option> options = view.getOptions() == null
+                    ? new ArrayList<AccessPolicyDto.Option>() : view.getOptions();
+            for (AccessPolicyDto.Option o : options) {
+                d.getPolicyCapOptions().add(new AiAssistantOption(o.getValue(), o.getLabel()));
+            }
+            List<String> write = view.getTiers() == null || view.getTiers().get("write") == null
+                    ? new ArrayList<String>() : view.getTiers().get("write");
+            List<String> test = view.getTiers() == null || view.getTiers().get("test") == null
+                    ? new ArrayList<String>() : view.getTiers().get("test");
+            d.getPolicyCurrentWriteCaps().addAll(write);
+            d.getPolicyCurrentTestCaps().addAll(test);
+            String tier = normalizePolicyTier(firstText(node, "tier", root));
+            d.setPolicyTier(tier);
+            boolean hasFinalWrite = policyFieldPresent(node, "writeCapabilities", root);
+            boolean hasFinalTest = policyFieldPresent(node, "testCapabilities", root);
+            boolean hasAdd = policyFieldPresent(node, "addCapabilities", root);
+            boolean hasRemove = policyFieldPresent(node, "removeCapabilities", root);
+            List<String> add = resolvePolicyCaps(options, policyTokens(node, "addCapabilities", root),
+                    d.getPolicyUnresolvedCaps());
+            List<String> remove = resolvePolicyCaps(options, policyTokens(node, "removeCapabilities", root),
+                    d.getPolicyUnresolvedCaps());
+            if (hasAdd || hasRemove) d.setPolicyCapChangeRequested(true);
+            Set<String> nextWrite = new LinkedHashSet<String>(write);
+            Set<String> nextTest = new LinkedHashSet<String>(test);
+            if (hasFinalWrite) {
+                nextWrite = new LinkedHashSet<String>(resolvePolicyCaps(options,
+                        policyTokens(node, "writeCapabilities", root), d.getPolicyUnresolvedCaps()));
+            } else if ("write".equals(tier)) {
+                nextWrite.addAll(add);
+                nextWrite.removeAll(remove);
+            }
+            if (hasFinalTest) {
+                nextTest = new LinkedHashSet<String>(resolvePolicyCaps(options,
+                        policyTokens(node, "testCapabilities", root), d.getPolicyUnresolvedCaps()));
+            } else if ("test".equals(tier)) {
+                nextTest.addAll(add);
+                nextTest.removeAll(remove);
+            }
+            d.getPolicyWriteCaps().addAll(orderedPolicyCaps(options, nextWrite));
+            d.getPolicyTestCaps().addAll(orderedPolicyCaps(options, nextTest));
+            return d;
+        }
+        d.getPolicyLabelKindOptions().add(new AiAssistantOption("role", "职能"));
+        d.getPolicyLabelKindOptions().add(new AiAssistantOption("company", "公司"));
+        d.getPolicyLabelKindOptions().add(new AiAssistantOption("department", "部门"));
+        String kind = normalizeLabelKind(firstText(node, "labelKind", root));
+        d.setPolicyLabelKind(kind);
+        String labelAction = normalizeLabelAction(firstText(node, "labelAction", root));
+        if (labelAction == null && kind != null) labelAction = "add";
+        d.setPolicyLabelAction(labelAction);
+        if (kind != null) {
+            List<String> values = policyTokens(node, "labelValues", root);
+            if (values.isEmpty()) values = policyTokens(node, "labels", root);
+            d.getPolicyLabelValues().addAll(cleanLabelValues(kind, values));
+            try {
+                d.getPolicyLabelCurrentValues().addAll(opsService.customMemberLabelTitles(workspaceId, kind));
+            } catch (AppException e) {
+                /* 读取失败保持空字典，预检会再次校验 */
+            }
+        }
+        return d;
+    }
+
+    /* ==================== 批次8：个人设置 / 自动化 / 催办 / 推送 / 甘特分享 ==================== */
+
+    private static final Pattern PROFILE_EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
+    private static final Map<String, String> NOTIFY_EVENT_NAMES = buildNotifyEventNames();
+
+    private static Map<String, String> buildNotifyEventNames() {
+        Map<String, String> m = new LinkedHashMap<String, String>();
+        m.put("task_assigned", "工作项指派");
+        m.put("task_comment", "评论与@");
+        m.put("task_watch", "我关注的工作项");
+        m.put("task_updated", "工作项变更与提醒");
+        m.put("demand_status", "需求与版本动态");
+        m.put("demand_watch", "我关注的需求");
+        m.put("daily_digest", "每日工作项汇总");
+        m.put("test_plan_assigned", "测试计划指派");
+        m.put("release_prep", "发布准备提醒");
+        m.put("release_watch", "我关注的发布计划");
+        m.put("doc_mention", "文档@提及");
+        m.put("doc_watch", "我关注的文档");
+        m.put("version_test_submission", "版本提测");
+        m.put("version_watch", "我关注的版本");
+        m.put("case_review", "用例评审");
+        m.put("milestone_reminder", "里程碑到期提醒");
+        m.put("scheduled_reminder", "定时提醒");
+        return m;
+    }
+
+    private static String notifyEventName(String type) {
+        String label = type == null ? null : NOTIFY_EVENT_NAMES.get(type);
+        return label == null ? nz(type) : label;
+    }
+
+    private static String normalizeNotifyEvent(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if (NOTIFY_EVENT_NAMES.containsKey(value)) {
+            return value;
+        }
+        for (Map.Entry<String, String> e : NOTIFY_EVENT_NAMES.entrySet()) {
+            if (e.getValue().equals(value)) {
+                return e.getKey();
+            }
+        }
+        return null;
+    }
+
+    /** 读布尔字段：支持 true/false、是/否、开/关；缺省返回 null，用于区分“未提交”。 */
+    private static Boolean boolField(JsonNode node, String field, JsonNode root) {
+        JsonNode v = node != null && node.has(field) && !node.get(field).isNull() ? node.get(field)
+                : (root != null && root.has(field) && !root.get(field).isNull() ? root.get(field) : null);
+        if (v == null) {
+            return null;
+        }
+        if (v.isBoolean()) {
+            return v.asBoolean();
+        }
+        if (v.isTextual()) {
+            String s = v.asText().trim();
+            if ("true".equalsIgnoreCase(s) || "1".equals(s) || "是".equals(s) || "开".equals(s)) return Boolean.TRUE;
+            if ("false".equalsIgnoreCase(s) || "0".equals(s) || "否".equals(s) || "关".equals(s)) return Boolean.FALSE;
+        }
+        return null;
+    }
+
+    private static boolean sameNullableBool(Boolean a, Boolean b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    private AiAssistantDraft manageProfileDraft(JsonNode node, JsonNode root, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_profile");
+        AppUser user = userMapper.selectById(userId);
+        if (user != null) {
+            d.setProfileCurrentDisplayName(user.getDisplayName());
+            d.setProfileCurrentEmail(user.getEmail());
+        }
+        String requestedName = Texts.trimToNull(cleanText(firstText(node, "displayName", root), 32));
+        d.setProfileDisplayName(requestedName != null ? requestedName : d.getProfileCurrentDisplayName());
+        if (policyFieldPresent(node, "email", root)) {
+            String raw = firstText(node, "email", root);
+            d.setProfileEmail(raw == null ? "" : Texts.cut(raw.trim(), 254));
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageNotificationPrefsDraft(JsonNode node, JsonNode root, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_notification_prefs");
+        if (opsService == null) {
+            return d;
+        }
+        List<NotificationPreferenceItem> items = opsService.notificationPreferences(userId);
+        for (NotificationPreferenceItem item : items) {
+            d.getNotifyPrefEventOptions().add(
+                    new AiAssistantOption(item.getEventType(), notifyEventName(item.getEventType())));
+        }
+        String type = normalizeNotifyEvent(firstText(node, "eventType", root));
+        d.setNotifyPrefEventType(type);
+        d.setNotifyPrefEventName(type == null ? null : notifyEventName(type));
+        if (type == null) {
+            return d;
+        }
+        NotificationPreferenceItem current = null;
+        for (NotificationPreferenceItem item : items) {
+            if (type.equals(item.getEventType())) {
+                current = item;
+                break;
+            }
+        }
+        if (current == null) {
+            current = new NotificationPreferenceItem(type, Boolean.TRUE, Boolean.FALSE, null);
+        }
+        d.setNotifyPrefCurrentInApp(Boolean.TRUE.equals(current.getInApp()));
+        d.setNotifyPrefCurrentEmail(Boolean.TRUE.equals(current.getEmail()));
+        d.setNotifyPrefCurrentWecom(current.getWecom());
+        Boolean inApp = boolField(node, "inApp", root);
+        Boolean email = boolField(node, "email", root);
+        Boolean wecom = boolField(node, "wecom", root);
+        d.setNotifyPrefInApp(inApp != null ? inApp : d.isNotifyPrefCurrentInApp());
+        d.setNotifyPrefEmail(email != null ? email : d.isNotifyPrefCurrentEmail());
+        d.setNotifyPrefWecom(wecom != null ? wecom : current.getWecom());
+        /* 站内消息为调度直投，偏好不可关闭 */
+        if ("scheduled_reminder".equals(type)) {
+            d.setNotifyPrefInApp(Boolean.TRUE);
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageWorkHoursDraft(JsonNode node, JsonNode root, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_work_hours");
+        AppUser user = userMapper.selectById(userId);
+        int currentStart = user == null || user.getWorkStartHour() == null ? 9 : user.getWorkStartHour();
+        int currentEnd = user == null || user.getWorkEndHour() == null ? 18 : user.getWorkEndHour();
+        int currentMax = user == null || user.getWorkMaxHours() == null ? 8 : user.getWorkMaxHours();
+        d.setWorkCurrentStartHour(currentStart);
+        d.setWorkCurrentEndHour(currentEnd);
+        d.setWorkCurrentMaxHours(currentMax);
+        Integer start = intValue(firstText(node, "startHour", root));
+        Integer end = intValue(firstText(node, "endHour", root));
+        Integer max = intValue(firstText(node, "maxHours", root));
+        d.setWorkStartHour(start != null ? start : currentStart);
+        d.setWorkEndHour(end != null ? end : currentEnd);
+        d.setWorkMaxHours(max != null ? max : currentMax);
+        return d;
+    }
+
+    private static String normalizeAutomationAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("rules".equals(v) || "rule".equals(v) || "规则".equals(raw) || "自动化规则".equals(raw)) return "rules";
+        if ("report".equals(v) || "reports".equals(v) || "订阅".equals(raw) || "报告订阅".equals(raw)) return "report";
+        if ("report_send".equals(v) || "send".equals(v) || "send_now".equals(v)
+                || "立即发送".equals(raw) || "发送报告".equals(raw)) return "report_send";
+        return null;
+    }
+
+    private static String automationActionName(String action) {
+        if ("rules".equals(action)) return "自动化规则";
+        if ("report".equals(action)) return "报告订阅";
+        if ("report_send".equals(action)) return "立即发送报告";
+        return action;
+    }
+
+    private static String normalizeReportType(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("weekly".equals(v) || "周报".equals(raw) || "每周".equals(raw)) return "weekly";
+        if ("version".equals(v) || "版本".equals(raw) || "版本报告".equals(raw)) return "version";
+        return null;
+    }
+
+    private static String reportTypeName(String type) {
+        if ("weekly".equals(type)) return "每周工作小结";
+        if ("version".equals(type)) return "版本报告";
+        return type;
+    }
+
+    private static String normalizeReportChannels(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("inapp".equals(v) || "站内".equals(raw) || "仅站内".equals(raw) || "站内通知".equals(raw)) return "inapp";
+        if ("email".equals(v) || "邮件".equals(raw) || "仅邮件".equals(raw)) return "email";
+        if ("both".equals(v) || "站内+邮件".equals(raw) || "邮件+站内".equals(raw) || "都发".equals(raw)) return "both";
+        return null;
+    }
+
+    private static String reportChannelsName(String channels) {
+        if ("email".equals(channels)) return "仅邮件";
+        if ("both".equals(channels)) return "站内 + 邮件";
+        return "仅站内";
+    }
+
+    private AiAssistantDraft manageAutomationDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_automation");
+        String action = normalizeAutomationAction(firstText(node, "automationAction", root));
+        if (action == null && (node.has("reportType") || node.has("reportEnabled") || node.has("channels"))) {
+            action = "report";
+        }
+        if (action == null && (policyFieldPresent(node, "sendNow", root)
+                || policyFieldPresent(node, "reportSend", root))) {
+            action = "report_send";
+        }
+        if (action == null && (node.has("rules") || node.has("overdueDays"))) {
+            action = "rules";
+        }
+        if (action == null && (policyFieldPresent(node, "versionQuery", root)
+                || policyFieldPresent(node, "versionId", root))) {
+            action = "report_send";
+        }
+        d.setAutomationAction(action);
+        d.setAutomationActionName(automationActionName(action));
+        if (opsService == null || action == null) {
+            return d;
+        }
+        if ("rules".equals(action)) {
+            Map<String, Object> view;
+            try {
+                view = opsService.automationView(workspaceId);
+            } catch (AppException e) {
+                return d;
+            }
+            Object rawRules = view == null ? null : view.get("rules");
+            if (rawRules instanceof List) {
+                for (Object rowObj : (List<?>) rawRules) {
+                    if (!(rowObj instanceof Map)) continue;
+                    Map<?, ?> row = (Map<?, ?>) rowObj;
+                    String key = row.get("key") == null ? null : String.valueOf(row.get("key"));
+                    if (key == null) continue;
+                    String name = row.get("name") == null ? key : String.valueOf(row.get("name"));
+                    d.getAutomationRuleOptions().add(new AiAssistantOption(key, name));
+                    boolean enabled = !Boolean.FALSE.equals(row.get("enabled"));
+                    d.getAutomationCurrentRules().put(key, enabled);
+                    if ("overdue_reminder".equals(key) && row.get("days") instanceof Number) {
+                        d.setAutomationCurrentOverdueDays(((Number) row.get("days")).intValue());
+                    }
+                }
+            }
+            d.getAutomationRules().putAll(d.getAutomationCurrentRules());
+            JsonNode rulesNode = node.get("rules");
+            if (rulesNode == null && root != null) rulesNode = root.get("rules");
+            if (rulesNode != null && rulesNode.isObject()) {
+                java.util.Iterator<String> names = rulesNode.fieldNames();
+                while (names.hasNext()) {
+                    String key = names.next();
+                    if (!d.getAutomationRules().containsKey(key)) continue;
+                    Boolean value = boolField(rulesNode, key, null);
+                    if (value != null) d.getAutomationRules().put(key, value);
+                }
+            }
+            Map<String, String> alias = new LinkedHashMap<String, String>();
+            alias.put("overdueReminder", "overdue_reminder");
+            alias.put("releaseNotify", "release_notify");
+            alias.put("statusSync", "status_sync");
+            for (Map.Entry<String, String> e : alias.entrySet()) {
+                Boolean value = boolField(node, e.getKey(), root);
+                if (value != null && d.getAutomationRules().containsKey(e.getValue())) {
+                    d.getAutomationRules().put(e.getValue(), value);
+                }
+            }
+            Integer days = intValue(firstText(node, "overdueDays", root));
+            d.setAutomationOverdueDays(days != null ? days
+                    : (d.getAutomationCurrentOverdueDays() == null ? 3 : d.getAutomationCurrentOverdueDays()));
+            return d;
+        }
+        d.getReportTypeOptions().add(new AiAssistantOption("weekly", reportTypeName("weekly")));
+        d.getReportTypeOptions().add(new AiAssistantOption("version", reportTypeName("version")));
+        String type = normalizeReportType(firstText(node, "reportType", root));
+        d.setReportType(type);
+        d.setReportTypeName(type == null ? null : reportTypeName(type));
+        if (type == null) {
+            return d;
+        }
+        Map<String, Object> view;
+        try {
+            view = opsService.reportView(userId, workspaceId);
+        } catch (AppException e) {
+            view = null;
+        }
+        Object subRaw = view == null ? null : view.get(type);
+        if (view != null && Boolean.FALSE.equals(view.get("mailEnabled"))) {
+            d.setReportMailEnabled(false);
+        }
+        Map<?, ?> sub = subRaw instanceof Map ? (Map<?, ?>) subRaw : null;
+        d.setReportCurrentEnabled(sub != null && Boolean.TRUE.equals(sub.get("enabled")));
+        d.setReportCurrentChannels(sub == null || sub.get("channels") == null
+                ? "inapp" : String.valueOf(sub.get("channels")));
+        if ("weekly".equals(type)) {
+            d.setReportCurrentWeekday(sub == null || !(sub.get("weekday") instanceof Number)
+                    ? 5 : ((Number) sub.get("weekday")).intValue());
+            d.setReportCurrentSendHour(sub == null || !(sub.get("sendHour") instanceof Number)
+                    ? 17 : ((Number) sub.get("sendHour")).intValue());
+        }
+        Boolean enabled = boolField(node, "enabled", root);
+        d.setReportEnabled(enabled != null ? enabled : d.isReportCurrentEnabled());
+        String channels = normalizeReportChannels(firstText(node, "channels", root));
+        d.setReportChannels(channels != null ? channels : d.getReportCurrentChannels());
+        if (!"report_send".equals(action)) {
+            Integer weekday = intValue(firstText(node, "weekday", root));
+            Integer sendHour = intValue(firstText(node, "sendHour", root));
+            d.setReportWeekday(weekday != null ? weekday : d.getReportCurrentWeekday());
+            d.setReportSendHour(sendHour != null ? sendHour : d.getReportCurrentSendHour());
+            return d;
+        }
+        if (!"version".equals(type)) {
+            return d;
+        }
+        String versionId = Texts.trimToNull(firstText(node, "versionId", root));
+        String versionQuery = Texts.trimToNull(firstText(node, "versionQuery", root));
+        List<CrossProjectVersionRow> versions = opsService.crossProjectVersions(workspaceId, userId);
+        CrossProjectVersionRow hit = null;
+        for (CrossProjectVersionRow row : versions) {
+            if ("canceled".equals(row.getVersionStatus())) continue;
+            if (versionId != null && versionId.equals(row.getVersionId())) {
+                hit = row;
+                break;
+            }
+            if (versionId == null && versionQuery != null
+                    && (containsIgnoreCase(row.getVersionName(), versionQuery)
+                    || containsIgnoreCase(row.getProjectName(), versionQuery))) {
+                if (hit == null) {
+                    hit = row;
+                } else if (!hit.getVersionId().equals(row.getVersionId())) {
+                    hit = null;
+                    break;
+                }
+            }
+        }
+        if (hit != null) {
+            d.setReportVersionId(hit.getVersionId());
+            d.setReportVersionTitle((nz(hit.getProjectName()) + " · " + nz(hit.getVersionName())).trim());
+            return d;
+        }
+        for (CrossProjectVersionRow row : versions) {
+            if ("canceled".equals(row.getVersionStatus())) continue;
+            if (versionQuery == null || containsIgnoreCase(row.getVersionName(), versionQuery)
+                    || containsIgnoreCase(row.getProjectName(), versionQuery)) {
+                d.getReportVersionCandidates().add(new AiAssistantOption(row.getVersionId(),
+                        (nz(row.getProjectName()) + " · " + nz(row.getVersionName())).trim()));
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft managerNudgeDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manager_nudge");
+        if (opsService == null) {
+            return d;
+        }
+        List<Map<String, Object>> overdue = new ArrayList<Map<String, Object>>();
+        try {
+            Map<String, Object> risks = opsService.managerRisks(workspaceId, userId);
+            Object raw = risks == null ? null : risks.get("overdue");
+            if (raw instanceof List) {
+                for (Object item : (List<?>) raw) {
+                    if (item instanceof Map) overdue.add((Map<String, Object>) item);
+                }
+            }
+        } catch (AppException e) {
+            return d;
+        }
+        d.setNudgeOverdueCount(overdue.size());
+        List<String> queries = new ArrayList<String>();
+        List<String> rawQueries = new ArrayList<String>();
+        JsonNode qNode = node.get("nudgeQueries");
+        if (qNode == null && root != null) qNode = root.get("nudgeQueries");
+        if (qNode != null && qNode.isArray()) {
+            for (JsonNode item : qNode) {
+                if (item.isValueNode()) rawQueries.add(item.asText());
+            }
+        }
+        if (rawQueries.isEmpty()) {
+            String single = firstText(node, "nudgeQuery", root);
+            if (Texts.trimToNull(single) != null) rawQueries.add(single);
+        }
+        for (String raw : rawQueries) {
+            String q = Texts.trimToNull(raw);
+            if (q != null && !queries.contains(q)) queries.add(q);
+        }
+        d.getNudgeQueries().addAll(queries);
+        if (queries.isEmpty()) {
+            d.setNudgeAll(true);
+            for (Map<String, Object> task : overdue) {
+                String id = stringOf(task.get("id"));
+                if (id == null) continue;
+                d.getNudgeTaskIds().add(id);
+                d.getNudgeTaskTitles().add(nudgeTaskLabel(task));
+            }
+            return d;
+        }
+        for (String query : queries) {
+            Map<String, Object> hit = null;
+            int count = 0;
+            for (Map<String, Object> task : overdue) {
+                if (containsIgnoreCase(stringOf(task.get("title")), query)
+                        || containsIgnoreCase(stringOf(task.get("owner")), query)) {
+                    hit = task;
+                    count++;
+                }
+            }
+            if (count == 1 && hit != null) {
+                String id = stringOf(hit.get("id"));
+                if (id != null && !d.getNudgeTaskIds().contains(id)) {
+                    d.getNudgeTaskIds().add(id);
+                    d.getNudgeTaskTitles().add(nudgeTaskLabel(hit));
+                }
+            } else {
+                d.getNudgeUnresolvedQueries().add(query);
+            }
+        }
+        if (!d.getNudgeUnresolvedQueries().isEmpty()) {
+            for (Map<String, Object> task : overdue) {
+                String id = stringOf(task.get("id"));
+                if (id == null) continue;
+                d.getNudgeCandidates().add(new AiAssistantOption(id, nudgeTaskLabel(task)));
+            }
+        }
+        return d;
+    }
+
+    private static String stringOf(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private static String nudgeTaskLabel(Map<String, Object> task) {
+        String title = stringOf(task.get("title"));
+        String owner = Texts.trimToNull(stringOf(task.get("owner")));
+        String due = stringOf(task.get("dueDate"));
+        StringBuilder sb = new StringBuilder(nz(title));
+        if (owner != null) sb.append(" · ").append(owner);
+        if (due != null) sb.append(" · 截止 ").append(due);
+        return sb.toString();
+    }
+
+    private static String normalizeNotifyChannel(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("webhook".equals(v) || "企业微信".equals(raw) || "钉钉".equals(raw) || "企微".equals(raw)) return "webhook";
+        if ("serverchan".equals(v) || "server酱".equals(raw) || "server 酱".equals(raw)) return "serverchan";
+        if ("pushplus".equalsIgnoreCase(v)) return "pushplus";
+        return null;
+    }
+
+    private static String notifyChannelName(String channel) {
+        if ("webhook".equals(channel)) return "企业微信 / 钉钉 webhook";
+        if ("serverchan".equals(channel)) return "Server 酱";
+        if ("pushplus".equals(channel)) return "PushPlus";
+        return nz(channel);
+    }
+
+    private AiAssistantDraft manageNotifyDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_notify");
+        d.getNotifyChannelOptions().add(new AiAssistantOption("webhook", notifyChannelName("webhook")));
+        d.getNotifyChannelOptions().add(new AiAssistantOption("serverchan", notifyChannelName("serverchan")));
+        d.getNotifyChannelOptions().add(new AiAssistantOption("pushplus", notifyChannelName("pushplus")));
+        if (opsService == null) {
+            return d;
+        }
+        try {
+            Workspace ws = opsService.requireMember(userId, workspaceId);
+            if (ws != null) {
+                d.setNotifyCurrentEnabled(Boolean.TRUE.equals(ws.getNotifyEnabled()));
+                d.setNotifyCurrentInAppEnabled(Boolean.TRUE.equals(ws.getNotifyInAppEnabled()));
+                d.setNotifyCurrentChannel(ws.getNotifyChannel() == null ? "webhook" : ws.getNotifyChannel());
+                d.setNotifyConfigured(Texts.trimToNull(ws.getNotifyWebhook()) != null
+                        || Texts.trimToNull(ws.getNotifyToken()) != null);
+            }
+        } catch (AppException e) {
+            /* 非成员由聊天入口拦截，这里只保留选项 */
+        }
+        Boolean enabled = boolField(node, "enabled", root);
+        Boolean inApp = boolField(node, "inAppEnabled", root);
+        if (inApp == null) inApp = boolField(node, "inApp", root);
+        String channel = normalizeNotifyChannel(firstText(node, "channel", root));
+        d.setNotifyEnabled(enabled != null ? enabled : d.isNotifyCurrentEnabled());
+        d.setNotifyInAppEnabled(inApp != null ? inApp : d.isNotifyCurrentInAppEnabled());
+        d.setNotifyChannel(channel != null ? channel : d.getNotifyCurrentChannel());
+        return d;
+    }
+
+    private static String normalizeGanttShareAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("create".equals(v) || "生成".equals(raw) || "生成链接".equals(raw) || "分享".equals(raw)) return "create";
+        if ("revoke".equals(v) || "stop".equals(v) || "停止".equals(raw) || "撤销".equals(raw)
+                || "取消分享".equals(raw)) return "revoke";
+        return null;
+    }
+
+    private static String ganttShareActionName(String action) {
+        if ("create".equals(action)) return "生成只读分享链接";
+        if ("revoke".equals(action)) return "停止分享";
+        return action;
+    }
+
+    private AiAssistantDraft manageGanttShareDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_gantt_share");
+        String action = normalizeGanttShareAction(firstText(node, "shareAction", root));
+        d.setGanttShareAction(action);
+        d.setGanttShareActionName(ganttShareActionName(action));
+        if (opsService == null) {
+            return d;
+        }
+        try {
+            GanttShare share = opsService.ganttShareInfo(userId, workspaceId);
+            if (share != null) {
+                d.setGanttShareActive(true);
+                d.setGanttShareExpiresAt(share.getExpiresAt() == null ? null : share.getExpiresAt().toString());
+                d.setGanttShareUrl("share.html?token=" + nz(share.getToken()));
+            }
+        } catch (AppException e) {
+            /* 仅空间主可查看分享状态；非空间主由预检拒绝 */
+        }
+        return d;
+    }
+
+    private static String normalizeBaselineAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("capture".equals(v) || "snapshot".equals(v) || "重拍".equals(raw) || "拍摄".equals(raw)
+                || "生成".equals(raw)) return "capture";
+        if ("clear".equals(v) || "reset".equals(v) || "清除".equals(raw) || "删除".equals(raw)) return "clear";
+        return null;
+    }
+
+    private static String baselineActionName(String action) {
+        if ("capture".equals(action)) return "重拍基线";
+        if ("clear".equals(action)) return "清除基线";
+        return "";
+    }
+
+    private AiAssistantDraft manageGanttBaselineDraft(JsonNode node, JsonNode root, String workspaceId,
+                                                      String userId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_gantt_baseline");
+        String action = normalizeBaselineAction(firstText(node, "baselineAction", root));
+        d.setBaselineAction(action);
+        d.setBaselineActionName(baselineActionName(action));
+        try {
+            GanttResponse.BaselinePointMapHolder info = ganttService.baselineInfo(workspaceId, userId);
+            d.setBaselineCount(info == null || info.getBaseline() == null ? 0 : info.getBaseline().size());
+            d.setBaselineAt(info == null || info.getBaselineAt() == null ? null : info.getBaselineAt().toString());
+        } catch (RuntimeException e) {
+            /* 读基线只用于展示当前口径；读不到不影响后续权限校验 */
+        }
+        return d;
+    }
+
+    private static String normalizePriorityAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("update".equals(v) || "set".equals(v) || "修改".equals(raw) || "调整".equals(raw)
+                || "设置".equals(raw) || "改名".equals(raw)) return "update";
+        if ("reset".equals(v) || "restore".equals(v) || "恢复".equals(raw) || "恢复默认".equals(raw)) return "reset";
+        return null;
+    }
+
+    private static String normalizePriorityCode(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        String upper = v.toUpperCase(Locale.ROOT);
+        if ("P0".equals(upper) || "P1".equals(upper) || "P2".equals(upper) || "P3".equals(upper)) {
+            return upper;
+        }
+        if ("紧急".equals(v)) return "P0";
+        if ("高".equals(v)) return "P1";
+        if ("中".equals(v)) return "P2";
+        if ("低".equals(v)) return "P3";
+        return null;
+    }
+
+    private static String normalizePriorityColor(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        String hex = v.startsWith("#") ? v : "#" + v;
+        return hex.matches("^#[0-9a-fA-F]{6}$") ? hex : null;
+    }
+
+    private static WorkspacePriority priorityOf(List<WorkspacePriority> rows, String code) {
+        if (rows == null || code == null) return null;
+        for (WorkspacePriority row : rows) {
+            if (code.equals(row.getCode())) return row;
+        }
+        return null;
+    }
+
+    private AiAssistantDraft managePrioritiesDraft(JsonNode node, JsonNode root, String workspaceId) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_priorities");
+        d.setPriorityAction(normalizePriorityAction(firstText(node, "priorityAction", root)));
+        d.setPriorityCode(normalizePriorityCode(firstText(node, "priorityCode", root)));
+        d.setPriorityName(Texts.cut(Texts.trimToNull(firstText(node, "priorityName", root)), 12));
+        d.setPriorityColor(normalizePriorityColor(firstText(node, "priorityColor", root)));
+        if (d.getPriorityAction() == null && (d.getPriorityCode() != null
+                || d.getPriorityName() != null || d.getPriorityColor() != null)) {
+            d.setPriorityAction("update");
+        }
+        if (opsService == null) {
+            return d;
+        }
+        try {
+            List<WorkspacePriority> rows = opsService.priorities(workspaceId);
+            for (WorkspacePriority row : rows) {
+                d.getPriorityRows().add(new AiAssistantOption(row.getCode(), row.getCode() + " " + nz(row.getName())));
+            }
+            WorkspacePriority current = priorityOf(rows, d.getPriorityCode());
+            if (current != null) {
+                d.setPriorityCurrentName(current.getName());
+                d.setPriorityCurrentColor(current.getColor());
+                if ("update".equals(d.getPriorityAction())) {
+                    if (d.getPriorityName() == null) d.setPriorityName(current.getName());
+                    if (d.getPriorityColor() == null) d.setPriorityColor(current.getColor());
+                }
+            }
+        } catch (RuntimeException e) {
+            /* 读当前配置只用于卡片回显；权限由预检与执行时统一校验 */
+        }
+        return d;
+    }
+
+    private static String normalizeCatchupAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("start".equals(v) || "开始".equals(raw) || "开始补记".equals(raw)) return "start";
+        if ("undo".equals(v) || "撤销".equals(raw) || "撤销提交".equals(raw)) return "undo";
+        if ("submit".equals(v) || "提交".equals(raw) || "提交补记".equals(raw)) return "submit";
+        if ("skip".equals(v) || "跳过".equals(raw) || "跳过本周".equals(raw)) return "skip";
+        if ("no_other_risk".equals(v) || "nootherrisk".equals(v) || "无其他风险".equals(raw)
+                || "没有其他风险".equals(raw) || "确认无风险".equals(raw)) return "no_other_risk";
+        if ("decision".equals(v) || "decide".equals(v) || "处理".equals(raw)
+                || "逐条确认".equals(raw) || "决策".equals(raw)) return "decision";
+        if ("time".equals(v) || "工时".equals(raw) || "工时归属".equals(raw) || "登记工时".equals(raw)) return "time";
+        return null;
+    }
+
+    private static String normalizeCatchupDecision(String raw, String kind) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("accept".equals(v) || "接受".equals(raw)) return "accept";
+        if ("skip".equals(v) || "跳过".equals(raw) || "不算".equals(raw)) return "skip";
+        if ("merge".equals(v) || "合并".equals(raw) || "合并重复".equals(raw)) return "merge";
+        if ("answer".equals(v) || "回答".equals(raw) || "更新状态".equals(raw)) return "answer";
+        if ("edit".equals(v) || "编辑".equals(raw) || "修订".equals(raw) || "改标题".equals(raw)) return "edit";
+        if ("confirm".equals(v) || "确认风险".equals(raw)) return "confirm";
+        if ("record".equals(v) || "记录".equals(raw) || "登记".equals(raw) || "记录交付物".equals(raw)) return "record";
+        if ("ignore".equals(v) || "忽略".equals(raw) || "不处理".equals(raw)) return "ignore";
+        if ("unblock".equals(v) || "解除".equals(raw) || "解除阻塞".equals(raw)) return "unblock";
+        if ("clear".equals(v) || "撤销".equals(raw) || "清除".equals(raw)) return "clear";
+        if ("确认".equals(raw) || "确认完成".equals(raw)) return "risk".equals(kind) ? "confirm" : "accept";
+        return null;
+    }
+
+    private static String normalizeCatchupAnswer(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("完成".equals(raw) || "已完成".equals(raw) || "done".equals(v)) return "完成";
+        if ("进行中".equals(raw) || "处理中".equals(raw) || "doing".equals(v)) return "进行中";
+        if ("阻塞".equals(raw) || "blocked".equals(v)) return "阻塞";
+        if ("不是工作项".equals(raw) || "不是".equals(raw) || "not_work".equals(v) || "notwork".equals(v)) {
+            return "不是工作项";
+        }
+        return null;
+    }
+
+    private static String catchupDecisionName(String decision) {
+        if ("accept".equals(decision)) return "确认完成";
+        if ("skip".equals(decision)) return "跳过";
+        if ("merge".equals(decision)) return "合并重复项";
+        if ("answer".equals(decision)) return "更新状态";
+        if ("edit".equals(decision)) return "修订标题或备注";
+        if ("confirm".equals(decision)) return "已确认风险";
+        if ("record".equals(decision)) return "记录交付物";
+        if ("ignore".equals(decision)) return "忽略";
+        if ("unblock".equals(decision)) return "解除阻塞";
+        if ("clear".equals(decision)) return "撤销处理";
+        return "";
+    }
+
+    private static String catchupStatusLabel(String status) {
+        if ("draft".equals(status)) return "进行中";
+        if ("skipped".equals(status)) return "已跳过";
+        if ("submitted".equals(status)) return "已提交";
+        return "未开始";
+    }
+
+    private static String normalizeCatchupDay(String raw, String weekStart) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) return null;
+        try {
+            return LocalDate.parse(v).toString();
+        } catch (DateTimeParseException e) {
+            /* 允许「周一」这类相对说法，按本周起点换算 */
+        }
+        LocalDate start = date(weekStart);
+        if (start == null) return v;
+        int offset;
+        if ("周一".equals(v) || "星期一".equals(v)) offset = 0;
+        else if ("周二".equals(v) || "星期二".equals(v)) offset = 1;
+        else if ("周三".equals(v) || "星期三".equals(v)) offset = 2;
+        else if ("周四".equals(v) || "星期四".equals(v)) offset = 3;
+        else if ("周五".equals(v) || "星期五".equals(v)) offset = 4;
+        else if ("周六".equals(v) || "星期六".equals(v)) offset = 5;
+        else if ("周日".equals(v) || "周天".equals(v) || "星期日".equals(v) || "星期天".equals(v)) offset = 6;
+        else return v;
+        return start.plusDays(offset).toString();
+    }
+
+    private static String matchVisibleProject(String requested, List<ProjectRef> projects) {
+        String value = Texts.trimToNull(requested);
+        if (value == null) return null;
+        for (ProjectRef p : projects) {
+            if (p.id.equals(value) || p.name.equals(value)) return p.id;
+        }
+        return null;
+    }
+
+    private static String projectNameOf(List<ProjectRef> projects, String reqId, String fallback) {
+        if (reqId != null) {
+            ProjectRef p = findById(projects, reqId);
+            return p != null ? p.name : reqId;
+        }
+        return fallback == null ? "内部 / 其他" : fallback;
+    }
+
+    private static void applyCatchupView(AiAssistantDraft d, CatchupView view) {
+        d.setCatchupWeek(view.getWeekStart());
+        d.setCatchupWeekStart(view.getWeekStart());
+        d.setCatchupWeekEnd(view.getWeekEnd());
+        Object status = view.getSession() == null ? null : view.getSession().get("status");
+        String statusValue = status == null ? "none" : String.valueOf(status);
+        d.setCatchupStatus(statusValue);
+        d.setCatchupStatusLabel(catchupStatusLabel(statusValue));
+        for (CatchupDraft item : view.getDrafts()) {
+            String label = "工作项 · " + nz(item.getTitle());
+            if (item.getDecision() != null && !"pending".equals(item.getDecision())) {
+                label += "（已处理）";
+            }
+            d.getCatchupDraftOptions().add(new AiAssistantOption(item.getKey(), label));
+        }
+        for (CatchupRisk risk : view.getRisks()) {
+            if ("info".equals(risk.getKind())) continue;
+            d.getCatchupDraftOptions().add(new AiAssistantOption(risk.getKey(), "风险 · " + nz(risk.getTitle())));
+        }
+        d.setCatchupPendingCount(intOf(view.getCounts().get("pending")));
+        d.setCatchupTotalCount(intOf(view.getCounts().get("total")));
+    }
+
+    private static void resolveCatchupTarget(AiAssistantDraft d, CatchupView view, String taskQuery,
+                                             String kindHint) {
+        String key = Texts.trimToNull(d.getCatchupDraftKey());
+        if (key != null) {
+            for (CatchupDraft item : view.getDrafts()) {
+                if (key.equals(item.getKey())) {
+                    d.setCatchupDraftTitle(item.getTitle());
+                    d.setCatchupKind("work");
+                    return;
+                }
+            }
+            for (CatchupRisk risk : view.getRisks()) {
+                if (key.equals(risk.getKey())) {
+                    d.setCatchupDraftTitle(risk.getTitle());
+                    d.setCatchupKind("risk");
+                    return;
+                }
+            }
+            return;
+        }
+        if (taskQuery == null) {
+            return;
+        }
+        String hitKey = null, hitTitle = null, hitKind = null;
+        int hits = 0;
+        if (!"risk".equals(kindHint)) {
+            for (CatchupDraft item : view.getDrafts()) {
+                if (containsIgnoreCase(item.getTitle(), taskQuery)) {
+                    hits++;
+                    hitKey = item.getKey();
+                    hitTitle = item.getTitle();
+                    hitKind = "work";
+                }
+            }
+        }
+        if (!"work".equals(kindHint)) {
+            for (CatchupRisk risk : view.getRisks()) {
+                if ("info".equals(risk.getKind())) continue;
+                if (containsIgnoreCase(risk.getTitle(), taskQuery)
+                        || containsIgnoreCase(risk.getLabel(), taskQuery)) {
+                    hits++;
+                    hitKey = risk.getKey();
+                    hitTitle = risk.getTitle();
+                    hitKind = "risk";
+                }
+            }
+        }
+        if (hits == 1) {
+            d.setCatchupDraftKey(hitKey);
+            d.setCatchupDraftTitle(hitTitle);
+            d.setCatchupKind(hitKind);
+        } else {
+            d.getCatchupUnmatchedQueries().add(taskQuery);
+        }
+    }
+
+    private AiAssistantDraft manageCatchupDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                List<ProjectRef> projects) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_catchup");
+        d.setCatchupAction(normalizeCatchupAction(firstText(node, "catchupAction", root)));
+        d.setCatchupWeek(Texts.trimToNull(firstText(node, "week", root)));
+        d.setCatchupAnswer(normalizeCatchupAnswer(firstText(node, "answer", root)));
+        d.setCatchupTitle(Texts.cut(Texts.trimToNull(firstText(node, "title", root)), 120));
+        d.setCatchupNote(Texts.cut(Texts.trimToNull(firstText(node, "note", root)), 500));
+        d.setCatchupNoOtherRiskValue(asBool(firstText(node, "noOtherRiskValue", root)));
+        String rawDecision = firstText(node, "decision", root);
+        String draftKey = Texts.trimToNull(firstText(node, "draftKey", root));
+        String taskQuery = Texts.trimToNull(firstText(node, "taskQuery", root));
+        String kindHint = Texts.trimToNull(firstText(node, "kind", root));
+        CatchupView view = null;
+        if (opsService != null) {
+            try {
+                view = opsService.catchupView(userId, workspaceId, d.getCatchupWeek());
+            } catch (RuntimeException e) {
+                /* 预检会重新读取并按权限给准确提示 */
+            }
+        }
+        if (view != null) {
+            applyCatchupView(d, view);
+        }
+        if (draftKey != null) {
+            d.setCatchupDraftKey(draftKey);
+        }
+        if (view != null) {
+            resolveCatchupTarget(d, view, taskQuery, kindHint);
+        } else if (draftKey != null) {
+            d.setCatchupKind("risk".equals(kindHint) || draftKey.startsWith("risk:") ? "risk" : "work");
+        } else if ("risk".equals(kindHint) || "work".equals(kindHint)) {
+            d.setCatchupKind(kindHint);
+        }
+        String decision = normalizeCatchupDecision(rawDecision, d.getCatchupKind());
+        d.setCatchupDecision(decision);
+        d.setCatchupDecisionName(catchupDecisionName(decision));
+        String weekStart = d.getCatchupWeekStart() != null ? d.getCatchupWeekStart() : d.getCatchupWeek();
+        JsonNode cellsNode = node.get("timeCells");
+        if (cellsNode == null || !cellsNode.isArray()) {
+            cellsNode = root.get("timeCells");
+        }
+        if (cellsNode != null && cellsNode.isArray()) {
+            for (JsonNode cell : cellsNode) {
+                if (cell == null || !cell.isObject()) continue;
+                Integer minutes = intOf(text(cell, "minutes"));
+                if (minutes == null) continue;
+                String rawProject = Texts.trimToNull(text(cell, "reqId"));
+                if (rawProject == null) rawProject = Texts.trimToNull(text(cell, "projectName"));
+                if (rawProject == null) rawProject = Texts.trimToNull(text(cell, "project"));
+                String rowKey = Texts.trimToNull(text(cell, "rowKey"));
+                String reqId = null;
+                if ("unassigned".equals(rowKey)) {
+                    rowKey = "unassigned";
+                } else if (rowKey != null && rowKey.startsWith("req:") && rowKey.length() > 4) {
+                    reqId = rowKey.substring(4);
+                } else if (rawProject != null) {
+                    reqId = matchVisibleProject(rawProject, projects);
+                    if (reqId != null) rowKey = "req:" + reqId;
+                }
+                if (reqId == null && rowKey != null && rowKey.startsWith("req:")) {
+                    reqId = rowKey.substring(4);
+                }
+                if (rowKey == null || (!"unassigned".equals(rowKey) && !rowKey.startsWith("req:"))) {
+                    if (rawProject != null && !d.getCatchupUnmatchedQueries().contains(rawProject)) {
+                        d.getCatchupUnmatchedQueries().add(rawProject);
+                    }
+                    continue;
+                }
+                String day = normalizeCatchupDay(text(cell, "day"), weekStart);
+                if (day == null) continue;
+                CatchupTimeRequest.Cell item = new CatchupTimeRequest.Cell();
+                item.setRowKey(rowKey);
+                item.setDay(day);
+                item.setReqId("unassigned".equals(rowKey) ? null : reqId);
+                item.setMinutes(minutes);
+                d.getCatchupTimeCells().add(item);
+                String label = "unassigned".equals(rowKey) ? "内部 / 其他" : projectNameOf(projects, reqId, rawProject);
+                d.getCatchupTimeLabels().add(label + " · " + day + " · " + minutes + " 分钟");
+            }
+        }
+        return d;
+    }
+
+    private static String normalizePrepAction(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("notify".equals(v) || "remind".equals(v) || "提醒".equals(raw) || "推送".equals(raw)) return "notify";
+        if ("receipt".equals(v) || "ack".equals(v) || "回执".equals(raw)) return "receipt";
+        if ("check".equals(v) || "confirm".equals(v) || "确认".equals(raw)) return "check";
+        if ("uncheck".equals(v) || "undo".equals(v) || "撤销".equals(raw) || "取消确认".equals(raw)) return "uncheck";
+        return null;
+    }
+
+    private static String prepActionName(String action) {
+        if ("notify".equals(action)) return "推送提醒";
+        if ("receipt".equals(action)) return "登记回执";
+        if ("check".equals(action)) return "确认工作项";
+        if ("uncheck".equals(action)) return "撤销确认";
+        return "";
+    }
+
+    private static String normalizePrepScope(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("owners".equals(v) || "负责人".equals(raw)) return "owners";
+        if ("all".equals(v) || "全部".equals(raw) || "全部成员".equals(raw)) return "all";
+        return null;
+    }
+
+    private static String normalizePrepState(String raw) {
+        String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("ok".equals(v) || "ready".equals(v) || "已确认".equals(raw)) return "ok";
+        if ("risk".equals(v) || "有风险".equals(raw) || "风险".equals(raw)) return "risk";
+        return null;
+    }
+
+    private static List<String> normalizePrepChannels(List<String> raw) {
+        List<String> out = new ArrayList<String>();
+        if (raw == null) {
+            return out;
+        }
+        for (String value : raw) {
+            String v = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+            if ("in_app".equals(v) || "inapp".equals(v) || "站内".equals(value)) {
+                if (!out.contains("in_app")) out.add("in_app");
+            } else if ("email".equals(v) || "邮件".equals(value)) {
+                if (!out.contains("email")) out.add("email");
+            } else if ("wecom".equals(v) || "企微".equals(value) || "企业微信".equals(value)) {
+                if (!out.contains("wecom")) out.add("wecom");
+            } else if ("group".equals(v) || "群".equals(value)) {
+                if (!out.contains("group")) out.add("group");
+            }
+        }
+        return out;
+    }
+
+    private AiAssistantDraft manageReleasePrepDraft(JsonNode node, JsonNode root, String workspaceId,
+                                                    String userId, List<ProjectRef> projects,
+                                                    String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_release_prep");
+        String action = normalizePrepAction(firstText(node, "prepAction", root));
+        d.setPrepAction(action);
+        d.setPrepActionName(prepActionName(action));
+        String scope = normalizePrepScope(firstText(node, "prepScope", root));
+        d.setPrepScope(scope == null ? "all" : scope);
+        d.setPrepOnlyUnconfirmed(asBool(firstText(node, "prepOnlyUnconfirmed", root)));
+        d.getPrepChannels().addAll(normalizePrepChannels(textList(node.get("prepChannels"))));
+        d.setPrepState(normalizePrepState(firstText(node, "prepState", root)));
+        d.setPrepTaskQuery(Texts.trimToNull(firstText(node, "taskQuery", root)));
+        String reqId = matchProject(firstText(node, "reqId", root), projects);
+        if (reqId == null && ctx != null) {
+            reqId = matchProject(Texts.trimToNull(ctx.getProjectId()), projects);
+        }
+        if (reqId == null) {
+            reqId = projectGuess(projects, contextProject);
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        String planId = Texts.trimToNull(firstText(node, "planId", root));
+        if (planId == null && ctx != null) {
+            planId = Texts.trimToNull(ctx.getReleasePlanId());
+        }
+        String planQuery = Texts.trimToNull(firstText(node, "planQuery", root));
+        if (opsService == null) {
+            return d;
+        }
+        if (reqId != null) {
+            List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId, true);
+            ProjectVersion version = resolveVersionTarget(workspaceId, reqId, userId,
+                    firstText(node, "versionId", root), firstText(node, "versionQuery", root));
+            if (version == null) {
+                for (ProjectVersion v : versions) {
+                    if (planQuery == null || containsIgnoreCase(v.getName(), planQuery)) {
+                        d.getVersionCandidates().add(new AiAssistantOption(v.getId(), nz(v.getName())));
+                    }
+                }
+                return d;
+            }
+            d.setVersionId(version.getId());
+            d.setVersionTitle(version.getName());
+            VersionReleasePlan plan = resolvePrepPlan(workspaceId, userId, version.getId(), planId, planQuery, d);
+            if (plan != null) {
+                d.setReleasePlanId(plan.getId());
+                d.setReleasePlanName(plan.getName());
+                fillPrepDetail(d, userId, workspaceId, plan.getId(), action);
+            }
+            return d;
+        }
+        if (planId != null) {
+            d.setReleasePlanId(planId);
+            fillPrepDetail(d, userId, workspaceId, planId, action);
+        }
+        return d;
+    }
+
+    private VersionReleasePlan resolvePrepPlan(String workspaceId, String userId, String versionId,
+                                               String explicitId, String query, AiAssistantDraft d) {
+        List<VersionReleasePlan> plans = opsService.releasePlans(userId, workspaceId, versionId);
+        if (plans == null) {
+            return null;
+        }
+        if (explicitId != null) {
+            for (VersionReleasePlan plan : plans) {
+                if (explicitId.equals(plan.getId())) {
+                    return plan;
+                }
+            }
+        }
+        if (query == null) {
+            if (plans.size() == 1) {
+                return plans.get(0);
+            }
+            for (VersionReleasePlan plan : plans) {
+                d.getReleasePlanCandidates().add(new AiAssistantOption(plan.getId(),
+                        Texts.cut(nz(plan.getName()), 60)));
+            }
+            return null;
+        }
+        VersionReleasePlan hit = null;
+        int count = 0;
+        for (VersionReleasePlan plan : plans) {
+            if (queryMatches(plan.getName(), query)) {
+                hit = plan;
+                count++;
+            }
+        }
+        if (count == 1) {
+            return hit;
+        }
+        for (VersionReleasePlan plan : plans) {
+            if (containsIgnoreCase(plan.getName(), query)) {
+                d.getReleasePlanCandidates().add(new AiAssistantOption(plan.getId(),
+                        Texts.cut(nz(plan.getName()), 60)));
+            }
+        }
+        return null;
+    }
+
+    /** 发布准备卡片的当前值：我的确认进度、回执状态与可点名的工作项 */
+    private void fillPrepDetail(AiAssistantDraft d, String userId, String workspaceId, String planId,
+                                String action) {
+        Map<String, Object> mine = null;
+        try {
+            mine = opsService.releasePrepMine(userId, workspaceId, planId);
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (mine == null) {
+            return;
+        }
+        if (d.getReleasePlanName() == null) {
+            Map<String, Object> plan = mapOf(mine.get("plan"));
+            if (plan != null) {
+                String names = plan.get("versionNames") == null ? null : String.valueOf(plan.get("versionNames"));
+                d.setReleasePlanName(Texts.trimToNull(names) != null ? names
+                        : (plan.get("planNo") == null ? null : String.valueOf(plan.get("planNo"))));
+            }
+        }
+        d.setPrepMineTotal(intOf(mine.get("totalMine")));
+        d.setPrepMinePending(intOf(mine.get("pendingMine")));
+        Map<String, Object> receipt = mapOf(mine.get("receipt"));
+        if (receipt != null) {
+            d.setPrepReceiptState(receipt.get("ackedAt") == null ? "pending" : "acked");
+        }
+        if (d.getPrepTaskCandidates().isEmpty()) {
+            Object items = mine.get("items");
+            if (items instanceof List) {
+                for (Object item : (List<?>) items) {
+                    if (!(item instanceof ReleasePrepTaskRow)) {
+                        continue;
+                    }
+                    ReleasePrepTaskRow row = (ReleasePrepTaskRow) item;
+                    d.getPrepTaskCandidates().add(new AiAssistantOption(row.getId(),
+                            Texts.cut(nz(row.getTitle()), 60)));
+                }
+            }
+        }
+        String taskQuery = d.getPrepTaskQuery();
+        if (taskQuery != null) {
+            String matchedId = null;
+            int count = 0;
+            for (AiAssistantOption option : d.getPrepTaskCandidates()) {
+                if (queryMatches(option.getLabel(), taskQuery)) {
+                    matchedId = option.getValue();
+                    count++;
+                }
+            }
+            if (count == 1) {
+                d.setPrepTaskId(matchedId);
+                d.setPrepTaskTitle(optionLabel(d.getPrepTaskCandidates(), matchedId));
+            }
+        }
+        if ("notify".equals(action)) {
+            try {
+                boolean onlyUnconfirmed = Boolean.TRUE.equals(d.getPrepOnlyUnconfirmed());
+                Map<String, Object> rec = opsService.releasePrepRecipients(userId, workspaceId, planId,
+                        d.getPrepScope(), onlyUnconfirmed);
+                if (rec != null) {
+                    d.setPrepRecipientCount(intOf(rec.get("total")));
+                    d.setPrepEmailAvailable(Boolean.TRUE.equals(rec.get("emailAvailable")));
+                    int unconfirmed = 0;
+                    Object items = rec.get("items");
+                    if (items instanceof List) {
+                        for (Object item : (List<?>) items) {
+                            Map<String, Object> row = mapOf(item);
+                            if (row != null) {
+                                Integer n = intOf(row.get("unconfirmedCount"));
+                                unconfirmed += n == null ? 0 : n;
+                            }
+                        }
+                    }
+                    d.setPrepUnconfirmedCount(unconfirmed);
+                }
+            } catch (RuntimeException e) {
+                /* 非计划管理者预检会拒绝，卡片只保留计划信息 */
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapOf(Object value) {
+        return value instanceof Map ? (Map<String, Object>) value : null;
+    }
+
+    private static Integer intOf(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** 标签动作落到自定义字典上的最终结果；内置职能选项不在此列，也不可移除。 */
+    private static List<String> nextLabelValues(String action, List<String> current, List<String> requested) {
+        List<String> next = new ArrayList<String>(current);
+        if ("replace".equals(action)) {
+            return new ArrayList<String>(requested);
+        }
+        for (String value : requested) {
+            String hit = null;
+            for (String existing : current) {
+                if (existing.equalsIgnoreCase(value)) {
+                    hit = existing;
+                    break;
+                }
+            }
+            if ("remove".equals(action)) {
+                if (hit != null) next.remove(hit);
+            } else if (hit == null && !next.contains(value)) {
+                next.add(value);
+            }
+        }
+        return next;
     }
 
     private AiAssistantDraft commentDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
@@ -4551,6 +9103,324 @@ public class AiAssistantService {
         return "不限发布态";
     }
 
+    // ==================== 记录发布 / 发布计划动作 / 人工交付判定 ====================
+
+    private AiAssistantDraft recordReleaseDraft(JsonNode node, JsonNode fallback, String workspaceId, String userId,
+                                                List<ProjectRef> projects, String contextProject,
+                                                AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("record_release");
+        String reqId = matchProject(firstText(node, "reqId", fallback), projects);
+        if (reqId == null) {
+            reqId = matchProject(text(node, "projectName"), projects);
+        }
+        if (reqId == null && ctx != null) {
+            reqId = matchProject(Texts.trimToNull(ctx.getProjectId()), projects);
+        }
+        if (reqId == null) {
+            reqId = projectGuess(projects, contextProject);
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        d.setVersionQuery(Texts.trimToNull(firstText(node, "versionQuery", fallback)));
+        d.setVersionId(Texts.trimToNull(firstText(node, "versionId", fallback)));
+        d.setReleaseResult(normalizeReleaseResult(firstText(node, "result", fallback)));
+        d.setActionName("failed".equals(d.getReleaseResult()) ? "记录发布失败" : "记录正式发布");
+        String env = normalizeEnvironment(firstText(node, "environment", fallback));
+        d.setReleaseEnvironment(env == null ? "production" : env);
+        String operation = normalizeReleaseOperation(firstText(node, "operation", fallback));
+        d.setReleaseOperation(operation == null ? "deploy" : operation);
+        d.setReleaseNotes(cleanText(firstText(node, "notes", fallback), 2000));
+        d.setReleaseFailureReason(cleanText(firstText(node, "failureReason", fallback), 1000));
+        d.setReleaseDeviationReason(cleanText(firstText(node, "deviationReason", fallback), 1000));
+        LocalDateTime occurredAt = dateTime(firstText(node, "occurredAt", fallback));
+        d.setReleaseOccurredAt(occurredAt == null ? LocalDateTime.now() : occurredAt);
+        if (reqId == null) {
+            return d;
+        }
+        ProjectVersion version = resolveVersionTarget(workspaceId, reqId, userId,
+                d.getVersionId(), d.getVersionQuery());
+        if (version == null) {
+            for (ProjectVersion v : versionService.list(workspaceId, reqId, userId, true)) {
+                if (d.getVersionQuery() == null || containsIgnoreCase(v.getName(), d.getVersionQuery())) {
+                    d.getVersionCandidates().add(new AiAssistantOption(v.getId(), nz(v.getName())));
+                }
+            }
+            return d;
+        }
+        d.setVersionId(version.getId());
+        d.setVersionTitle(version.getName());
+        assignReleasePlan(workspaceId, userId, version.getId(),
+                firstText(node, "planId", fallback), firstText(node, "planQuery", fallback), d);
+
+        List<String> requested = textList(node.get("actualTaskIds"));
+        java.util.Map<String, Task> scope = new java.util.LinkedHashMap<String, Task>();
+        if (version.getTasks() != null) {
+            for (Task t : version.getTasks()) {
+                scope.put(t.getId(), t);
+            }
+        }
+        for (String id : requested) {
+            Task t = scope.get(id);
+            if (t != null && !d.getReleaseTaskIds().contains(t.getId())) {
+                d.getReleaseTaskIds().add(t.getId());
+                d.getReleaseTaskTitles().add(nz(t.getTitle()));
+            }
+        }
+        if (d.getReleaseTaskIds().isEmpty()) {
+            for (Task t : scope.values()) {
+                d.getReleaseTaskIds().add(t.getId());
+                d.getReleaseTaskTitles().add(nz(t.getTitle()));
+                d.getReleaseCandidates().add(new AiAssistantOption(t.getId(), Texts.cut(nz(t.getTitle()), 60)));
+            }
+        }
+        d.setReleaseTaskCount(d.getReleaseTaskIds().size());
+        return d;
+    }
+
+    private AiAssistantDraft releasePlanActionDraft(JsonNode node, JsonNode fallback, String workspaceId,
+                                                    String userId, List<ProjectRef> projects,
+                                                    String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("release_plan_action");
+        String reqId = matchProject(firstText(node, "reqId", fallback), projects);
+        if (reqId == null) {
+            reqId = matchProject(text(node, "projectName"), projects);
+        }
+        if (reqId == null && ctx != null) {
+            reqId = matchProject(Texts.trimToNull(ctx.getProjectId()), projects);
+        }
+        if (reqId == null) {
+            reqId = projectGuess(projects, contextProject);
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        d.setVersionQuery(Texts.trimToNull(firstText(node, "versionQuery", fallback)));
+        d.setVersionId(Texts.trimToNull(firstText(node, "versionId", fallback)));
+        d.setReleasePlanAction(normalizeReleasePlanAction(firstText(node, "action", fallback)));
+        d.setActionName(releasePlanActionName(d.getReleasePlanAction()));
+        d.setReleasePlanActionNote(cleanText(firstText(node, "note", fallback), 500));
+        if (reqId == null) {
+            return d;
+        }
+        ProjectVersion version = resolveVersionTarget(workspaceId, reqId, userId,
+                d.getVersionId(), d.getVersionQuery());
+        if (version == null) {
+            for (ProjectVersion v : versionService.list(workspaceId, reqId, userId, true)) {
+                if (d.getVersionQuery() == null || containsIgnoreCase(v.getName(), d.getVersionQuery())) {
+                    d.getVersionCandidates().add(new AiAssistantOption(v.getId(), nz(v.getName())));
+                }
+            }
+            return d;
+        }
+        d.setVersionId(version.getId());
+        d.setVersionTitle(version.getName());
+        assignReleasePlan(workspaceId, userId, version.getId(),
+                firstText(node, "planId", fallback), firstText(node, "planQuery", fallback), d);
+        return d;
+    }
+
+    private AiAssistantDraft demandDeliveryDraft(JsonNode node, JsonNode fallback, String workspaceId,
+                                                 String userId, List<ProjectRef> projects,
+                                                 String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("demand_delivery_judge");
+        String action = normalizeDeliveryAction(firstText(node, "action", fallback));
+        d.setDeliveryAction(action);
+        d.setActionName("revoke".equals(action) ? "撤销人工交付判定" : "人工交付判定");
+        String stage = normalizeDeliveryStage(firstText(node, "stage", fallback));
+        d.setDeliveryStage(stage);
+        d.setDeliveryStageName(deliveryStageName(stage));
+        LocalDate effectiveOn = date(firstText(node, "effectiveOn", fallback));
+        d.setDeliveryEffectiveOn(effectiveOn == null || effectiveOn.isAfter(LocalDate.now())
+                ? LocalDate.now() : effectiveOn);
+        d.setDeliveryNote(cleanText(firstText(node, "note", fallback), 500));
+        String query = Texts.trimToNull(firstText(node, "demandQuery", fallback));
+        if (query == null) {
+            query = Texts.trimToNull(firstText(node, "title", fallback));
+        }
+        Demand target = resolveDemandTarget(workspaceId, userId, firstText(node, "demandId", fallback),
+                ctx == null ? null : ctx.getDemandId(), query);
+        if (target == null && query != null) {
+            for (Demand cand : searchDemands(workspaceId, userId, query)) {
+                d.getDemandCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        if (target != null) {
+            d.setDemandId(target.getId());
+            d.setDemandTitle(target.getTitle());
+            d.setDemandStatus(target.getStatus());
+            d.setDemandStatusName(demandStatusName(target.getStatus()));
+            d.setDeliveryRevision(target.getRevision());
+            fillProjectName(d, projects, target.getReqId());
+        }
+        return d;
+    }
+
+    /** 发布计划：显式 ID 优先，其次版本内按名称唯一匹配；多条时下发候选 */
+    private void assignReleasePlan(String workspaceId, String userId, String versionId,
+                                   String rawPlanId, String rawQuery, AiAssistantDraft d) {
+        if (opsService == null) {
+            return;
+        }
+        List<VersionReleasePlan> plans = opsService.releasePlans(userId, workspaceId, versionId);
+        String planId = Texts.trimToNull(rawPlanId);
+        String query = Texts.trimToNull(rawQuery);
+        if (planId != null) {
+            for (VersionReleasePlan plan : plans) {
+                if (planId.equals(plan.getId())) {
+                    applyReleasePlan(d, plan);
+                    return;
+                }
+            }
+        }
+        if (query == null) {
+            return;
+        }
+        VersionReleasePlan hit = null;
+        int count = 0;
+        for (VersionReleasePlan plan : plans) {
+            if (queryMatches(plan.getName(), query)) {
+                hit = plan;
+                count++;
+            }
+        }
+        if (count == 1) {
+            applyReleasePlan(d, hit);
+            return;
+        }
+        for (VersionReleasePlan plan : plans) {
+            if (containsIgnoreCase(plan.getName(), query)) {
+                d.getReleasePlanCandidates().add(new AiAssistantOption(plan.getId(),
+                        Texts.cut(nz(plan.getName()), 60)));
+            }
+        }
+    }
+
+    private static void applyReleasePlan(AiAssistantDraft d, VersionReleasePlan plan) {
+        d.setReleasePlanId(plan.getId());
+        d.setReleasePlanName(plan.getName());
+        d.setReleasePlanCurrentStatus(plan.getStatus());
+        d.setReleasePlanRevision(plan.getRevision());
+    }
+
+    private static String normalizeReleaseResult(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("success".equals(s) || "succeed".equals(s) || "成功".equals(v)) {
+            return "success";
+        }
+        if ("failed".equals(s) || "fail".equals(s) || "失败".equals(v)) {
+            return "failed";
+        }
+        return null;
+    }
+
+    private static String normalizeReleaseOperation(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("deploy".equals(s) || "部署".equals(v) || "发布".equals(v)) {
+            return "deploy";
+        }
+        if ("redeploy".equals(s) || "重新部署".equals(v) || "重发".equals(v)) {
+            return "redeploy";
+        }
+        if ("rollback".equals(s) || "回滚".equals(v)) {
+            return "rollback";
+        }
+        return null;
+    }
+
+    private static String normalizeReleasePlanAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("complete".equals(s) || "收口".equals(v) || "完成".equals(v)) {
+            return "complete";
+        }
+        if ("reopen".equals(s) || "重开".equals(v) || "重新打开".equals(v)) {
+            return "reopen";
+        }
+        if ("delete".equals(s) || "删除".equals(v)) {
+            return "delete";
+        }
+        return null;
+    }
+
+    private static String releasePlanActionName(String action) {
+        if ("complete".equals(action)) {
+            return "按已成立事实收口";
+        }
+        if ("reopen".equals(action)) {
+            return "重开发布计划";
+        }
+        if ("delete".equals(action)) {
+            return "删除发布计划";
+        }
+        return "发布计划动作";
+    }
+
+    private static String normalizeDeliveryAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return "judge";
+        }
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("revoke".equals(s) || "撤销".equals(v) || "取消".equals(v)) {
+            return "revoke";
+        }
+        return "judge";
+    }
+
+    private static String normalizeDeliveryStage(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        String s = v.toLowerCase(Locale.ROOT);
+        if ("donepending".equals(s) || "done_pending".equals(s) || "待发布".equals(v)
+                || "已完成待发布".equals(v)) {
+            return "donePending";
+        }
+        if ("delivered".equals(s) || "已交付".equals(v)) {
+            return "delivered";
+        }
+        return null;
+    }
+
+    private static String deliveryStageName(String stage) {
+        if ("donePending".equals(stage)) {
+            return "已完成待发布";
+        }
+        if ("delivered".equals(stage)) {
+            return "已交付";
+        }
+        return null;
+    }
+
     /** 模型偶尔把「以后有动静提醒我」判成 set_reminder；对象已定位且没有时间时直接转成关注 */
     private static AiAssistantDraft watchDraftFromReminder(AiAssistantDraft reminder, String action) {
         AiAssistantDraft d = new AiAssistantDraft();
@@ -4725,6 +9595,43 @@ public class AiAssistantService {
         try { return Integer.valueOf(raw.trim()); } catch (NumberFormatException e) { return null; }
     }
 
+    /** 预估耗时：模型给的是小时（可带小数），库里存分钟；0 表示清空 */
+    private static Integer hoursToMinutes(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        try {
+            double hours = Double.parseDouble(value);
+            if (hours < 0) {
+                return null;
+            }
+            return (int) Math.round(hours * 60);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String minutesText(Integer minutes) {
+        if (minutes == null || minutes <= 0) {
+            return "未设置";
+        }
+        int hours = minutes / 60;
+        int rest = minutes % 60;
+        if (hours == 0) {
+            return rest + " 分钟";
+        }
+        return rest == 0 ? hours + " 小时" : hours + " 小时 " + rest + " 分钟";
+    }
+
+    /** 检查项 ID：请求体是数字、草稿是字符串，统一成字符串；两者都没有返回 null */
+    private static String subtaskIdOf(AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (req.getSubtaskId() != null) {
+            return String.valueOf(req.getSubtaskId());
+        }
+        return Texts.trimToNull(draft.getSubtaskId());
+    }
+
     private static List<String> stringList(String raw) {
         List<String> out = new ArrayList<String>();
         if (raw == null) return out;
@@ -4805,6 +9712,8 @@ public class AiAssistantService {
         d.setPriority(optionalPriority(firstText(node, "priority", root)));
         d.setStartDate(date(firstText(node, "startDate", root)));
         d.setDueDate(date(firstText(node, "dueDate", root)));
+        d.setTaskEstimateMinutes(hoursToMinutes(firstText(node, "estimateHours", root)));
+        d.setTaskTestEstimateMinutes(hoursToMinutes(firstText(node, "testEstimateHours", root)));
         d.setDescription(cleanText(firstText(node, "description", root), 2000));
         String versionQuery = Texts.trimToNull(firstText(node, "versionQuery", root));
         String versionAction = Texts.trimToNull(firstText(node, "versionAction", root));
@@ -5393,6 +10302,63 @@ public class AiAssistantService {
         toolRegistry.bind("set_reminder", this::confirmSetReminder);
         toolRegistry.bind("watch_object", this::confirmWatchObject);
         toolRegistry.bind("publication_judge", this::confirmPublicationJudge);
+        toolRegistry.bind("record_release", this::confirmRecordRelease);
+        toolRegistry.bind("release_plan_action", this::confirmReleasePlanAction);
+        toolRegistry.bind("demand_delivery_judge", this::confirmDemandDeliveryJudge);
+        toolRegistry.bind("task_lifecycle", this::confirmTaskLifecycle);
+        toolRegistry.bind("copy_task", this::confirmCopyTask);
+        toolRegistry.bind("move_task_project", this::confirmMoveTaskProject);
+        toolRegistry.bind("subtask_action", this::confirmSubtaskAction);
+        toolRegistry.bind("claim_test", this::confirmClaimTest);
+        toolRegistry.bind("timer_control", this::confirmTimerControl);
+        toolRegistry.bind("manage_watchers", this::confirmManageWatchers);
+        toolRegistry.bind("demand_trash", this::confirmDemandTrash);
+        toolRegistry.bind("manage_demand_docs", this::confirmManageDemandDocs);
+        toolRegistry.bind("reorder_demand", this::confirmReorderDemand);
+        toolRegistry.bind("manage_comment", this::confirmManageComment);
+        toolRegistry.bind("update_doc_body", this::confirmUpdateDocBody);
+        toolRegistry.bind("manage_doc", this::confirmManageDoc);
+        toolRegistry.bind("manage_doc_share", this::confirmManageDocShare);
+        toolRegistry.bind("manage_doc_comments", this::confirmManageDocComments);
+        toolRegistry.bind("manage_doc_category", this::confirmManageDocCategory);
+        toolRegistry.bind("manage_doc_template", this::confirmManageDocTemplate);
+        toolRegistry.bind("manage_test_case", this::confirmManageTestCase);
+        toolRegistry.bind("manage_test_plan", this::confirmManageTestPlan);
+        toolRegistry.bind("manage_case_set", this::confirmManageCaseSet);
+        toolRegistry.bind("manage_test_module", this::confirmManageTestModule);
+        toolRegistry.bind("manage_case_comment", this::confirmManageCaseComment);
+        toolRegistry.bind("manage_version_member", this::confirmManageVersionMember);
+        toolRegistry.bind("manage_version_comment", this::confirmManageVersionComment);
+        toolRegistry.bind("manage_version_docs", this::confirmManageVersionDocs);
+        toolRegistry.bind("receive_test_submission", this::confirmReceiveTestSubmission);
+        toolRegistry.bind("manage_delivery_note", this::confirmManageDeliveryNote);
+        toolRegistry.bind("manage_release_plan_share", this::confirmManageReleasePlanShare);
+        toolRegistry.bind("manage_branch", this::confirmManageBranch);
+        toolRegistry.bind("milestone_action", this::confirmMilestoneAction);
+        toolRegistry.bind("delete_risk", this::confirmDeleteRisk);
+        toolRegistry.bind("manage_category", this::confirmManageCategory);
+        toolRegistry.bind("manage_dependency", this::confirmManageDependency);
+        toolRegistry.bind("manage_project", this::confirmManageProject);
+        toolRegistry.bind("manage_project_set", this::confirmManageProjectSet);
+        toolRegistry.bind("manage_column", this::confirmManageColumn);
+        toolRegistry.bind("manage_transition", this::confirmManageTransition);
+        toolRegistry.bind("manage_member", this::confirmManageMember);
+        toolRegistry.bind("manage_invite", this::confirmManageInvite);
+        toolRegistry.bind("manage_space", this::confirmManageSpace);
+        toolRegistry.bind("manage_policy", this::confirmManagePolicy);
+        toolRegistry.bind("manage_profile", this::confirmManageProfile);
+        toolRegistry.bind("manage_notification_prefs", this::confirmManageNotificationPrefs);
+        toolRegistry.bind("manage_work_hours", this::confirmManageWorkHours);
+        toolRegistry.bind("manage_automation", this::confirmManageAutomation);
+        toolRegistry.bind("manager_nudge", this::confirmManagerNudge);
+        toolRegistry.bind("manage_notify", this::confirmManageNotify);
+        toolRegistry.bind("manage_gantt_share", this::confirmManageGanttShare);
+        toolRegistry.bind("manage_gantt_baseline", this::confirmManageGanttBaseline);
+        toolRegistry.bind("manage_priorities", this::confirmManagePriorities);
+        toolRegistry.bind("manage_catchup", this::confirmManageCatchup);
+        toolRegistry.bind("branch_outcome", this::confirmBranchOutcome);
+        toolRegistry.bind("risk_from_task", this::confirmRiskFromTask);
+        toolRegistry.bind("manage_release_prep", this::confirmManageReleasePrep);
         /* 只读查询动作名是 query，但执行入口是 confirmQueryStep（多一个 context 参数） */
         toolRegistry.bind("query", (userId, workspaceId, req, draft) ->
                 confirmQueryStep(userId, workspaceId, draft, draft.getContext()));
@@ -5450,6 +10416,39 @@ public class AiAssistantService {
                                         AiAssistantDraft draft, AiAssistantConfirmRequest req,
                                         AiAssistantConfirmResponse result) {
         String action = draft.getAction();
+        if ("task_lifecycle".equals(action)) {
+            String lifecycle = normalizeTaskLifecycleAction(pick(req.getTaskLifecycleAction(),
+                    draft.getTaskLifecycleAction()));
+            if ("delete".equals(lifecycle) || "purge".equals(lifecycle) || "restore".equals(lifecycle)) {
+                /* 移入回收站 / 彻底删除的对象按正常查询读不到，恢复前后状态由服务端返回的消息说明 */
+                return VerifyOutcome.ok("已提交：" + taskLifecycleName(lifecycle) + "，请打开看板确认");
+            }
+            Task task = taskQuery.forDeepLink(userId, result.getTaskId());
+            if (task == null) {
+                return VerifyOutcome.fail("已提交，但未回读到工作项，请刷新建看板确认");
+            }
+            return VerifyOutcome.ok("已核对：工作项在「" + columnName(workspaceId, task.getBoardColumn()) + "」");
+        }
+        if ("move_task_project".equals(action)) {
+            Task task = taskQuery.forDeepLink(userId, result.getTaskId());
+            if (task == null) {
+                return VerifyOutcome.fail("已提交，但未回读到工作项，请刷新建看板确认");
+            }
+            if (result.getReqId() != null && !result.getReqId().equals(task.getReqId())) {
+                return VerifyOutcome.fail("已提交，但工作项所属项目回读与预期不一致，请刷新看板确认");
+            }
+            return VerifyOutcome.ok("已核对：工作项已在新项目下");
+        }
+        if ("copy_task".equals(action) || "subtask_action".equals(action) || "claim_test".equals(action)
+                || "timer_control".equals(action) || "manage_watchers".equals(action)) {
+            if (result.getTaskId() == null) {
+                return VerifyOutcome.ok("已提交，请打开目标确认");
+            }
+            Task task = taskQuery.forDeepLink(userId, result.getTaskId());
+            return task == null
+                    ? VerifyOutcome.fail("已提交，但未回读到工作项，请刷新建看板确认")
+                    : VerifyOutcome.ok("已核对：工作项存在");
+        }
         if ("create_version".equals(action)) {
             ProjectVersion version = versionService.detail(workspaceId, result.getVersionId(), userId);
             if (version == null) {
@@ -5839,6 +10838,177 @@ public class AiAssistantService {
                 case "publication_judge":
                     previewPublicationJudge(out, req, draft);
                     break;
+                case "record_release":
+                    previewRecordRelease(out, req, draft);
+                    break;
+                case "release_plan_action":
+                    previewReleasePlanAction(out, req, draft);
+                    break;
+                case "demand_delivery_judge":
+                    previewDemandDelivery(out, req, draft);
+                    break;
+                case "task_lifecycle":
+                    previewTaskLifecycle(out, req, draft);
+                    break;
+                case "copy_task":
+                    previewCopyTask(out, req, draft);
+                    break;
+                case "move_task_project":
+                    previewMoveTaskProject(out, req, draft);
+                    break;
+                case "subtask_action":
+                    previewSubtaskAction(out, req, draft);
+                    break;
+                case "claim_test":
+                    previewClaimTest(out, req, draft);
+                    break;
+                case "timer_control":
+                    previewTimerControl(out, req, draft);
+                    break;
+                case "manage_watchers":
+                    previewManageWatchers(out, req, draft);
+                    break;
+                case "demand_trash":
+                    previewDemandTrash(out, req, draft);
+                    break;
+                case "manage_demand_docs":
+                    previewManageDemandDocs(out, req, draft);
+                    break;
+                case "reorder_demand":
+                    previewReorderDemand(out, req, draft);
+                    break;
+                case "manage_comment":
+                    previewManageComment(out, req, draft);
+                    break;
+                case "update_doc_body":
+                    previewUpdateDocBody(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_doc":
+                    previewManageDoc(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_doc_share":
+                    previewManageDocShare(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_doc_comments":
+                    previewManageDocComments(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_doc_category":
+                    previewManageDocCategory(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_doc_template":
+                    previewManageDocTemplate(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_test_case":
+                    previewManageTestCase(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_test_plan":
+                    previewManageTestPlan(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_case_set":
+                    previewManageCaseSet(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_test_module":
+                    previewManageTestModule(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_case_comment":
+                    previewManageCaseComment(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_version_member":
+                    previewManageVersionMember(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_version_comment":
+                    previewManageVersionComment(out, req, draft);
+                    break;
+                case "manage_version_docs":
+                    previewManageVersionDocs(out, req, draft);
+                    break;
+                case "receive_test_submission":
+                    previewReceiveTestSubmission(out, req, draft);
+                    break;
+                case "manage_delivery_note":
+                    previewManageDeliveryNote(out, req, draft);
+                    break;
+                case "manage_release_plan_share":
+                    previewManageReleasePlanShare(out, req, draft);
+                    break;
+                case "manage_branch":
+                    previewManageBranch(out, userId, workspaceId, req, draft);
+                    break;
+                case "milestone_action":
+                    previewMilestoneAction(out, userId, workspaceId, req, draft);
+                    break;
+                case "delete_risk":
+                    previewDeleteRisk(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_category":
+                    previewManageCategory(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_dependency":
+                    previewManageDependency(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_project":
+                    previewManageProject(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_project_set":
+                    previewManageProjectSet(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_column":
+                    previewManageColumn(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_transition":
+                    previewManageTransition(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_member":
+                    previewManageMember(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_invite":
+                    previewManageInvite(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_space":
+                    previewManageSpace(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_policy":
+                    previewManagePolicy(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_profile":
+                    previewManageProfile(out, userId, req, draft);
+                    break;
+                case "manage_notification_prefs":
+                    previewManageNotificationPrefs(out, userId, req, draft);
+                    break;
+                case "manage_work_hours":
+                    previewManageWorkHours(out, userId, req, draft);
+                    break;
+                case "manage_automation":
+                    previewManageAutomation(out, userId, workspaceId, req, draft);
+                    break;
+                case "manager_nudge":
+                    previewManagerNudge(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_notify":
+                    previewManageNotify(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_gantt_share":
+                    previewManageGanttShare(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_gantt_baseline":
+                    previewManageGanttBaseline(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_priorities":
+                    previewManagePriorities(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_catchup":
+                    previewManageCatchup(out, userId, workspaceId, req, draft);
+                    break;
+                case "branch_outcome":
+                    previewBranchOutcome(out, userId, workspaceId, req, draft);
+                    break;
+                case "risk_from_task":
+                    previewRiskFromTask(out, userId, workspaceId, req, draft);
+                    break;
+                case "manage_release_prep":
+                    previewManageReleasePrep(out, userId, workspaceId, req, draft);
+                    break;
                 case "query":
                     out.setMessage("只读查询，不修改任何数据");
                     return out;
@@ -5935,6 +11105,15 @@ public class AiAssistantService {
                     dateText(req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart()));
             addChange(out, "plannedEnd", "计划结束", dateText(d.getPlannedEnd()),
                     dateText(req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd()));
+        } else if ("candidate".equals(action)) {
+            addChange(out, "candidateVersionId", "候选版本", null, draft.getVersionName());
+        } else if ("hold".equals(action)) {
+            addChange(out, "holdUntil", "预计恢复", null,
+                    dateText(req.getHoldUntil() != null ? req.getHoldUntil() : draft.getDemandHoldUntil()));
+        } else if ("defer".equals(action)) {
+            addChange(out, "decisionDueDate", "复核日期", null,
+                    dateText(req.getDecisionDueDate() != null
+                            ? req.getDecisionDueDate() : draft.getDemandDecisionDueDate()));
         }
         out.setTargetHref("#/demands?demand=" + encode(demandId));
     }
@@ -6000,6 +11179,17 @@ public class AiAssistantService {
         addUpdateChange(out, "dueDate", "截止日期", dateText(task.getDueDate()),
                 dateText(clearDue ? null : (req.getDueDate() != null ? req.getDueDate() : draft.getDueDate())),
                 clearDue);
+        Integer estimate = req.getEstimateMinutes() != null ? req.getEstimateMinutes() : draft.getTaskEstimateMinutes();
+        if (estimate != null) {
+            addUpdateChange(out, "estimateMinutes", "预估耗时", minutesText(task.getEstimateMinutes()),
+                    minutesText(estimate <= 0 ? null : estimate), estimate <= 0);
+        }
+        Integer testEstimate = req.getTestEstimateMinutes() != null
+                ? req.getTestEstimateMinutes() : draft.getTaskTestEstimateMinutes();
+        if (testEstimate != null) {
+            addUpdateChange(out, "testEstimateMinutes", "测试预估", minutesText(task.getTestEstimateMinutes()),
+                    minutesText(testEstimate <= 0 ? null : testEstimate), testEstimate <= 0);
+        }
         boolean clearDesc = isCleared(req, "description");
         addUpdateChange(out, "description", "描述", previewText(task.getDescription()),
                 clearDesc ? null : previewText(pick(req.getDescription(), draft.getDescription())), clearDesc);
@@ -6019,6 +11209,244 @@ public class AiAssistantService {
             throw AppException.badRequest("没有唯一匹配到可关联的需求，请先在卡片上选择");
         }
         out.setTargetHref("#/board?task=" + encode(taskId));
+    }
+
+    private void previewTaskLifecycle(AiAssistantPreview out, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeTaskLifecycleAction(pick(req.getTaskLifecycleAction(), draft.getTaskLifecycleAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择要执行的生命周期动作");
+        }
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择工作项");
+        }
+        String current = Texts.trimToNull(draft.getTaskCurrentColumnName());
+        if ("cancel".equals(action)) {
+            String reason = normalizeCancelReason(pick(req.getTaskLifecycleReason(), draft.getTaskLifecycleReason()));
+            if (reason == null) {
+                throw AppException.badRequest("请选择取消原因：不做 / 重复 / 延期 / 设计如此");
+            }
+            addChange(out, "boardColumn", "状态", current, "已取消");
+            addChange(out, "reason", "取消原因", null, Consts.cancelReasonName(reason));
+            addChange(out, "note", "取消说明", null, previewText(pick(req.getTaskLifecycleNote(), draft.getTaskLifecycleNote())));
+        } else if ("uncancel".equals(action)) {
+            if (Texts.trimToNull(pick(req.getTaskLifecycleNote(), draft.getTaskLifecycleNote())) == null) {
+                throw AppException.badRequest("恢复工作项需要填写说明");
+            }
+            addChange(out, "boardColumn", "状态", current, "取消前所在列");
+            addChange(out, "note", "恢复说明", null, previewText(pick(req.getTaskLifecycleNote(), draft.getTaskLifecycleNote())));
+        } else if ("reopen".equals(action)) {
+            addChange(out, "boardColumn", "状态", current, "完成前所在列");
+            addChange(out, "note", "原因", null, previewText(pick(req.getTaskLifecycleNote(), draft.getTaskLifecycleNote())));
+        } else if ("delete".equals(action)) {
+            out.getChanges().add(change("trash", "操作", current, "移入回收站（可恢复）"));
+            addChange(out, "reason", "删除原因", null, previewText(pick(req.getTaskLifecycleNote(), draft.getTaskLifecycleNote())));
+        } else if ("restore".equals(action)) {
+            out.getChanges().add(change("trash", "操作", "回收站", "恢复到看板"));
+        } else {
+            out.getChanges().add(change("purge", "操作", "回收站", "彻底删除（不可恢复）"));
+            out.getWarnings().add("彻底删除会一并清理子任务、评论、附件与工时记录，且无法撤销");
+        }
+        out.setTargetHref("#/board?task=" + encode(taskId));
+    }
+
+    private void previewCopyTask(AiAssistantPreview out, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId())) == null) {
+            throw AppException.badRequest("请先选择要复制的工作项");
+        }
+        String title = Texts.trimToNull(pick(req.getTaskCopyTitle(), draft.getTaskCopyTitle()));
+        out.getChanges().add(change("copy", "复制为", null,
+                title == null ? (nz(draft.getTaskTitle()) + "（副本）") : title));
+        out.getChanges().add(change("boardColumn", "初始列", null, "待处理"));
+        out.getWarnings().add("不复制流转状态、进度、评论、附件与工时；新工作项从「待处理」开始");
+        out.setTargetHref("#/board");
+    }
+
+    private void previewMoveTaskProject(AiAssistantPreview out, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId())) == null) {
+            throw AppException.badRequest("请先选择要调整的工作项");
+        }
+        String targetId = pick(req.getTargetProjectId(), draft.getTaskMoveProjectId());
+        if (Texts.trimToNull(targetId) == null) {
+            throw AppException.badRequest("请先选择目标项目");
+        }
+        addChange(out, "reqId", "所属项目", draft.getProjectName(),
+                draft.getTaskMoveProjectName() == null ? targetId : draft.getTaskMoveProjectName());
+        out.getWarnings().add("换项目后原项目的关联需求、版本、分类、分支与需求文档会自动解除，需要时再按新项目重新关联");
+        out.setTargetHref("#/board?task=" + encode(Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()))));
+    }
+
+    private void previewSubtaskAction(AiAssistantPreview out, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeSubtaskAction(pick(req.getSubtaskAction(), draft.getSubtaskAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择检查项动作");
+        }
+        String subtaskIdText = subtaskIdOf(req, draft);
+        if (subtaskIdText == null) {
+            throw AppException.badRequest("请先选择检查项");
+        }
+        addChange(out, "subtask", "检查项", null,
+                optionLabel(draft.getSubtaskCandidates(), subtaskIdText));
+        if ("rename".equals(action)) {
+            addChange(out, "title", "新标题", null, previewText(pick(req.getSubtaskTitle(), draft.getSubtaskTitle())));
+        } else {
+            out.getChanges().add(change("subtaskAction", "动作", null, subtaskActionName(action)));
+        }
+        out.setTargetHref("#/board?task=" + encode(Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()))));
+    }
+
+    private void previewClaimTest(AiAssistantPreview out, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeTestClaimAction(pick(req.getTestClaimAction(), draft.getTestClaimAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择测试负责人动作");
+        }
+        if ("claim".equals(action)) {
+            out.getChanges().add(change("tester", "测试负责人", null, "我自己认领"));
+        } else if ("clear".equals(action)) {
+            out.getChanges().add(change("tester", "测试负责人", null, "清空"));
+        } else {
+            String testerId = pick(req.getTesterUserId(), draft.getTesterUserId());
+            if (Texts.trimToNull(testerId) == null) {
+                throw AppException.badRequest("请先选择测试负责人");
+            }
+            out.getChanges().add(change("tester", "测试负责人", null,
+                    draft.getTesterName() == null ? testerId : draft.getTesterName()));
+        }
+        out.setTargetHref("#/board?task=" + encode(Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()))));
+    }
+
+    private void previewTimerControl(AiAssistantPreview out, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeTimerAction(pick(req.getTimerAction(), draft.getTimerAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择开始还是停止计时");
+        }
+        out.getChanges().add(change("timer", "计时", Boolean.TRUE.equals(draft.getTaskTimerRunning()) ? "运行中" : "未计时",
+                "stop".equals(action) ? "停止" : "开始"));
+        out.setTargetHref("#/board?task=" + encode(Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()))));
+    }
+
+    private void previewManageWatchers(AiAssistantPreview out, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String type = normalizeWatcherTargetType(pick(req.getWatcherTargetType(), draft.getWatcherTargetType()));
+        if (type == null) {
+            throw AppException.badRequest("请先选择关注对象类型");
+        }
+        String targetId = Texts.trimToNull(pick(req.getWatcherTargetId(), draft.getWatcherTargetId()));
+        if (targetId == null) {
+            throw AppException.badRequest("请先选择关注对象");
+        }
+        String action = normalizeWatcherAction(pick(req.getWatcherAction(), draft.getWatcherAction()));
+        String memberId = pick(req.getWatcherUserId(), draft.getWatcherUserId());
+        if (Texts.trimToNull(memberId) == null) {
+            throw AppException.badRequest("请先选择成员");
+        }
+        out.getChanges().add(change("target", reminderTypeName(type), null,
+                draft.getWatcherTargetName() == null ? targetId : draft.getWatcherTargetName()));
+        out.getChanges().add(change("member", "关注人", null,
+                draft.getWatcherUserName() == null ? memberId : draft.getWatcherUserName()));
+        out.getChanges().add(change("watcherAction", "动作", null, "remove".equals(action) ? "移出" : "添加"));
+        out.setTargetHref("#/go?kind=" + type + "&id=" + encode(targetId));
+    }
+
+    private void previewDemandTrash(AiAssistantPreview out, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDemandTrashAction(pick(req.getDemandTrashAction(), draft.getDemandTrashAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择移入回收站、恢复还是彻底删除");
+        }
+        String demandId = Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()));
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择需求");
+        }
+        if ("undelete".equals(action)) {
+            out.getChanges().add(change("trash", "操作", "回收站", "恢复需求"));
+        } else if ("purge".equals(action)) {
+            out.getChanges().add(change("trash", "操作", "回收站", "彻底删除（不可恢复）"));
+            out.getWarnings().add("彻底删除会一并清理关联、评论与附件，且无法撤销");
+        } else {
+            out.getChanges().add(change("trash", "操作",
+                    demandStatusName(draft.getDemandStatus()), "移入回收站（30 天内可恢复）"));
+            addChange(out, "note", "删除原因", null,
+                    previewText(pick(req.getNote(), draft.getNote())));
+        }
+        out.setTargetHref("#/demands?demand=" + encode(demandId));
+    }
+
+    private void previewManageDemandDocs(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                         AiAssistantDraft draft) {
+        String action = normalizeDemandDocAction(pick(req.getDemandDocAction(), draft.getDemandDocAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择关联还是解除关联文档");
+        }
+        String demandId = Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()));
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择需求");
+        }
+        String docId = Texts.trimToNull(pick(req.getDocId(), draft.getDocId()));
+        if (docId == null) {
+            throw AppException.badRequest("请先选择文档");
+        }
+        out.getChanges().add(change("doc", "需求文档", null, draft.getDocTitle()));
+        out.getChanges().add(change("docAction", "动作", null, "detach".equals(action) ? "解除关联" : "关联"));
+        out.setTargetHref("#/demands?demand=" + encode(demandId));
+    }
+
+    private void previewReorderDemand(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                      AiAssistantDraft draft) {
+        String position = normalizeDemandOrderPosition(pick(req.getDemandOrderPosition(),
+                draft.getDemandOrderPosition()));
+        if (position == null) {
+            throw AppException.badRequest("请先选择移到最前、最后、某条之前或之后");
+        }
+        String demandId = Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()));
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择要移动的需求");
+        }
+        String anchorTitle = Texts.trimToNull(draft.getDemandOrderAnchorTitle());
+        String after;
+        if ("first".equals(position)) {
+            after = "移到最前";
+        } else if ("last".equals(position)) {
+            after = "移到最后";
+        } else {
+            String anchorId = Texts.trimToNull(pick(req.getDemandOrderAnchorId(), draft.getDemandOrderAnchorId()));
+            if (anchorId == null) {
+                throw AppException.badRequest("请先选择参照需求");
+            }
+            after = "移到「" + (anchorTitle == null ? anchorId : anchorTitle) + "」"
+                    + ("before".equals(position) ? "之前" : "之后");
+        }
+        out.getChanges().add(change("order", "列内顺序", null, after));
+        out.setTargetHref("#/demands?demand=" + encode(demandId));
+    }
+
+    private void previewManageComment(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                      AiAssistantDraft draft) {
+        String type = normalizeWatcherTargetType(pick(req.getCommentTargetType(), draft.getCommentTargetType()));
+        if (type == null || "release_plan".equals(type)) {
+            throw AppException.badRequest("请先选择评论属于工作项还是需求");
+        }
+        String action = normalizeCommentAction(pick(req.getCommentAction(), draft.getCommentAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择评论动作");
+        }
+        if (Texts.trimToNull(pick(req.getCommentId(), draft.getCommentId())) == null) {
+            throw AppException.badRequest("请先选择评论");
+        }
+        out.getChanges().add(change("comment", "评论动作", null, commentActionName(action)));
+        if ("edit".equals(action)) {
+            addChange(out, "content", "新内容", null,
+                    previewText(pick(req.getCommentContent(), draft.getCommentContent())));
+        }
+        if ("delete".equals(action)) {
+            out.getWarnings().add("删除后无法恢复" + ("demand".equals(type) ? "；顶层评论会连同回复一起删除" : ""));
+        }
+        if ("to_task".equals(action)) {
+            out.getWarnings().add("将按评论首句新建一条工作项，并把评论标记为已转任务");
+        }
+        if ("task".equals(type)) {
+            out.setTargetHref("#/board?task=" + encode(Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()))));
+        } else {
+            out.setTargetHref("#/demands?demand=" + encode(Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()))));
+        }
     }
 
     private void previewUpdateDemand(AiAssistantPreview out, String userId, String workspaceId,
@@ -6588,6 +12016,7 @@ public class AiAssistantService {
         out.getChanges().add(change("project", "项目", null, draft.getProjectName()));
         out.getChanges().add(change("title", "文档标题", null, draft.getTitle()));
         addChange(out, "docType", "文档类型", null, draft.getDocType());
+        addChange(out, "template", "套用模板", null, draft.getDocTemplateName());
         addChange(out, "category", "分类", null, draft.getDocCategoryName());
         addChange(out, "visibility", "可见范围", null, visibilityText(draft.getDocVisibility()));
         out.setTargetHref("#/docs");
@@ -6646,6 +12075,12 @@ public class AiAssistantService {
             throw AppException.badRequest("请选择要执行的操作");
         }
         out.setTitle(version.getName());
+        if ("delete".equals(action)) {
+            out.getChanges().add(change("action", "动作", null, "删除版本"));
+            out.getWarnings().add("删除会解除测试计划中的版本引用；仍被工作项、需求、里程碑或发布记录引用的版本会被拒绝");
+            out.setTargetHref("#/phase?reqId=" + encode(nz(version.getReqId())));
+            return;
+        }
         addChange(out, "status", "状态", versionStatusName(version.getStatus()),
                 versionStatusName(versionLifecycleTargetStatus(action)));
         addChange(out, "reason", "原因", null,
@@ -6770,6 +12205,133 @@ public class AiAssistantService {
         if (note == null) {
             out.setCanExecute(false);
             out.getWarnings().add("请填写标记原因");
+        }
+    }
+
+    private void previewRecordRelease(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                      AiAssistantDraft draft) {
+        String versionId = Texts.trimToNull(pick(req.getVersionId(), draft.getVersionId()));
+        String result = normalizeReleaseResult(pick(req.getReleaseResult(), draft.getReleaseResult()));
+        String environment = normalizeEnvironment(pick(req.getReleaseEnvironment(), draft.getReleaseEnvironment()));
+        String operation = normalizeReleaseOperation(pick(req.getReleaseOperation(), draft.getReleaseOperation()));
+        List<String> ids = req.getReleaseTaskIds() != null && !req.getReleaseTaskIds().isEmpty()
+                ? req.getReleaseTaskIds() : draft.getReleaseTaskIds();
+        String notes = Texts.trimToNull(pick(req.getReleaseNotes(), draft.getReleaseNotes()));
+        String failure = Texts.trimToNull(pick(req.getReleaseFailureReason(), draft.getReleaseFailureReason()));
+        String deviation = Texts.trimToNull(pick(req.getReleaseDeviationReason(), draft.getReleaseDeviationReason()));
+
+        out.setTitle("记录正式发布");
+        addChange(out, "version", "版本", null, Texts.trimToNull(draft.getVersionTitle()));
+        addChange(out, "result", "发布结果", null,
+                result == null ? "待选择" : ("success".equals(result) ? "成功" : "失败"));
+        addChange(out, "environment", "环境", null, environment == null ? "production" : environment);
+        addChange(out, "operation", "操作", null, operation == null ? "deploy" : operation);
+        if (!ids.isEmpty()) {
+            addChange(out, "tasks", "实际工作项", null, ids.size() + " 个");
+        }
+        if (draft.getReleaseOccurredAt() != null) {
+            addChange(out, "occurredAt", "发布时间", null,
+                    draft.getReleaseOccurredAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+        }
+        addChange(out, "notes", "发布说明", null, notes);
+        addChange(out, "failure", "失败原因", null, failure);
+        addChange(out, "deviation", "偏差原因", null, deviation);
+        if (versionId != null && Texts.trimToNull(draft.getReqId()) != null) {
+            out.setTargetHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(draft.getReqId()));
+        } else {
+            out.setTargetHref("#/versions");
+        }
+
+        if (versionId == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请先选择要记录发布的版本");
+        }
+        if (result == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请选择发布成功还是失败");
+        }
+        if (ids.isEmpty()) {
+            out.setCanExecute(false);
+            out.getWarnings().add("没有可记录发布的工作项");
+        }
+        if ("failed".equals(result) && failure == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("失败记录必须说明原因");
+        }
+    }
+
+    private void previewReleasePlanAction(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                          AiAssistantDraft draft) {
+        String action = normalizeReleasePlanAction(pick(req.getReleasePlanAction(), draft.getReleasePlanAction()));
+        String note = Texts.trimToNull(pick(req.getReleasePlanActionNote(), draft.getReleasePlanActionNote()));
+        String versionId = Texts.trimToNull(pick(req.getVersionId(), draft.getVersionId()));
+        String planId = Texts.trimToNull(pick(req.getReleasePlanId(), draft.getReleasePlanId()));
+
+        out.setTitle(releasePlanActionName(action));
+        addChange(out, "version", "版本", null, Texts.trimToNull(draft.getVersionTitle()));
+        addChange(out, "plan", "发布计划", null, Texts.trimToNull(draft.getReleasePlanName()));
+        if (draft.getReleasePlanCurrentStatus() != null) {
+            addChange(out, "planStatus", "当前状态", null, draft.getReleasePlanCurrentStatus());
+        }
+        addChange(out, "action", "动作", null, action == null ? "待选择" : releasePlanActionName(action));
+        addChange(out, "note", "操作原因", null, note);
+        if (versionId != null && Texts.trimToNull(draft.getReqId()) != null) {
+            out.setTargetHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(draft.getReqId()));
+        } else {
+            out.setTargetHref("#/versions");
+        }
+
+        if (action == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请选择收口、重开还是删除");
+        }
+        if (versionId == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请先选择版本");
+        }
+        if (planId == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请先选择发布计划");
+        }
+        if (note == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请填写操作原因");
+        }
+    }
+
+    private void previewDemandDelivery(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                       AiAssistantDraft draft) {
+        String action = normalizeDeliveryAction(pick(req.getDeliveryAction(), draft.getDeliveryAction()));
+        String stage = normalizeDeliveryStage(pick(req.getDeliveryStage(), draft.getDeliveryStage()));
+        LocalDate effectiveOn = req.getDeliveryEffectiveOn() != null
+                ? req.getDeliveryEffectiveOn() : draft.getDeliveryEffectiveOn();
+        String note = Texts.trimToNull(pick(req.getDeliveryNote(), draft.getDeliveryNote()));
+
+        out.setTitle("revoke".equals(action) ? "撤销人工交付判定" : "人工交付判定");
+        addChange(out, "demand", "需求", null, Texts.trimToNull(draft.getDemandTitle()));
+        addChange(out, "action", "动作", null, "revoke".equals(action) ? "撤销判定" : "新建/替换判定");
+        if (!"revoke".equals(action)) {
+            addChange(out, "stage", "判定阶段", null, deliveryStageName(stage));
+        }
+        addChange(out, "effectiveOn", "生效日期", null, dateText(effectiveOn));
+        addChange(out, "note", "判定原因", null, note);
+        if (Texts.trimToNull(draft.getDemandId()) != null) {
+            out.setTargetHref("#/demands?demand=" + encode(draft.getDemandId()));
+        } else {
+            out.setTargetHref("#/demands");
+        }
+
+        if (Texts.trimToNull(draft.getDemandId()) == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请先选择需求");
+        }
+        if ("judge".equals(action) && stage == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请选择人工判定阶段");
+        }
+        if (note == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请填写判定原因");
         }
     }
 
@@ -6957,17 +12519,22 @@ public class AiAssistantService {
                 || "version_action".equals(action)) {
             return "version";
         }
-        if ("set_branch_status".equals(action)) {
+        if ("set_branch_status".equals(action) || "manage_branch".equals(action)) {
             return "branch";
         }
         if ("save_release_plan".equals(action)) {
             return "release_plan";
         }
-        if ("update_doc".equals(action) || "create_doc".equals(action)) {
+        if ("update_doc".equals(action) || "create_doc".equals(action)
+                || "update_doc_body".equals(action) || "manage_doc".equals(action)
+                || "manage_doc_share".equals(action) || "manage_doc_comments".equals(action)
+                || "manage_doc_category".equals(action) || "manage_doc_template".equals(action)) {
             return "doc";
         }
         if ("update_case".equals(action) || "run_test_case".equals(action)
-                || "file_case_defect".equals(action) || "review_test_cases".equals(action)) {
+                || "file_case_defect".equals(action) || "review_test_cases".equals(action)
+                || "manage_test_case".equals(action) || "manage_case_set".equals(action)
+                || "manage_case_comment".equals(action)) {
             return "case";
         }
         if ("create_task".equals(action) || "move_task".equals(action) || "update_task".equals(action)) {
@@ -6976,14 +12543,35 @@ public class AiAssistantService {
         if ("create_test_plan".equals(action) || "set_test_plan_status".equals(action)
                 || "add_test_plan_cases".equals(action) || "assign_test_plan_cases".equals(action)
                 || "remove_test_plan_cases".equals(action) || "copy_test_plan".equals(action)
-                || "batch_run_test_plan".equals(action)) {
+                || "batch_run_test_plan".equals(action) || "manage_test_plan".equals(action)) {
             return "test_plan";
         }
-        if ("save_milestone".equals(action)) {
+        if ("manage_test_module".equals(action)) {
+            return "category";
+        }
+        if ("save_milestone".equals(action) || "milestone_action".equals(action)) {
             return "milestone";
         }
-        if ("save_category".equals(action)) {
+        if ("save_category".equals(action) || "manage_category".equals(action)) {
             return "category";
+        }
+        if ("delete_risk".equals(action)) {
+            return "risk";
+        }
+        if ("manage_dependency".equals(action)) {
+            return "dependency";
+        }
+        if ("manage_project".equals(action)) {
+            return "project";
+        }
+        if ("manage_project_set".equals(action)) {
+            return "project_set";
+        }
+        if ("manage_column".equals(action)) {
+            return "column";
+        }
+        if ("manage_transition".equals(action)) {
+            return "transition";
         }
         if ("grant_project_access".equals(action)) {
             return "project_access";
@@ -6996,6 +12584,26 @@ public class AiAssistantService {
         }
         if ("publication_judge".equals(action)) {
             return "publication";
+        }
+        if ("record_release".equals(action) || "release_plan_action".equals(action)) {
+            return "release";
+        }
+        if ("demand_delivery_judge".equals(action)) {
+            return "demand";
+        }
+        if ("task_lifecycle".equals(action) || "copy_task".equals(action) || "move_task_project".equals(action)
+                || "subtask_action".equals(action) || "claim_test".equals(action) || "timer_control".equals(action)) {
+            return "task";
+        }
+        if ("manage_watchers".equals(action)) {
+            return "watch";
+        }
+        if ("demand_trash".equals(action) || "manage_demand_docs".equals(action)
+                || "reorder_demand".equals(action)) {
+            return "demand";
+        }
+        if ("manage_comment".equals(action)) {
+            return "comment";
         }
         return action;
     }
@@ -7031,6 +12639,7 @@ public class AiAssistantService {
         if ("restore".equals(action)) return "pass".equals(demand.getCloseStage()) ? "pass" : "review";
         if ("unplan".equals(action)) return "pass";
         if ("unpass".equals(action) || "reopen".equals(action)) return "review";
+        if ("defer".equals(action)) return "closed";
         return demand.getStatus();
     }
 
@@ -7290,7 +12899,12 @@ public class AiAssistantService {
                 || "add_test_plan_cases".equals(draft.getAction())
                 || "assign_test_plan_cases".equals(draft.getAction())
                 || "remove_test_plan_cases".equals(draft.getAction())
-                || "copy_test_plan".equals(draft.getAction())) {
+                || "copy_test_plan".equals(draft.getAction())
+                || "manage_test_case".equals(draft.getAction())
+                || "manage_test_plan".equals(draft.getAction())
+                || "manage_case_set".equals(draft.getAction())
+                || "manage_test_module".equals(draft.getAction())
+                || "manage_case_comment".equals(draft.getAction())) {
             return pick(exec.getReqId(), draft.getReqId());
         }
         return null;
@@ -7964,7 +13578,7 @@ public class AiAssistantService {
         }
         boolean canWrite = projectAccess.canWrite(workspaceId, userId, d.getReqId());
         boolean canManage = releasePermission.canManageProject(userId, workspaceId, d.getReqId());
-        if (!allowedDemandActions(d.getStatus(), d.getCloseReason(), canWrite, canManage).contains(action)) {
+        if (!allowedDemandActions(d, userId, canWrite, canManage).contains(action)) {
             if (SCHEDULE_ACTIONS.contains(action) && !canManage) {
                 throw new AppException(403, "仅空间主、管理员或项目负责人（且具备「维护项目资料」能力）可管理需求排期");
             }
@@ -7984,7 +13598,10 @@ public class AiAssistantService {
         body.setNote(note == null ? null : Texts.cut(note, 500));
         /* 以服务端刚读到的 revision 做 CAS，避免覆盖他人并发改动 */
         body.setRevision(d.getRevision());
-        if ("plan".equals(action) || "replan".equals(action)) {
+        body.setHoldUntil(req.getHoldUntil() != null ? req.getHoldUntil() : draft.getDemandHoldUntil());
+        body.setDecisionDueDate(req.getDecisionDueDate() != null
+                ? req.getDecisionDueDate() : draft.getDemandDecisionDueDate());
+        if ("plan".equals(action) || "replan".equals(action) || "candidate".equals(action)) {
             /* schedule 会用请求体整体覆盖版本与计划日期：没明确改的项沿用需求当前值，避免调期时把排期清空 */
             String versionId = pick(req.getVersionId(), draft.getVersionId());
             if (versionId != null) {
@@ -7993,13 +13610,15 @@ public class AiAssistantService {
                     throw AppException.badRequest("目标版本不存在、不属于该项目或已发布");
                 }
                 body.setVersionId(v.getId());
-            } else {
+            } else if (!"candidate".equals(action)) {
                 body.setVersionId(d.getVersionId());
             }
-            LocalDate start = req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart();
-            LocalDate end = req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd();
-            body.setPlannedStart(start != null ? start : d.getPlannedStart());
-            body.setPlannedEnd(end != null ? end : d.getPlannedEnd());
+            if (!"candidate".equals(action)) {
+                LocalDate start = req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart();
+                LocalDate end = req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd();
+                body.setPlannedStart(start != null ? start : d.getPlannedStart());
+                body.setPlannedEnd(end != null ? end : d.getPlannedEnd());
+            }
         }
 
         Demand result;
@@ -8019,6 +13638,21 @@ public class AiAssistantService {
             result = demandService.cancel(userId, workspaceId, demandId, body);
         } else if ("restore".equals(action)) {
             result = demandService.restore(userId, workspaceId, demandId, body);
+        } else if ("claim_review".equals(action)) {
+            result = demandService.claimReview(userId, workspaceId, demandId);
+        } else if ("candidate".equals(action)) {
+            if (body.getVersionId() == null) {
+                throw AppException.badRequest("请选择目标版本");
+            }
+            result = demandService.candidate(userId, workspaceId, demandId, body);
+        } else if ("uncandidate".equals(action)) {
+            result = demandService.uncandidate(userId, workspaceId, demandId, body);
+        } else if ("hold".equals(action)) {
+            result = demandService.hold(userId, workspaceId, demandId, body);
+        } else if ("unhold".equals(action)) {
+            result = demandService.unhold(userId, workspaceId, demandId, body);
+        } else if ("defer".equals(action)) {
+            result = demandService.defer(userId, workspaceId, demandId, body);
         } else {
             result = demandService.reopen(userId, workspaceId, demandId, body);
         }
@@ -8074,11 +13708,15 @@ public class AiAssistantService {
         LocalDate startDate = updateValue(req.getStartDate(), draft.getStartDate(), req, "startDate");
         LocalDate dueDate = updateValue(req.getDueDate(), draft.getDueDate(), req, "dueDate");
         String description = updateText(req.getDescription(), draft.getDescription(), req, "description");
+        Integer estimate = req.getEstimateMinutes() != null ? req.getEstimateMinutes() : draft.getTaskEstimateMinutes();
+        Integer testEstimate = req.getTestEstimateMinutes() != null
+                ? req.getTestEstimateMinutes() : draft.getTaskTestEstimateMinutes();
         Demand linkDemand = requireLinkDemand(workspaceId, userId, old, req, draft);
         boolean versionChange = Texts.trimToNull(draft.getVersionId()) != null;
         boolean hasUpdate = owner != null || title != null || itemType != null || severity != null
                 || categoryId != null || isCleared(req, "categoryId")
                 || priority != null || startDate != null || dueDate != null || description != null
+                || estimate != null || testEstimate != null
                 || linkDemand != null || versionChange || isCleared(req, "startDate") || isCleared(req, "dueDate")
                 || isCleared(req, "description");
         if (!hasUpdate) {
@@ -8102,6 +13740,8 @@ public class AiAssistantService {
         if (startDate != null || isCleared(req, "startDate")) save.setStartDate(startDate);
         if (dueDate != null || isCleared(req, "dueDate")) save.setDueDate(dueDate);
         if (description != null || isCleared(req, "description")) save.setDescription(description);
+        if (estimate != null) save.setEstimateMinutes(estimate);
+        if (testEstimate != null) save.setTestEstimateMinutes(testEstimate);
         if (linkDemand != null) save.setDemandId(linkDemand.getId());
         if (versionChange) {
             List<String> target = new ArrayList<String>(old.getVersionIds() == null
@@ -8125,6 +13765,505 @@ public class AiAssistantService {
         out.setHref("#/board?task=" + updated.getId());
         out.setMessage("工作项「" + Texts.cut(nz(updated.getTitle()), 60) + "」已更新。");
         return out;
+    }
+
+    private AiAssistantConfirmResponse confirmTaskLifecycle(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeTaskLifecycleAction(pick(req.getTaskLifecycleAction(), draft.getTaskLifecycleAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择要执行的生命周期动作");
+        }
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择工作项");
+        }
+        Task before = taskQuery.forDeepLink(userId, taskId);
+        if (before == null && !"restore".equals(action) && !"purge".equals(action)) {
+            throw AppException.notFound("工作项不存在或你没有访问权限");
+        }
+        String note = Texts.trimToNull(pick(req.getTaskLifecycleNote(), draft.getTaskLifecycleNote()));
+        String status;
+        String message;
+        if ("cancel".equals(action)) {
+            String reason = normalizeCancelReason(pick(req.getTaskLifecycleReason(), draft.getTaskLifecycleReason()));
+            if (reason == null) {
+                throw AppException.badRequest("请选择取消原因：不做 / 重复 / 延期 / 设计如此");
+            }
+            if (note == null) {
+                throw AppException.badRequest("取消必须填写说明");
+            }
+            TaskCancelRequest body = new TaskCancelRequest();
+            body.setReason(reason);
+            body.setNote(Texts.cut(note, 250));
+            taskWorkflow.cancel(userId, workspaceId, taskId, body);
+            status = "已取消";
+            message = "工作项已取消（" + Consts.cancelReasonName(reason) + "）。";
+        } else if ("uncancel".equals(action)) {
+            if (note == null) {
+                throw AppException.badRequest("恢复工作项必须填写说明");
+            }
+            TaskRestoreRequest body = new TaskRestoreRequest();
+            body.setNote(Texts.cut(note, 250));
+            taskWorkflow.restore(userId, workspaceId, taskId, body);
+            Task after = taskQuery.forDeepLink(userId, taskId);
+            status = after == null ? null : columnName(workspaceId, after.getBoardColumn());
+            message = "已恢复工作项，当前在「" + (status == null ? "看板" : status) + "」。";
+        } else if ("reopen".equals(action)) {
+            TaskReopenRequest body = new TaskReopenRequest();
+            body.setReason(note == null ? null : Texts.cut(note, 250));
+            body.setForce(req.getTaskForce() != null ? req.getTaskForce() : draft.getTaskLifecycleForce());
+            taskWorkflow.reopen(userId, workspaceId, taskId, body);
+            Task after = taskQuery.forDeepLink(userId, taskId);
+            status = after == null ? null : columnName(workspaceId, after.getBoardColumn());
+            message = "已取消完成，回到「" + (status == null ? "完成前所在列" : status) + "」。";
+        } else if ("delete".equals(action)) {
+            opsService.deleteTask(userId, workspaceId, taskId, note);
+            status = "回收站";
+            message = "工作项已移入回收站，可在保留期内恢复。";
+        } else if ("restore".equals(action)) {
+            opsService.restoreTask(userId, workspaceId, taskId);
+            Task after = taskQuery.forDeepLink(userId, taskId);
+            status = after == null ? null : columnName(workspaceId, after.getBoardColumn());
+            message = "已从回收站恢复工作项。";
+        } else {
+            opsService.purgeTask(userId, workspaceId, taskId);
+            status = "已彻底删除";
+            message = "工作项已彻底删除，无法恢复。";
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("task");
+        out.setTaskId(taskId);
+        out.setTitle(before == null ? draft.getTaskTitle() : before.getTitle());
+        out.setReqId(before == null ? draft.getReqId() : before.getReqId());
+        out.setStatusName(status);
+        out.setHref("#/board?task=" + taskId);
+        out.setMessage(message);
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmCopyTask(String userId, String workspaceId,
+                                                       AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择要复制的工作项");
+        }
+        String title = Texts.trimToNull(pick(req.getTaskCopyTitle(), draft.getTaskCopyTitle()));
+        Task copy = taskService.copy(userId, workspaceId, taskId, title == null ? null : Texts.cut(title, 60));
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("task");
+        out.setTaskId(copy.getId());
+        out.setTitle(copy.getTitle());
+        out.setReqId(copy.getReqId());
+        out.setStatusName(columnName(workspaceId, copy.getBoardColumn()));
+        out.setHref("#/board?task=" + copy.getId());
+        out.setMessage("已复制为「" + Texts.cut(nz(copy.getTitle()), 60) + "」，从「待处理」开始。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmMoveTaskProject(String userId, String workspaceId,
+                                                              AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择要调整的工作项");
+        }
+        Task old = taskQuery.forDeepLink(userId, taskId);
+        if (old == null) {
+            throw AppException.notFound("工作项不存在或你没有访问权限");
+        }
+        String targetId = Texts.trimToNull(pick(req.getTargetProjectId(), draft.getTaskMoveProjectId()));
+        if (targetId == null) {
+            throw AppException.badRequest("请先选择目标项目");
+        }
+        if (targetId.equals(old.getReqId())) {
+            throw AppException.badRequest("工作项已在该项目下");
+        }
+        ProjectRef target = findById(loadProjects(workspaceId, userId), targetId);
+        if (target == null || !target.writable) {
+            throw AppException.badRequest("目标项目不存在或你没有编辑权限");
+        }
+        TaskSaveRequest save = new TaskSaveRequest();
+        BeanUtils.copyProperties(old, save);
+        save.setOldUpdatedAt(old.getUpdatedAt());
+        save.setReqId(target.id);
+        /* 分类必须属于目标项目：显式置「未指定」，让调用者需要时再补 */
+        save.setCategoryId("");
+        /* 旧项目的版本绑定不适用于新项目：显式清空并给出理由 */
+        save.setVersionIds(new ArrayList<String>());
+        save.setVersionChangeReason("换项目自动解除原项目版本关联");
+        Task updated = taskService.update(userId, workspaceId, taskId, save);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("task");
+        out.setTaskId(updated.getId());
+        out.setTitle(updated.getTitle());
+        out.setReqId(updated.getReqId());
+        out.setStatusName(columnName(workspaceId, updated.getBoardColumn()));
+        out.setHref("#/board?task=" + updated.getId());
+        out.setMessage("工作项已移到「" + nz(target.name) + "」，原项目的需求、版本与分类关联已解除。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmSubtaskAction(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择工作项");
+        }
+        String action = normalizeSubtaskAction(pick(req.getSubtaskAction(), draft.getSubtaskAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择检查项动作");
+        }
+        String rawId = subtaskIdOf(req, draft);
+        Long subtaskId;
+        try {
+            subtaskId = rawId == null ? null : Long.valueOf(rawId);
+        } catch (NumberFormatException e) {
+            subtaskId = null;
+        }
+        if (subtaskId == null) {
+            throw AppException.badRequest("请先选择检查项");
+        }
+        String message;
+        if ("delete".equals(action)) {
+            subtaskService.delete(userId, workspaceId, subtaskId);
+            message = "检查项已删除。";
+        } else {
+            SubtaskRequest body = new SubtaskRequest();
+            if ("rename".equals(action)) {
+                String title = Texts.trimToNull(pick(req.getSubtaskTitle(), draft.getSubtaskTitle()));
+                if (title == null) {
+                    throw AppException.badRequest("请填写检查项新标题");
+                }
+                body.setTitle(Texts.cut(title, 60));
+            } else {
+                body.setDone("done".equals(action));
+            }
+            subtaskService.update(userId, workspaceId, subtaskId, body);
+            message = "done".equals(action) ? "检查项已勾选完成。"
+                    : ("undone".equals(action) ? "检查项已取消勾选。" : "检查项已重命名。");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("task");
+        out.setTaskId(taskId);
+        out.setTitle(draft.getTaskTitle());
+        out.setReqId(draft.getReqId());
+        out.setHref("#/board?task=" + taskId);
+        out.setMessage(message);
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmClaimTest(String userId, String workspaceId,
+                                                        AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择工作项");
+        }
+        Task old = taskQuery.forDeepLink(userId, taskId);
+        if (old == null) {
+            throw AppException.notFound("工作项不存在或你没有访问权限");
+        }
+        String action = normalizeTestClaimAction(pick(req.getTestClaimAction(), draft.getTestClaimAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择测试负责人动作");
+        }
+        String message;
+        if ("claim".equals(action)) {
+            taskWorkflow.claimTest(userId, workspaceId, taskId);
+            message = "已认领测试负责人并开始测试。";
+        } else {
+            TaskSaveRequest save = new TaskSaveRequest();
+            BeanUtils.copyProperties(old, save);
+            save.setOldUpdatedAt(old.getUpdatedAt());
+            if ("clear".equals(action)) {
+                save.setTestOwnerUserId("");
+                message = "已清空测试负责人。";
+            } else {
+                String testerId = Texts.trimToNull(pick(req.getTesterUserId(), draft.getTesterUserId()));
+                if (testerId == null) {
+                    throw AppException.badRequest("请先选择测试负责人");
+                }
+                save.setTestOwnerUserId(testerId);
+                message = "已指派测试负责人" + (draft.getTesterName() == null ? "。" : "：" + draft.getTesterName() + "。");
+            }
+            taskService.update(userId, workspaceId, taskId, save);
+        }
+        Task after = taskQuery.forDeepLink(userId, taskId);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("task");
+        out.setTaskId(taskId);
+        out.setTitle(after == null ? old.getTitle() : after.getTitle());
+        out.setReqId(after == null ? old.getReqId() : after.getReqId());
+        out.setStatusName(after == null ? null : columnName(workspaceId, after.getBoardColumn()));
+        out.setHref("#/board?task=" + taskId);
+        out.setMessage(message);
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmTimerControl(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择工作项");
+        }
+        Task task = taskQuery.forDeepLink(userId, taskId);
+        if (task == null) {
+            throw AppException.notFound("工作项不存在或你没有访问权限");
+        }
+        String action = normalizeTimerAction(pick(req.getTimerAction(), draft.getTimerAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择开始还是停止计时");
+        }
+        String message;
+        if ("stop".equals(action)) {
+            timeLogService.stop(userId, workspaceId, taskId);
+            message = "已停止计时，本段时长已计入工作项工时。";
+        } else {
+            timeLogService.startManual(userId, workspaceId, taskId);
+            message = "已开始计时。";
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("task");
+        out.setTaskId(taskId);
+        out.setTitle(task.getTitle());
+        out.setReqId(task.getReqId());
+        out.setStatusName(columnName(workspaceId, task.getBoardColumn()));
+        out.setHref("#/board?task=" + taskId);
+        out.setMessage(message);
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageWatchers(String userId, String workspaceId,
+                                                             AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String type = normalizeWatcherTargetType(pick(req.getWatcherTargetType(), draft.getWatcherTargetType()));
+        if (type == null) {
+            throw AppException.badRequest("请先选择关注对象类型");
+        }
+        String targetId = Texts.trimToNull(pick(req.getWatcherTargetId(), draft.getWatcherTargetId()));
+        if (targetId == null) {
+            throw AppException.badRequest("请先选择关注对象");
+        }
+        String targetUserId = Texts.trimToNull(pick(req.getWatcherUserId(), draft.getWatcherUserId()));
+        if (targetUserId == null) {
+            throw AppException.badRequest("请先选择成员");
+        }
+        boolean add = !"remove".equals(normalizeWatcherAction(pick(req.getWatcherAction(), draft.getWatcherAction())));
+        if ("task".equals(type)) {
+            if (add) {
+                opsService.addTaskWatcher(userId, workspaceId, targetId, targetUserId);
+            } else {
+                opsService.removeTaskWatcher(userId, workspaceId, targetId, targetUserId);
+            }
+        } else if ("demand".equals(type)) {
+            if (add) {
+                opsService.addDemandWatcher(userId, workspaceId, targetId, targetUserId);
+            } else {
+                opsService.removeDemandWatcher(userId, workspaceId, targetId, targetUserId);
+            }
+        } else if (add) {
+            opsService.inviteReleasePlanWatchers(userId, workspaceId, targetId,
+                    new ArrayList<String>(java.util.Collections.singletonList(targetUserId)));
+        } else {
+            opsService.removeReleasePlanWatcher(userId, workspaceId, targetId, targetUserId);
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("watch");
+        out.setTitle(draft.getWatcherTargetName() == null ? targetId : draft.getWatcherTargetName());
+        out.setHref("#/go?kind=" + type + "&id=" + targetId);
+        out.setMessage((add ? "已添加关注人" : "已移出关注人")
+                + (draft.getWatcherUserName() == null ? "。" : "：" + draft.getWatcherUserName() + "。"));
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmDemandTrash(String userId, String workspaceId,
+                                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDemandTrashAction(pick(req.getDemandTrashAction(), draft.getDemandTrashAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择移入回收站、恢复还是彻底删除");
+        }
+        String demandId = Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()));
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择需求");
+        }
+        String note = Texts.trimToNull(pick(req.getNote(), draft.getNote()));
+        String message;
+        if ("undelete".equals(action)) {
+            demandService.restoreDeleted(userId, workspaceId, demandId);
+            message = "已从回收站恢复，需求回到删除前的状态与归属。";
+        } else if ("purge".equals(action)) {
+            demandService.purge(userId, workspaceId, demandId);
+            message = "已彻底删除，相关关联与评论无法恢复。";
+        } else {
+            demandService.delete(userId, workspaceId, demandId, note);
+            message = "已移入回收站，30 天内可由创建人或项目管理员恢复。";
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("demand");
+        out.setDemandId(demandId);
+        out.setReqId(Texts.trimToNull(pick(req.getReqId(), draft.getReqId())));
+        out.setTitle(draft.getDemandTitle());
+        out.setHref("#/demands?demand=" + encode(demandId));
+        out.setMessage(message);
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageDemandDocs(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDemandDocAction(pick(req.getDemandDocAction(), draft.getDemandDocAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择关联还是解除关联文档");
+        }
+        String demandId = Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()));
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择需求");
+        }
+        String docId = Texts.trimToNull(pick(req.getDocId(), draft.getDocId()));
+        if (docId == null) {
+            throw AppException.badRequest("请先选择文档");
+        }
+        if ("detach".equals(action)) {
+            docService.unlinkDemand(workspaceId, demandId, docId, userId);
+        } else {
+            docService.linkDemand(workspaceId, demandId, docId, userId);
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("demand");
+        out.setDemandId(demandId);
+        out.setReqId(Texts.trimToNull(pick(req.getReqId(), draft.getReqId())));
+        out.setTitle(draft.getDemandTitle());
+        out.setHref("#/demands?demand=" + encode(demandId));
+        out.setMessage("detach".equals(action)
+                ? "已解除文档「" + nz(draft.getDocTitle()) + "」与需求的关联。"
+                : "已把文档「" + nz(draft.getDocTitle()) + "」关联到需求。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmReorderDemand(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String position = normalizeDemandOrderPosition(pick(req.getDemandOrderPosition(),
+                draft.getDemandOrderPosition()));
+        if (position == null) {
+            throw AppException.badRequest("请先选择移到最前、最后、某条之前或之后");
+        }
+        String demandId = Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()));
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择要移动的需求");
+        }
+        Demand target = demandService.getVisible(workspaceId, userId, demandId);
+        List<Demand> lane = loadDemandLane(workspaceId, userId, target.getStatus());
+        List<String> ids = new ArrayList<String>();
+        boolean inLane = false;
+        for (Demand item : lane) {
+            if (demandId.equals(item.getId())) {
+                inLane = true;
+            } else {
+                ids.add(item.getId());
+            }
+        }
+        if (!inLane) {
+            throw AppException.badRequest("这条需求已不在当前状态列中，请刷新后重试");
+        }
+        int index;
+        if ("first".equals(position)) {
+            index = 0;
+        } else if ("last".equals(position)) {
+            index = ids.size();
+        } else {
+            String anchorId = Texts.trimToNull(pick(req.getDemandOrderAnchorId(), draft.getDemandOrderAnchorId()));
+            if (anchorId == null) {
+                throw AppException.badRequest("请先选择参照需求");
+            }
+            int anchorIndex = ids.indexOf(anchorId);
+            if (anchorIndex < 0) {
+                throw AppException.badRequest("参照需求已不在当前状态列中，请刷新后重试");
+            }
+            index = "before".equals(position) ? anchorIndex : anchorIndex + 1;
+        }
+        ids.add(index, demandId);
+        com.hourglass.dto.DemandReorderRequest body = new com.hourglass.dto.DemandReorderRequest();
+        body.setStatus(target.getStatus());
+        body.setIds(ids);
+        demandService.reorder(userId, workspaceId, body);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("demand");
+        out.setDemandId(demandId);
+        out.setReqId(target.getReqId());
+        out.setTitle(target.getTitle());
+        out.setHref("#/demands?demand=" + encode(demandId));
+        out.setMessage("已在「" + demandStatusName(target.getStatus()) + "」列内调整顺序。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageComment(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String type = normalizeWatcherTargetType(pick(req.getCommentTargetType(), draft.getCommentTargetType()));
+        if (type == null || "release_plan".equals(type)) {
+            throw AppException.badRequest("请先选择评论属于工作项还是需求");
+        }
+        String action = normalizeCommentAction(pick(req.getCommentAction(), draft.getCommentAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择评论动作");
+        }
+        String commentId = Texts.trimToNull(pick(req.getCommentId(), draft.getCommentId()));
+        if (commentId == null) {
+            throw AppException.badRequest("请先选择评论");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("comment");
+        out.setTitle(draft.getCommentTargetTitle());
+        if ("task".equals(type)) {
+            String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+            if (taskId == null) {
+                throw AppException.badRequest("请先选择工作项");
+            }
+            Long id = commentIdOf(commentId);
+            if ("edit".equals(action)) {
+                String content = Texts.trimToNull(pick(req.getCommentContent(), draft.getCommentContent()));
+                if (content == null) {
+                    throw AppException.badRequest("请填写新的评论内容");
+                }
+                taskCommentService.update(userId, workspaceId, id, content);
+                out.setMessage("评论已更新。");
+            } else if ("delete".equals(action)) {
+                taskCommentService.delete(userId, workspaceId, id);
+                out.setMessage("评论已删除。");
+            } else {
+                throw AppException.badRequest("工作项评论只支持编辑或删除");
+            }
+            out.setTaskId(taskId);
+            out.setHref("#/board?task=" + encode(taskId));
+            return out;
+        }
+        String demandId = Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()));
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择需求");
+        }
+        if ("resolve".equals(action) || "unresolve".equals(action)) {
+            demandCommentService.resolve(userId, workspaceId, demandId, commentId, "resolve".equals(action));
+            out.setMessage("resolve".equals(action) ? "评论已标记为解决。" : "评论已重新打开。");
+        } else if ("delete".equals(action)) {
+            demandCommentService.delete(userId, workspaceId, demandId, commentId);
+            out.setMessage("评论已删除。");
+        } else if ("to_task".equals(action)) {
+            Map<String, Object> created = demandCommentService.toTask(userId, workspaceId, demandId, commentId);
+            Object taskId = created == null ? null : created.get("taskId");
+            out.setTaskId(taskId == null ? null : String.valueOf(taskId));
+            out.setMessage("已把评论转为工作项"
+                    + (created == null || created.get("title") == null ? "。" : "「" + created.get("title") + "」。"));
+        } else if ("edit".equals(action)) {
+            throw AppException.badRequest("需求评论不支持编辑，可删除后重新评论");
+        } else {
+            throw AppException.badRequest("评论动作不合法");
+        }
+        out.setDemandId(demandId);
+        out.setHref("#/demands?demand=" + encode(demandId));
+        return out;
+    }
+
+    private static Long commentIdOf(String raw) {
+        try {
+            return Long.valueOf(raw);
+        } catch (NumberFormatException e) {
+            throw AppException.badRequest("评论 ID 不合法");
+        }
     }
 
     /**
@@ -9965,15 +16104,31 @@ public class AiAssistantService {
             throw AppException.badRequest("「指定成员」可见需要至少选一位成员");
         }
         String docType = normalizeDocType(pick(req.getDocType(), draft.getDocType()));
+        DocTemplateView template = null;
+        String templateId = Texts.trimToNull(req.getTemplateId());
+        if (templateId == null) {
+            templateId = Texts.trimToNull(draft.getDocTemplateId());
+        }
+        if (templateId != null && docTemplateService != null) {
+            for (DocTemplateView t : docTemplateService.list(workspaceId, userId)) {
+                if (templateId.equals(t.getId())) {
+                    template = t;
+                    break;
+                }
+            }
+            if (template == null) {
+                throw AppException.badRequest("模板不存在或已删除，请重新选择");
+            }
+        }
         ReqDocSaveRequest save = new ReqDocSaveRequest();
         save.setReqId(reqId);
         save.setTitle(Texts.cut(title, 100));
-        save.setDocType(docType);
+        save.setDocType(docType != null ? docType : (template == null ? null : template.getDocType()));
         save.setCategoryId(pick(req.getDocCategoryId(), draft.getDocCategoryId()));
         save.setVisibility(visibility);
         save.setMemberIds(memberIds);
-        save.setContent("");
-        save.setFormat("markdown");
+        save.setContent(template == null || template.getContent() == null ? "" : template.getContent());
+        save.setFormat(template == null || template.getFormat() == null ? "markdown" : template.getFormat());
         save.setStatus("draft");
         RequirementDoc created = docService.create(userId, workspaceId, save);
         AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
@@ -9982,7 +16137,8 @@ public class AiAssistantService {
         out.setTitle(created.getTitle());
         out.setReqId(created.getReqId());
         out.setHref("#/requirements?doc=" + encode(created.getId()) + "&view=read");
-        out.setMessage("已新建文档「" + Texts.cut(nz(created.getTitle()), 60) + "」。");
+        out.setMessage("已" + (template == null ? "新建" : "按模板「" + template.getName() + "」新建")
+                + "文档「" + Texts.cut(nz(created.getTitle()), 60) + "」。");
         return out;
     }
 
@@ -10045,6 +16201,16 @@ public class AiAssistantService {
             throw AppException.badRequest("请选择要执行的操作");
         }
         ProjectVersion result;
+        if ("delete".equals(action)) {
+            versionService.delete(userId, workspaceId, version.getId());
+            AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+            out.setKind("version");
+            out.setTitle(version.getName());
+            out.setReqId(version.getReqId());
+            out.setHref("#/phase?reqId=" + nz(version.getReqId()));
+            out.setMessage("已删除版本「" + Texts.cut(nz(version.getName()), 60) + "」。");
+            return out;
+        }
         if ("start".equals(action)) {
             result = versionService.start(userId, workspaceId, version.getId());
         } else {
@@ -10210,6 +16376,188 @@ public class AiAssistantService {
         out.setMessage(mark
                 ? "已把 " + count + " 个工作项标记为「已发布（人工）」，只影响徽标与「发布态」筛选，不写正式发布记录。"
                 : "已撤销 " + count + " 个工作项的「已发布（人工）」标记。");
+        return out;
+    }
+
+    /** 记录正式发布：先生成预览拿 scopeToken，再按同一份请求确认，和页面三步工作台同口径。 */
+    private AiAssistantConfirmResponse confirmRecordRelease(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("发布记录能力暂不可用，请稍后再试");
+        }
+        String versionId = Texts.trimToNull(pick(req.getVersionId(), draft.getVersionId()));
+        if (versionId == null) {
+            throw AppException.badRequest("请先选择要记录发布的版本");
+        }
+        String result = normalizeReleaseResult(pick(req.getReleaseResult(), draft.getReleaseResult()));
+        if (result == null) {
+            throw AppException.badRequest("请选择发布成功还是失败");
+        }
+        String environment = normalizeEnvironment(pick(req.getReleaseEnvironment(), draft.getReleaseEnvironment()));
+        if (environment == null) {
+            environment = "production";
+        }
+        String operation = normalizeReleaseOperation(pick(req.getReleaseOperation(), draft.getReleaseOperation()));
+        if (operation == null) {
+            operation = "deploy";
+        }
+        String failure = Texts.trimToNull(pick(req.getReleaseFailureReason(), draft.getReleaseFailureReason()));
+        if ("failed".equals(result) && failure == null) {
+            throw AppException.badRequest("失败记录必须说明原因");
+        }
+        String deviation = Texts.trimToNull(pick(req.getReleaseDeviationReason(), draft.getReleaseDeviationReason()));
+        String notes = Texts.trimToNull(pick(req.getReleaseNotes(), draft.getReleaseNotes()));
+
+        List<String> ids = new ArrayList<String>();
+        List<String> rawIds = req.getReleaseTaskIds() != null && !req.getReleaseTaskIds().isEmpty()
+                ? req.getReleaseTaskIds() : draft.getReleaseTaskIds();
+        for (String id : rawIds) {
+            String value = Texts.trimToNull(id);
+            if (value != null && !ids.contains(value)) {
+                ids.add(value);
+            }
+        }
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("没有可记录发布的工作项");
+        }
+
+        OffsetDateTime occurredAt = OffsetDateTime.now();
+        ReleasePreviewRequest previewReq = new ReleasePreviewRequest();
+        previewReq.setPlanId(Texts.trimToNull(pick(req.getPlanId(), draft.getReleasePlanId())));
+        previewReq.setOccurredAt(occurredAt);
+        previewReq.setEnvironment(environment);
+        previewReq.setCoverage("full");
+        previewReq.setOperation(operation);
+        previewReq.setActualTaskIds(ids);
+        previewReq.setExecutorUserId(userId);
+        previewReq.setDeviationReason(deviation);
+        ReleasePreviewResponse preview = opsService.previewRelease(userId, workspaceId, versionId, previewReq);
+        if (preview.getCandidates() == null || preview.getCandidates().isEmpty()) {
+            throw AppException.badRequest("该版本下没有可记录发布的工作项，请确认版本范围");
+        }
+        if (preview.isRequiresDeviationReason() && deviation == null) {
+            String reason = preview.getWarnings().isEmpty()
+                    ? "本次发布与计划或覆盖范围存在偏差" : String.join("；", preview.getWarnings());
+            throw AppException.badRequest(reason + "，请补充「未按计划发布的原因」后再确认");
+        }
+        if (preview.getTestCheck() != null && "block".equals(preview.getTestCheck().getVerdict())
+                && deviation == null) {
+            throw AppException.badRequest("发布检查存在阻断项，请补充「未按计划发布的原因」后再确认");
+        }
+
+        ReleaseConfirmRequest confirmReq = new ReleaseConfirmRequest();
+        confirmReq.setPlanId(previewReq.getPlanId());
+        confirmReq.setOccurredAt(occurredAt);
+        confirmReq.setEnvironment(environment);
+        confirmReq.setCoverage("full");
+        confirmReq.setOperation(operation);
+        confirmReq.setActualTaskIds(ids);
+        confirmReq.setExecutorUserId(userId);
+        confirmReq.setDeviationReason(deviation);
+        confirmReq.setResult(result);
+        confirmReq.setNotes(notes);
+        confirmReq.setFailureReason("failed".equals(result) ? failure : null);
+        confirmReq.setIdempotencyKey(UUID.randomUUID().toString().replace("-", ""));
+        confirmReq.setPlanRevision(preview.getPlanRevision());
+        confirmReq.setScopeToken(preview.getScopeToken());
+        VersionRelease record = opsService.confirmRelease(userId, workspaceId, versionId, confirmReq);
+
+        boolean success = "success".equals(result);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("release");
+        out.setVersionId(versionId);
+        out.setReqId(record == null ? draft.getReqId() : record.getReqId());
+        out.setTitle(record == null ? draft.getVersionTitle() : record.getVersionName());
+        out.setStatusName(success ? "已发布" : "发布失败");
+        out.setHref("#/version?id=" + encode(versionId) + "&reqId="
+                + encode(record == null ? draft.getReqId() : record.getReqId()));
+        out.setMessage(success
+                ? "已记录一次成功发布：" + ids.size() + " 个工作项计入发布事实。"
+                : "已记录一次发布失败：" + ids.size() + " 个工作项留在候选，未写入发布事实。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmReleasePlanAction(String userId, String workspaceId,
+                                                                AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("发布计划能力暂不可用，请稍后再试");
+        }
+        String action = normalizeReleasePlanAction(pick(req.getReleasePlanAction(), draft.getReleasePlanAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择收口、重开还是删除");
+        }
+        String versionId = Texts.trimToNull(pick(req.getVersionId(), draft.getVersionId()));
+        if (versionId == null) {
+            throw AppException.badRequest("请先选择版本");
+        }
+        String planId = Texts.trimToNull(pick(req.getReleasePlanId(), draft.getReleasePlanId()));
+        if (planId == null) {
+            throw AppException.badRequest("请先选择发布计划");
+        }
+        String note = Texts.trimToNull(pick(req.getReleasePlanActionNote(), draft.getReleasePlanActionNote()));
+        if (note == null) {
+            throw AppException.badRequest("请填写操作原因");
+        }
+        VersionReleasePlan plan = opsService.planAction(userId, workspaceId, versionId, planId, action, note);
+
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("release_plan");
+        out.setVersionId(versionId);
+        out.setReqId(Texts.trimToNull(pick(req.getReqId(), draft.getReqId())));
+        out.setTitle(Texts.trimToNull(draft.getReleasePlanName()));
+        out.setHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(out.getReqId()));
+        out.setStatusName(plan == null ? null : plan.getStatus());
+        out.setMessage("complete".equals(action)
+                ? "已按已成立事实收口发布计划。"
+                : "reopen".equals(action) ? "已重开发布计划，可继续补发或调整范围。" : "已删除发布计划。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmDemandDeliveryJudge(String userId, String workspaceId,
+                                                                  AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("交付判定能力暂不可用，请稍后再试");
+        }
+        String demandId = Texts.trimToNull(pick(req.getDemandId(), draft.getDemandId()));
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择需求");
+        }
+        String action = normalizeDeliveryAction(pick(req.getDeliveryAction(), draft.getDeliveryAction()));
+        String stage = normalizeDeliveryStage(pick(req.getDeliveryStage(), draft.getDeliveryStage()));
+        if ("judge".equals(action) && stage == null) {
+            throw AppException.badRequest("请选择人工判定阶段");
+        }
+        LocalDate effectiveOn = req.getDeliveryEffectiveOn() != null
+                ? req.getDeliveryEffectiveOn() : draft.getDeliveryEffectiveOn();
+        if (effectiveOn == null) {
+            effectiveOn = LocalDate.now();
+        }
+        String note = Texts.trimToNull(pick(req.getDeliveryNote(), draft.getDeliveryNote()));
+        if (note == null) {
+            throw AppException.badRequest("请填写判定原因");
+        }
+        DemandDeliveryJudgementRequest body = new DemandDeliveryJudgementRequest();
+        body.setStage(stage);
+        body.setEffectiveOn(effectiveOn);
+        body.setNote(note);
+        body.setRevision(req.getDeliveryRevision() != null
+                ? req.getDeliveryRevision() : draft.getDeliveryRevision());
+        if ("revoke".equals(action)) {
+            opsService.revokeDemandDelivery(userId, workspaceId, demandId, body);
+        } else {
+            opsService.judgeDemandDelivery(userId, workspaceId, demandId, body);
+        }
+
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("demand");
+        out.setDemandId(demandId);
+        out.setReqId(Texts.trimToNull(pick(req.getReqId(), draft.getReqId())));
+        out.setTitle(Texts.trimToNull(draft.getDemandTitle()));
+        out.setHref("#/demands?demand=" + encode(demandId));
+        out.setStatusName("revoke".equals(action) ? "已撤销人工判定" : deliveryStageName(stage));
+        out.setMessage("revoke".equals(action)
+                ? "已撤销人工交付判定，交付状态回落到真实发布证据。"
+                : "已人工判定为「" + deliveryStageName(stage) + "」，不影响真实发布记录的优先级。");
         return out;
     }
 
@@ -10699,6 +17047,12 @@ public class AiAssistantService {
             d.getPlanCaseIds().add(e.getKey());
             d.getPlanCaseTitles().add(e.getValue());
         }
+        for (com.hourglass.dto.TestPlanCaseView row : rows) {
+            if (picked.containsKey(row.getCaseId())) {
+                d.getPlanCaseCandidates().add(new AiAssistantOption(row.getCaseId(),
+                        Texts.cut(nz(row.getTitle()), 60)));
+            }
+        }
     }
 
     /** 测试计划版本候选：限定项目内可排期的版本；模型给出的版本不在范围内则不关联，确认时再被服务端校验 */
@@ -10812,6 +17166,8 @@ public class AiAssistantService {
         String versionId = Texts.trimToNull(firstText(node, "versionId", fallback));
         d.setPlannedStart(date(firstText(node, "plannedStart", fallback)));
         d.setPlannedEnd(date(firstText(node, "plannedEnd", fallback)));
+        d.setDemandHoldUntil(date(firstText(node, "holdUntil", fallback)));
+        d.setDemandDecisionDueDate(date(firstText(node, "decisionDueDate", fallback)));
 
         String query = Texts.trimToNull(firstText(node, "demandQuery", fallback));
         if (query == null) {
@@ -10830,10 +17186,16 @@ public class AiAssistantService {
             d.setDemandStatus(target.getStatus());
             d.setDemandStatusName(demandStatusName(target.getStatus()));
             d.setDemandCloseStage(target.getCloseStage());
+            d.setDemandHeld(Boolean.TRUE.equals(target.getHeld()));
+            d.setDemandReviewerName(target.getReviewerName());
+            if (target.getCandidateVersionId() != null) {
+                ProjectVersion cv = resolveVersion(workspaceId, target.getReqId(), target.getCandidateVersionId());
+                d.setDemandCandidateVersionName(cv == null ? target.getCandidateVersionId() : cv.getName());
+            }
             boolean canWrite = projectAccess.canWrite(workspaceId, userId, target.getReqId());
             boolean canManage = releasePermission.canManageProject(userId, workspaceId, target.getReqId());
             d.setCanManage(canManage);
-            List<String> allowed = allowedDemandActions(target.getStatus(), target.getCloseReason(), canWrite, canManage);
+            List<String> allowed = allowedDemandActions(target, userId, canWrite, canManage);
             for (String a : allowed) {
                 d.getAllowedActions().add(new AiAssistantOption(a, demandActionName(a)));
             }
@@ -10841,15 +17203,21 @@ public class AiAssistantService {
                 d.setDemandAction(proposedAction);
             }
             d.setActionName(demandActionName(d.getDemandAction()));
-            d.setTargetStatusName(demandStatusName(targetStatusFor(d.getDemandAction(), target.getCloseStage())));
+            String targetStatus = targetStatusFor(d.getDemandAction(), target.getCloseStage());
+            d.setTargetStatusName(targetStatus == null ? null : demandStatusName(targetStatus));
             fillProjectName(d, projects, target.getReqId());
-            /* 用户可能在卡片里把动作改成排期/调期，只要允许就预取版本；当前版本仍可排期时直接选中，避免下拉里出现两次 */
-            if (allowed.contains("plan") || allowed.contains("replan")) {
+            /* 用户可能在卡片里把动作改成排期/调期/候选，只要允许就预取版本；当前版本仍可排期时直接选中，避免下拉里出现两次 */
+            boolean needsVersion = allowed.contains("plan") || allowed.contains("replan")
+                    || allowed.contains("candidate");
+            if (needsVersion) {
                 List<ProjectVersion> schedulable = schedulableVersions(workspaceId, target.getReqId());
                 for (ProjectVersion v : schedulable) {
                     d.getVersions().add(new AiAssistantOption(v.getId(), v.getName()));
                 }
                 ProjectVersion v = resolveVersion(workspaceId, target.getReqId(), versionId);
+                if (v == null && "candidate".equals(proposedAction)) {
+                    v = resolveVersion(workspaceId, target.getReqId(), target.getCandidateVersionId());
+                }
                 if (v == null && target.getVersionId() != null) {
                     v = resolveVersion(workspaceId, target.getReqId(), target.getVersionId());
                 }
@@ -10949,6 +17317,7103 @@ public class AiAssistantService {
             }
         }
         return null;
+    }
+
+    // ==================== 工作项生命周期 / 复制 / 换项目 / 检查项 / 认领测试 / 计时 / 关注人 ====================
+
+    private AiAssistantDraft taskLifecycleDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("task_lifecycle");
+        String action = normalizeTaskLifecycleAction(firstText(node, "action", root));
+        d.setTaskLifecycleAction(action);
+        d.setActionName(taskLifecycleName(action));
+        d.setTaskLifecycleReason(normalizeCancelReason(firstText(node, "reason", root)));
+        d.setTaskLifecycleNote(cleanText(firstText(node, "note", root), 250));
+        d.setTaskLifecycleForce(boolText(firstText(node, "force", root)));
+        d.setTaskQuery(Texts.trimToNull(firstText(node, "taskQuery", root)));
+        Task target = resolveTaskTarget(workspaceId, userId, firstText(node, "taskId", root),
+                ctx == null ? null : ctx.getTaskId(), d.getTaskQuery());
+        if (target != null) {
+            fillTaskBase(d, target);
+            d.setTaskCurrentColumnName(columnName(workspaceId, target.getBoardColumn()));
+            fillProjectName(d, projects, target.getReqId());
+        } else if (d.getTaskQuery() != null) {
+            for (Task cand : searchTasks(workspaceId, userId, d.getTaskQuery())) {
+                d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft copyTaskDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                           List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("copy_task");
+        d.setActionName("复制工作项");
+        d.setTaskCopyTitle(cleanText(firstText(node, "title", root), 60));
+        d.setTaskQuery(Texts.trimToNull(firstText(node, "taskQuery", root)));
+        Task target = resolveTaskTarget(workspaceId, userId, firstText(node, "taskId", root),
+                ctx == null ? null : ctx.getTaskId(), d.getTaskQuery());
+        if (target != null) {
+            fillTaskBase(d, target);
+            fillProjectName(d, projects, target.getReqId());
+        } else if (d.getTaskQuery() != null) {
+            for (Task cand : searchTasks(workspaceId, userId, d.getTaskQuery())) {
+                d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft moveTaskProjectDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                  List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("move_task_project");
+        d.setActionName("调整所属项目");
+        d.setTaskQuery(Texts.trimToNull(firstText(node, "taskQuery", root)));
+        Task target = resolveTaskTarget(workspaceId, userId, firstText(node, "taskId", root),
+                ctx == null ? null : ctx.getTaskId(), d.getTaskQuery());
+        if (target != null) {
+            fillTaskBase(d, target);
+            fillProjectName(d, projects, target.getReqId());
+        } else if (d.getTaskQuery() != null) {
+            for (Task cand : searchTasks(workspaceId, userId, d.getTaskQuery())) {
+                d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        String projectId = Texts.trimToNull(firstText(node, "targetProjectId", root));
+        String projectQuery = Texts.trimToNull(firstText(node, "targetProjectQuery", root));
+        for (AiAssistantProject p : writableOptions(projects)) {
+            d.getTaskMoveProjectOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+        }
+        if (projectId != null && optionLabel(d.getTaskMoveProjectOptions(), projectId) != null) {
+            d.setTaskMoveProjectId(projectId);
+        } else if (projectQuery != null) {
+            String matched = null;
+            int count = 0;
+            for (AiAssistantOption o : d.getTaskMoveProjectOptions()) {
+                if (projectQuery.equalsIgnoreCase(nz(o.getLabel())) || queryMatches(o.getLabel(), projectQuery)) {
+                    matched = o.getValue();
+                    count++;
+                }
+            }
+            if (count == 1) {
+                d.setTaskMoveProjectId(matched);
+            } else {
+                d.setTaskMoveProjectQuery(projectQuery);
+            }
+        }
+        d.setTaskMoveProjectName(optionLabel(d.getTaskMoveProjectOptions(), d.getTaskMoveProjectId()));
+        return d;
+    }
+
+    private AiAssistantDraft subtaskActionDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("subtask_action");
+        String action = normalizeSubtaskAction(firstText(node, "action", root));
+        d.setSubtaskAction(action);
+        d.setActionName(subtaskActionName(action));
+        d.setSubtaskTitle(cleanText(firstText(node, "title", root), 60));
+        d.setSubtaskQuery(Texts.trimToNull(firstText(node, "subtaskQuery", root)));
+        d.setTaskQuery(Texts.trimToNull(firstText(node, "taskQuery", root)));
+        Task target = resolveTaskTarget(workspaceId, userId, firstText(node, "taskId", root),
+                ctx == null ? null : ctx.getTaskId(), d.getTaskQuery());
+        if (target == null) {
+            if (d.getTaskQuery() != null) {
+                for (Task cand : searchTasks(workspaceId, userId, d.getTaskQuery())) {
+                    d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+            return d;
+        }
+        fillTaskBase(d, target);
+        PageResult<Subtask> page = subtaskService.list(workspaceId, userId, target.getId(), 0, 200);
+        if (page != null && page.getItems() != null) {
+            String explicit = Texts.trimToNull(firstText(node, "subtaskId", root));
+            for (Subtask s : page.getItems()) {
+                d.getSubtaskCandidates().add(new AiAssistantOption(String.valueOf(s.getId()),
+                        (Boolean.TRUE.equals(s.getDone()) ? "✓ " : "") + Texts.cut(nz(s.getTitle()), 60)));
+                if (explicit != null && explicit.equals(String.valueOf(s.getId()))) {
+                    d.setSubtaskId(explicit);
+                }
+            }
+            if (d.getSubtaskId() == null && d.getSubtaskQuery() != null) {
+                String matched = null;
+                int count = 0;
+                for (Subtask s : page.getItems()) {
+                    if (queryMatches(s.getTitle(), d.getSubtaskQuery())) {
+                        matched = String.valueOf(s.getId());
+                        count++;
+                    }
+                }
+                if (count == 1) {
+                    d.setSubtaskId(matched);
+                }
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft claimTestDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                            List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("claim_test");
+        String action = normalizeTestClaimAction(firstText(node, "action", root));
+        d.setTestClaimAction(action);
+        d.setActionName("claim".equals(action) ? "认领测试"
+                : ("clear".equals(action) ? "清空测试负责人" : "指派测试负责人"));
+        d.setTaskQuery(Texts.trimToNull(firstText(node, "taskQuery", root)));
+        Task target = resolveTaskTarget(workspaceId, userId, firstText(node, "taskId", root),
+                ctx == null ? null : ctx.getTaskId(), d.getTaskQuery());
+        if (target != null) {
+            fillTaskBase(d, target);
+            d.setTaskCurrentColumnName(columnName(workspaceId, target.getBoardColumn()));
+            fillProjectName(d, projects, target.getReqId());
+        } else if (d.getTaskQuery() != null) {
+            for (Task cand : searchTasks(workspaceId, userId, d.getTaskQuery())) {
+                d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        AppUser tester = resolveWatcherMember(workspaceId, firstText(node, "testerQuery", root), d.getTesterOptions());
+        if (tester != null) {
+            d.setTesterUserId(tester.getId());
+            d.setTesterName(memberName(tester));
+        }
+        return d;
+    }
+
+    private AiAssistantDraft timerControlDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                               AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("timer_control");
+        String action = normalizeTimerAction(firstText(node, "action", root));
+        d.setTimerAction(action);
+        d.setActionName("stop".equals(action) ? "停止计时" : "开始计时");
+        d.setTaskQuery(Texts.trimToNull(firstText(node, "taskQuery", root)));
+        Task target = resolveTaskTarget(workspaceId, userId, firstText(node, "taskId", root),
+                ctx == null ? null : ctx.getTaskId(), d.getTaskQuery());
+        if (target != null) {
+            fillTaskBase(d, target);
+            d.setTaskCurrentColumnName(columnName(workspaceId, target.getBoardColumn()));
+            try {
+                Map<String, Object> status = timeLogService.status(workspaceId, target.getId(), userId);
+                d.setTaskTimerRunning(status != null && Boolean.TRUE.equals(status.get("running")));
+            } catch (RuntimeException e) {
+                d.setTaskTimerRunning(null);
+            }
+        } else if (d.getTaskQuery() != null) {
+            for (Task cand : searchTasks(workspaceId, userId, d.getTaskQuery())) {
+                d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageWatchersDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                 AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_watchers");
+        String action = normalizeWatcherAction(firstText(node, "action", root));
+        d.setWatcherAction(action);
+        d.setActionName("remove".equals(action) ? "移出关注人" : "添加关注人");
+        String type = normalizeWatcherTargetType(firstText(node, "targetType", root));
+        d.setWatcherTargetType(type);
+        d.setWatcherTargetQuery(Texts.trimToNull(firstText(node, "targetQuery", root)));
+        String targetId = Texts.trimToNull(firstText(node, "targetId", root));
+        if ("task".equals(type)) {
+            Task task = resolveTaskTarget(workspaceId, userId, targetId,
+                    ctx == null ? null : ctx.getTaskId(), d.getWatcherTargetQuery());
+            if (task != null) {
+                d.setWatcherTargetId(task.getId());
+                d.setWatcherTargetName(Texts.cut(nz(task.getTitle()), 60));
+            } else if (d.getWatcherTargetQuery() != null) {
+                for (Task cand : searchTasks(workspaceId, userId, d.getWatcherTargetQuery())) {
+                    d.getWatcherTargetCandidates().add(new AiAssistantOption(cand.getId(),
+                            Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+        } else if ("demand".equals(type)) {
+            Demand demand = resolveDemandTarget(workspaceId, userId, targetId,
+                    ctx == null ? null : ctx.getDemandId(), d.getWatcherTargetQuery());
+            if (demand != null) {
+                d.setWatcherTargetId(demand.getId());
+                d.setWatcherTargetName(Texts.cut(nz(demand.getTitle()), 60));
+            } else if (d.getWatcherTargetQuery() != null) {
+                for (Demand cand : searchDemands(workspaceId, userId, d.getWatcherTargetQuery())) {
+                    d.getWatcherTargetCandidates().add(new AiAssistantOption(cand.getId(),
+                            Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+        } else if ("release_plan".equals(type)) {
+            VersionReleasePlan plan = resolveWatchReleasePlan(workspaceId, userId, ctx, targetId,
+                    d.getWatcherTargetQuery());
+            if (plan != null) {
+                d.setWatcherTargetId(plan.getId());
+                d.setWatcherTargetName(Texts.cut(releasePlanTitle(plan), 60));
+            } else if (d.getWatcherTargetQuery() != null && ctx != null && opsService != null
+                    && Texts.trimToNull(ctx.getVersionId()) != null) {
+                for (VersionReleasePlan cand : opsService.releasePlans(userId, workspaceId, ctx.getVersionId())) {
+                    if (queryMatches(releasePlanTitle(cand), d.getWatcherTargetQuery())) {
+                        d.getWatcherTargetCandidates().add(new AiAssistantOption(cand.getId(),
+                                Texts.cut(releasePlanTitle(cand), 60)));
+                    }
+                }
+            }
+        }
+        AppUser member = resolveWatcherMember(workspaceId, firstText(node, "memberQuery", root),
+                d.getWatcherUserOptions());
+        if (member != null) {
+            d.setWatcherUserId(member.getId());
+            d.setWatcherUserName(memberName(member));
+        } else {
+            d.setWatcherMemberQuery(Texts.trimToNull(firstText(node, "memberQuery", root)));
+        }
+        return d;
+    }
+
+    private static void fillTaskBase(AiAssistantDraft d, Task task) {
+        d.setTaskId(task.getId());
+        d.setTaskTitle(task.getTitle());
+        d.setReqId(task.getReqId());
+    }
+
+    /** 按姓名 / 登录名 / ID 唯一匹配空间成员，同时把候选成员放进 options 供卡片改选 */
+    private AppUser resolveWatcherMember(String workspaceId, String raw, List<AiAssistantOption> options) {
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members == null) {
+            members = new ArrayList<AppUser>();
+        }
+        for (AppUser member : members) {
+            options.add(new AiAssistantOption(member.getId(), memberName(member)));
+        }
+        String key = Texts.trimToNull(raw);
+        if (key == null) {
+            return null;
+        }
+        AppUser hit = null;
+        int count = 0;
+        for (AppUser member : members) {
+            if (key.equals(member.getId()) || key.equals(member.getUsername())
+                    || key.equals(member.getDisplayName())) {
+                hit = member;
+                count++;
+            }
+        }
+        return count == 1 ? hit : null;
+    }
+
+    private AiAssistantDraft demandTrashDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                              List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("demand_trash");
+        String action = normalizeDemandTrashAction(firstText(node, "action", root));
+        d.setDemandTrashAction(action);
+        d.setActionName(demandTrashActionName(action));
+        d.setNote(cleanText(firstText(node, "note", root), 200));
+        String query = Texts.trimToNull(firstText(node, "demandQuery", root));
+        if (query == null) {
+            query = Texts.trimToNull(firstText(node, "title", root));
+        }
+        d.setDemandQuery(query);
+        String explicitId = Texts.trimToNull(firstText(node, "demandId", root));
+        if ("undelete".equals(action) || "purge".equals(action)) {
+            fillRecycleDemand(d, workspaceId, userId, projects, explicitId, query);
+            return d;
+        }
+        Demand target = resolveDemandTarget(workspaceId, userId, explicitId,
+                ctx == null ? null : ctx.getDemandId(), query);
+        if (target == null && query != null) {
+            for (Demand cand : searchDemands(workspaceId, userId, query)) {
+                d.getDemandCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        if (target != null) {
+            d.setDemandId(target.getId());
+            d.setDemandTitle(target.getTitle());
+            d.setReqId(target.getReqId());
+            d.setDemandStatus(target.getStatus());
+            d.setDemandStatusName(demandStatusName(target.getStatus()));
+            fillProjectName(d, projects, target.getReqId());
+        }
+        return d;
+    }
+
+    /** 回收站里的需求只能按删除前的标题或 ID 定位；只读成员看不到回收站时静默留空 */
+    private void fillRecycleDemand(AiAssistantDraft d, String workspaceId, String userId,
+                                   List<ProjectRef> projects, String explicitId, String query) {
+        try {
+            com.hourglass.dto.DemandRecycleQuery rq = new com.hourglass.dto.DemandRecycleQuery();
+            rq.setQ(query);
+            rq.setOffset(0);
+            rq.setLimit(100);
+            PageResult<com.hourglass.dto.DemandRecycleRow> page = demandService.recyclePage(workspaceId, userId, rq);
+            if (page == null || page.getItems() == null) {
+                return;
+            }
+            com.hourglass.dto.DemandRecycleRow hit = null;
+            int count = 0;
+            for (com.hourglass.dto.DemandRecycleRow row : page.getItems()) {
+                d.getDemandCandidates().add(new AiAssistantOption(row.getId(),
+                        Texts.cut(nz(row.getTitle()), 60)));
+                if (explicitId != null && explicitId.equals(row.getId())) {
+                    hit = row;
+                    count = 1;
+                    break;
+                }
+                if (explicitId == null && query != null && queryMatches(row.getTitle(), query)) {
+                    hit = row;
+                    count++;
+                }
+            }
+            if (count == 1 && hit != null) {
+                d.setDemandId(hit.getId());
+                d.setDemandTitle(hit.getTitle());
+                d.setReqId(hit.getReqId());
+                d.setDemandStatus(hit.getStatus());
+                d.setDemandStatusName(demandStatusName(hit.getStatus()));
+                fillProjectName(d, projects, hit.getReqId());
+            }
+        } catch (RuntimeException e) {
+            /* 只读成员或回收站不可用：没有候选，后续提示换关键词 */
+        }
+    }
+
+    private AiAssistantDraft manageDemandDocsDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                   List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_demand_docs");
+        String action = normalizeDemandDocAction(firstText(node, "action", root));
+        d.setDemandDocAction(action);
+        d.setActionName(demandDocActionName(action));
+        String query = Texts.trimToNull(firstText(node, "demandQuery", root));
+        if (query == null) {
+            query = Texts.trimToNull(firstText(node, "title", root));
+        }
+        d.setDemandQuery(query);
+        Demand target = resolveDemandTarget(workspaceId, userId, firstText(node, "demandId", root),
+                ctx == null ? null : ctx.getDemandId(), query);
+        if (target == null) {
+            if (query != null) {
+                for (Demand cand : searchDemands(workspaceId, userId, query)) {
+                    d.getDemandCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+            return d;
+        }
+        d.setDemandId(target.getId());
+        d.setDemandTitle(target.getTitle());
+        d.setReqId(target.getReqId());
+        d.setDemandStatus(target.getStatus());
+        d.setDemandStatusName(demandStatusName(target.getStatus()));
+        fillProjectName(d, projects, target.getReqId());
+
+        String docQuery = Texts.trimToNull(firstText(node, "docQuery", root));
+        d.setDocQuery(docQuery);
+        String explicitDocId = Texts.trimToNull(firstText(node, "docId", root));
+        if ("detach".equals(action)) {
+            PageResult<ReqDocView> page = docService.docsOfDemand(workspaceId, target.getId(), userId, 0, 100);
+            if (page != null && page.getItems() != null) {
+                ReqDocView hit = null;
+                int count = 0;
+                for (ReqDocView doc : page.getItems()) {
+                    d.getDocCandidates().add(new AiAssistantOption(doc.getId(), Texts.cut(nz(doc.getTitle()), 60)));
+                    if (explicitDocId != null && explicitDocId.equals(doc.getId())) {
+                        hit = doc;
+                        count = 1;
+                        break;
+                    }
+                    if (explicitDocId == null && docQuery != null && queryMatches(doc.getTitle(), docQuery)) {
+                        hit = doc;
+                        count++;
+                    }
+                }
+                if (count == 1 && hit != null) {
+                    d.setDocId(hit.getId());
+                    d.setDocTitle(hit.getTitle());
+                }
+            }
+            return d;
+        }
+        RequirementDoc doc = resolveDocTarget(workspaceId, userId, explicitDocId,
+                ctx == null ? null : ctx.getDocId(), docQuery);
+        if (doc != null && java.util.Objects.equals(target.getReqId(), doc.getReqId())) {
+            d.setDocId(doc.getId());
+            d.setDocTitle(doc.getTitle());
+        } else if (docQuery != null) {
+            for (ReqDocView cand : searchDocs(workspaceId, userId, docQuery)) {
+                if (java.util.Objects.equals(target.getReqId(), cand.getReqId())) {
+                    d.getDocCandidates().add(new AiAssistantOption(cand.getId(),
+                            Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft reorderDemandDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("reorder_demand");
+        String position = normalizeDemandOrderPosition(firstText(node, "position", root));
+        d.setDemandOrderPosition(position);
+        d.setActionName(demandOrderActionName(position));
+        String query = Texts.trimToNull(firstText(node, "demandQuery", root));
+        if (query == null) {
+            query = Texts.trimToNull(firstText(node, "title", root));
+        }
+        d.setDemandQuery(query);
+        Demand target = resolveDemandTarget(workspaceId, userId, firstText(node, "demandId", root),
+                ctx == null ? null : ctx.getDemandId(), query);
+        if (target == null) {
+            if (query != null) {
+                for (Demand cand : searchDemands(workspaceId, userId, query)) {
+                    d.getDemandCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+            return d;
+        }
+        d.setDemandId(target.getId());
+        d.setDemandTitle(target.getTitle());
+        d.setReqId(target.getReqId());
+        d.setDemandStatus(target.getStatus());
+        d.setDemandStatusName(demandStatusName(target.getStatus()));
+        fillProjectName(d, projects, target.getReqId());
+
+        if (!"before".equals(position) && !"after".equals(position)) {
+            return d;
+        }
+        String anchorQuery = Texts.trimToNull(firstText(node, "anchorQuery", root));
+        d.setDemandOrderAnchorQuery(anchorQuery);
+        String explicitAnchorId = Texts.trimToNull(firstText(node, "anchorId", root));
+        Demand anchor = resolveDemandTarget(workspaceId, userId, explicitAnchorId, null, anchorQuery);
+        if (anchor != null && target.getStatus().equals(anchor.getStatus()) && !target.getId().equals(anchor.getId())) {
+            d.setDemandOrderAnchorId(anchor.getId());
+            d.setDemandOrderAnchorTitle(anchor.getTitle());
+            return d;
+        }
+        /* 同一主状态列内按 rank 排序分页取全量，作为参照候选 */
+        for (Demand lane : loadDemandLane(workspaceId, userId, target.getStatus())) {
+            if (target.getId().equals(lane.getId())) {
+                continue;
+            }
+            if (anchorQuery != null && !queryMatches(lane.getTitle(), anchorQuery)) {
+                continue;
+            }
+            d.getDemandOrderAnchorCandidates().add(new AiAssistantOption(lane.getId(),
+                    Texts.cut(nz(lane.getTitle()), 60)));
+        }
+        return d;
+    }
+
+    /**
+     * 看板单列全量：sort=rank 与界面顺序一致；单页上限 100，按 total 翻页。
+     * 仅供确认排序时重算完整顺序，候选只取前 200 条避免卡片过长。
+     */
+    private List<Demand> loadDemandLane(String workspaceId, String userId, String status) {
+        List<Demand> all = new ArrayList<Demand>();
+        int offset = 0;
+        while (all.size() < 1000) {
+            DemandQuery query = new DemandQuery();
+            query.setStatus(status);
+            query.setSort("rank");
+            query.setLite(true);
+            query.setOffset(offset);
+            query.setLimit(100);
+            DemandPage page = demandService.page(workspaceId, userId, query);
+            if (page == null || page.getItems() == null || page.getItems().isEmpty()) {
+                break;
+            }
+            all.addAll(page.getItems());
+            if (!page.isHasMore() || page.getItems().size() < 100) {
+                break;
+            }
+            offset += page.getItems().size();
+        }
+        return all;
+    }
+
+    private AiAssistantDraft manageCommentDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_comment");
+        String type = normalizeWatcherTargetType(firstText(node, "targetType", root));
+        if (type == null) {
+            type = normalizeWatcherTargetType(firstText(node, "commentTargetType", root));
+        }
+        if (type == null || "release_plan".equals(type)) {
+            type = null;
+            if (ctx != null && Texts.trimToNull(ctx.getTaskId()) != null) {
+                type = "task";
+            } else if (ctx != null && Texts.trimToNull(ctx.getDemandId()) != null) {
+                type = "demand";
+            }
+        }
+        d.setCommentTargetType(type);
+        String action = normalizeCommentAction(firstText(node, "action", root));
+        if ("task".equals(type) && !"edit".equals(action) && !"delete".equals(action)) {
+            action = null;
+        }
+        if ("demand".equals(type) && "edit".equals(action)) {
+            action = null;
+        }
+        d.setCommentAction(action);
+        d.setActionName(commentActionName(action));
+        d.setCommentQuery(Texts.trimToNull(firstText(node, "commentQuery", root)));
+        d.setCommentContent(cleanText(firstText(node, "content", root), 500));
+        String targetQuery = Texts.trimToNull(firstText(node, "targetQuery", root));
+        if (targetQuery == null) {
+            targetQuery = Texts.trimToNull(firstText(node, "task".equals(type) ? "taskQuery" : "demandQuery", root));
+        }
+        String explicitTargetId = Texts.trimToNull(firstText(node, "targetId", root));
+        if (explicitTargetId == null) {
+            explicitTargetId = Texts.trimToNull(firstText(node, "task".equals(type) ? "taskId" : "demandId", root));
+        }
+        String explicitCommentId = Texts.trimToNull(firstText(node, "commentId", root));
+
+        if ("demand".equals(type)) {
+            Demand demand = resolveDemandTarget(workspaceId, userId, explicitTargetId,
+                    ctx == null ? null : ctx.getDemandId(), targetQuery);
+            if (demand == null) {
+                if (targetQuery != null) {
+                    for (Demand cand : searchDemands(workspaceId, userId, targetQuery)) {
+                        d.getDemandCandidates().add(new AiAssistantOption(cand.getId(),
+                                Texts.cut(nz(cand.getTitle()), 60)));
+                    }
+                }
+                return d;
+            }
+            d.setDemandId(demand.getId());
+            d.setDemandTitle(demand.getTitle());
+            d.setReqId(demand.getReqId());
+            d.setDemandStatus(demand.getStatus());
+            d.setDemandStatusName(demandStatusName(demand.getStatus()));
+            d.setCommentTargetTitle(demand.getTitle());
+            fillProjectName(d, projects, demand.getReqId());
+            PageResult<DemandCommentView> page = demandCommentService.list(workspaceId, userId,
+                    demand.getId(), false, 0, 100);
+            locateDemandComment(d, page == null ? null : page.getItems(), explicitCommentId);
+            return d;
+        }
+
+        if (!"task".equals(type)) {
+            return d;
+        }
+        Task task = resolveTaskTarget(workspaceId, userId, explicitTargetId,
+                ctx == null ? null : ctx.getTaskId(), targetQuery);
+        if (task == null) {
+            if (targetQuery != null) {
+                for (Task cand : searchTasks(workspaceId, userId, targetQuery)) {
+                    d.getTaskCandidates().add(new AiAssistantOption(cand.getId(),
+                            Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+            return d;
+        }
+        fillTaskBase(d, task);
+        d.setCommentTargetTitle(task.getTitle());
+        fillProjectName(d, projects, task.getReqId());
+        PageResult<TaskComment> page = taskCommentService.list(workspaceId, userId, task.getId(), 0, 100);
+        locateTaskComment(d, page == null ? null : page.getItems(), explicitCommentId);
+        return d;
+    }
+
+    private void locateTaskComment(AiAssistantDraft d, List<TaskComment> comments, String explicitId) {
+        if (comments == null) {
+            return;
+        }
+        String query = d.getCommentQuery();
+        String hit = null;
+        int count = 0;
+        for (TaskComment c : comments) {
+            String id = String.valueOf(c.getId());
+            d.getCommentCandidates().add(new AiAssistantOption(id,
+                    Texts.cut(nz(c.getContent()), 60)));
+            if (explicitId != null && explicitId.equals(id)) {
+                hit = id;
+                count = 1;
+                break;
+            }
+            if (explicitId == null && query != null && nz(c.getContent()).contains(query)) {
+                hit = id;
+                count++;
+            }
+        }
+        if (count == 1) {
+            d.setCommentId(hit);
+        }
+    }
+
+    private void locateDemandComment(AiAssistantDraft d, List<DemandCommentView> comments, String explicitId) {
+        if (comments == null) {
+            return;
+        }
+        String query = d.getCommentQuery();
+        String hit = null;
+        int count = 0;
+        for (DemandCommentView c : comments) {
+            String id = c.getId();
+            d.getCommentCandidates().add(new AiAssistantOption(id,
+                    Texts.cut(nz(c.getContent()), 60)));
+            if (explicitId != null && explicitId.equals(id)) {
+                hit = id;
+                count = 1;
+                break;
+            }
+            if (explicitId == null && query != null && nz(c.getContent()).contains(query)) {
+                hit = id;
+                count++;
+            }
+            if (c.getReplies() == null) {
+                continue;
+            }
+            for (DemandCommentView reply : c.getReplies()) {
+                d.getCommentCandidates().add(new AiAssistantOption(reply.getId(),
+                        Texts.cut(nz(reply.getContent()), 60)));
+                if (explicitId != null && explicitId.equals(reply.getId())) {
+                    hit = reply.getId();
+                    count = 1;
+                    break;
+                }
+                if (explicitId == null && query != null && nz(reply.getContent()).contains(query)) {
+                    hit = reply.getId();
+                    count++;
+                }
+            }
+            if (count == 1 && explicitId != null) {
+                break;
+            }
+        }
+        if (count == 1) {
+            d.setCommentId(hit);
+        }
+    }
+
+    /* ==================== 批次4：文档正文 / 文档管理 / 分享 / 评论 / 分类 / 模板 ==================== */
+
+    private AiAssistantDraft updateDocBodyDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                AiAssistantContext ctx) {
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("update_doc_body");
+        d.setDocId(Texts.trimToNull(firstText(node, "docId", root)));
+        d.setDocQuery(Texts.trimToNull(firstText(node, "docQuery", root)));
+        d.setDocBodyMode(normalizeDocBodyMode(firstText(node, "mode", root)));
+        d.setContent(cleanBody(firstText(node, "content", root), 20000));
+        RequirementDoc target = resolveDocTarget(workspaceId, userId, d.getDocId(),
+                ctx == null ? null : ctx.getDocId(), d.getDocQuery());
+        if (target != null) {
+            fillDocTarget(d, target);
+        } else if (d.getDocQuery() != null) {
+            for (ReqDocView doc : searchDocs(workspaceId, userId, d.getDocQuery())) {
+                d.getDocCandidates().add(new AiAssistantOption(doc.getId(), Texts.cut(nz(doc.getTitle()), 60)));
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageDocDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                            List<ProjectRef> projects, AiAssistantContext ctx) {
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_doc");
+        d.setDocId(Texts.trimToNull(firstText(node, "docId", root)));
+        d.setDocQuery(Texts.trimToNull(firstText(node, "docQuery", root)));
+        String action = normalizeDocAction(firstText(node, "docAction", root));
+        if (action == null) {
+            action = normalizeDocAction(firstText(node, "action", root));
+        }
+        d.setDocAction(action);
+        d.setActionName(docActionName(action));
+        d.setDocStatus(normalizeDocStatus(firstText(node, "status", root)));
+        d.setDocCopyTitle(cleanText(firstText(node, "copyTitle", root), 100));
+        d.setDocMoveProjectQuery(Texts.trimToNull(firstText(node, "targetProjectQuery", root)));
+        if (d.getDocMoveProjectQuery() == null) {
+            d.setDocMoveProjectQuery(Texts.trimToNull(firstText(node, "targetReqId", root)));
+        }
+        d.setDocHistoryId(Texts.trimToNull(firstText(node, "historyId", root)));
+        d.setDocOrderPosition(normalizeDocOrderPosition(firstText(node, "position", root)));
+        d.setDocOrderAnchorId(Texts.trimToNull(firstText(node, "anchorDocId", root)));
+        d.setDocOrderAnchorQuery(Texts.trimToNull(firstText(node, "anchorQuery", root)));
+
+        boolean trashOnly = "restore".equals(action) || "purge".equals(action);
+        if (trashOnly) {
+            d.setDocTrashed(true);
+            RequirementDoc hit = resolveTrashedDoc(workspaceId, userId, d.getDocId(), d.getDocQuery());
+            if (hit == null && d.getDocId() == null && d.getDocQuery() != null) {
+                for (RequirementDoc t : searchTrashedDocs(workspaceId, userId, d.getDocQuery())) {
+                    d.getDocCandidates().add(new AiAssistantOption(t.getId(), Texts.cut(nz(t.getTitle()), 60)));
+                }
+            }
+            if (hit != null) {
+                fillDocTarget(d, hit);
+                fillProjectName(d, projects, hit.getReqId());
+            }
+            return d;
+        }
+
+        RequirementDoc target = resolveDocTarget(workspaceId, userId, d.getDocId(),
+                ctx == null ? null : ctx.getDocId(), d.getDocQuery());
+        if (target == null) {
+            if (d.getDocQuery() != null) {
+                for (ReqDocView doc : searchDocs(workspaceId, userId, d.getDocQuery())) {
+                    d.getDocCandidates().add(new AiAssistantOption(doc.getId(), Texts.cut(nz(doc.getTitle()), 60)));
+                }
+            }
+            return d;
+        }
+        fillDocTarget(d, target);
+        fillProjectName(d, projects, target.getReqId());
+        if ("move_project".equals(action)) {
+            fillDocMoveProjectOptions(d, projects);
+        } else if ("restore_version".equals(action)) {
+            fillDocHistoryOptions(d, workspaceId, userId, target);
+        } else if ("reorder".equals(action)) {
+            fillDocSiblingOptions(d, workspaceId, userId, target, d.getDocOrderAnchorQuery());
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageDocShareDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                 AiAssistantContext ctx) {
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_doc_share");
+        d.setDocId(Texts.trimToNull(firstText(node, "docId", root)));
+        d.setDocQuery(Texts.trimToNull(firstText(node, "docQuery", root)));
+        String action = normalizeShareAction(firstText(node, "shareAction", root));
+        if (action == null) {
+            action = normalizeShareAction(firstText(node, "action", root));
+        }
+        d.setShareAction(action);
+        d.setActionName(shareActionName(action));
+        d.setShareDays(intValue(firstText(node, "days", root)));
+        d.setShareAllowCopy(boolValue(firstText(node, "allowCopy", root)));
+        d.setShareWatermark(cleanText(firstText(node, "watermark", root), 100));
+        d.setShareMaxVisits(intValue(firstText(node, "maxVisits", root)));
+        d.setShareNotifyScope(normalizeNotifyScope(firstText(node, "notifyScope", root)));
+        d.setShareNote(cleanText(firstText(node, "note", root), 100));
+
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members != null) {
+            for (AppUser member : members) {
+                d.getShareUserOptions().add(new AiAssistantOption(member.getId(), memberName(member)));
+            }
+        }
+        for (String raw : textList(node.get("userIds"))) {
+            String id = matchMember(d.getShareUserOptions(), raw);
+            if (id != null) {
+                if (!d.getShareUserIds().contains(id)) {
+                    d.getShareUserIds().add(id);
+                    d.getShareUserNames().add(optionLabel(d.getShareUserOptions(), id));
+                }
+            } else {
+                d.getShareUserNames().add(raw);
+            }
+        }
+
+        RequirementDoc target = resolveDocTarget(workspaceId, userId, d.getDocId(),
+                ctx == null ? null : ctx.getDocId(), d.getDocQuery());
+        if (target != null) {
+            fillDocTarget(d, target);
+            try {
+                ReqDocShare share = docService.shareInfo(userId, workspaceId, target.getId());
+                d.setShareActive(share != null);
+            } catch (AppException e) {
+                /* 读取分享状态失败不阻断草稿：卡片按「无链接」展示，确认时由服务端再校验 */
+                d.setShareActive(Boolean.FALSE);
+            }
+        } else if (d.getDocQuery() != null) {
+            for (ReqDocView doc : searchDocs(workspaceId, userId, d.getDocQuery())) {
+                d.getDocCandidates().add(new AiAssistantOption(doc.getId(), Texts.cut(nz(doc.getTitle()), 60)));
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageDocCommentsDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                    List<ProjectRef> projects, AiAssistantContext ctx) {
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_doc_comments");
+        d.setDocId(Texts.trimToNull(firstText(node, "docId", root)));
+        d.setDocQuery(Texts.trimToNull(firstText(node, "docQuery", root)));
+        String action = normalizeDocCommentAction(firstText(node, "commentAction", root));
+        if (action == null) {
+            action = normalizeDocCommentAction(firstText(node, "action", root));
+        }
+        d.setDocCommentAction(action);
+        d.setActionName(docCommentActionName(action));
+        d.setDocCommentId(Texts.trimToNull(firstText(node, "commentId", root)));
+        d.setDocCommentQuery(Texts.trimToNull(firstText(node, "commentQuery", root)));
+        d.setDocCommentContent(cleanText(firstText(node, "content", root), 1000));
+        d.setDocEmoji(Texts.cut(Texts.trimToNull(firstText(node, "emoji", root)), 16));
+
+        RequirementDoc target = resolveDocTarget(workspaceId, userId, d.getDocId(),
+                ctx == null ? null : ctx.getDocId(), d.getDocQuery());
+        if (target == null) {
+            if (d.getDocQuery() != null) {
+                for (ReqDocView doc : searchDocs(workspaceId, userId, d.getDocQuery())) {
+                    d.getDocCandidates().add(new AiAssistantOption(doc.getId(), Texts.cut(nz(doc.getTitle()), 60)));
+                }
+            }
+            return d;
+        }
+        fillDocTarget(d, target);
+        fillProjectName(d, projects, target.getReqId());
+        if (docCommentService == null) {
+            return d;
+        }
+        for (WorkspaceMember m : docCommentService.mentionCandidates(userId, workspaceId, target.getId())) {
+            d.getDocMentionOptions().add(new AiAssistantOption(m.getUserId(), memberName(m)));
+        }
+        for (String raw : textList(node.get("mentionUserIds"))) {
+            String id = matchMember(d.getDocMentionOptions(), raw);
+            if (id != null) {
+                if (!d.getDocMentionUserIds().contains(id)) {
+                    d.getDocMentionUserIds().add(id);
+                }
+            } else {
+                d.getDocMentionNames().add(raw);
+            }
+        }
+        try {
+            PageResult<ReqDocCommentView> page = docCommentService.list(workspaceId, userId,
+                    target.getId(), false, 0, 100);
+            locateDocComment(d, page == null ? null : page.getItems(), d.getDocCommentId());
+        } catch (AppException e) {
+            /* 评论读取失败保留空候选，确认时由服务端再校验 */
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageDocCategoryDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                    List<ProjectRef> projects) {
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_doc_category");
+        String reqId = matchProject(firstText(node, "reqId", root), projects);
+        if (reqId == null) {
+            reqId = matchProject(text(node, "projectName"), projects);
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        String action = normalizeDocCategoryAction(firstText(node, "categoryAction", root));
+        if (action == null) {
+            action = normalizeDocCategoryAction(firstText(node, "action", root));
+        }
+        d.setDocCategoryAction(action);
+        d.setActionName(docCategoryActionName(action));
+        d.setDocCategoryTargetId(Texts.trimToNull(firstText(node, "categoryId", root)));
+        d.setDocCategoryQuery(Texts.trimToNull(firstText(node, "categoryQuery", root)));
+        d.setDocCategoryNameValue(cleanText(firstText(node, "name", root), 50));
+        d.setDocCategoryParentId(Texts.trimToNull(firstText(node, "parentId", root)));
+        d.setDocCategoryParentQuery(Texts.trimToNull(firstText(node, "parentQuery", root)));
+        d.setDocCategoryVisibility(normalizeVisibility(firstText(node, "visibility", root)));
+
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members != null) {
+            for (AppUser member : members) {
+                d.getDocCategoryMemberOptions().add(new AiAssistantOption(member.getId(), memberName(member)));
+            }
+        }
+        for (String raw : textList(node.get("memberIds"))) {
+            String id = matchMember(d.getDocCategoryMemberOptions(), raw);
+            if (id != null && !d.getDocCategoryMemberIds().contains(id)) {
+                d.getDocCategoryMemberIds().add(id);
+            }
+        }
+
+        List<DocCategoryNode> cats = docService.categoryOptions(workspaceId, userId, reqId);
+        for (DocCategoryNode cat : cats) {
+            d.getDocCategoryOptions().add(new AiAssistantOption(cat.getId(), cat.getName()));
+        }
+        if (d.getDocCategoryTargetId() != null) {
+            d.setDocCategoryTargetName(optionLabel(d.getDocCategoryOptions(), d.getDocCategoryTargetId()));
+        } else if (d.getDocCategoryQuery() != null) {
+            String id = matchOption(d.getDocCategoryOptions(), d.getDocCategoryQuery());
+            if (id != null) {
+                d.setDocCategoryTargetId(id);
+                d.setDocCategoryTargetName(optionLabel(d.getDocCategoryOptions(), id));
+            }
+        }
+        for (DocCategoryNode cat : cats) {
+            if (cat.getId().equals(d.getDocCategoryTargetId())) {
+                continue;
+            }
+            d.getDocCategoryParentOptions().add(new AiAssistantOption(cat.getId(), cat.getName()));
+        }
+        if (d.getDocCategoryParentId() == null && d.getDocCategoryParentQuery() != null) {
+            String id = matchOption(d.getDocCategoryParentOptions(), d.getDocCategoryParentQuery());
+            if (id != null) {
+                d.setDocCategoryParentId(id);
+            }
+        }
+        return d;
+    }
+
+    private AiAssistantDraft manageDocTemplateDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("manage_doc_template");
+        String action = normalizeDocTemplateAction(firstText(node, "templateAction", root));
+        if (action == null) {
+            action = normalizeDocTemplateAction(firstText(node, "action", root));
+        }
+        d.setDocTemplateAction(action);
+        d.setActionName(docTemplateActionName(action));
+        d.setDocTemplateId(Texts.trimToNull(firstText(node, "templateId", root)));
+        d.setDocTemplateQuery(Texts.trimToNull(firstText(node, "templateQuery", root)));
+        if (d.getDocTemplateQuery() == null) {
+            d.setDocTemplateQuery(Texts.trimToNull(firstText(node, "name", root)));
+        }
+        d.setDocTemplateName(cleanText(firstText(node, "name", root), 20));
+        d.setDocTemplateType(normalizeDocType(firstText(node, "docType", root)));
+        d.setDocTemplateFormat(normalizeDocTemplateFormat(firstText(node, "format", root)));
+        d.setDocTemplateContent(cleanBody(firstText(node, "content", root), 20000));
+
+        if (docTemplateService != null) {
+            for (DocTemplateView t : docTemplateService.list(workspaceId, userId)) {
+                if (t.isBuiltin()) {
+                    continue;
+                }
+                d.getDocTemplateCandidates().add(new AiAssistantOption(t.getId(), Texts.cut(nz(t.getName()), 40)));
+            }
+        }
+        if (d.getDocTemplateId() != null) {
+            if (d.getDocTemplateName() == null) {
+                d.setDocTemplateName(optionLabel(d.getDocTemplateCandidates(), d.getDocTemplateId()));
+            }
+        } else if (d.getDocTemplateQuery() != null) {
+            String id = matchOption(d.getDocTemplateCandidates(), d.getDocTemplateQuery());
+            if (id != null) {
+                d.setDocTemplateId(id);
+                if (d.getDocTemplateName() == null) {
+                    d.setDocTemplateName(optionLabel(d.getDocTemplateCandidates(), id));
+                }
+            }
+        }
+        return d;
+    }
+
+    private void locateDocComment(AiAssistantDraft d, List<ReqDocCommentView> comments, String explicitId) {
+        if (comments == null) {
+            return;
+        }
+        String query = d.getDocCommentQuery();
+        String hit = null;
+        int count = 0;
+        for (ReqDocCommentView c : comments) {
+            String id = c.getId();
+            d.getDocCommentCandidates().add(new AiAssistantOption(id, Texts.cut(nz(c.getContent()), 60)));
+            boolean matched = false;
+            if (explicitId != null && explicitId.equals(id)) {
+                hit = id;
+                count = 1;
+                matched = true;
+            } else if (explicitId == null && query != null && nz(c.getContent()).contains(query)) {
+                hit = id;
+                count++;
+            }
+            if (matched || c.getReplies() == null) {
+                if (matched) {
+                    break;
+                }
+                continue;
+            }
+            for (ReqDocCommentView reply : c.getReplies()) {
+                d.getDocCommentCandidates().add(new AiAssistantOption(reply.getId(),
+                        Texts.cut(nz(reply.getContent()), 60)));
+                if (explicitId != null && explicitId.equals(reply.getId())) {
+                    hit = reply.getId();
+                    count = 1;
+                    break;
+                }
+                if (explicitId == null && query != null && nz(reply.getContent()).contains(query)) {
+                    hit = reply.getId();
+                    count++;
+                }
+            }
+            if (count == 1 && explicitId != null) {
+                break;
+            }
+        }
+        if (count == 1) {
+            d.setDocCommentId(hit);
+        }
+    }
+
+    private void fillDocTarget(AiAssistantDraft d, RequirementDoc doc) {
+        d.setDocId(doc.getId());
+        d.setDocTitle(doc.getTitle());
+        d.setReqId(doc.getReqId());
+        d.setDocCurrentStatus(doc.getStatus());
+        d.setDocPublished(doc.getPublishedAt() != null);
+        d.setDocTrashed(doc.getDeletedAt() != null);
+    }
+
+    private RequirementDoc resolveDocForAction(String workspaceId, String userId, String docId,
+                                               boolean trashOnly, String query) {
+        if (trashOnly) {
+            return resolveTrashedDoc(workspaceId, userId, Texts.trimToNull(docId), Texts.trimToNull(query));
+        }
+        return resolveDocTarget(workspaceId, userId, docId, null, query);
+    }
+
+    private RequirementDoc resolveTrashedDoc(String workspaceId, String userId, String docId, String query) {
+        List<RequirementDoc> trashed = listTrash(workspaceId, userId);
+        if (docId != null) {
+            for (RequirementDoc t : trashed) {
+                if (docId.equals(t.getId())) {
+                    return t;
+                }
+            }
+            return null;
+        }
+        if (query == null) {
+            return null;
+        }
+        RequirementDoc hit = null;
+        int count = 0;
+        for (RequirementDoc t : trashed) {
+            if (!queryMatches(t.getTitle(), query)) {
+                continue;
+            }
+            hit = t;
+            count++;
+        }
+        return count == 1 ? hit : null;
+    }
+
+    private List<RequirementDoc> listTrash(String workspaceId, String userId) {
+        List<RequirementDoc> out = new ArrayList<RequirementDoc>();
+        if (docTrashService == null) {
+            return out;
+        }
+        PageResult<RequirementDoc> page = docTrashService.trash(workspaceId, userId, 0, 100);
+        if (page != null && page.getItems() != null) {
+            out.addAll(page.getItems());
+        }
+        return out;
+    }
+
+    private List<RequirementDoc> searchTrashedDocs(String workspaceId, String userId, String query) {
+        List<RequirementDoc> out = new ArrayList<RequirementDoc>();
+        if (query == null) {
+            return out;
+        }
+        for (RequirementDoc t : listTrash(workspaceId, userId)) {
+            if (queryMatches(t.getTitle(), query)) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
+    private void fillDocMoveProjectOptions(AiAssistantDraft d, List<ProjectRef> projects) {
+        for (AiAssistantProject p : writableOptions(projects)) {
+            d.getDocMoveProjectOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+        }
+        if (d.getDocMoveProjectId() != null || d.getDocMoveProjectQuery() == null) {
+            if (d.getDocMoveProjectId() != null) {
+                d.setDocMoveProjectName(optionLabel(d.getDocMoveProjectOptions(), d.getDocMoveProjectId()));
+            }
+            return;
+        }
+        String id = matchOption(d.getDocMoveProjectOptions(), d.getDocMoveProjectQuery());
+        if (id == null && findById(projects, d.getDocMoveProjectQuery()) != null) {
+            id = d.getDocMoveProjectQuery();
+        }
+        if (id != null) {
+            d.setDocMoveProjectId(id);
+            d.setDocMoveProjectName(optionLabel(d.getDocMoveProjectOptions(), id));
+        }
+    }
+
+    private void fillDocHistoryOptions(AiAssistantDraft d, String workspaceId, String userId, RequirementDoc doc) {
+        try {
+            PageResult<RequirementDocHistory> page = docService.history(workspaceId, userId, doc.getId(), 0, 20);
+            if (page == null || page.getItems() == null) {
+                return;
+            }
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+            for (RequirementDocHistory h : page.getItems()) {
+                StringBuilder label = new StringBuilder("v");
+                label.append(h.getVersionNo() == null ? "?" : h.getVersionNo());
+                if (h.getCreatedAt() != null) {
+                    label.append(" · ").append(h.getCreatedAt().format(fmt));
+                }
+                if (Texts.trimToNull(h.getSavedBy()) != null) {
+                    label.append(" · ").append(h.getSavedBy());
+                }
+                d.getDocHistoryCandidates().add(new AiAssistantOption(h.getId(), Texts.cut(label.toString(), 60)));
+            }
+        } catch (AppException e) {
+            /* 历史读取失败保留空候选，由缺失项提示 */
+            return;
+        }
+        if (d.getDocHistoryId() != null) {
+            d.setDocHistoryTitle(optionLabel(d.getDocHistoryCandidates(), d.getDocHistoryId()));
+        }
+    }
+
+    private void fillDocSiblingOptions(AiAssistantDraft d, String workspaceId, String userId,
+                                       RequirementDoc doc, String anchorQuery) {
+        for (ReqDocView sibling : siblingsOf(workspaceId, userId, doc)) {
+            if (sibling.getId().equals(doc.getId())) {
+                continue;
+            }
+            d.getDocOrderAnchorCandidates().add(new AiAssistantOption(sibling.getId(),
+                    Texts.cut(nz(sibling.getTitle()), 60)));
+        }
+        if (d.getDocOrderAnchorId() != null) {
+            d.setDocOrderAnchorTitle(optionLabel(d.getDocOrderAnchorCandidates(), d.getDocOrderAnchorId()));
+        } else if (anchorQuery != null) {
+            String id = matchOption(d.getDocOrderAnchorCandidates(), anchorQuery);
+            if (id != null) {
+                d.setDocOrderAnchorId(id);
+                d.setDocOrderAnchorTitle(optionLabel(d.getDocOrderAnchorCandidates(), id));
+            }
+        }
+    }
+
+    /** 同项目、同父级的兄弟文档，按 sort_order 升序；用于「移到某篇前后」的位置换算 */
+    private List<ReqDocView> siblingsOf(String workspaceId, String userId, RequirementDoc doc) {
+        List<ReqDocView> out = new ArrayList<ReqDocView>();
+        for (ReqDocView v : docService.list(workspaceId, userId)) {
+            if (!java.util.Objects.equals(Texts.trimToNull(v.getReqId()), Texts.trimToNull(doc.getReqId()))) {
+                continue;
+            }
+            if (!java.util.Objects.equals(Texts.trimToNull(v.getParentId()), Texts.trimToNull(doc.getParentId()))) {
+                continue;
+            }
+            out.add(v);
+        }
+        java.util.Collections.sort(out, new java.util.Comparator<ReqDocView>() {
+            @Override
+            public int compare(ReqDocView a, ReqDocView b) {
+                int sa = a.getSortOrder() == null ? 0 : a.getSortOrder();
+                int sb = b.getSortOrder() == null ? 0 : b.getSortOrder();
+                if (sa != sb) {
+                    return sa < sb ? -1 : 1;
+                }
+                return nz(a.getTitle()).compareTo(nz(b.getTitle()));
+            }
+        });
+        return out;
+    }
+
+    /** 正文清洗：只去脚本/样式与 NUL，保留 Markdown 与 HTML 标签（交由保存时按格式白名单处理） */
+    private static String cleanBody(String raw, int max) {
+        if (raw == null) {
+            return null;
+        }
+        String s = raw.replaceAll("(?is)<script.*?</script>", "")
+                .replaceAll("(?is)<style.*?</style>", "")
+                .replace("\u0000", "")
+                .trim();
+        if (s.isEmpty()) {
+            return null;
+        }
+        return Texts.cut(s, max);
+    }
+
+    private static Boolean boolValue(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
+        return "true".equalsIgnoreCase(value) || "1".equals(value) || "是".equals(value)
+                || "允许".equals(value) || "yes".equalsIgnoreCase(value);
+    }
+
+    private static String normalizeDocBodyMode(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("replace".equalsIgnoreCase(value) || "覆盖".equals(value) || "替换".equals(value)
+                || "重写".equals(value)) return "replace";
+        if ("append".equalsIgnoreCase(value) || "追加".equals(value) || "末尾追加".equals(value)
+                || "补充".equals(value)) return "append";
+        if ("prepend".equalsIgnoreCase(value) || "前置".equals(value) || "开头插入".equals(value)
+                || "插到前面".equals(value)) return "prepend";
+        return null;
+    }
+
+    private static String normalizeDocAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("publish".equalsIgnoreCase(value) || "发布".equals(value)) return "publish";
+        if ("unpublish".equalsIgnoreCase(value) || "撤回发布".equals(value) || "收回发布".equals(value)
+                || "取消发布".equals(value) || "转草稿".equals(value)) return "unpublish";
+        if ("status".equalsIgnoreCase(value) || "改状态".equals(value) || "设置状态".equals(value)) return "status";
+        if ("favorite".equalsIgnoreCase(value) || "收藏".equals(value)) return "favorite";
+        if ("unfavorite".equalsIgnoreCase(value) || "取消收藏".equals(value)) return "unfavorite";
+        if ("duplicate".equalsIgnoreCase(value) || "复制".equals(value) || "复制文档".equals(value)) return "duplicate";
+        if ("trash".equalsIgnoreCase(value) || "delete".equalsIgnoreCase(value)
+                || "删除".equals(value) || "移入回收站".equals(value)) return "trash";
+        if ("restore".equalsIgnoreCase(value) || "恢复".equals(value) || "回收站恢复".equals(value)) return "restore";
+        if ("purge".equalsIgnoreCase(value) || "彻底删除".equals(value)) return "purge";
+        if ("move_project".equalsIgnoreCase(value) || "换项目".equals(value) || "更换项目".equals(value)
+                || "移动项目".equals(value)) return "move_project";
+        if ("restore_version".equalsIgnoreCase(value) || "恢复历史版本".equals(value) || "回滚".equals(value)
+                || "回滚版本".equals(value)) return "restore_version";
+        if ("reorder".equalsIgnoreCase(value) || "排序".equals(value) || "调整顺序".equals(value)) return "reorder";
+        return null;
+    }
+
+    private static String normalizeDocStatus(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("draft".equalsIgnoreCase(value) || "草稿".equals(value)) return "draft";
+        if ("active".equalsIgnoreCase(value) || "进行中".equals(value)) return "active";
+        if ("done".equalsIgnoreCase(value) || "已完成".equals(value) || "完成".equals(value)) return "done";
+        return null;
+    }
+
+    private static String normalizeDocOrderPosition(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("first".equalsIgnoreCase(value) || "最前".equals(value) || "第一".equals(value)) return "first";
+        if ("last".equalsIgnoreCase(value) || "最后".equals(value)) return "last";
+        if ("before".equalsIgnoreCase(value) || "之前".equals(value) || "前面".equals(value)) return "before";
+        if ("after".equalsIgnoreCase(value) || "之后".equals(value) || "后面".equals(value)) return "after";
+        return null;
+    }
+
+    private static String normalizeShareAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("create".equalsIgnoreCase(value) || "生成".equals(value) || "生成链接".equals(value)
+                || "分享".equals(value)) return "create";
+        if ("revoke".equalsIgnoreCase(value) || "撤销".equals(value) || "取消分享".equals(value)
+                || "撤销链接".equals(value)) return "revoke";
+        if ("notify".equalsIgnoreCase(value) || "通知".equals(value) || "通知成员".equals(value)) return "notify";
+        return null;
+    }
+
+    private static String normalizeNotifyScope(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("project".equalsIgnoreCase(value) || "项目".equals(value) || "项目成员".equals(value)) return "project";
+        if ("workspace".equalsIgnoreCase(value) || "空间".equals(value) || "空间成员".equals(value)) return "workspace";
+        if ("members".equalsIgnoreCase(value) || "指定成员".equals(value) || "文档成员".equals(value)) return "members";
+        if ("users".equalsIgnoreCase(value) || "指定人".equals(value) || "这些人".equals(value)) return "users";
+        return null;
+    }
+
+    private static String normalizeDocCommentAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("create".equalsIgnoreCase(value) || "评论".equals(value) || "发表".equals(value)
+                || "发表评论".equals(value)) return "create";
+        if ("edit".equalsIgnoreCase(value) || "编辑".equals(value) || "编辑评论".equals(value)) return "edit";
+        if ("delete".equalsIgnoreCase(value) || "删除".equals(value) || "删除评论".equals(value)) return "delete";
+        if ("resolve".equalsIgnoreCase(value) || "解决".equals(value) || "标记解决".equals(value)) return "resolve";
+        if ("unresolve".equalsIgnoreCase(value) || "重新打开".equals(value) || "取消解决".equals(value)) return "unresolve";
+        if ("react".equalsIgnoreCase(value) || "表情".equals(value) || "回应".equals(value)
+                || "表情回应".equals(value)) return "react";
+        if ("to_task".equalsIgnoreCase(value) || "转工作项".equals(value) || "转为工作项".equals(value)) return "to_task";
+        return null;
+    }
+
+    private static String normalizeDocCategoryAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("create".equalsIgnoreCase(value) || "新建".equals(value) || "新建分类".equals(value)) return "create";
+        if ("rename".equalsIgnoreCase(value) || "重命名".equals(value) || "改名".equals(value)) return "rename";
+        if ("visibility".equalsIgnoreCase(value) || "可见范围".equals(value) || "调整可见范围".equals(value)) {
+            return "visibility";
+        }
+        if ("delete".equalsIgnoreCase(value) || "删除".equals(value) || "删除分类".equals(value)) return "delete";
+        return null;
+    }
+
+    private static String normalizeDocTemplateAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("save".equalsIgnoreCase(value) || "新建".equals(value) || "保存".equals(value)
+                || "更新".equals(value) || "另存为".equals(value)) return "save";
+        if ("delete".equalsIgnoreCase(value) || "删除".equals(value)) return "delete";
+        return null;
+    }
+
+    private static String normalizeDocTemplateFormat(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        return "html".equalsIgnoreCase(value) || "HTML".equals(value) ? "html" : "markdown";
+    }
+
+    private static String docBodyModeName(String mode) {
+        if ("append".equals(mode)) return "追加到末尾";
+        if ("prepend".equals(mode)) return "插入到开头";
+        return "覆盖原文";
+    }
+
+    private static String docActionName(String action) {
+        if ("publish".equals(action)) return "发布";
+        if ("unpublish".equals(action)) return "撤回发布";
+        if ("status".equals(action)) return "修改状态";
+        if ("favorite".equals(action)) return "收藏";
+        if ("unfavorite".equals(action)) return "取消收藏";
+        if ("duplicate".equals(action)) return "复制文档";
+        if ("trash".equals(action)) return "移入回收站";
+        if ("restore".equals(action)) return "从回收站恢复";
+        if ("purge".equals(action)) return "彻底删除";
+        if ("move_project".equals(action)) return "更换项目";
+        if ("restore_version".equals(action)) return "恢复历史版本";
+        if ("reorder".equals(action)) return "调整顺序";
+        return action == null ? "" : action;
+    }
+
+    private static String docStatusName(String status) {
+        if ("draft".equals(status)) return "草稿";
+        if ("active".equals(status)) return "进行中";
+        if ("done".equals(status)) return "已完成";
+        return status == null ? "" : status;
+    }
+
+    private static String docOrderPositionName(String position) {
+        if ("first".equals(position)) return "移到最前";
+        if ("last".equals(position)) return "移到最后";
+        if ("before".equals(position)) return "移到某篇之前";
+        if ("after".equals(position)) return "移到某篇之后";
+        return position == null ? "" : position;
+    }
+
+    private static String shareActionName(String action) {
+        if ("create".equals(action)) return "生成/重置分享链接";
+        if ("revoke".equals(action)) return "撤销分享链接";
+        if ("notify".equals(action)) return "通知成员";
+        return action == null ? "" : action;
+    }
+
+    private static String docCommentActionName(String action) {
+        if ("create".equals(action)) return "发表评论";
+        if ("edit".equals(action)) return "编辑评论";
+        if ("delete".equals(action)) return "删除评论";
+        if ("resolve".equals(action)) return "标记解决";
+        if ("unresolve".equals(action)) return "重新打开";
+        if ("react".equals(action)) return "表情回应";
+        if ("to_task".equals(action)) return "转为工作项";
+        return action == null ? "" : action;
+    }
+
+    private static String docCategoryActionName(String action) {
+        if ("create".equals(action)) return "新建分类";
+        if ("rename".equals(action)) return "重命名分类";
+        if ("visibility".equals(action)) return "调整分类可见范围";
+        if ("delete".equals(action)) return "删除分类";
+        return action == null ? "" : action;
+    }
+
+    private static String docTemplateActionName(String action) {
+        if ("save".equals(action)) return "保存模板";
+        if ("delete".equals(action)) return "删除模板";
+        return action == null ? "" : action;
+    }
+
+    private static String memberName(WorkspaceMember member) {
+        String name = Texts.trimToNull(member.getDisplayName());
+        return name == null ? member.getUsername() : name + "（" + member.getUsername() + "）";
+    }
+
+    private void previewUpdateDocBody(AiAssistantPreview out, String userId, String workspaceId,
+                                      AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String docId = pick(req.getDocId(), draft.getDocId());
+        if (docId == null) {
+            throw AppException.badRequest("请先选择要更新正文的文档");
+        }
+        RequirementDoc doc = loadVisibleDoc(workspaceId, userId, docId);
+        if (doc == null) {
+            throw AppException.notFound("文档不存在或你没有访问权限");
+        }
+        String mode = normalizeDocBodyMode(pick(req.getDocBodyMode(), draft.getDocBodyMode()));
+        if (mode == null) {
+            mode = "replace";
+        }
+        String body = cleanBody(pick(req.getContent(), draft.getContent()), 20000);
+        if (body == null) {
+            throw AppException.badRequest("要写入的正文不能为空");
+        }
+        out.setTitle(doc.getTitle());
+        out.getChanges().add(change("doc", "文档", null, doc.getTitle()));
+        out.getChanges().add(change("mode", "写入方式", "覆盖原文", docBodyModeName(mode)));
+        out.getChanges().add(change("content", "正文",
+                (Texts.trimToNull(doc.getContent()) == null ? 0 : doc.getContent().length()) + " 字",
+                body.length() + " 字"));
+        out.setTargetHref("#/requirements?doc=" + encode(docId) + "&view=read");
+    }
+
+    private void previewManageDoc(AiAssistantPreview out, String userId, String workspaceId,
+                                  AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDocAction(pick(req.getDocAction(), draft.getDocAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择要执行的动作");
+        }
+        boolean trashOnly = "restore".equals(action) || "purge".equals(action);
+        RequirementDoc doc = resolveDocForAction(workspaceId, userId,
+                pick(req.getDocId(), draft.getDocId()), trashOnly, draft.getDocQuery());
+        if (doc == null) {
+            throw AppException.notFound(trashOnly ? "回收站里没有这篇文档" : "文档不存在或你没有访问权限");
+        }
+        out.setTitle(doc.getTitle());
+        out.getChanges().add(change("doc", "文档", null, doc.getTitle()));
+        out.getChanges().add(change("action", "动作", null, docActionName(action)));
+        if ("status".equals(action)) {
+            String status = normalizeDocStatus(pick(req.getDocStatus(), draft.getDocStatus()));
+            if (status == null) {
+                throw AppException.badRequest("请选择目标状态");
+            }
+            out.getChanges().add(change("status", "状态", docStatusName(doc.getStatus()), docStatusName(status)));
+        }
+        if ("duplicate".equals(action)) {
+            addChange(out, "title", "副本标题", null,
+                    cleanText(pick(req.getDocCopyTitle(), draft.getDocCopyTitle()), 100));
+        }
+        if ("move_project".equals(action)) {
+            String target = Texts.trimToNull(pick(req.getDocMoveProjectId(), draft.getDocMoveProjectId()));
+            if (target == null) {
+                throw AppException.badRequest("请选择目标项目");
+            }
+            out.getChanges().add(change("project", "所属项目", draft.getProjectName(),
+                    optionLabel(draft.getDocMoveProjectOptions(), target)));
+        }
+        if ("restore_version".equals(action)) {
+            String historyId = Texts.trimToNull(pick(req.getDocHistoryId(), draft.getDocHistoryId()));
+            if (historyId == null) {
+                throw AppException.badRequest("请选择历史版本");
+            }
+            out.getChanges().add(change("history", "历史版本", null,
+                    optionLabel(draft.getDocHistoryCandidates(), historyId)));
+        }
+        if ("reorder".equals(action)) {
+            String position = normalizeDocOrderPosition(pick(req.getDocOrderPosition(), draft.getDocOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择移动位置");
+            }
+            out.getChanges().add(change("position", "移动位置", null, docOrderPositionName(position)));
+            String anchor = Texts.trimToNull(pick(req.getDocOrderAnchorId(), draft.getDocOrderAnchorId()));
+            if (("before".equals(position) || "after".equals(position)) && anchor == null) {
+                throw AppException.badRequest("请选择参照文档");
+            }
+            if (anchor != null) {
+                out.getChanges().add(change("anchor", "参照文档", null,
+                        optionLabel(draft.getDocOrderAnchorCandidates(), anchor)));
+            }
+        }
+        out.setTargetHref(trashOnly ? "#/docs?trash=1"
+                : "#/requirements?doc=" + encode(doc.getId()) + "&view=read");
+    }
+
+    private void previewManageDocShare(AiAssistantPreview out, String userId, String workspaceId,
+                                       AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String docId = pick(req.getDocId(), draft.getDocId());
+        if (docId == null) {
+            throw AppException.badRequest("请先选择文档");
+        }
+        RequirementDoc doc = loadVisibleDoc(workspaceId, userId, docId);
+        if (doc == null) {
+            throw AppException.notFound("文档不存在或你没有访问权限");
+        }
+        String action = normalizeShareAction(pick(req.getShareAction(), draft.getShareAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分享动作");
+        }
+        out.setTitle(doc.getTitle());
+        out.getChanges().add(change("doc", "文档", null, doc.getTitle()));
+        out.getChanges().add(change("action", "动作", null, shareActionName(action)));
+        if ("create".equals(action)) {
+            Integer days = req.getShareDays() != null ? req.getShareDays() : draft.getShareDays();
+            if (days != null) {
+                out.getChanges().add(change("days", "有效期", null, days + " 天"));
+            }
+            Boolean allowCopy = req.getShareAllowCopy() != null
+                    ? req.getShareAllowCopy() : draft.getShareAllowCopy();
+            if (allowCopy != null) {
+                out.getChanges().add(change("allowCopy", "允许复制", null, allowCopy ? "允许" : "禁止"));
+            }
+            addChange(out, "watermark", "水印文字", null,
+                    cleanText(pick(req.getShareWatermark(), draft.getShareWatermark()), 100));
+            Integer maxVisits = req.getShareMaxVisits() != null
+                    ? req.getShareMaxVisits() : draft.getShareMaxVisits();
+            if (maxVisits != null && maxVisits > 0) {
+                out.getChanges().add(change("maxVisits", "访问上限", null, maxVisits + " 次"));
+            }
+        }
+        if ("notify".equals(action)) {
+            String scope = normalizeNotifyScope(pick(req.getShareNotifyScope(), draft.getShareNotifyScope()));
+            if (scope == null) {
+                throw AppException.badRequest("请选择通知范围");
+            }
+            out.getChanges().add(change("scope", "通知范围", null, notifyScopeName(scope)));
+            List<String> userIds = req.getShareUserIds() != null ? req.getShareUserIds() : draft.getShareUserIds();
+            if ("users".equals(scope)) {
+                if (userIds == null || userIds.isEmpty()) {
+                    throw AppException.badRequest("请选择要通知的成员");
+                }
+                out.getChanges().add(change("users", "通知谁", null, userIds.size() + " 人"));
+            }
+            addChange(out, "note", "附言", null, cleanText(pick(req.getShareNote(), draft.getShareNote()), 100));
+        }
+        out.setTargetHref("#/requirements?doc=" + encode(docId) + "&view=read");
+    }
+
+    private void previewManageDocComments(AiAssistantPreview out, String userId, String workspaceId,
+                                          AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String docId = pick(req.getDocId(), draft.getDocId());
+        if (docId == null) {
+            throw AppException.badRequest("请先选择文档");
+        }
+        RequirementDoc doc = loadVisibleDoc(workspaceId, userId, docId);
+        if (doc == null) {
+            throw AppException.notFound("文档不存在或你没有访问权限");
+        }
+        String action = normalizeDocCommentAction(pick(req.getDocCommentAction(), draft.getDocCommentAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择评论动作");
+        }
+        out.setTitle(doc.getTitle());
+        out.getChanges().add(change("doc", "文档", null, doc.getTitle()));
+        out.getChanges().add(change("action", "动作", null, docCommentActionName(action)));
+        String content = cleanText(pick(req.getDocCommentContent(), draft.getDocCommentContent()), 1000);
+        if ("create".equals(action)) {
+            if (content == null) {
+                throw AppException.badRequest("评论正文不能为空");
+            }
+            out.getChanges().add(change("content", "评论", null, Texts.cut(content, 60)));
+        } else if (Texts.trimToNull(pick(req.getDocCommentId(), draft.getDocCommentId())) == null) {
+            throw AppException.badRequest("请选择要操作的评论");
+        }
+        if ("edit".equals(action)) {
+            if (content == null) {
+                throw AppException.badRequest("新的评论内容不能为空");
+            }
+            out.getChanges().add(change("content", "评论", null, Texts.cut(content, 60)));
+        }
+        if ("react".equals(action)) {
+            String emoji = Texts.trimToNull(pick(req.getDocEmoji(), draft.getDocEmoji()));
+            if (emoji == null) {
+                throw AppException.badRequest("请选择表情");
+            }
+            out.getChanges().add(change("emoji", "表情", null, emoji));
+        }
+        out.setTargetHref("#/requirements?doc=" + encode(docId) + "&view=read");
+    }
+
+    private void previewManageDocCategory(AiAssistantPreview out, String userId, String workspaceId,
+                                          AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDocCategoryAction(pick(req.getDocCategoryAction(), draft.getDocCategoryAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分类动作");
+        }
+        String reqId = pick(req.getReqId(), draft.getReqId());
+        String scopeName = Texts.trimToNull(reqId) == null ? "空间级"
+                : (draft.getProjectName() != null ? draft.getProjectName() : reqId);
+        out.setTitle(docCategoryActionName(action));
+        out.getChanges().add(change("scope", "归属范围", null, scopeName));
+        out.getChanges().add(change("action", "动作", null, docCategoryActionName(action)));
+        String name = cleanText(pick(req.getDocCategoryNameValue(), draft.getDocCategoryNameValue()), 50);
+        if ("create".equals(action)) {
+            if (name == null) {
+                throw AppException.badRequest("请填写分类名称");
+            }
+            out.getChanges().add(change("name", "分类名称", null, name));
+            String parentId = Texts.trimToNull(pick(req.getDocCategoryParentId(), draft.getDocCategoryParentId()));
+            if (parentId != null) {
+                out.getChanges().add(change("parent", "上级分类", null,
+                        optionLabel(draft.getDocCategoryParentOptions(), parentId)));
+            }
+            addChange(out, "visibility", "默认可见范围", null,
+                    visibilityText(normalizeVisibility(pick(req.getDocCategoryVisibility(),
+                            draft.getDocCategoryVisibility()))));
+        } else {
+            String targetId = Texts.trimToNull(pick(req.getDocCategoryTargetId(), draft.getDocCategoryTargetId()));
+            if (targetId == null) {
+                throw AppException.badRequest("请选择要操作的分类");
+            }
+            out.getChanges().add(change("category", "分类", null,
+                    draft.getDocCategoryTargetName() != null ? draft.getDocCategoryTargetName()
+                            : optionLabel(draft.getDocCategoryOptions(), targetId)));
+            if ("rename".equals(action)) {
+                if (name == null) {
+                    throw AppException.badRequest("请填写分类新名称");
+                }
+                out.getChanges().add(change("name", "新名称", null, name));
+            }
+            if ("visibility".equals(action)) {
+                String visibility = normalizeVisibility(pick(req.getDocCategoryVisibility(),
+                        draft.getDocCategoryVisibility()));
+                if (visibility == null) {
+                    throw AppException.badRequest("请选择可见范围");
+                }
+                out.getChanges().add(change("visibility", "默认可见范围", null, visibilityText(visibility)));
+            }
+        }
+        out.setTargetHref("#/docs");
+    }
+
+    private void previewManageDocTemplate(AiAssistantPreview out, String userId, String workspaceId,
+                                          AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDocTemplateAction(pick(req.getDocTemplateAction(), draft.getDocTemplateAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择模板动作");
+        }
+        out.setTitle(docTemplateActionName(action));
+        out.getChanges().add(change("action", "动作", null, docTemplateActionName(action)));
+        if ("delete".equals(action)) {
+            String id = Texts.trimToNull(pick(req.getDocTemplateId(), draft.getDocTemplateId()));
+            if (id == null) {
+                throw AppException.badRequest("请选择要删除的模板");
+            }
+            out.getChanges().add(change("template", "模板", null,
+                    optionLabel(draft.getDocTemplateCandidates(), id)));
+        } else {
+            String name = cleanText(pick(req.getDocTemplateName(), draft.getDocTemplateName()), 20);
+            if (name == null) {
+                throw AppException.badRequest("请填写模板名称");
+            }
+            String content = cleanBody(pick(req.getDocTemplateContent(), draft.getDocTemplateContent()), 20000);
+            if (content == null) {
+                throw AppException.badRequest("模板正文不能为空");
+            }
+            out.getChanges().add(change("name", "模板名称", null, name));
+            addChange(out, "format", "正文格式", null,
+                    "html".equals(normalizeDocTemplateFormat(pick(req.getDocTemplateFormat(),
+                            draft.getDocTemplateFormat()))) ? "HTML" : "Markdown");
+            out.getChanges().add(change("content", "正文", null, content.length() + " 字"));
+        }
+        out.setTargetHref("#/docs");
+    }
+
+    private static String notifyScopeName(String scope) {
+        if ("project".equals(scope)) return "项目成员";
+        if ("workspace".equals(scope)) return "空间成员";
+        if ("members".equals(scope)) return "文档指定成员";
+        if ("users".equals(scope)) return "指定成员";
+        return scope == null ? "" : scope;
+    }
+
+    private AiAssistantConfirmResponse confirmUpdateDocBody(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String docId = pick(req.getDocId(), draft.getDocId());
+        if (docId == null) {
+            throw AppException.badRequest("请先选择要更新正文的文档");
+        }
+        RequirementDoc doc = loadVisibleDoc(workspaceId, userId, docId);
+        if (doc == null) {
+            throw AppException.notFound("文档不存在或你没有访问权限");
+        }
+        String format = Texts.trimToNull(doc.getFormat());
+        format = format == null ? "markdown" : format;
+        if (!"markdown".equals(format) && !"html".equals(format)) {
+            throw AppException.badRequest("该文档是表格或富文本快照，正文请在编辑器内修改");
+        }
+        String mode = normalizeDocBodyMode(pick(req.getDocBodyMode(), draft.getDocBodyMode()));
+        if (mode == null) {
+            mode = "replace";
+        }
+        String body = cleanBody(pick(req.getContent(), draft.getContent()), 20000);
+        if (body == null) {
+            throw AppException.badRequest("要写入的正文不能为空");
+        }
+        String oldContent = Texts.trimToNull(doc.getContent());
+        String merged;
+        if ("append".equals(mode)) {
+            merged = oldContent == null ? body : oldContent + ("html".equals(format) ? "\n" : "\n\n") + body;
+        } else if ("prepend".equals(mode)) {
+            merged = oldContent == null ? body : body + ("html".equals(format) ? "\n" : "\n\n") + oldContent;
+        } else {
+            merged = body;
+        }
+        ReqDocSaveRequest save = new ReqDocSaveRequest();
+        save.setReqId(doc.getReqId());
+        save.setTitle(doc.getTitle());
+        save.setDocType(doc.getDocType());
+        save.setCategoryId(doc.getCategoryId());
+        save.setParentId(doc.getParentId());
+        save.setFormat(format);
+        save.setStatus(doc.getStatus() == null ? "draft" : doc.getStatus());
+        save.setVisibility(doc.getVisibility());
+        save.setContent(merged);
+        save.setUpdatedAt(doc.getUpdatedAt() == null ? null : doc.getUpdatedAt().toString());
+        RequirementDoc updated = docService.update(userId, workspaceId, docId, save);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("doc");
+        out.setDocId(docId);
+        out.setTitle(updated == null ? doc.getTitle() : updated.getTitle());
+        out.setReqId(doc.getReqId());
+        out.setHref("#/requirements?doc=" + encode(docId) + "&view=read");
+        out.setMessage("已" + ("append".equals(mode) ? "追加" : "prepend".equals(mode) ? "在开头插入" : "覆盖")
+                + "文档「" + Texts.cut(nz(doc.getTitle()), 60) + "」的正文（" + body.length() + " 字）。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageDoc(String userId, String workspaceId,
+                                                        AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDocAction(pick(req.getDocAction(), draft.getDocAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择要执行的动作");
+        }
+        boolean trashOnly = "restore".equals(action) || "purge".equals(action);
+        RequirementDoc doc = resolveDocForAction(workspaceId, userId,
+                pick(req.getDocId(), draft.getDocId()), trashOnly, draft.getDocQuery());
+        if (doc == null) {
+            throw AppException.notFound(trashOnly ? "回收站里没有这篇文档" : "文档不存在或你没有访问权限");
+        }
+        String title = Texts.cut(nz(doc.getTitle()), 60);
+        String href = "#/requirements?doc=" + encode(doc.getId()) + "&view=read";
+        String message;
+        if ("publish".equals(action) || "unpublish".equals(action)) {
+            boolean publish = "publish".equals(action);
+            docService.publish(userId, workspaceId, doc.getId(), publish);
+            message = (publish ? "已发布文档「" : "已撤回发布，文档「") + title + (publish ? "」" : "」转为草稿");
+        } else if ("status".equals(action)) {
+            String status = normalizeDocStatus(pick(req.getDocStatus(), draft.getDocStatus()));
+            if (status == null) {
+                throw AppException.badRequest("请选择目标状态");
+            }
+            docService.changeStatus(userId, workspaceId, doc.getId(), status);
+            message = "文档「" + title + "」状态已改为" + docStatusName(status);
+        } else if ("favorite".equals(action) || "unfavorite".equals(action)) {
+            boolean on = "favorite".equals(action);
+            docService.setFavorite(workspaceId, userId, doc.getId(), on);
+            message = (on ? "已收藏文档「" : "已取消收藏文档「") + title + "」";
+            href = "#/docs";
+        } else if ("duplicate".equals(action)) {
+            RequirementDoc copy = docService.duplicate(userId, workspaceId, doc.getId());
+            String copyTitle = cleanText(pick(req.getDocCopyTitle(), draft.getDocCopyTitle()), 100);
+            if (copyTitle != null) {
+                copy = docService.rename(userId, workspaceId, copy.getId(), copyTitle);
+            }
+            doc = copy;
+            href = "#/requirements?doc=" + encode(copy.getId()) + "&view=read";
+            message = "已复制文档「" + title + "」为「" + Texts.cut(nz(copy.getTitle()), 60) + "」";
+        } else if ("trash".equals(action)) {
+            docService.delete(userId, workspaceId, doc.getId());
+            message = "已把文档「" + title + "」移入回收站";
+            href = "#/docs";
+        } else if ("restore".equals(action) || "purge".equals(action)) {
+            if (docTrashService == null) {
+                throw AppException.badRequest("文档回收站暂不可用，请稍后再试");
+            }
+            if ("restore".equals(action)) {
+                docTrashService.restore(userId, workspaceId, doc.getId());
+                message = "已从回收站恢复文档「" + title + "」";
+            } else {
+                docTrashService.purge(userId, workspaceId, doc.getId());
+                message = "已彻底删除文档「" + title + "」，不可恢复";
+                href = "#/docs?trash=1";
+            }
+        } else if ("move_project".equals(action)) {
+            String target = Texts.trimToNull(pick(req.getDocMoveProjectId(), draft.getDocMoveProjectId()));
+            if (target == null) {
+                throw AppException.badRequest("请选择目标项目");
+            }
+            ReqDocMoveRequest move = new ReqDocMoveRequest();
+            move.setReqId(target);
+            doc = docService.moveToProject(userId, workspaceId, doc.getId(), move);
+            message = "已把文档「" + title + "」移到目标项目";
+        } else if ("restore_version".equals(action)) {
+            String historyId = Texts.trimToNull(pick(req.getDocHistoryId(), draft.getDocHistoryId()));
+            if (historyId == null) {
+                throw AppException.badRequest("请选择历史版本");
+            }
+            doc = docService.restore(userId, workspaceId, doc.getId(), historyId);
+            message = "已把文档「" + title + "」恢复到所选历史版本";
+        } else if ("reorder".equals(action)) {
+            message = reorderDoc(userId, workspaceId, doc,
+                    pick(req.getDocOrderPosition(), draft.getDocOrderPosition()),
+                    pick(req.getDocOrderAnchorId(), draft.getDocOrderAnchorId()));
+            href = "#/docs";
+        } else {
+            throw AppException.badRequest("不支持的文档动作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("doc");
+        out.setDocId(doc.getId());
+        out.setTitle(doc.getTitle());
+        out.setReqId(doc.getReqId());
+        out.setHref(href);
+        out.setMessage(message + "。");
+        return out;
+    }
+
+    /** 同层级排序：按目标位置重排兄弟文档的 sort_order（步长 10），保留原父级 */
+    private String reorderDoc(String userId, String workspaceId, RequirementDoc doc,
+                              String positionRaw, String anchorIdRaw) {
+        String position = normalizeDocOrderPosition(positionRaw);
+        if (position == null) {
+            throw AppException.badRequest("请选择移动位置");
+        }
+        List<String> ids = new ArrayList<String>();
+        for (ReqDocView sibling : siblingsOf(workspaceId, userId, doc)) {
+            if (!sibling.getId().equals(doc.getId())) {
+                ids.add(sibling.getId());
+            }
+        }
+        int index;
+        if ("first".equals(position)) {
+            index = 0;
+        } else if ("last".equals(position)) {
+            index = ids.size();
+        } else {
+            String anchorId = Texts.trimToNull(anchorIdRaw);
+            if (anchorId == null) {
+                throw AppException.badRequest("请选择参照文档");
+            }
+            int at = ids.indexOf(anchorId);
+            if (at < 0) {
+                throw AppException.badRequest("参照文档不在同一层级，请重新选择");
+            }
+            index = "before".equals(position) ? at : at + 1;
+        }
+        ids.add(index, doc.getId());
+        ReqDocReorderRequest reorder = new ReqDocReorderRequest();
+        List<ReqDocReorderRequest.Item> items = new ArrayList<ReqDocReorderRequest.Item>();
+        String parentId = Texts.trimToNull(doc.getParentId()) == null ? "" : doc.getParentId();
+        for (int i = 0; i < ids.size(); i++) {
+            ReqDocReorderRequest.Item item = new ReqDocReorderRequest.Item();
+            item.setId(ids.get(i));
+            item.setSortOrder((i + 1) * 10);
+            item.setParentId(parentId);
+            items.add(item);
+        }
+        reorder.setItems(items);
+        docService.reorder(userId, workspaceId, reorder);
+        return "已把文档「" + Texts.cut(nz(doc.getTitle()), 60) + "」" + docOrderPositionName(position)
+                + (("before".equals(position) || "after".equals(position)) ? "（同层级内）" : "");
+    }
+
+    private AiAssistantConfirmResponse confirmManageDocShare(String userId, String workspaceId,
+                                                             AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String docId = pick(req.getDocId(), draft.getDocId());
+        if (docId == null) {
+            throw AppException.badRequest("请先选择文档");
+        }
+        RequirementDoc doc = loadVisibleDoc(workspaceId, userId, docId);
+        if (doc == null) {
+            throw AppException.notFound("文档不存在或你没有访问权限");
+        }
+        String action = normalizeShareAction(pick(req.getShareAction(), draft.getShareAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分享动作");
+        }
+        String title = Texts.cut(nz(doc.getTitle()), 60);
+        String message;
+        if ("create".equals(action)) {
+            Integer days = req.getShareDays() != null ? req.getShareDays() : draft.getShareDays();
+            Boolean allowCopy = req.getShareAllowCopy() != null
+                    ? req.getShareAllowCopy() : draft.getShareAllowCopy();
+            String watermark = cleanText(pick(req.getShareWatermark(), draft.getShareWatermark()), 100);
+            Integer maxVisits = req.getShareMaxVisits() != null
+                    ? req.getShareMaxVisits() : draft.getShareMaxVisits();
+            ReqDocShare share = docService.createShare(userId, workspaceId, doc.getId(),
+                    days, allowCopy, null, watermark, maxVisits);
+            StringBuilder sb = new StringBuilder("已生成文档「").append(title).append("」的只读分享链接");
+            if (share != null && share.getExpiresAt() != null) {
+                sb.append("，有效期至 ").append(share.getExpiresAt()
+                        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd")));
+            }
+            if (share != null && Boolean.FALSE.equals(share.getAllowCopy())) {
+                sb.append("，禁止复制");
+            }
+            if (watermark != null) {
+                sb.append("，带水印");
+            }
+            message = sb.toString();
+        } else if ("revoke".equals(action)) {
+            docService.revokeShare(userId, workspaceId, doc.getId());
+            message = "已撤销文档「" + title + "」的分享链接";
+        } else if ("notify".equals(action)) {
+            String scope = normalizeNotifyScope(pick(req.getShareNotifyScope(), draft.getShareNotifyScope()));
+            if (scope == null) {
+                throw AppException.badRequest("请选择通知范围");
+            }
+            List<String> userIds = req.getShareUserIds() != null ? req.getShareUserIds() : draft.getShareUserIds();
+            ReqDocNotifyRequest notify = new ReqDocNotifyRequest();
+            notify.setScope(scope);
+            notify.setUserIds(userIds);
+            notify.setNote(cleanText(pick(req.getShareNote(), draft.getShareNote()), 100));
+            Map<String, Object> result = docService.notifyMembers(userId, workspaceId, doc.getId(), notify);
+            Object sent = result == null ? null : result.get("sent");
+            Object skipped = result == null ? null : result.get("skipped");
+            Object failed = result == null ? null : result.get("failed");
+            message = "已通知文档「" + title + "」相关成员（成功 " + (sent == null ? 0 : sent)
+                    + "，去重跳过 " + (skipped == null ? 0 : skipped)
+                    + "，失败 " + (failed == null ? 0 : failed) + "）";
+        } else {
+            throw AppException.badRequest("不支持的分享动作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("doc");
+        out.setDocId(doc.getId());
+        out.setTitle(doc.getTitle());
+        out.setReqId(doc.getReqId());
+        out.setHref("#/requirements?doc=" + encode(doc.getId()) + "&view=read");
+        out.setMessage(message + "。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageDocComments(String userId, String workspaceId,
+                                                                AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String docId = pick(req.getDocId(), draft.getDocId());
+        if (docId == null) {
+            throw AppException.badRequest("请先选择文档");
+        }
+        RequirementDoc doc = loadVisibleDoc(workspaceId, userId, docId);
+        if (doc == null) {
+            throw AppException.notFound("文档不存在或你没有访问权限");
+        }
+        if (docCommentService == null) {
+            throw AppException.badRequest("文档评论暂不可用，请稍后再试");
+        }
+        String action = normalizeDocCommentAction(pick(req.getDocCommentAction(), draft.getDocCommentAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择评论动作");
+        }
+        String title = Texts.cut(nz(doc.getTitle()), 60);
+        String message;
+        if ("create".equals(action)) {
+            String content = cleanText(pick(req.getDocCommentContent(), draft.getDocCommentContent()), 1000);
+            if (content == null) {
+                throw AppException.badRequest("评论正文不能为空");
+            }
+            ReqDocCommentRequest comment = new ReqDocCommentRequest();
+            comment.setContent(content);
+            comment.setMentionUserIds(req.getDocMentionUserIds() != null
+                    ? req.getDocMentionUserIds() : draft.getDocMentionUserIds());
+            docCommentService.create(userId, workspaceId, doc.getId(), comment);
+            message = "已在文档「" + title + "」下发表评论";
+        } else {
+            String commentId = Texts.trimToNull(pick(req.getDocCommentId(), draft.getDocCommentId()));
+            if (commentId == null) {
+                throw AppException.badRequest("请选择要操作的评论");
+            }
+            if ("edit".equals(action)) {
+                String content = cleanText(pick(req.getDocCommentContent(), draft.getDocCommentContent()), 1000);
+                if (content == null) {
+                    throw AppException.badRequest("新的评论内容不能为空");
+                }
+                ReqDocCommentEditRequest edit = new ReqDocCommentEditRequest();
+                edit.setContent(content);
+                edit.setMentionUserIds(req.getDocMentionUserIds() != null
+                        ? req.getDocMentionUserIds() : draft.getDocMentionUserIds());
+                docCommentService.edit(userId, workspaceId, doc.getId(), commentId, edit);
+                message = "已更新文档「" + title + "」下的评论";
+            } else if ("delete".equals(action)) {
+                docCommentService.delete(userId, workspaceId, doc.getId(), commentId);
+                message = "已删除文档「" + title + "」下的一条评论";
+            } else if ("resolve".equals(action) || "unresolve".equals(action)) {
+                boolean resolved = "resolve".equals(action);
+                docCommentService.resolve(userId, workspaceId, doc.getId(), commentId, resolved);
+                message = "已" + (resolved ? "标记评论为已解决" : "重新打开评论") + "（文档「" + title + "」）";
+            } else if ("react".equals(action)) {
+                String emoji = Texts.trimToNull(pick(req.getDocEmoji(), draft.getDocEmoji()));
+                if (emoji == null) {
+                    throw AppException.badRequest("请选择表情");
+                }
+                docCommentService.react(userId, workspaceId, doc.getId(), commentId, emoji);
+                message = "已给文档「" + title + "」下的评论添加表情 " + emoji;
+            } else if ("to_task".equals(action)) {
+                Map<String, Object> result = docCommentService.toTask(userId, workspaceId,
+                        doc.getId(), commentId, doc.getReqId());
+                String taskTitle = result == null ? null : String.valueOf(result.get("title"));
+                message = "已把评论转为工作项" + (taskTitle == null ? "" : "「" + Texts.cut(taskTitle, 60) + "」");
+            } else {
+                throw AppException.badRequest("不支持的评论动作");
+            }
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("doc");
+        out.setDocId(doc.getId());
+        out.setTitle(doc.getTitle());
+        out.setReqId(doc.getReqId());
+        out.setHref("#/requirements?doc=" + encode(doc.getId()) + "&view=read");
+        out.setMessage(message + "。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageDocCategory(String userId, String workspaceId,
+                                                                AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (docCategoryService == null) {
+            throw AppException.badRequest("文档分类暂不可用，请稍后再试");
+        }
+        String action = normalizeDocCategoryAction(pick(req.getDocCategoryAction(), draft.getDocCategoryAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分类动作");
+        }
+        String reqId = Texts.trimToNull(pick(req.getReqId(), draft.getReqId()));
+        String name = cleanText(pick(req.getDocCategoryNameValue(), draft.getDocCategoryNameValue()), 50);
+        List<String> memberIds = req.getDocCategoryMemberIds() != null
+                ? req.getDocCategoryMemberIds() : draft.getDocCategoryMemberIds();
+        String message;
+        String resultName;
+        if ("create".equals(action)) {
+            if (name == null) {
+                throw AppException.badRequest("请填写分类名称");
+            }
+            DocCategorySaveRequest save = new DocCategorySaveRequest();
+            save.setReqId(reqId);
+            save.setName(name);
+            save.setParentId(Texts.trimToNull(pick(req.getDocCategoryParentId(), draft.getDocCategoryParentId())));
+            save.setVisibility(normalizeVisibility(pick(req.getDocCategoryVisibility(),
+                    draft.getDocCategoryVisibility())));
+            save.setMemberIds(memberIds);
+            DocCategoryNode node = docCategoryService.create(userId, workspaceId, save);
+            resultName = node == null ? name : node.getName();
+            message = "已新建文档分类「" + resultName + "」";
+        } else {
+            String targetId = Texts.trimToNull(pick(req.getDocCategoryTargetId(), draft.getDocCategoryTargetId()));
+            if (targetId == null) {
+                throw AppException.badRequest("请选择要操作的分类");
+            }
+            resultName = draft.getDocCategoryTargetName();
+            if ("rename".equals(action)) {
+                if (name == null) {
+                    throw AppException.badRequest("请填写分类新名称");
+                }
+                DocCategorySaveRequest save = new DocCategorySaveRequest();
+                save.setReqId(reqId);
+                save.setName(name);
+                DocCategoryNode node = docCategoryService.update(userId, workspaceId, targetId, save);
+                resultName = node == null ? name : node.getName();
+                message = "已把文档分类重命名为「" + resultName + "」";
+            } else if ("visibility".equals(action)) {
+                String visibility = normalizeVisibility(pick(req.getDocCategoryVisibility(),
+                        draft.getDocCategoryVisibility()));
+                if (visibility == null) {
+                    throw AppException.badRequest("请选择可见范围");
+                }
+                DocCategoryVisibilityRequest change = new DocCategoryVisibilityRequest();
+                change.setVisibility(visibility);
+                change.setMemberIds(memberIds);
+                DocCategoryNode node = docCategoryService.changeVisibility(userId, workspaceId, targetId, change);
+                resultName = node == null ? resultName : node.getName();
+                message = "已把文档分类「" + (resultName == null ? targetId : resultName) + "」的默认可见范围改为"
+                        + visibilityText(visibility);
+            } else if ("delete".equals(action)) {
+                docCategoryService.delete(userId, workspaceId, targetId);
+                message = "已删除文档分类" + (resultName == null ? "" : "「" + resultName + "」");
+            } else {
+                throw AppException.badRequest("不支持的分类动作");
+            }
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("doc");
+        out.setTitle(resultName);
+        out.setReqId(reqId);
+        out.setHref("#/docs");
+        out.setMessage(message + "。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageDocTemplate(String userId, String workspaceId,
+                                                                AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (docTemplateService == null) {
+            throw AppException.badRequest("文档模板暂不可用，请稍后再试");
+        }
+        String action = normalizeDocTemplateAction(pick(req.getDocTemplateAction(), draft.getDocTemplateAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择模板动作");
+        }
+        String message;
+        String resultName;
+        if ("delete".equals(action)) {
+            String id = Texts.trimToNull(pick(req.getDocTemplateId(), draft.getDocTemplateId()));
+            if (id == null) {
+                throw AppException.badRequest("请选择要删除的模板");
+            }
+            resultName = optionLabel(draft.getDocTemplateCandidates(), id);
+            docTemplateService.delete(userId, workspaceId, id);
+            message = "已删除文档模板" + (resultName == null ? "" : "「" + resultName + "」");
+        } else {
+            String name = cleanText(pick(req.getDocTemplateName(), draft.getDocTemplateName()), 20);
+            if (name == null) {
+                throw AppException.badRequest("请填写模板名称");
+            }
+            String content = cleanBody(pick(req.getDocTemplateContent(), draft.getDocTemplateContent()), 20000);
+            if (content == null) {
+                throw AppException.badRequest("模板正文不能为空");
+            }
+            DocTemplateSaveRequest save = new DocTemplateSaveRequest();
+            save.setName(name);
+            save.setDocType(normalizeDocType(pick(req.getDocTemplateType(), draft.getDocTemplateType())));
+            String format = normalizeDocTemplateFormat(pick(req.getDocTemplateFormat(),
+                    draft.getDocTemplateFormat()));
+            save.setFormat(format == null ? "markdown" : format);
+            save.setContent(content);
+            String id = Texts.trimToNull(pick(req.getDocTemplateId(), draft.getDocTemplateId()));
+            DocTemplateView view = id == null
+                    ? docTemplateService.create(userId, workspaceId, save)
+                    : docTemplateService.update(userId, workspaceId, id, save);
+            resultName = view == null ? name : view.getName();
+            message = (id == null ? "已新建文档模板「" : "已更新文档模板「") + resultName + "」";
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("doc");
+        out.setTitle(resultName);
+        out.setHref("#/docs");
+        out.setMessage(message + "。");
+        return out;
+    }
+
+    /* ==================== 批次5：用例 / 计划 / 用例集 / 目录 / 评论 ==================== */
+
+    private void previewManageTestCase(AiAssistantPreview out, String userId, String workspaceId,
+                                       AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeCaseAction(pick(req.getCaseAction(), draft.getCaseAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择用例动作");
+        }
+        out.setTitle(caseActionName(action));
+        out.getChanges().add(change("action", "动作", null, caseActionName(action)));
+        boolean single = "copy".equals(action) || "delete".equals(action);
+        List<String> ids = req.getCaseTargetIds() != null && !req.getCaseTargetIds().isEmpty()
+                ? req.getCaseTargetIds() : draft.getCaseTargetIds();
+        if (single) {
+            String title = Texts.trimToNull(pick(req.getCaseId(), draft.getCaseId())) == null
+                    ? Texts.trimToNull(draft.getCaseTitle()) : draft.getCaseTitle();
+            if (title == null) {
+                throw AppException.badRequest("请选择目标用例");
+            }
+            out.getChanges().add(change("case", "用例", null, title));
+        } else {
+            if (ids.isEmpty()) {
+                throw AppException.badRequest("请选择目标用例");
+            }
+            out.getChanges().add(change("cases", "用例", null,
+                    ids.size() + " 条" + titlesPreview(draft.getCaseTargetTitles())));
+        }
+        if ("batch_update".equals(action)) {
+            String priority = optionalPriority(pick(req.getPriority(), draft.getPriority()));
+            if (priority != null) {
+                out.getChanges().add(change("priority", "优先级", null, priority));
+            }
+            String moduleName = Texts.trimToNull(draft.getCaseMoveModuleName());
+            if (moduleName != null) {
+                out.getChanges().add(change("module", "目标目录", null, moduleName));
+            }
+        }
+        if ("move".equals(action)) {
+            String moduleName = Texts.trimToNull(draft.getCaseMoveModuleName());
+            out.getChanges().add(change("module", "目标目录", null,
+                    moduleName == null ? "未归类" : moduleName));
+        }
+        if ("reorder".equals(action)) {
+            String position = normalizeMovePosition(pick(req.getCaseOrderPosition(), draft.getCaseOrderPosition()));
+            out.getChanges().add(change("position", "排序位置", null,
+                    "first".equals(position) ? "移到最前" : "移到最后"));
+        }
+        if ("delete".equals(action) || "batch_delete".equals(action)) {
+            out.getWarnings().add("删除会连带清理执行流水、计划圈选与证据，且无法撤销");
+        }
+        out.setTargetHref("#/testcases");
+    }
+
+    private void previewManageTestPlan(AiAssistantPreview out, String userId, String workspaceId,
+                                       AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeTestPlanManageAction(pick(req.getPlanAction(), draft.getPlanAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择计划动作");
+        }
+        out.setTitle(testPlanManageActionName(action));
+        out.getChanges().add(change("action", "动作", null, testPlanManageActionName(action)));
+        boolean batch = "batch_status".equals(action) || "batch_version".equals(action)
+                || "batch_delete".equals(action);
+        if (batch) {
+            List<String> ids = req.getPlanTargetIds() != null && !req.getPlanTargetIds().isEmpty()
+                    ? req.getPlanTargetIds() : draft.getPlanTargetIds();
+            if (ids.isEmpty()) {
+                throw AppException.badRequest("请选择目标测试计划");
+            }
+            out.getChanges().add(change("plans", "测试计划", null,
+                    ids.size() + " 个" + titlesPreview(draft.getPlanTargetTitles())));
+            if ("batch_status".equals(action)) {
+                String status = normalizePlanStatus(pick(req.getPlanBatchStatus(), draft.getPlanBatchStatus()));
+                out.getChanges().add(change("status", "目标状态", null, planStatusName(status)));
+            }
+            if ("batch_version".equals(action)) {
+                String versionId = Texts.trimToNull(pick(req.getPlanBatchVersionId(), draft.getPlanBatchVersionId()));
+                out.getChanges().add(change("version", "关联版本", null,
+                        versionId == null ? "未选择" : optionLabel(draft.getPlanBatchVersionOptions(), versionId)));
+            }
+            if ("batch_delete".equals(action)) {
+                out.getWarnings().add("删除计划会同时移除计划内的圈选用例与执行汇总，用例本体保留");
+            }
+        } else {
+            String planTitle = Texts.trimToNull(draft.getPlanTitle());
+            if (planTitle == null) {
+                throw AppException.badRequest("请选择目标测试计划");
+            }
+            out.getChanges().add(change("plan", "测试计划", null, planTitle));
+            if ("update".equals(action)) {
+                String title = cleanText(pick(req.getTitle(), draft.getTitle()), 100);
+                if (title != null && !title.equals(planTitle)) {
+                    out.getChanges().add(change("name", "名称", planTitle, title));
+                }
+                java.time.LocalDate start = req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart();
+                java.time.LocalDate end = req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd();
+                if (start != null || end != null) {
+                    out.getChanges().add(change("dates", "计划时间", null,
+                            (start == null ? "未设置" : start.toString()) + " → "
+                                    + (end == null ? "未设置" : end.toString())));
+                }
+                if (Texts.trimToNull(pick(req.getNote(), draft.getNote())) != null) {
+                    out.getChanges().add(change("note", "说明", null, "已填写"));
+                }
+                if (Texts.trimToNull(pick(req.getOwnerUserId(), draft.getOwnerUserId())) != null) {
+                    out.getChanges().add(change("owner", "执行人", null, nz(draft.getOwnerName())));
+                }
+            }
+            if ("set_required".equals(action)) {
+                Boolean required = req.getPlanRequired() != null ? req.getPlanRequired() : draft.getPlanRequired();
+                List<String> caseIds = req.getPlanCaseIds() != null && !req.getPlanCaseIds().isEmpty()
+                        ? req.getPlanCaseIds() : draft.getPlanCaseIds();
+                out.getChanges().add(change("cases", "计划内用例", null,
+                        caseIds.size() + " 条" + titlesPreview(draft.getPlanCaseTitles())));
+                out.getChanges().add(change("required", "发布必测", null, Boolean.TRUE.equals(required) ? "是" : "否"));
+            }
+            if ("add_cases".equals(action) || "add_regression".equals(action)) {
+                List<String> caseIds = req.getPlanCaseIds() != null && !req.getPlanCaseIds().isEmpty()
+                        ? req.getPlanCaseIds() : draft.getPlanCaseIds();
+                if (caseIds.isEmpty()) {
+                    throw AppException.badRequest("请点名要加入计划的用例");
+                }
+                out.getChanges().add(change("cases", "加入用例", null,
+                        caseIds.size() + " 条" + titlesPreview(draft.getPlanCaseTitles())));
+            }
+        }
+        out.setTargetHref("#/testplans");
+    }
+
+    private void previewManageCaseSet(AiAssistantPreview out, String userId, String workspaceId,
+                                      AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeCaseSetAction(pick(req.getCaseSetAction(), draft.getCaseSetAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择用例集动作");
+        }
+        out.setTitle(caseSetActionName(action));
+        out.getChanges().add(change("action", "动作", null, caseSetActionName(action)));
+        boolean create = "create".equals(action);
+        if (!create) {
+            String name = Texts.trimToNull(draft.getCaseSetName());
+            if (name == null) {
+                throw AppException.badRequest("请选择目标用例集");
+            }
+            out.getChanges().add(change("set", "用例集", null, name));
+        }
+        if (create || "update".equals(action)) {
+            String name = cleanText(pick(req.getCaseSetName(), draft.getCaseSetName()), 60);
+            if (name == null) {
+                throw AppException.badRequest("请填写用例集名称");
+            }
+            out.getChanges().add(change("name", "名称", null, name));
+            String visibility = normalizeVisibility(pick(req.getCaseSetVisibility(), draft.getCaseSetVisibility()));
+            out.getChanges().add(change("visibility", "可见范围", null, caseSetVisibilityName(visibility)));
+            if ("members".equals(visibility)) {
+                List<String> members = req.getCaseSetMemberIds() != null && !req.getCaseSetMemberIds().isEmpty()
+                        ? req.getCaseSetMemberIds() : draft.getCaseSetMemberIds();
+                if (members.isEmpty()) {
+                    throw AppException.badRequest("「指定成员」可见需要至少选一位成员");
+                }
+                out.getChanges().add(change("members", "可见成员", null, members.size() + " 人"));
+            }
+            if (Texts.trimToNull(draft.getCaseSetParentName()) != null) {
+                out.getChanges().add(change("parent", "父用例集", null, draft.getCaseSetParentName()));
+            }
+        }
+        if ("add_members".equals(action) || "remove_members".equals(action)) {
+            List<String> ids = req.getCaseTargetIds() != null && !req.getCaseTargetIds().isEmpty()
+                    ? req.getCaseTargetIds() : draft.getCaseTargetIds();
+            if (ids.isEmpty()) {
+                throw AppException.badRequest("请点名要加入或移出的用例");
+            }
+            out.getChanges().add(change("cases", "用例", null,
+                    ids.size() + " 条" + titlesPreview(draft.getCaseTargetTitles())));
+        }
+        if ("order".equals(action)) {
+            String position = normalizeMovePosition(pick(req.getCaseModuleOrderPosition(),
+                    draft.getCaseModuleOrderPosition()));
+            out.getChanges().add(change("position", "排序位置", null,
+                    "first".equals(position) ? "移到最前" : "移到最后"));
+        }
+        if ("delete_pack".equals(action)) {
+            out.getWarnings().add("整包删除会连同组内 " + draft.getCaseSetCaseCount() + " 条用例一起删除");
+        }
+        out.setTargetHref("#/testcases");
+    }
+
+    private void previewManageTestModule(AiAssistantPreview out, String userId, String workspaceId,
+                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeCaseModuleAction(pick(req.getCaseModuleAction(), draft.getCaseModuleAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择目录动作");
+        }
+        out.setTitle(caseModuleActionName(action));
+        out.getChanges().add(change("action", "动作", null, caseModuleActionName(action)));
+        boolean create = "create".equals(action);
+        if (!create) {
+            String name = Texts.trimToNull(draft.getCaseModuleNodeName());
+            if (name == null) {
+                throw AppException.badRequest("请选择目标目录");
+            }
+            out.getChanges().add(change("module", "目录", null, name));
+        }
+        if (create || "rename".equals(action)) {
+            String name = cleanText(pick(req.getCaseModuleNodeName(), draft.getTitle()), 50);
+            if (name == null) {
+                throw AppException.badRequest("请填写目录名称");
+            }
+            out.getChanges().add(change("name", "名称", null, name));
+        }
+        if (Texts.trimToNull(draft.getCaseModuleParentName()) != null) {
+            out.getChanges().add(change("parent", "上级目录", null, draft.getCaseModuleParentName()));
+        }
+        if ("delete".equals(action)) {
+            out.getWarnings().add("删除目录前请确认目录下的用例已迁移，仍有子目录时会被拒绝");
+        }
+        if ("order".equals(action)) {
+            String position = normalizeMovePosition(pick(req.getCaseModuleOrderPosition(),
+                    draft.getCaseModuleOrderPosition()));
+            out.getChanges().add(change("position", "排序位置", null,
+                    "first".equals(position) ? "移到最前" : "移到最后"));
+        }
+        out.setTargetHref("#/testcases");
+    }
+
+    private void previewManageCaseComment(AiAssistantPreview out, String userId, String workspaceId,
+                                          AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeCaseCommentAction(pick(req.getCaseCommentAction(), draft.getCaseCommentAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择评论动作");
+        }
+        out.setTitle(caseCommentActionName(action));
+        out.getChanges().add(change("action", "动作", null, caseCommentActionName(action)));
+        String caseTitle = Texts.trimToNull(draft.getCaseTitle());
+        if (caseTitle == null) {
+            throw AppException.badRequest("请选择目标用例");
+        }
+        out.getChanges().add(change("case", "用例", null, caseTitle));
+        if ("create".equals(action)) {
+            String content = cleanText(pick(req.getContent(), draft.getContent()), 2000);
+            if (content == null) {
+                throw AppException.badRequest("评论正文不能为空");
+            }
+            out.getChanges().add(change("content", "评论", null, Texts.cut(content, 60)));
+            if (!draft.getMentionNames().isEmpty()) {
+                out.getWarnings().add("没有唯一匹配的 @ 成员：" + String.join("、", draft.getMentionNames()));
+            }
+        } else {
+            out.getChanges().add(change("comment", "评论", null, nz(draft.getCaseCommentPreview())));
+        }
+        out.setTargetHref("#/testcases");
+    }
+
+    private void previewManageVersionMember(AiAssistantPreview out, String userId, String workspaceId,
+                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeVersionMemberAction(pick(req.getVersionMemberAction(), draft.getVersionMemberAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择人员动作");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (Texts.trimToNull(versionId) == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        out.setTitle(Texts.trimToNull(draft.getVersionTitle()));
+        out.getChanges().add(change("action", "动作", null, versionMemberActionName(action)));
+        out.getChanges().add(change("version", "版本", null, nz(draft.getVersionTitle())));
+        if ("add".equals(action)) {
+            List<String> ids = req.getVersionMemberIds() != null && !req.getVersionMemberIds().isEmpty()
+                    ? req.getVersionMemberIds() : draft.getVersionMemberIds();
+            if (ids == null || ids.isEmpty()) {
+                throw AppException.badRequest("请选择要加入的成员");
+            }
+            List<String> names = new ArrayList<String>();
+            for (String id : ids) {
+                names.add(optionLabel(draft.getVersionMemberAddOptions(), id));
+            }
+            out.getChanges().add(change("members", "加入成员", null, String.join("、", names)));
+            if (!draft.getVersionMemberNames().isEmpty()) {
+                out.getWarnings().add("没有唯一匹配的成员：" + String.join("、", draft.getVersionMemberNames()));
+            }
+        } else if ("remove".equals(action)) {
+            String memberId = Texts.trimToNull(req.getVersionMemberId()) != null
+                    ? req.getVersionMemberId() : draft.getVersionMemberId();
+            if (memberId == null) {
+                throw AppException.badRequest("请选择要移出的成员");
+            }
+            out.getChanges().add(change("member", "移出成员", null,
+                    optionLabel(draft.getVersionMemberOptions(), memberId)));
+        } else {
+            out.getChanges().add(change("remind", "提醒对象", null, "当前相关人员（不含自己）"));
+        }
+        if ("remove".equals(action) || "remind".equals(action)) {
+            out.getWarnings().add("负责人与测试收件人由版本与提测自动派生，不在手动名单内");
+        }
+        out.setTargetHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+    }
+
+    private void previewManageVersionComment(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                             AiAssistantDraft draft) {
+        String action = normalizeVersionCommentAction(pick(req.getVersionCommentAction(), draft.getVersionCommentAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择评论动作");
+        }
+        if (Texts.trimToNull(draft.getVersionId()) == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        out.setTitle(versionCommentActionName(action));
+        out.getChanges().add(change("action", "动作", null, versionCommentActionName(action)));
+        out.getChanges().add(change("version", "版本", null, nz(draft.getVersionTitle())));
+        if ("create".equals(action) || "edit".equals(action)) {
+            String content = cleanText(pick(req.getContent(), draft.getContent()), 1000);
+            if (content == null) {
+                throw AppException.badRequest("评论正文不能为空");
+            }
+            out.getChanges().add(change("content", "评论", null, Texts.cut(content, 60)));
+            if (!draft.getMentionNames().isEmpty()) {
+                out.getWarnings().add("没有唯一匹配的 @ 成员：" + String.join("、", draft.getMentionNames()));
+            }
+        } else {
+            out.getChanges().add(change("comment", "评论", null, nz(draft.getVersionCommentPreview())));
+        }
+        out.setTargetHref("#/version?id=" + encode(nz(draft.getVersionId()))
+                + "&reqId=" + encode(nz(draft.getReqId())));
+    }
+
+    private void previewManageVersionDocs(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                          AiAssistantDraft draft) {
+        String action = normalizeVersionDocAction(pick(req.getVersionDocAction(), draft.getVersionDocAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择文档动作");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (Texts.trimToNull(versionId) == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        String docId = Texts.trimToNull(req.getVersionDocId()) != null
+                ? req.getVersionDocId() : draft.getVersionDocId();
+        if (docId == null) {
+            throw AppException.badRequest("请选择要操作的文档");
+        }
+        out.setTitle(versionDocActionName(action));
+        out.getChanges().add(change("action", "动作", null, versionDocActionName(action)));
+        out.getChanges().add(change("version", "版本", null, nz(draft.getVersionTitle())));
+        out.getChanges().add(change("doc", "文档", null, nz(draft.getVersionDocTitle())));
+        out.setTargetHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+    }
+
+    private void previewReceiveTestSubmission(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                              AiAssistantDraft draft) {
+        String submissionId = Texts.trimToNull(req.getVersionSubmissionId()) != null
+                ? req.getVersionSubmissionId() : draft.getVersionSubmissionId();
+        if (submissionId == null) {
+            throw AppException.badRequest("请选择要接收的提测单");
+        }
+        Integer round = req.getVersionSubmissionRound() != null
+                ? req.getVersionSubmissionRound() : draft.getVersionSubmissionRound();
+        out.setTitle(nz(draft.getVersionTitle()));
+        out.getChanges().add(change("version", "版本", null, nz(draft.getVersionTitle())));
+        out.getChanges().add(change("round", "提测轮次", null, round == null ? "最近一轮" : "第" + round + "轮"));
+        out.getChanges().add(change("receive", "接收", null, "把自己标记为本轮已接收"));
+        out.setTargetHref("#/version?id=" + encode(nz(draft.getVersionId()))
+                + "&reqId=" + encode(nz(draft.getReqId())));
+    }
+
+    private void previewManageDeliveryNote(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                           AiAssistantDraft draft) {
+        String action = normalizeDeliveryNoteAction(pick(req.getDeliveryNoteAction(), draft.getDeliveryNoteAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择交付说明动作");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (Texts.trimToNull(versionId) == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        out.setTitle(deliveryNoteActionName(action));
+        out.getChanges().add(change("action", "动作", null, deliveryNoteActionName(action)));
+        out.getChanges().add(change("version", "版本", null, nz(draft.getVersionTitle())));
+        if ("save".equals(action)) {
+            addChange(out, "audience", "面向对象", null, pick(req.getDeliveryNoteAudience(), draft.getDeliveryNoteAudience()));
+            addChange(out, "summary", "交付摘要", null, Texts.cut(pick(req.getDeliveryNoteSummary(), draft.getDeliveryNoteSummary()), 60));
+            String tone = Texts.trimToNull(pick(req.getDeliveryNoteTone(), draft.getDeliveryNoteTone()));
+            if (tone != null) {
+                out.getChanges().add(change("tone", "语气", null, deliveryToneName(normalizeDeliveryTone(tone))));
+            }
+        } else if ("snapshot".equals(action)) {
+            String tone = Texts.trimToNull(pick(req.getDeliveryNoteTone(), draft.getDeliveryNoteTone()));
+            out.getChanges().add(change("snapshot", "冻结快照", null,
+                    "按" + deliveryToneName(normalizeDeliveryTone(tone)) + "冻结当前交付说明"));
+            out.getWarnings().add("快照内容不可再改；客户版要求本版本已有确认成功的生产发布");
+        } else if ("share".equals(action)) {
+            String docNo = Texts.trimToNull(req.getDeliveryNoteSnapshotId()) != null
+                    ? req.getDeliveryNoteSnapshotId() : draft.getDeliveryNoteSnapshotId();
+            out.getChanges().add(change("share", "分享", null, docNo == null
+                    ? "先冻结一份最新快照，再生成只读链接" : "分享快照 " + nz(draft.getDeliveryNoteDocNo())));
+            out.getWarnings().add("访问密码与域名白名单需在交付说明页人工设置，助手不代设");
+        } else {
+            String docNo = Texts.trimToNull(req.getDeliveryNoteSnapshotId()) != null
+                    ? req.getDeliveryNoteSnapshotId() : draft.getDeliveryNoteSnapshotId();
+            if (docNo == null) {
+                throw AppException.badRequest("请选择要撤销分享的快照");
+            }
+            out.getChanges().add(change("revoke", "撤销分享", null, nz(draft.getDeliveryNoteDocNo())));
+        }
+        out.setTargetHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+    }
+
+    private void previewManageReleasePlanShare(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                               AiAssistantDraft draft) {
+        String action = normalizePlanShareAction(pick(req.getPlanShareAction(), draft.getPlanShareAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分享动作");
+        }
+        String planId = Texts.trimToNull(req.getPlanId()) != null ? req.getPlanId() : draft.getPlanId();
+        if (planId == null) {
+            throw AppException.badRequest("请选择发布计划");
+        }
+        out.setTitle(planShareActionName(action));
+        out.getChanges().add(change("action", "动作", null, planShareActionName(action)));
+        out.getChanges().add(change("version", "版本", null, nz(draft.getVersionTitle())));
+        out.getChanges().add(change("plan", "发布计划", null, nz(draft.getPlanQuery())));
+        if ("revoke".equals(action)) {
+            out.getWarnings().add("停止后旧链接立即失效，重新生成会得到新链接");
+        }
+        out.setTargetHref("#/version?id=" + encode(nz(draft.getVersionId()))
+                + "&reqId=" + encode(nz(draft.getReqId())));
+    }
+
+    private void previewManageBranch(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("分支操作暂不可用，请稍后再试");
+        }
+        String action = normalizeBranchAction(pick(req.getBranchAction(), draft.getBranchAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分支操作");
+        }
+        if ("create".equals(action)) {
+            String reqId = Texts.trimToNull(pick(req.getReqId(), draft.getReqId()));
+            projectAccess.assertWrite(workspaceId, userId, reqId);
+            String name = Texts.trimToNull(pick(req.getBranchName(), draft.getBranchName()));
+            if (name == null) {
+                throw AppException.badRequest("请填写分支名");
+            }
+            out.setTitle(name);
+            out.getChanges().add(change("action", "动作", null, "新建分支"));
+            out.getChanges().add(change("reqId", "所属项目", null,
+                    reqId == null ? "空间级公共分支" : nz(draft.getProjectName())));
+            out.getChanges().add(change("name", "分支名", null, name));
+            String status = normalizeBranchStatus(pick(req.getBranchStatus(), draft.getBranchStatus()));
+            out.getChanges().add(change("status", "初始状态", null,
+                    branchStatusName(status == null ? "dev" : status)));
+            addChange(out, "targetBranch", "目标分支", null,
+                    Texts.trimToNull(pick(req.getBranchTargetBranch(), draft.getBranchTargetBranch())));
+            if (Texts.trimToNull(pick(req.getOwnerUserId(), draft.getOwnerUserId())) != null) {
+                out.getChanges().add(change("ownerUserId", "负责人", null,
+                        Texts.trimToNull(draft.getOwnerName()) == null
+                                ? nz(pick(req.getOwnerUserId(), draft.getOwnerUserId())) : draft.getOwnerName()));
+            }
+            addChange(out, "note", "备注", null, Texts.trimToNull(pick(req.getNote(), draft.getBranchNote())));
+            out.setTargetHref("#/branches");
+            return;
+        }
+        DevBranch branch = loadBranchForAction(userId, workspaceId, req, draft);
+        out.setTitle(branch.getName());
+        if ("delete".equals(action)) {
+            boolean remote = Boolean.TRUE.equals(req.getBranchDeleteRemote() != null
+                    ? req.getBranchDeleteRemote() : draft.getBranchDeleteRemote());
+            out.getChanges().add(change("action", "动作", null, "删除分支"));
+            out.getChanges().add(change("branch", "分支", null, branch.getName()));
+            out.getChanges().add(change("project", "所属项目", null,
+                    branch.getReqId() == null ? "空间级公共分支" : nz(draft.getProjectName())));
+            if (remote) {
+                out.getChanges().add(change("remote", "远程分支", null, "同时删除 GitLab 远程分支"));
+            }
+            out.getWarnings().add("删除会清理分支时间线并解除关联工作项，不可恢复；仅分支负责人、空间主或平台管理员可删除");
+            if (remote) {
+                out.getWarnings().add("远程删除受 GitLab 连接与保护分支规则约束，默认分支/受保护分支需先在 GitLab 调整");
+            }
+            out.setTargetHref("#/branches");
+            return;
+        }
+        out.getChanges().add(change("action", "动作", null, "编辑分支"));
+        out.getChanges().add(change("branch", "分支", null, branch.getName()));
+        String name = Texts.trimToNull(pick(req.getBranchName(), draft.getBranchName()));
+        if (name != null && !name.equals(branch.getName())) {
+            if (branch.getRepoId() != null) {
+                throw AppException.badRequest("同步分支的名称来自仓库，不能手动改名");
+            }
+            out.getChanges().add(change("name", "分支名", branch.getName(), name));
+        }
+        String target = Texts.trimToNull(pick(req.getBranchTargetBranch(), draft.getBranchTargetBranch()));
+        if (target != null && !target.equals(nz(branch.getTargetBranch()))) {
+            out.getChanges().add(change("targetBranch", "目标分支", branch.getTargetBranch(), target));
+        }
+        String note = Texts.trimToNull(pick(req.getNote(), draft.getBranchNote()));
+        if (note != null && !note.equals(nz(branch.getNote()))) {
+            out.getChanges().add(change("note", "备注", previewText(branch.getNote()), previewText(note)));
+        }
+        String ownerUserId = Texts.trimToNull(pick(req.getOwnerUserId(), draft.getOwnerUserId()));
+        if (ownerUserId != null && !ownerUserId.equals(nz(branch.getOwnerUserId()))) {
+            out.getChanges().add(change("ownerUserId", "负责人", branch.getOwner(),
+                    Texts.trimToNull(draft.getOwnerName()) == null ? ownerUserId : draft.getOwnerName()));
+        }
+        if (branch.getRepoId() != null) {
+            out.getWarnings().add("同步分支的目标分支、负责人与备注可改；名称与归属项目以仓库为准");
+        }
+        out.setTargetHref("#/branches");
+    }
+
+    private void previewMilestoneAction(AiAssistantPreview out, String userId, String workspaceId,
+                                        AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("里程碑暂不可用，请稍后再试");
+        }
+        MilestoneView milestone = loadMilestoneForAction(userId, workspaceId, req, draft);
+        String action = normalizeMilestoneAction(pick(req.getMilestoneAction(), draft.getMilestoneAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择里程碑动作");
+        }
+        out.setTitle(milestone.getName());
+        out.getChanges().add(change("action", "动作", null, milestoneActionName(action)));
+        out.getChanges().add(change("milestone", "里程碑", null, milestone.getName()));
+        out.getChanges().add(change("status", "当前状态", null, milestoneStatusText(milestone.getStatus())));
+        String reason = Texts.trimToNull(pick(req.getMilestoneReason(), draft.getMilestoneReason()));
+        if ("reschedule".equals(action)) {
+            LocalDate targetDate = req.getTargetDate() != null ? req.getTargetDate() : draft.getMilestoneTargetDate();
+            if (targetDate == null) {
+                throw AppException.badRequest("请选择新的目标日期");
+            }
+            if (targetDate.equals(milestone.getTargetDate())) {
+                throw AppException.badRequest("目标日期没有变化");
+            }
+            if (reason == null) {
+                throw AppException.badRequest("请填写改期原因");
+            }
+            out.getChanges().add(change("targetDate", "目标日期", dateText(milestone.getTargetDate()), dateText(targetDate)));
+            out.getChanges().add(change("reason", "改期原因", null, reason));
+        } else if ("cancel".equals(action)) {
+            if (reason == null) {
+                throw AppException.badRequest("请填写取消原因");
+            }
+            if (milestone.getCanceledAt() != null) {
+                throw AppException.badRequest("里程碑已取消");
+            }
+            out.getChanges().add(change("reason", "取消原因", null, reason));
+            out.getWarnings().add("取消后里程碑不再计入逾期与提醒，可通过人工确认重新推进");
+        } else {
+            if (!"manual".equals(milestone.getKind())) {
+                throw AppException.badRequest(("achieve".equals(action)
+                        ? "只有人工确认型里程碑可以手动标记达成" : "只有人工确认型里程碑可以撤销达成"));
+            }
+            if ("achieve".equals(action) && milestone.getAchievedAt() != null) {
+                throw AppException.badRequest("里程碑已经达成");
+            }
+            if ("revoke".equals(action) && milestone.getAchievedAt() == null) {
+                throw AppException.badRequest("里程碑尚未达成");
+            }
+            if ("revoke".equals(action)) {
+                addChange(out, "reason", "撤销原因", null, reason);
+            } else {
+                addChange(out, "note", "达成备注", null, Texts.trimToNull(pick(req.getNote(), draft.getNote())));
+            }
+        }
+        out.setTargetHref("#/board");
+    }
+
+    private MilestoneView loadMilestoneForAction(String userId, String workspaceId,
+                                                 AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String reqId = pick(req.getReqId(), draft.getReqId());
+        if (reqId == null) {
+            throw AppException.badRequest("请先选择所属项目");
+        }
+        projectAccess.assertWrite(workspaceId, userId, reqId);
+        String milestoneId = pick(req.getMilestoneId(), draft.getMilestoneId());
+        MilestoneView hit = null;
+        int count = 0;
+        for (MilestoneView m : opsService.milestones(userId, workspaceId, reqId)) {
+            if (milestoneId != null) {
+                if (milestoneId.equals(m.getId())) {
+                    hit = m;
+                    break;
+                }
+            } else if (draft.getMilestoneQuery() != null && queryMatches(m.getName(), draft.getMilestoneQuery())) {
+                hit = m;
+                count++;
+            }
+        }
+        if (milestoneId != null && hit == null) {
+            throw AppException.badRequest("里程碑不存在或你没有权限，请刷新后重试");
+        }
+        if (hit == null || (milestoneId == null && count != 1)) {
+            throw AppException.badRequest("没有唯一匹配到里程碑，请从候选中选择");
+        }
+        return hit;
+    }
+
+    private void previewDeleteRisk(AiAssistantPreview out, String userId, String workspaceId,
+                                   AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (riskService == null) {
+            throw AppException.badRequest("风险登记暂不可用，请稍后再试");
+        }
+        String reqId = pick(req.getReqId(), draft.getReqId());
+        if (reqId == null) {
+            throw AppException.badRequest("请先选择所属项目");
+        }
+        projectAccess.assertWrite(workspaceId, userId, reqId);
+        String riskId = Texts.trimToNull(pick(req.getRiskId(), draft.getRiskId()));
+        if (riskId == null) {
+            throw AppException.badRequest("没有唯一匹配到风险，请从候选中选择");
+        }
+        ProjectRiskView risk = riskService.detail(workspaceId, userId, riskId);
+        out.setTitle(risk.getTitle());
+        out.getChanges().add(change("action", "动作", null, "删除风险"));
+        out.getChanges().add(change("risk", "风险", null, risk.getTitle()));
+        out.getChanges().add(change("status", "当前状态", null, riskStatusName(risk.getStatus())));
+        out.getChanges().add(change("level", "评估", null,
+                "发生概率" + riskLevelText(risk.getProbability()) + "／影响" + riskLevelText(risk.getImpact())));
+        out.getWarnings().add("删除不可恢复，风险的跟进记录会一并清理；关闭风险请改用更新状态");
+        out.setTargetHref("#/riskregister");
+    }
+
+    private void previewManageCategory(AiAssistantPreview out, String userId, String workspaceId,
+                                       AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("分类操作暂不可用，请稍后再试");
+        }
+        String reqId = pick(req.getReqId(), draft.getReqId());
+        if (reqId == null) {
+            throw AppException.badRequest("请先选择所属项目");
+        }
+        String action = normalizeCategoryManageAction(pick(req.getCategoryAction(), draft.getCategoryAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分类操作");
+        }
+        String categoryId = Texts.trimToNull(pick(req.getCategoryId(), draft.getCategoryTargetId()));
+        if (categoryId == null) {
+            throw AppException.badRequest("没有唯一匹配到分类，请从候选中选择");
+        }
+        List<Category> cats = opsService.categories(workspaceId, reqId);
+        Category target = null;
+        for (Category c : cats) {
+            if (categoryId.equals(c.getId())) {
+                target = c;
+                break;
+            }
+        }
+        if (target == null) {
+            throw AppException.badRequest("分类不存在或已删除，请刷新后重试");
+        }
+        out.setTitle(target.getName());
+        if ("delete".equals(action)) {
+            opsService.assertManageCategory(workspaceId, userId, reqId);
+            String moveTargetId = Texts.trimToNull(pick(req.getCategoryMoveTargetId(), draft.getCategoryMoveTargetId()));
+            String moveName = null;
+            if (moveTargetId != null) {
+                moveName = optionLabel(draft.getCategoryMoveTargetOptions(), moveTargetId);
+                for (Category c : cats) {
+                    if (moveTargetId.equals(c.getId())) {
+                        moveName = c.getName();
+                        break;
+                    }
+                }
+            }
+            out.getChanges().add(change("action", "动作", null, "删除分类"));
+            out.getChanges().add(change("category", "分类", null, target.getName()));
+            out.getChanges().add(change("target", "内容迁移到", null,
+                    moveName == null ? "由系统选同项目其他分类" : moveName));
+            out.getWarnings().add("删除会把该分类下的工作项、需求、用例迁到目标分类；有子分类或被动态规则引用时会被拒绝");
+            out.setTargetHref("#/board");
+            return;
+        }
+        projectAccess.assertWrite(workspaceId, userId, reqId);
+        String position = normalizeCategoryOrderPosition(pick(req.getCategoryOrderPosition(), draft.getCategoryOrderPosition()));
+        if (position == null) {
+            throw AppException.badRequest("请选择排序位置");
+        }
+        String anchorId = Texts.trimToNull(pick(req.getCategoryOrderAnchorId(), draft.getCategoryOrderAnchorId()));
+        String anchorName = null;
+        if (anchorId != null) {
+            for (Category c : cats) {
+                if (anchorId.equals(c.getId())) {
+                    anchorName = c.getName();
+                    break;
+                }
+            }
+        }
+        if (("before".equals(position) || "after".equals(position)) && anchorName == null) {
+            throw AppException.badRequest("请选择同级的参照分类");
+        }
+        out.getChanges().add(change("action", "动作", null, "调整同级顺序"));
+        out.getChanges().add(change("category", "分类", null, target.getName()));
+        out.getChanges().add(change("position", "位置", null, categoryOrderText(position, anchorName)));
+        out.getChanges().add(change("siblings", "同级分类", null, countCategorySiblings(cats, target) + " 个"));
+        out.setTargetHref("#/board");
+    }
+
+    private static String categoryOrderText(String position, String anchorName) {
+        if ("first".equals(position)) return "移到同级最前";
+        if ("last".equals(position)) return "移到同级最后";
+        return "before".equals(position) ? "移到「" + anchorName + "」之前" : "移到「" + anchorName + "」之后";
+    }
+
+    private void previewManageDependency(AiAssistantPreview out, String userId, String workspaceId,
+                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDependencyAction(pick(req.getDependencyAction(), draft.getDependencyAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择依赖操作");
+        }
+        String taskId = pick(req.getTaskId(), draft.getTaskId());
+        String fromId = pick(req.getDependsOnTaskId(), draft.getDependsOnTaskId());
+        if (taskId == null || fromId == null) {
+            throw AppException.badRequest("请先选择前驱和后继工作项");
+        }
+        Task from = loadVisibleTask(workspaceId, userId, fromId);
+        Task to = loadVisibleTask(workspaceId, userId, taskId);
+        if (from == null || to == null) {
+            throw AppException.notFound("工作项不存在或你没有访问权限");
+        }
+        projectAccess.assertWriteForUpdate(workspaceId, userId, from.getReqId());
+        projectAccess.assertWriteForUpdate(workspaceId, userId, to.getReqId());
+        TaskDependency edge = findDependency(userId, workspaceId, fromId, taskId);
+        if (edge == null) {
+            throw AppException.badRequest("没有找到这两条工作项之间的依赖；如需新增请改用「新增依赖」");
+        }
+        out.setTitle("「" + Texts.cut(nz(from.getTitle()), 30) + "」→「" + Texts.cut(nz(to.getTitle()), 30) + "」");
+        out.getChanges().add(change("dependency", "依赖", null,
+                from.getTitle() + " → " + to.getTitle()));
+        if ("delete".equals(action)) {
+            out.getChanges().add(change("action", "动作", null, "删除依赖"));
+            out.getWarnings().add("删除后甘特图与工作项详情不再展示这条依赖，可随时重新新增");
+            out.setTargetHref("#/gantt");
+            return;
+        }
+        String type = normalizeDependencyType(pick(req.getDependencyType(), draft.getDependencyType()));
+        if (type == null) {
+            type = nz(edge.getDepType());
+        }
+        Integer lag = req.getLagDays() != null ? req.getLagDays()
+                : (draft.getLagDays() != null ? draft.getLagDays() : edge.getLagDays());
+        addChange(out, "dependencyType", "类型",
+                dependencyTypeText(edge.getDepType()), dependencyTypeText(type));
+        Integer oldLag = edge.getLagDays() == null ? 0 : edge.getLagDays();
+        Integer newLag = lag == null ? 0 : lag;
+        if (!oldLag.equals(newLag)) {
+            out.getChanges().add(change("lagDays", "滞后", dependencyLagText(oldLag), dependencyLagText(newLag)));
+        }
+        out.setTargetHref("#/gantt");
+    }
+
+    private TaskDependency findDependency(String userId, String workspaceId, String fromId, String toId) {
+        if (ganttService == null) {
+            throw AppException.badRequest("甘特依赖暂不可用，请稍后再试");
+        }
+        for (TaskDependency dep : ganttService.deps(workspaceId, userId)) {
+            if (fromId.equals(dep.getFromTaskId()) && toId.equals(dep.getToTaskId())) {
+                return dep;
+            }
+        }
+        return null;
+    }
+
+    // ==================== 批次8 预检 ====================
+
+    private void previewManageProject(AiAssistantPreview out, String userId, String workspaceId,
+                                      AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("项目操作暂不可用，请稍后再试");
+        }
+        String action = normalizeProjectAction(pick(req.getProjectAction(), draft.getProjectAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择项目操作");
+        }
+        if ("create".equals(action)) {
+            projectAccess.assertWrite(workspaceId, userId, null);
+            String name = Texts.trimToNull(pick(req.getProjectName(), draft.getProjectNameValue()));
+            if (name == null) {
+                throw AppException.badRequest("请填写项目名称");
+            }
+            LocalDate start = req.getPlannedStart() != null ? req.getPlannedStart() : draft.getProjectPlannedStart();
+            LocalDate end = req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getProjectPlannedEnd();
+            if (start != null && end != null && end.isBefore(start)) {
+                throw AppException.badRequest("计划结束日不能早于计划开始日");
+            }
+            out.setTitle(name);
+            out.getChanges().add(change("action", "动作", null, "新建项目"));
+            out.getChanges().add(change("name", "项目名称", null, name));
+            addChange(out, "description", "描述", null,
+                    Texts.trimToNull(pick(req.getProjectDescription(), draft.getProjectDescription())));
+            addChange(out, "objective", "项目目标", null,
+                    Texts.trimToNull(pick(req.getProjectObjective(), draft.getProjectObjective())));
+            String ownerUserId = Texts.trimToNull(pick(req.getProjectOwnerUserId(), draft.getProjectOwnerUserId()));
+            if (ownerUserId != null) {
+                out.getChanges().add(change("ownerUserId", "负责人", null,
+                        Texts.trimToNull(draft.getOwnerName()) == null ? ownerUserId : draft.getOwnerName()));
+            }
+            String status = normalizeProjectStatus(pick(req.getProjectStatus(), draft.getProjectStatus()));
+            out.getChanges().add(change("status", "状态", null, projectStatusName(status == null ? "active" : status)));
+            String setId = req.getProjectSetId() != null ? req.getProjectSetId() : draft.getProjectSetId();
+            if (setId != null) {
+                out.getChanges().add(change("setId", "项目集", null,
+                        setId.isEmpty() ? "未分组" : nz(draft.getProjectSetName())));
+            }
+            addChange(out, "plannedStart", "计划开始", null, dateText(start));
+            addChange(out, "plannedEnd", "计划结束", null, dateText(end));
+            String template = normalizeProjectTemplate(pick(req.getProjectTemplate(), draft.getProjectTemplate()));
+            if (template != null) {
+                out.getChanges().add(change("template", "模板", null,
+                        "blank".equals(template) ? "空白项目" : ("test".equals(template) ? "测试项目" : "标准项目")));
+            }
+            out.setTargetHref("#/projects");
+            return;
+        }
+        Requirement target = loadProjectForAction(userId, workspaceId, req, draft);
+        out.setTitle(target.getName());
+        if ("delete".equals(action)) {
+            String confirm = Texts.trimToNull(pick(req.getProjectDeleteConfirm(), draft.getProjectDeleteConfirm()));
+            if (confirm == null || !confirm.equals(target.getName())) {
+                throw AppException.badRequest("删除项目需要输入完整项目名确认：" + target.getName());
+            }
+            com.hourglass.dto.RequirementDeleteResult impact =
+                    requirementService.deleteImpact(workspaceId, userId, target.getId());
+            out.getChanges().add(change("action", "动作", null, "删除项目"));
+            out.getChanges().add(change("project", "项目", null, target.getName()));
+            out.getChanges().add(change("scope", "影响范围", null,
+                    "解绑 " + impact.getUnlinked() + " 个工作项；删除 " + impact.getDocs() + " 篇文档、"
+                            + impact.getVersions() + " 个版本、" + impact.getDemands() + " 条需求池、"
+                            + impact.getCases() + " 条用例"));
+            out.getWarnings().add("删除不可恢复；工作项会保留但解除与项目的关联，需求文档/版本/需求池/用例一并删除；仅空间主可执行");
+            out.setTargetHref("#/projects");
+            return;
+        }
+        if ("archive".equals(action) || "restore".equals(action)) {
+            boolean archived = "archive".equals(action);
+            if (archived == (target.getArchivedAt() != null)) {
+                throw AppException.badRequest(archived ? "项目已归档" : "项目未归档");
+            }
+            out.getChanges().add(change("action", "动作", null, archived ? "归档项目" : "取消归档"));
+            out.getChanges().add(change("project", "项目", null, target.getName()));
+            out.getWarnings().add(archived ? "归档只从默认视图隐藏，不删除任何数据" : "取消归档后项目回到默认视图");
+            out.setTargetHref("#/projects");
+            return;
+        }
+        if ("move_set".equals(action)) {
+            String setRaw = req.getProjectSetId() != null ? req.getProjectSetId() : draft.getProjectSetId();
+            if (setRaw == null) {
+                throw AppException.badRequest("请选择目标项目集，或填「未分组」");
+            }
+            out.getChanges().add(change("action", "动作", null, "调整项目集"));
+            out.getChanges().add(change("project", "项目", null, target.getName()));
+            out.getChanges().add(change("set", "项目集", null, setRaw.isEmpty() ? "未分组" : nz(draft.getProjectSetName())));
+            out.setTargetHref("#/projects");
+            return;
+        }
+        if ("first_release".equals(action)) {
+            LocalDate date = req.getFirstReleaseDate() != null
+                    ? req.getFirstReleaseDate() : draft.getProjectFirstReleaseDate();
+            if (date == null) {
+                throw AppException.badRequest("请填写首版上线日期");
+            }
+            out.getChanges().add(change("action", "动作", null, "标记首版上线"));
+            out.getChanges().add(change("project", "项目", null, target.getName()));
+            out.getChanges().add(change("firstReleasedAt", "首版上线日期",
+                    dateText(target.getFirstReleasedAt()), dateText(date)));
+            out.getWarnings().add("该日期是阶段归组的统计口径锚点；重复标记等于调整口径，不会重算历史数据");
+            out.setTargetHref("#/projects");
+            return;
+        }
+        if ("reorder".equals(action)) {
+            if (!projectAccess.canManage(workspaceId, userId)) {
+                throw new AppException(403, "仅空间主或管理员可调整项目顺序");
+            }
+            String position = normalizeCategoryOrderPosition(pick(req.getProjectOrderPosition(), draft.getProjectOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择排序位置");
+            }
+            String anchorId = Texts.trimToNull(pick(req.getProjectOrderAnchorId(), draft.getProjectOrderAnchorId()));
+            out.getChanges().add(change("action", "动作", null, "调整项目顺序"));
+            out.getChanges().add(change("project", "项目", null, target.getName()));
+            out.getChanges().add(change("position", "位置", null,
+                    projectOrderText(position, Texts.trimToNull(draft.getProjectOrderAnchorName()))));
+            out.setTargetHref("#/projects");
+            return;
+        }
+        projectAccess.assertManageProject(workspaceId, userId, target.getId(), target.getOwnerUserId());
+        String name = Texts.trimToNull(pick(req.getProjectName(), draft.getProjectNameValue()));
+        if (name != null && !name.equals(target.getName())) {
+            out.getChanges().add(change("name", "名称", target.getName(), name));
+        }
+        String description = Texts.trimToNull(pick(req.getProjectDescription(), draft.getProjectDescription()));
+        if (description != null && !description.equals(nz(target.getDescription()))) {
+            out.getChanges().add(change("description", "描述", previewText(target.getDescription()), previewText(description)));
+        }
+        String objective = Texts.trimToNull(pick(req.getProjectObjective(), draft.getProjectObjective()));
+        if (objective != null && !objective.equals(nz(target.getObjective()))) {
+            out.getChanges().add(change("objective", "项目目标", previewText(target.getObjective()), previewText(objective)));
+        }
+        String ownerUserId = Texts.trimToNull(pick(req.getProjectOwnerUserId(), draft.getProjectOwnerUserId()));
+        if (ownerUserId != null && !ownerUserId.equals(nz(target.getOwnerUserId()))) {
+            out.getChanges().add(change("ownerUserId", "负责人", target.getOwnerUserId(),
+                    Texts.trimToNull(draft.getOwnerName()) == null ? ownerUserId : draft.getOwnerName()));
+        }
+        String status = normalizeProjectStatus(pick(req.getProjectStatus(), draft.getProjectStatus()));
+        if (status != null && !status.equals(nz(target.getStatus()))) {
+            out.getChanges().add(change("status", "状态", projectStatusName(target.getStatus()), projectStatusName(status)));
+        }
+        LocalDate start = req.getPlannedStart() != null ? req.getPlannedStart() : draft.getProjectPlannedStart();
+        if (start != null && !start.equals(target.getPlannedStart())) {
+            out.getChanges().add(change("plannedStart", "计划开始", dateText(target.getPlannedStart()), dateText(start)));
+        }
+        LocalDate end = req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getProjectPlannedEnd();
+        if (end != null && !end.equals(target.getPlannedEnd())) {
+            out.getChanges().add(change("plannedEnd", "计划结束", dateText(target.getPlannedEnd()), dateText(end)));
+        }
+        String setRaw = req.getProjectSetId() != null ? req.getProjectSetId() : draft.getProjectSetId();
+        if (setRaw != null) {
+            String currentSet = Texts.trimToNull(target.getSetId());
+            String nextSet = Texts.trimToNull(setRaw);
+            if (!nz(currentSet).equals(nz(nextSet))) {
+                out.getChanges().add(change("setId", "项目集", currentSet == null ? "未分组" : currentSet,
+                        nextSet == null ? "未分组" : nz(draft.getProjectSetName())));
+            }
+        }
+        if (out.getChanges().isEmpty()) {
+            out.getWarnings().add("没有检测到要修改的字段；请补一项要改的内容");
+        }
+        out.setTargetHref("#/project?id=" + encode(target.getId()));
+    }
+
+    private Requirement loadProjectForAction(String userId, String workspaceId,
+                                             AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String projectId = Texts.trimToNull(pick(req.getProjectId(), draft.getProjectId()));
+        if (projectId == null) {
+            throw AppException.badRequest("请先选择要操作的项目");
+        }
+        return opsService.project(userId, workspaceId, projectId);
+    }
+
+    private static String projectOrderText(String position, String anchorName) {
+        if ("first".equals(position)) return "移到最前";
+        if ("last".equals(position)) return "移到最后";
+        return "before".equals(position) ? "移到「" + nz(anchorName) + "」之前" : "移到「" + nz(anchorName) + "」之后";
+    }
+
+    private void previewManageProjectSet(AiAssistantPreview out, String userId, String workspaceId,
+                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("项目集操作暂不可用，请稍后再试");
+        }
+        String action = normalizeSetAction(pick(req.getSetAction(), draft.getSetAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择项目集操作");
+        }
+        if ("create".equals(action)) {
+            String name = Texts.trimToNull(pick(req.getSetName(), draft.getSetNameValue()));
+            if (name == null) {
+                throw AppException.badRequest("请填写项目集名称");
+            }
+            out.setTitle(name);
+            out.getChanges().add(change("action", "动作", null, "新建项目集"));
+            out.getChanges().add(change("name", "项目集名称", null, name));
+            addChange(out, "description", "说明", null,
+                    Texts.trimToNull(pick(req.getSetDescription(), draft.getSetDescription())));
+            String ownerUserId = Texts.trimToNull(pick(req.getSetOwnerUserId(), draft.getSetOwnerUserId()));
+            if (ownerUserId != null) {
+                out.getChanges().add(change("ownerUserId", "负责人", null,
+                        Texts.trimToNull(draft.getOwnerName()) == null ? ownerUserId : draft.getOwnerName()));
+            }
+            String status = normalizeProjectStatus(pick(req.getSetStatus(), draft.getSetStatus()));
+            out.getChanges().add(change("status", "状态", null, projectStatusName(status == null ? "active" : status)));
+            addChange(out, "color", "颜色", null, Texts.trimToNull(pick(req.getSetColor(), draft.getSetColor())));
+            addChange(out, "plannedStart", "计划开始", null,
+                    dateText(req.getSetPlannedStart() != null ? req.getSetPlannedStart() : draft.getSetPlannedStart()));
+            addChange(out, "plannedEnd", "计划结束", null,
+                    dateText(req.getSetPlannedEnd() != null ? req.getSetPlannedEnd() : draft.getSetPlannedEnd()));
+            out.getWarnings().add("项目集只做归组与集级授权，不会改变项目本身的数据");
+            out.setTargetHref("#/projects");
+            return;
+        }
+        ProjectSet target = loadProjectSetForAction(userId, workspaceId, req, draft);
+        out.setTitle(target.getName());
+        if ("delete".equals(action)) {
+            out.getChanges().add(change("action", "动作", null, "删除项目集"));
+            out.getChanges().add(change("set", "项目集", null, target.getName()));
+            out.getWarnings().add("删除只解散归组：项目回到「未分组」，项目、工作项、需求与权限一律不动");
+            out.setTargetHref("#/projects");
+            return;
+        }
+        if ("reorder".equals(action)) {
+            String position = normalizeCategoryOrderPosition(pick(req.getSetOrderPosition(), draft.getSetOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择排序位置");
+            }
+            out.getChanges().add(change("action", "动作", null, "调整项目集顺序"));
+            out.getChanges().add(change("set", "项目集", null, target.getName()));
+            out.getChanges().add(change("position", "位置", null,
+                    projectOrderText(position, Texts.trimToNull(draft.getSetOrderAnchorName()))));
+            out.setTargetHref("#/projects");
+            return;
+        }
+        String name = Texts.trimToNull(pick(req.getSetName(), draft.getSetNameValue()));
+        if (name != null && !name.equals(target.getName())) {
+            out.getChanges().add(change("name", "名称", target.getName(), name));
+        }
+        String description = Texts.trimToNull(pick(req.getSetDescription(), draft.getSetDescription()));
+        if (description != null && !description.equals(nz(target.getDescription()))) {
+            out.getChanges().add(change("description", "说明", previewText(target.getDescription()), previewText(description)));
+        }
+        String ownerUserId = Texts.trimToNull(pick(req.getSetOwnerUserId(), draft.getSetOwnerUserId()));
+        if (ownerUserId != null && !ownerUserId.equals(nz(target.getOwnerUserId()))) {
+            out.getChanges().add(change("ownerUserId", "负责人", target.getOwnerUserId(),
+                    Texts.trimToNull(draft.getOwnerName()) == null ? ownerUserId : draft.getOwnerName()));
+        }
+        String status = normalizeProjectStatus(pick(req.getSetStatus(), draft.getSetStatus()));
+        if (status != null && !status.equals(nz(target.getStatus()))) {
+            out.getChanges().add(change("status", "状态", projectStatusName(target.getStatus()), projectStatusName(status)));
+        }
+        String color = Texts.trimToNull(pick(req.getSetColor(), draft.getSetColor()));
+        if (color != null && !color.equals(nz(target.getColor()))) {
+            out.getChanges().add(change("color", "颜色", target.getColor(), color));
+        }
+        LocalDate start = req.getSetPlannedStart() != null ? req.getSetPlannedStart() : draft.getSetPlannedStart();
+        if (start != null && !start.equals(target.getPlannedStart())) {
+            out.getChanges().add(change("plannedStart", "计划开始", dateText(target.getPlannedStart()), dateText(start)));
+        }
+        LocalDate end = req.getSetPlannedEnd() != null ? req.getSetPlannedEnd() : draft.getSetPlannedEnd();
+        if (end != null && !end.equals(target.getPlannedEnd())) {
+            out.getChanges().add(change("plannedEnd", "计划结束", dateText(target.getPlannedEnd()), dateText(end)));
+        }
+        if (out.getChanges().isEmpty()) {
+            out.getWarnings().add("没有检测到要修改的字段；请补一项要改的内容");
+        }
+        out.setTargetHref("#/projects");
+    }
+
+    private ProjectSet loadProjectSetForAction(String userId, String workspaceId,
+                                               AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String setId = Texts.trimToNull(pick(req.getSetId(), draft.getSetId()));
+        for (ProjectSet set : opsService.projectSets(userId, workspaceId)) {
+            if (setId != null && setId.equals(set.getId())) {
+                return set;
+            }
+        }
+        throw AppException.badRequest("项目集不存在或你没有权限，请刷新后重试");
+    }
+
+    private void previewManageColumn(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("看板列操作暂不可用，请稍后再试");
+        }
+        String action = normalizeColumnAction(pick(req.getColumnAction(), draft.getColumnAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择看板列操作");
+        }
+        if ("create".equals(action)) {
+            if (!projectAccess.canWrite(workspaceId, userId, null)) {
+                throw new AppException(403, "查看者不能新增看板列");
+            }
+            String name = Texts.trimToNull(pick(req.getColumnName(), draft.getColumnNameValue()));
+            if (name == null) {
+                throw AppException.badRequest("请填写列名");
+            }
+            out.setTitle(name);
+            out.getChanges().add(change("action", "动作", null, "新建看板列"));
+            out.getChanges().add(change("name", "列名", null, name));
+            addChange(out, "color", "颜色", null, Texts.trimToNull(pick(req.getColumnColor(), draft.getColumnColor())));
+            String rule = normalizeColumnRule(pick(req.getColumnRule(), draft.getColumnRule()));
+            out.getChanges().add(change("rule", "计时规则", null, columnRuleName(rule == null ? "normal" : rule)));
+            out.getWarnings().add("看板列是空间级共享配置，所有项目都会使用");
+            out.setTargetHref("#/settings");
+            return;
+        }
+        BoardColumn target = loadColumnForAction(workspaceId, req, draft);
+        out.setTitle(target.getName());
+        if ("delete".equals(action)) {
+            out.getChanges().add(change("action", "动作", null, "删除看板列"));
+            out.getChanges().add(change("column", "看板列", null, target.getName()));
+            out.getWarnings().add("删除后该列下的工作项会移到最靠前的其他列；内置列与「已完成」不可删除；仅空间主可执行");
+            out.setTargetHref("#/settings");
+            return;
+        }
+        if ("order".equals(action)) {
+            String position = normalizeCategoryOrderPosition(pick(req.getColumnOrderPosition(), draft.getColumnOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择排序位置");
+            }
+            out.getChanges().add(change("action", "动作", null, "调整看板列顺序"));
+            out.getChanges().add(change("column", "看板列", null, target.getName()));
+            out.getChanges().add(change("position", "位置", null,
+                    projectOrderText(position, Texts.trimToNull(draft.getColumnOrderAnchorName()))));
+            out.setTargetHref("#/settings");
+            return;
+        }
+        String name = Texts.trimToNull(pick(req.getColumnName(), draft.getColumnNameValue()));
+        if (name != null && !name.equals(target.getName())) {
+            out.getChanges().add(change("name", "列名", target.getName(), name));
+        }
+        String color = Texts.trimToNull(pick(req.getColumnColor(), draft.getColumnColor()));
+        if (color != null && !color.equals(nz(target.getColor()))) {
+            out.getChanges().add(change("color", "颜色", target.getColor(), color));
+        }
+        String rule = normalizeColumnRule(pick(req.getColumnRule(), draft.getColumnRule()));
+        if (rule != null && !rule.equals(nz(target.getProcessingRule()))) {
+            out.getChanges().add(change("rule", "计时规则",
+                    columnRuleName(target.getProcessingRule()), columnRuleName(rule)));
+        }
+        if (out.getChanges().isEmpty()) {
+            out.getWarnings().add("没有检测到要修改的字段；请补一项要改的内容");
+        }
+        out.setTargetHref("#/settings");
+    }
+
+    private BoardColumn loadColumnForAction(String workspaceId, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String columnId = Texts.trimToNull(pick(req.getColumnId(), draft.getColumnId()));
+        for (BoardColumn c : opsService.boardColumns(workspaceId)) {
+            if (columnId != null && columnId.equals(c.getId())) {
+                return c;
+            }
+        }
+        throw AppException.badRequest("看板列不存在，请刷新后重试");
+    }
+
+    private void previewManageTransition(AiAssistantPreview out, String userId, String workspaceId,
+                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("流转规则暂不可用，请稍后再试");
+        }
+        String action = normalizeTransitionAction(pick(req.getTransitionAction(), draft.getTransitionAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择流转操作");
+        }
+        if ("reset".equals(action)) {
+            out.setTitle("恢复默认流转规则");
+            out.getChanges().add(change("action", "动作", null, "清除全部显式配置，回到默认规则"));
+            out.setTargetHref("#/settings");
+            return;
+        }
+        List<BoardColumn> columns = opsService.boardColumns(workspaceId);
+        BoardColumn from = resolveColumnByRaw(columns, pick(req.getTransitionFrom(), draft.getTransitionFromId()));
+        BoardColumn to = resolveColumnByRaw(columns, pick(req.getTransitionTo(), draft.getTransitionToId()));
+        if (from == null || to == null) {
+            throw AppException.badRequest("请选择来源列和目标列");
+        }
+        if (from.getId().equals(to.getId())) {
+            throw AppException.badRequest("同列内是排序，不需要配置流转规则");
+        }
+        String rule = normalizeTransitionRule(pick(req.getTransitionRule(), draft.getTransitionRule()));
+        if (rule == null) {
+            throw AppException.badRequest("请选择流转规则");
+        }
+        out.setTitle(from.getName() + " → " + to.getName());
+        out.getChanges().add(change("from", "来源列", null, from.getName()));
+        out.getChanges().add(change("to", "目标列", null, to.getName()));
+        out.getChanges().add(change("rule", "规则", null, transitionRuleName(rule)));
+        out.setTargetHref("#/settings");
+    }
+
+    private void previewManageMember(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("成员操作暂不可用，请稍后再试");
+        }
+        String action = normalizeMemberAction(pick(req.getMemberAction(), draft.getMemberAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择成员操作");
+        }
+        List<String> batchIds = req.getMemberUserIds() != null ? req.getMemberUserIds() : draft.getMemberUserIds();
+        boolean batch = batchIds != null && !batchIds.isEmpty();
+        List<WorkspaceMember> members = opsService.members(userId, workspaceId);
+        if (members == null) {
+            members = new ArrayList<WorkspaceMember>();
+        }
+        if (batch) {
+            if (!"role".equals(action) && !"department".equals(action)) {
+                throw AppException.badRequest("只有调整角色或部门支持批量操作");
+            }
+            out.setTitle("批量调整 " + batchIds.size() + " 位成员");
+            if ("role".equals(action)) {
+                String role = normalizeSpaceRole(pick(req.getMemberRole(), draft.getMemberRole()));
+                if (role == null) {
+                    throw AppException.badRequest("请选择空间角色");
+                }
+                Workspace ws = opsService.requireManager(userId, workspaceId);
+                if ("personal".equals(ws.getType())) {
+                    throw AppException.badRequest("个人空间没有空间角色可调整");
+                }
+                boolean actorOwner = "owner".equals(ws.getMyRole());
+                boolean toOwner = "owner".equals(role);
+                if (!"owner".equals(role) && !"admin".equals(role)
+                        && !"member".equals(role) && !"viewer".equals(role)) {
+                    throw AppException.badRequest("空间角色只能是空间主 / 管理员 / 成员 / 查看者");
+                }
+                int owners = opsService.ownerCount(workspaceId);
+                for (String id : batchIds) {
+                    WorkspaceMember target = findMember(members, id);
+                    if (target == null) {
+                        throw AppException.notFound("成员不存在：" + id);
+                    }
+                    assertRoleChangeAllowed(actorOwner, toOwner, role, target, owners <= 1);
+                }
+                out.getChanges().add(change("action", "动作", null, "批量调整空间角色"));
+                out.getChanges().add(change("members", "成员", null,
+                        String.join("、", listMemberNames(members, batchIds))));
+                out.getChanges().add(change("role", "新角色", null, spaceRoleName(role)));
+                out.getWarnings().add("将逐位按当前角色校验；仅空间主可授予空间主或管理员，最后一位空间主不可降级。");
+                out.setTargetHref("#/settings");
+                return;
+            }
+            String department = req.getMemberDepartment() != null
+                    ? req.getMemberDepartment() : draft.getMemberDepartment();
+            opsService.requireManager(userId, workspaceId);
+            for (String id : batchIds) {
+                if (findMember(members, id) == null) {
+                    throw AppException.notFound("成员不存在：" + id);
+                }
+            }
+            String dept = Texts.trimToNull(department);
+            out.getChanges().add(change("action", "动作", null, "批量设置部门"));
+            out.getChanges().add(change("members", "成员", null,
+                    String.join("、", listMemberNames(members, batchIds))));
+            out.getChanges().add(change("department", "部门", null, dept == null ? "清除" : dept));
+            out.setTargetHref("#/settings");
+            return;
+        }
+        String targetId = Texts.trimToNull(pick(req.getMemberUserId(), draft.getMemberUserId()));
+        if (targetId == null) {
+            throw AppException.badRequest("请先选择成员");
+        }
+        WorkspaceMember target = findMember(members, targetId);
+        if (target == null) {
+            throw AppException.notFound("成员不存在：" + targetId);
+        }
+        String targetName = memberNameOf(target);
+        out.setTitle(targetName);
+        if ("role".equals(action)) {
+            String role = normalizeSpaceRole(pick(req.getMemberRole(), draft.getMemberRole()));
+            if (role == null) {
+                throw AppException.badRequest("请选择空间角色");
+            }
+            Workspace ws = opsService.requireManager(userId, workspaceId);
+            if ("personal".equals(ws.getType())) {
+                throw AppException.badRequest("个人空间没有空间角色可调整");
+            }
+            boolean actorOwner = "owner".equals(ws.getMyRole());
+            boolean toOwner = "owner".equals(role);
+            if (!"owner".equals(role) && !"admin".equals(role)
+                    && !"member".equals(role) && !"viewer".equals(role)) {
+                throw AppException.badRequest("空间角色只能是空间主 / 管理员 / 成员 / 查看者");
+            }
+            assertRoleChangeAllowed(actorOwner, toOwner, role, target, opsService.ownerCount(workspaceId) <= 1);
+            out.getChanges().add(change("action", "动作", null, "调整空间角色"));
+            out.getChanges().add(change("member", "成员", null, targetName));
+            out.getChanges().add(change("role", "空间角色", spaceRoleName(target.getRole()), spaceRoleName(role)));
+            out.getWarnings().add("角色变化不会清空按项目配置的权限；退回成员后原分配会恢复。仅空间主可授予空间主或管理员。");
+            out.setTargetHref("#/settings");
+            return;
+        }
+        if ("remove".equals(action)) {
+            Workspace ws = opsService.requireMember(userId, workspaceId);
+            boolean self = userId.equals(targetId);
+            if (self) {
+                if ("personal".equals(ws.getType())) {
+                    throw AppException.badRequest("个人空间不可退出");
+                }
+                if ("owner".equals(ws.getMyRole()) && opsService.ownerCount(workspaceId) <= 1) {
+                    throw AppException.badRequest("你是当前唯一空间主，请先将其他成员设为空间主，或直接删除空间");
+                }
+            } else {
+                boolean actorOwner = "owner".equals(ws.getMyRole());
+                if (!actorOwner && !"admin".equals(ws.getMyRole())) {
+                    throw new AppException(403, "仅空间主或管理员可移除成员");
+                }
+                if (!actorOwner && "owner".equals(target.getRole())) {
+                    throw new AppException(403, "仅空间主可移除空间主");
+                }
+                if (!actorOwner && "admin".equals(target.getRole())) {
+                    throw new AppException(403, "仅空间主可移除管理员");
+                }
+                if ("owner".equals(target.getRole()) && opsService.ownerCount(workspaceId) <= 1) {
+                    throw AppException.badRequest("至少保留一位空间主，不能移除最后一位空间主");
+                }
+            }
+            String confirm = Texts.trimToNull(pick(req.getMemberDeleteConfirm(), draft.getMemberDeleteConfirm()));
+            if (confirm == null || !confirm.equals(targetName)) {
+                throw AppException.badRequest("移出成员需要输入成员姓名确认：" + targetName);
+            }
+            out.getChanges().add(change("action", "动作", null, self ? "退出空间" : "移出空间"));
+            out.getChanges().add(change("member", "成员", null, targetName));
+            out.getWarnings().add(self
+                    ? "退出后你在本空间的项目权限、关注与提醒会被清除。"
+                    : "移出后该成员在本空间的项目权限、关注与提醒会被清除；重新加入需再次邀请。");
+            out.setTargetHref("#/settings");
+            return;
+        }
+        String fieldName = "department".equals(action) ? "部门"
+                : ("company".equals(action) ? "公司" : "岗位");
+        String next = "department".equals(action)
+                ? (req.getMemberDepartment() != null ? req.getMemberDepartment() : draft.getMemberDepartment())
+                : ("company".equals(action)
+                        ? (req.getMemberCompany() != null ? req.getMemberCompany() : draft.getMemberCompany())
+                        : (req.getMemberJobTitle() != null ? req.getMemberJobTitle() : draft.getMemberJobTitle()));
+        opsService.assertMemberLabelEditor(userId, workspaceId, targetId);
+        String current = "department".equals(action) ? target.getDepartment()
+                : ("company".equals(action) ? target.getCompanyName() : target.getJobTitle());
+        String nextText = Texts.trimToNull(next);
+        out.getChanges().add(change("action", "动作", null, "修改" + fieldName));
+        out.getChanges().add(change("member", "成员", null, targetName));
+        out.getChanges().add(change("value", fieldName, current == null ? "未填写" : current,
+                nextText == null ? "清除" : nextText));
+        out.setTargetHref("#/settings");
+    }
+
+    private static WorkspaceMember findMember(List<WorkspaceMember> members, String id) {
+        for (WorkspaceMember m : members) {
+            if (id != null && id.equals(m.getUserId())) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    private static List<String> listMemberNames(List<WorkspaceMember> members, List<String> ids) {
+        List<String> names = new ArrayList<String>();
+        for (String id : ids) {
+            WorkspaceMember m = findMember(members, id);
+            if (m != null) names.add(memberNameOf(m));
+        }
+        return names;
+    }
+
+    private static void assertRoleChangeAllowed(boolean actorOwner, boolean toOwner, String role,
+                                                WorkspaceMember target, boolean lastOwner) {
+        boolean targetOwner = "owner".equals(target.getRole());
+        if (!actorOwner) {
+            if (targetOwner) {
+                throw new AppException(403, "仅空间主可调整空间主角色");
+            }
+            if ("admin".equals(target.getRole())) {
+                throw new AppException(403, "仅空间主可调整管理员角色");
+            }
+            if (toOwner) {
+                throw new AppException(403, "仅空间主可授予空间主角色");
+            }
+            if ("admin".equals(role)) {
+                throw new AppException(403, "仅空间主可授予管理员角色");
+            }
+        }
+        if (targetOwner && !toOwner && lastOwner) {
+            throw AppException.badRequest("至少保留一位空间主，不能降级最后一位空间主");
+        }
+    }
+
+    private void previewManageInvite(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("邀请操作暂不可用，请稍后再试");
+        }
+        String action = normalizeInviteAction(pick(req.getInviteAction(), draft.getInviteAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择邀请操作");
+        }
+        Workspace ws = opsService.requireManager(userId, workspaceId);
+        if ("personal".equals(ws.getType())) {
+            throw AppException.badRequest("个人空间不可邀请成员，请先新建共享空间");
+        }
+        if ("revoke".equals(action)) {
+            Invite target = resolveInviteForAction(userId, workspaceId, req.getInviteQuery(), null,
+                    draft.getInviteQuery(), draft.getInviteTargetId());
+            out.setTitle("撤销邀请链接");
+            out.getChanges().add(change("action", "动作", null, "撤销邀请链接"));
+            out.getChanges().add(change("invite", "邀请", null, inviteLabel(target)));
+            out.getWarnings().add("撤销后该链接立即失效；已凭链接加入的成员不受影响。");
+            out.setTargetHref("#/settings");
+            return;
+        }
+        String email = Texts.trimToNull(req.getInviteEmail() != null ? req.getInviteEmail() : draft.getInviteEmail());
+        if (email != null && (email.indexOf('@') <= 0 || email.contains(" "))) {
+            throw AppException.badRequest("受邀邮箱格式不正确");
+        }
+        List<String> ids = req.getInviteGrantProjectIds() != null
+                ? req.getInviteGrantProjectIds() : draft.getInviteGrantProjectIds();
+        List<String> accesses = req.getInviteGrantAccesses() != null
+                ? req.getInviteGrantAccesses() : draft.getInviteGrantAccesses();
+        List<ProjectRef> projects = loadProjects(workspaceId, userId);
+        out.setTitle(email == null ? "生成邀请链接" : "定向邀请 " + maskInviteEmail(email));
+        out.getChanges().add(change("action", "动作", null, email == null ? "生成通用邀请链接" : "生成定向邀请"));
+        if (email != null) {
+            out.getChanges().add(change("inviteEmail", "受邀邮箱", null, maskInviteEmail(email)));
+        }
+        if (ids != null && !ids.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ids.size(); i++) {
+                String id = ids.get(i);
+                ProjectRef project = null;
+                for (ProjectRef p : projects) {
+                    if (p.id.equals(id)) {
+                        project = p;
+                        break;
+                    }
+                }
+                if (project == null || !releasePermission.canManageProject(userId, workspaceId, id)) {
+                    throw new AppException(403, "仅可预分配你有管理权限的项目");
+                }
+                String access = normalizeGrantAccess(i < accesses.size() ? accesses.get(i) : null);
+                if (access == null) access = "write";
+                if (!"write".equals(access) && !"test".equals(access) && !"read".equals(access)) {
+                    throw AppException.badRequest("项目权限只能是可参与 / 可测试 / 只读");
+                }
+                if (i > 0) sb.append("、");
+                sb.append(project.name).append(" ").append(accessText(access));
+            }
+            out.getChanges().add(change("grants", "预分配项目", null, sb.toString()));
+        } else {
+            out.getChanges().add(change("grants", "预分配项目", null, "不预分配（加入后默认不参与任何项目）"));
+        }
+        out.getWarnings().add("邀请链接 7 天内有效；邀请码只在空间设置的邀请列表显示，助手不回显。");
+        out.setTargetHref("#/settings");
+    }
+
+    private void previewManageSpace(AiAssistantPreview out, String userId, String workspaceId,
+                                    AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("空间设置暂不可用，请稍后再试");
+        }
+        String action = normalizeSpaceAction(pick(req.getSpaceAction(), draft.getSpaceAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择空间操作");
+        }
+        Workspace ws = opsService.requireOwner(userId, workspaceId);
+        if ("personal".equals(ws.getType())) {
+            throw AppException.badRequest("个人空间不支持改名或删除，请在个人设置中调整");
+        }
+        if ("rename".equals(action)) {
+            String name = Texts.trimToNull(req.getSpaceName() != null ? req.getSpaceName() : draft.getSpaceName());
+            if (name == null) {
+                throw AppException.badRequest("空间名称不能为空");
+            }
+            if (name.length() > 20) {
+                throw AppException.badRequest("空间名称不能超过 20 字");
+            }
+            if (name.equals(nz(ws.getName()))) {
+                throw AppException.badRequest("新名称与当前名称相同");
+            }
+            out.setTitle(name);
+            out.getChanges().add(change("action", "动作", null, "修改空间名称"));
+            out.getChanges().add(change("spaceName", "空间名称", ws.getName(), name));
+            out.setTargetHref("#/settings");
+            return;
+        }
+        String confirm = Texts.trimToNull(req.getSpaceDeleteConfirm() != null
+                ? req.getSpaceDeleteConfirm() : draft.getSpaceDeleteConfirm());
+        if (confirm == null || !confirm.equals(nz(ws.getName()))) {
+            throw AppException.badRequest("删除空间需要输入空间名称确认：" + nz(ws.getName()));
+        }
+        out.setTitle("删除空间「" + nz(ws.getName()) + "」");
+        out.getChanges().add(change("action", "动作", null, "删除共享空间"));
+        out.getChanges().add(change("spaceName", "空间", null, ws.getName()));
+        out.getWarnings().add("删除后空间内项目、需求、工作项、测试与文档等将全部不可访问且不能恢复。");
+        out.getWarnings().add("仅空间主可删除；如只是不再使用，可考虑保留空间而非删除。");
+        out.setTargetHref("#/settings");
+    }
+
+    private static String policyScopeText(ReleaseAccessScopeDto view, List<String> tokens) {
+        if (tokens == null || tokens.isEmpty()) return "（无）";
+        List<String> labels = new ArrayList<String>();
+        for (String token : tokens) {
+            String label = null;
+            if (view != null && view.getOptions() != null) {
+                for (ReleaseAccessScopeDto.Option o : view.getOptions()) {
+                    if (token.equals(o.getValue())) {
+                        label = o.getLabel();
+                        break;
+                    }
+                }
+            }
+            labels.add(label == null ? token : label);
+        }
+        return String.join("、", labels);
+    }
+
+    private static String policyCapText(List<AiAssistantOption> options, List<String> caps) {
+        if (caps == null || caps.isEmpty()) return "（无）";
+        List<String> labels = new ArrayList<String>();
+        for (String cap : caps) {
+            String label = optionLabel(options, cap);
+            labels.add(label == null ? cap : label);
+        }
+        return String.join("、", labels);
+    }
+
+    private void previewManagePolicy(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("权限策略暂不可用，请稍后再试");
+        }
+        String action = normalizePolicyAction(pick(req.getPolicyAction(), draft.getPolicyAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择要调整的权限策略");
+        }
+        opsService.requireManager(userId, workspaceId);
+        out.setTargetHref("#/settings");
+        if ("access_policy".equals(action)) {
+            AccessPolicyDto view = opsService.accessPolicyView(workspaceId);
+            List<String> write = req.getPolicyWriteCaps() != null
+                    ? req.getPolicyWriteCaps() : draft.getPolicyWriteCaps();
+            List<String> test = req.getPolicyTestCaps() != null
+                    ? req.getPolicyTestCaps() : draft.getPolicyTestCaps();
+            if (!write.contains("edit_workitem")) {
+                throw AppException.badRequest("「可参与」必须保留「编辑工作项」");
+            }
+            List<AiAssistantOption> capOptions = new ArrayList<AiAssistantOption>();
+            if (view != null && view.getOptions() != null) {
+                for (AccessPolicyDto.Option o : view.getOptions()) {
+                    capOptions.add(new AiAssistantOption(o.getValue(), o.getLabel()));
+                }
+            }
+            List<String> currentWrite = view == null || view.getTiers() == null
+                    ? new ArrayList<String>() : nzList(view.getTiers().get("write"));
+            List<String> currentTest = view == null || view.getTiers() == null
+                    ? new ArrayList<String>() : nzList(view.getTiers().get("test"));
+            out.setTitle("档位能力配置");
+            out.getChanges().add(change("writeCaps", "可参与", policyCapText(capOptions, currentWrite),
+                    policyCapText(capOptions, write)));
+            out.getChanges().add(change("testCaps", "可测试", policyCapText(capOptions, currentTest),
+                    policyCapText(capOptions, test)));
+            out.getWarnings().add("保存后按新能力判定；已打开的页面重新进入时刷新。");
+            return;
+        }
+        if ("member_labels".equals(action)) {
+            String kind = normalizeLabelKind(pick(req.getPolicyLabelKind(), draft.getPolicyLabelKind()));
+            if (kind == null) {
+                throw AppException.badRequest("请选择标签类别");
+            }
+            String labelAction = normalizeLabelAction(pick(req.getPolicyLabelAction(), draft.getPolicyLabelAction()));
+            if (labelAction == null) labelAction = "add";
+            List<String> requested = req.getPolicyLabelValues() != null
+                    ? req.getPolicyLabelValues() : draft.getPolicyLabelValues();
+            requested = cleanLabelValues(kind, requested);
+            if (requested.isEmpty()) {
+                throw AppException.badRequest("请给出要维护的" + labelKindName(kind) + "标签");
+            }
+            List<String> current = opsService.customMemberLabelTitles(workspaceId, kind);
+            List<String> next = nextLabelValues(labelAction, current, requested);
+            out.setTitle(labelKindName(kind) + "标签字典");
+            out.getChanges().add(change("labelKind", "类别", null, labelKindName(kind)));
+            out.getChanges().add(change("labelAction", "动作", null,
+                    "add".equals(labelAction) ? "新增" : ("remove".equals(labelAction) ? "移除" : "替换为")));
+            out.getChanges().add(change("labelValues", "自定义字典",
+                    current.isEmpty() ? "（空）" : String.join("、", current),
+                    next.isEmpty() ? "（空）" : String.join("、", next)));
+            out.getWarnings().add("内置候选与成员资料里已有的" + labelKindName(kind)
+                    + "仍会出现在候选列表；这里维护的是空间自定义字典。");
+            out.getWarnings().add("保存后重新进入页面或刷新成员编辑弹层生效。");
+            return;
+        }
+        ReleaseAccessScopeDto view = scopeViewOf(action, workspaceId);
+        List<String> selected = req.getPolicyScopes() != null ? req.getPolicyScopes() : draft.getPolicyScopes();
+        List<String> normalized = normalizePolicyScopes(view, selected);
+        out.setTitle(policyActionName(action));
+        out.getChanges().add(change("scopes", "可操作身份",
+                policyScopeText(view, view == null ? null : view.getSelected()),
+                policyScopeText(view, normalized)));
+        out.getWarnings().add("保存后对之后的"
+                + ("release_access".equals(action) ? "发布维护" : ("publication_access".equals(action)
+                ? "人工标记发布" : "缺陷关闭")) + "操作生效；已打开的页面重新进入时刷新。");
+    }
+
+    private static List<String> nzList(List<String> value) {
+        return value == null ? new ArrayList<String>() : value;
+    }
+
+    /* ==================== 批次8：个人设置 / 自动化 / 催办 / 推送 / 甘特分享预检 ==================== */
+
+    private void previewManageProfile(AiAssistantPreview out, String userId,
+                                      AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String currentName = nz(draft.getProfileCurrentDisplayName());
+        String name = Texts.trimToNull(req.getProfileDisplayName() != null
+                ? req.getProfileDisplayName() : draft.getProfileDisplayName());
+        if (name == null) {
+            name = currentName;
+        }
+        if (name.length() > 32) {
+            throw AppException.badRequest("显示名不能超过 32 字");
+        }
+        String emailRaw = req.getProfileEmail() != null ? req.getProfileEmail()
+                : (draft.getProfileEmail() != null ? draft.getProfileEmail() : draft.getProfileCurrentEmail());
+        String email = Texts.trimToNull(emailRaw);
+        if (email != null && (email.length() > 254 || !PROFILE_EMAIL.matcher(email).matches())) {
+            throw AppException.badRequest("邮箱格式不正确");
+        }
+        out.setTitle("修改个人资料");
+        out.getChanges().add(change("displayName", "显示名", currentName, name));
+        out.getChanges().add(change("email", "邮箱",
+                Texts.trimToNull(draft.getProfileCurrentEmail()) == null ? "（未设置）" : draft.getProfileCurrentEmail(),
+                email == null ? "（清除）" : email));
+        out.getWarnings().add("只修改显示名与邮箱；密码与头像需要到个人设置手工处理。");
+        out.setTargetHref("#/profile");
+    }
+
+    private void previewManageNotificationPrefs(AiAssistantPreview out, String userId,
+                                                AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("通知设置暂不可用，请稍后再试");
+        }
+        String type = normalizeNotifyEvent(pick(req.getNotifyPrefEventType(), draft.getNotifyPrefEventType()));
+        if (type == null) {
+            throw AppException.badRequest("请选择通知事件");
+        }
+        NotificationPreferenceItem current = null;
+        for (NotificationPreferenceItem item : opsService.notificationPreferences(userId)) {
+            if (type.equals(item.getEventType())) {
+                current = item;
+                break;
+            }
+        }
+        if (current == null) {
+            current = new NotificationPreferenceItem(type, Boolean.TRUE, Boolean.FALSE, null);
+        }
+        boolean inApp = req.getNotifyPrefInApp() != null ? req.getNotifyPrefInApp()
+                : (draft.getNotifyPrefInApp() != null ? draft.getNotifyPrefInApp()
+                : Boolean.TRUE.equals(current.getInApp()));
+        boolean email = req.getNotifyPrefEmail() != null ? req.getNotifyPrefEmail()
+                : (draft.getNotifyPrefEmail() != null ? draft.getNotifyPrefEmail()
+                : Boolean.TRUE.equals(current.getEmail()));
+        Boolean wecom = req.getNotifyPrefWecom() != null ? req.getNotifyPrefWecom()
+                : (draft.getNotifyPrefWecom() != null ? draft.getNotifyPrefWecom() : current.getWecom());
+        if ("scheduled_reminder".equals(type)) {
+            inApp = true;
+        }
+        out.setTitle(notifyEventName(type));
+        out.getChanges().add(change("inApp", "站内通知", onOff(Boolean.TRUE.equals(current.getInApp())), onOff(inApp)));
+        out.getChanges().add(change("email", "邮件通知", onOff(Boolean.TRUE.equals(current.getEmail())), onOff(email)));
+        if (current.getWecom() != null) {
+            out.getChanges().add(change("wecom", "企业微信", onOff(current.getWecom()), onOff(wecom)));
+        }
+        if ("scheduled_reminder".equals(type)) {
+            out.getWarnings().add("定时提醒的站内消息由调度直投，不能关闭；邮件与企微可以调整。");
+        }
+        out.getWarnings().add("只更新这一条事件的偏好，其余事件保持原样。");
+        out.setTargetHref("#/profile");
+    }
+
+    private static String onOff(boolean value) {
+        return value ? "接收" : "不接收";
+    }
+
+    private void previewManageWorkHours(AiAssistantPreview out, String userId,
+                                        AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        Integer sh = req.getWorkStartHour() != null ? req.getWorkStartHour() : draft.getWorkStartHour();
+        Integer eh = req.getWorkEndHour() != null ? req.getWorkEndHour() : draft.getWorkEndHour();
+        Integer mh = req.getWorkMaxHours() != null ? req.getWorkMaxHours() : draft.getWorkMaxHours();
+        if (sh == null || sh < 0 || sh > 23) {
+            throw AppException.badRequest("上班时间需在 0-23 点之间");
+        }
+        if (eh == null || eh < 1 || eh > 24) {
+            throw AppException.badRequest("下班时间需在 1-24 点之间");
+        }
+        if (eh <= sh) {
+            throw AppException.badRequest("下班时间必须晚于上班时间");
+        }
+        if (mh == null || mh < 1 || mh > 24) {
+            throw AppException.badRequest("每天上限需在 1-24 小时之间");
+        }
+        int currentStart = draft.getWorkCurrentStartHour() == null ? 9 : draft.getWorkCurrentStartHour();
+        int currentEnd = draft.getWorkCurrentEndHour() == null ? 18 : draft.getWorkCurrentEndHour();
+        int currentMax = draft.getWorkCurrentMaxHours() == null ? 8 : draft.getWorkCurrentMaxHours();
+        out.setTitle("计时设置");
+        out.getChanges().add(change("startHour", "上班时间", padHour(currentStart), padHour(sh)));
+        out.getChanges().add(change("endHour", "下班时间", padHour(currentEnd), padHour(eh)));
+        out.getChanges().add(change("maxHours", "每天上限", currentMax + " 小时", mh + " 小时"));
+        out.getWarnings().add("只影响之后的计时折算，已记录的工时不会重算。");
+        out.setTargetHref("#/profile");
+    }
+
+    private static String padHour(int hour) {
+        return (hour < 10 ? "0" : "") + hour + ":00";
+    }
+
+    private void previewManageAutomation(AiAssistantPreview out, String userId, String workspaceId,
+                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("自动化设置暂不可用，请稍后再试");
+        }
+        String action = normalizeAutomationAction(pick(req.getAutomationAction(), draft.getAutomationAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择要调整的自动化内容");
+        }
+        out.setTargetHref("#/settings");
+        if ("rules".equals(action)) {
+            opsService.requireManager(userId, workspaceId);
+            Map<String, Boolean> rules = req.getAutomationRules() != null
+                    ? req.getAutomationRules() : draft.getAutomationRules();
+            if (rules == null || rules.isEmpty()) {
+                throw AppException.badRequest("请至少说明一条规则开关");
+            }
+            for (String key : rules.keySet()) {
+                if (!draft.getAutomationRules().containsKey(key)) {
+                    throw AppException.badRequest("未知的自动化规则：" + key);
+                }
+            }
+            Integer days = req.getAutomationOverdueDays() != null
+                    ? req.getAutomationOverdueDays() : draft.getAutomationOverdueDays();
+            if (days != null && (days < 1 || days > 30)) {
+                throw AppException.badRequest("逾期天数需在 1–30 天之间");
+            }
+            out.setTitle("自动化规则");
+            for (AiAssistantOption option : draft.getAutomationRuleOptions()) {
+                boolean before = Boolean.TRUE.equals(draft.getAutomationCurrentRules().get(option.getValue()));
+                boolean after = Boolean.TRUE.equals(rules.get(option.getValue()));
+                out.getChanges().add(change(option.getValue(), option.getLabel(), onOff(before), onOff(after)));
+            }
+            if (days != null) {
+                out.getChanges().add(change("overdueDays", "逾期提醒天数",
+                        (draft.getAutomationCurrentOverdueDays() == null ? 3 : draft.getAutomationCurrentOverdueDays()) + " 天",
+                        days + " 天"));
+            }
+            out.getWarnings().add("保存后按新规则执行下一轮定时任务，不会补跑历史。");
+            return;
+        }
+        String type = normalizeReportType(pick(req.getReportType(), draft.getReportType()));
+        if (type == null) {
+            throw AppException.badRequest("请选择报告类型");
+        }
+        if ("report_send".equals(action)) {
+            String versionId = Texts.trimToNull(req.getReportVersionId() != null
+                    ? req.getReportVersionId() : draft.getReportVersionId());
+            String versionTitle = draft.getReportVersionTitle();
+            if ("version".equals(type)) {
+                if (versionId == null) {
+                    throw AppException.badRequest("请选择要发送的版本");
+                }
+                boolean found = false;
+                for (CrossProjectVersionRow row : opsService.crossProjectVersions(workspaceId, userId)) {
+                    if (versionId.equals(row.getVersionId())) {
+                        found = true;
+                        versionTitle = (nz(row.getProjectName()) + " · " + nz(row.getVersionName())).trim();
+                        break;
+                    }
+                }
+                if (!found) {
+                    throw AppException.badRequest("版本不存在或你没有访问权限");
+                }
+            }
+            out.setTitle("立即发送" + reportTypeName(type));
+            out.getChanges().add(change("reportType", "报告", null, reportTypeName(type)));
+            if ("version".equals(type)) {
+                out.getChanges().add(change("version", "版本", null, versionTitle));
+            }
+            out.getWarnings().add("只发送一份给你自己，不影响定时发送的「今天已发」判断。");
+            return;
+        }
+        Boolean enabled = req.getReportEnabled() != null ? req.getReportEnabled() : draft.getReportEnabled();
+        if (enabled == null) {
+            throw AppException.badRequest("请说明订阅开关");
+        }
+        String channels = normalizeReportChannels(req.getReportChannels() != null
+                ? req.getReportChannels() : draft.getReportChannels());
+        if (channels == null) {
+            throw AppException.badRequest("发送渠道只能是 站内 / 邮件 / 站内+邮件");
+        }
+        Integer weekday = req.getReportWeekday() != null ? req.getReportWeekday() : draft.getReportWeekday();
+        Integer sendHour = req.getReportSendHour() != null ? req.getReportSendHour() : draft.getReportSendHour();
+        if ("weekly".equals(type)) {
+            if (weekday == null || weekday < 1 || weekday > 7) {
+                throw AppException.badRequest("发送星期需在 1–7 之间");
+            }
+            if (sendHour == null || sendHour < 0 || sendHour > 23) {
+                throw AppException.badRequest("发送小时需在 0–23 之间");
+            }
+        }
+        out.setTitle(reportTypeName(type) + "订阅");
+        out.getChanges().add(change("enabled", "订阅", onOff(draft.isReportCurrentEnabled()), onOff(enabled)));
+        out.getChanges().add(change("channels", "发送渠道",
+                reportChannelsName(draft.getReportCurrentChannels()), reportChannelsName(channels)));
+        if ("weekly".equals(type)) {
+            out.getChanges().add(change("weekday", "发送星期",
+                    "周" + weekLabel(draft.getReportCurrentWeekday()), "周" + weekLabel(weekday)));
+            out.getChanges().add(change("sendHour", "发送时间",
+                    padHour(draft.getReportCurrentSendHour()), padHour(sendHour)));
+        }
+        if (!draft.isReportMailEnabled() && !"inapp".equals(channels)) {
+            out.getWarnings().add("SMTP 邮件未启用，选邮件渠道只会收到站内通知。");
+        }
+        out.getWarnings().add("版本报告在版本成功生产发布后自动发送；订阅为个人设置，不影响他人。");
+    }
+
+    private static String weekLabel(Integer weekday) {
+        int d = weekday == null ? 5 : weekday;
+        String[] names = {"一", "二", "三", "四", "五", "六", "日"};
+        return names[Math.max(0, Math.min(6, d - 1))];
+    }
+
+    private void previewManagerNudge(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("管理催办暂不可用，请稍后再试");
+        }
+        opsService.requireManager(userId, workspaceId);
+        List<String> ids = req.getNudgeTaskIds() != null ? req.getNudgeTaskIds() : draft.getNudgeTaskIds();
+        if (ids == null || ids.isEmpty()) {
+            throw AppException.badRequest("请选择要催办的工作项");
+        }
+        if (ids.size() > 100) {
+            throw AppException.badRequest("一次最多催办 100 个工作项");
+        }
+        List<String> titles = new ArrayList<String>();
+        Map<String, String> byId = new LinkedHashMap<String, String>();
+        for (int i = 0; i < draft.getNudgeTaskIds().size(); i++) {
+            byId.put(draft.getNudgeTaskIds().get(i), draft.getNudgeTaskTitles().get(i));
+        }
+        for (String id : ids) {
+            String label = byId.get(id);
+            titles.add(label == null ? id : label);
+        }
+        out.setTitle("催办 " + ids.size() + " 个逾期工作项");
+        out.getChanges().add(change("tasks", "工作项", null, String.join("、", titles)));
+        out.getWarnings().add("已完成、已取消、不可见或没有负责人的工作项会自动跳过；同一工作项 6 小时内不重复催办。");
+        out.setTargetHref("#/risks");
+    }
+
+    private void previewManageNotify(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("空间推送设置暂不可用，请稍后再试");
+        }
+        opsService.requireOwner(userId, workspaceId);
+        Boolean enabled = req.getNotifyEnabled() != null ? req.getNotifyEnabled() : draft.getNotifyEnabled();
+        Boolean inApp = req.getNotifyInAppEnabled() != null ? req.getNotifyInAppEnabled()
+                : draft.getNotifyInAppEnabled();
+        String channel = normalizeNotifyChannel(req.getNotifyChannel() != null
+                ? req.getNotifyChannel() : draft.getNotifyChannel());
+        if (channel == null) {
+            throw AppException.badRequest("推送渠道不合法");
+        }
+        out.setTitle("空间推送设置");
+        out.getChanges().add(change("notifyEnabled", "外部推送", onOff(draft.isNotifyCurrentEnabled()),
+                onOff(Boolean.TRUE.equals(enabled))));
+        out.getChanges().add(change("notifyInAppEnabled", "站内推送", onOff(draft.isNotifyCurrentInAppEnabled()),
+                onOff(Boolean.TRUE.equals(inApp))));
+        out.getChanges().add(change("notifyChannel", "推送渠道",
+                notifyChannelName(draft.getNotifyCurrentChannel()), notifyChannelName(channel)));
+        if (!draft.isNotifyConfigured()) {
+            out.getWarnings().add("当前空间还没有配置推送地址或令牌；开关与渠道可以先保存，真正开始推送前需要到设置页补齐安全配置。");
+        }
+        out.getWarnings().add("推送地址、令牌与 Webhook 属安全配置，助手不会读取或修改。");
+        out.setTargetHref("#/settings");
+    }
+
+    private void previewManageGanttShare(AiAssistantPreview out, String userId, String workspaceId,
+                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("甘特分享暂不可用，请稍后再试");
+        }
+        String action = normalizeGanttShareAction(pick(req.getGanttShareAction(), draft.getGanttShareAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分享操作");
+        }
+        opsService.requireOwner(userId, workspaceId);
+        out.setTargetHref("#/gantt");
+        if ("revoke".equals(action)) {
+            out.setTitle("停止甘特分享");
+            out.getChanges().add(change("shareAction", "动作", null, "停止分享"));
+            if (!draft.isGanttShareActive()) {
+                out.getWarnings().add("当前没有生效中的分享链接。");
+            } else {
+                out.getWarnings().add("停止后旧链接立即失效，已打开页面刷新后不可再用。");
+            }
+            return;
+        }
+        out.setTitle("生成甘特只读分享");
+        out.getChanges().add(change("shareAction", "动作", null, "生成只读分享链接"));
+        if (draft.isGanttShareActive()) {
+            out.getWarnings().add("生成新链接会让旧链接立即失效；无密码，拿到链接的人都能只读查看当前甘特。");
+        } else {
+            out.getWarnings().add("链接为只读，无密码，拿到链接的人都能查看当前甘特。");
+        }
+        if (draft.getGanttShareExpiresAt() != null) {
+            out.getWarnings().add("当前链接到期时间：" + draft.getGanttShareExpiresAt() + "；重新生成会按默认有效期续期。");
+        }
+    }
+
+    private void previewRiskFromTask(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (riskService == null) {
+            throw AppException.badRequest("风险登记暂不可用，请稍后再试");
+        }
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择要转为风险的工作项");
+        }
+        String kind = normalizeRiskFromTaskKind(pick(req.getRiskFromTaskKind(), draft.getRiskKind()));
+        if (kind == null) {
+            kind = "overdue";
+        }
+        if (Texts.trimToNull(draft.getReqId()) != null) {
+            projectAccess.assertWrite(workspaceId, userId, draft.getReqId());
+        }
+        out.setTitle(draft.getTaskTitle());
+        out.getChanges().add(change("risk", "登记风险", null, draft.getTaskTitle()));
+        out.getWarnings().add("按「" + riskFromTaskKindName(kind)
+                + "」登记到本项目风险台账；同一工作项已有未关闭风险时直接复用，不重复创建。不改工作项状态。");
+        out.setTargetHref("#/riskregister");
+    }
+
+    private void previewBranchOutcome(AiAssistantPreview out, String userId, String workspaceId,
+                                      AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("分支操作暂不可用，请稍后再试");
+        }
+        String outcome = normalizeBranchOutcome(pick(req.getBranchOutcome(), draft.getBranchOutcome()));
+        if (outcome == null) {
+            throw AppException.badRequest("请选择人工判定结果");
+        }
+        List<String> ids = req.getBranchOutcomeIds() != null && !req.getBranchOutcomeIds().isEmpty()
+                ? req.getBranchOutcomeIds() : draft.getBranchOutcomeIds();
+        if (ids == null || ids.isEmpty()) {
+            throw AppException.badRequest("请先选择要判定的分支");
+        }
+        opsService.requireWriter(userId, workspaceId);
+        out.setTitle(ids.size() == 1 && !draft.getBranchOutcomeTitles().isEmpty()
+                ? draft.getBranchOutcomeTitles().get(0) : ids.size() + " 个分支");
+        out.getChanges().add(change("outcome", "人工判定", null, branchOutcomeName(outcome)));
+        if ("clear".equals(outcome)) {
+            out.getWarnings().add("撤销人工判定后，这些分支会立即按远程合并事实重算状态。");
+        } else if ("canceled".equals(outcome) || "ignored".equals(outcome)) {
+            out.getWarnings().add("取消与忽略需要填写理由，服务端会强校验。");
+        }
+        out.setTargetHref("#/branches");
+    }
+
+    private void previewManageGanttBaseline(AiAssistantPreview out, String userId, String workspaceId,
+                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("甘特基线暂不可用，请稍后再试");
+        }
+        String action = normalizeBaselineAction(pick(req.getBaselineAction(), draft.getBaselineAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择基线操作");
+        }
+        if ("clear".equals(action)) {
+            opsService.requireOwner(userId, workspaceId);
+            out.setTitle("清除甘特基线");
+            out.getChanges().add(change("baselineAction", "操作", null, "清除基线"));
+            out.getWarnings().add("会清除全空间共用的对照基线，工作项日期不受影响。");
+        } else {
+            opsService.requireManager(userId, workspaceId);
+            out.setTitle("重拍甘特基线");
+            out.getChanges().add(change("baselineAction", "操作", null, "按当前计划重拍基线"));
+            if (draft.getBaselineCount() != null && draft.getBaselineCount() > 0) {
+                out.getWarnings().add("现有基线覆盖 " + draft.getBaselineCount()
+                        + " 个工作项" + (draft.getBaselineAt() == null ? "" : "（" + draft.getBaselineAt() + "）")
+                        + "，重拍会整份覆盖，工作项日期不变。");
+            } else {
+                out.getWarnings().add("当前还没有基线，重拍会把当前计划起止作为团队对照口径。");
+            }
+        }
+        out.setTargetHref("#/gantt");
+    }
+
+    private void previewManagePriorities(AiAssistantPreview out, String userId, String workspaceId,
+                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("优先级设置暂不可用，请稍后再试");
+        }
+        String action = normalizePriorityAction(pick(req.getPriorityAction(), draft.getPriorityAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择优先级操作");
+        }
+        opsService.requireWriter(userId, workspaceId);
+        out.setTargetHref("#/settings");
+        if ("reset".equals(action)) {
+            out.setTitle("恢复默认优先级");
+            out.getChanges().add(change("priorityAction", "操作", null, "恢复 P0–P3 默认显示名与颜色"));
+            out.getWarnings().add("会删除本空间自定义的四档显示名与颜色，工作项上的优先级值不变。");
+            return;
+        }
+        String code = normalizePriorityCode(pick(req.getPriorityCode(), draft.getPriorityCode()));
+        if (code == null) {
+            throw AppException.badRequest("请选择 P0–P3 中的一档");
+        }
+        WorkspacePriority current = priorityOf(opsService.priorities(workspaceId), code);
+        String beforeName = current == null ? null : current.getName();
+        String beforeColor = current == null ? null : current.getColor();
+        String name = Texts.cut(Texts.trimToNull(pick(req.getPriorityName(), draft.getPriorityName())), 12);
+        if (name == null) {
+            name = Texts.trimToNull(beforeName);
+        }
+        String color = normalizePriorityColor(pick(req.getPriorityColor(), draft.getPriorityColor()));
+        if (color == null) {
+            color = Texts.trimToNull(beforeColor);
+        }
+        if (name == null) {
+            throw AppException.badRequest("请说明新的显示名");
+        }
+        out.setTitle("优先级 " + code);
+        if (!name.equals(beforeName)) {
+            out.getChanges().add(change("priorityName", "显示名", beforeName, name));
+        }
+        if (color != null && !color.equals(beforeColor)) {
+            out.getChanges().add(change("priorityColor", "颜色", beforeColor, color));
+        }
+        if (out.getChanges().isEmpty()) {
+            out.getWarnings().add("显示名与颜色都和当前一致，确认不会产生变化。");
+        }
+    }
+
+    private void previewManageCatchup(AiAssistantPreview out, String userId, String workspaceId,
+                                      AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("周五补记暂不可用，请稍后再试");
+        }
+        String action = normalizeCatchupAction(pick(req.getCatchupAction(), draft.getCatchupAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择补记操作");
+        }
+        String week = pick(req.getCatchupWeek(), draft.getCatchupWeek());
+        CatchupView view = opsService.catchupView(userId, workspaceId, week);
+        String status = view.getSession() == null ? "none" : String.valueOf(view.getSession().get("status"));
+        out.setTargetHref("#/catchup");
+        out.setTitle(view.getWeekStart() + " 周五补记");
+        if ("submitted".equals(status) && !"undo".equals(action)) {
+            throw AppException.badRequest("本周补记已提交；如需修改请先撤销提交（提交后 5 分钟内可撤销）");
+        }
+        if ("start".equals(action)) {
+            out.getChanges().add(change("catchupAction", "操作", null, "开始本周补记"));
+            if (!"none".equals(status)) {
+                out.getWarnings().add("本周补记已经开始过（当前状态：" + catchupStatusLabel(status)
+                        + "），继续只会计入新的处理。");
+            }
+            return;
+        }
+        if ("submit".equals(action)) {
+            Integer pending = intOf(view.getCounts().get("pending"));
+            out.getChanges().add(change("catchupAction", "操作", null, "提交本周补记"));
+            if (pending != null && pending > 0) {
+                out.getWarnings().add("还有 " + pending + " 条工作项未确认，提交后会作为未处理项承接下周。");
+            }
+            Integer riskTotal = intOf(view.getCounts().get("riskTotal"));
+            Integer riskHandled = intOf(view.getCounts().get("riskHandled"));
+            if (riskTotal != null && riskHandled != null && riskTotal > riskHandled) {
+                out.getWarnings().add("还有 " + (riskTotal - riskHandled) + " 条风险未处理，提交前建议先逐条确认。");
+            }
+            return;
+        }
+        if ("undo".equals(action)) {
+            out.getChanges().add(change("catchupAction", "操作", null, "撤销提交"));
+            out.getWarnings().add("仅提交后 5 分钟内可撤销；撤销后本周回到草稿状态，已写入的时间线不会删除。");
+            return;
+        }
+        if ("skip".equals(action)) {
+            out.getChanges().add(change("catchupAction", "操作", null, "跳过本周补记"));
+            out.getWarnings().add("跳过只影响补记提醒，不会删除计时与工作项记录。");
+            return;
+        }
+        if ("no_other_risk".equals(action)) {
+            Boolean value = req.getNoOtherRiskValue() != null
+                    ? req.getNoOtherRiskValue() : draft.getCatchupNoOtherRiskValue();
+            if (value == null) {
+                throw AppException.badRequest("请说明是确认无其他风险，还是取消确认");
+            }
+            out.getChanges().add(change("noOtherRiskValue", "本周风险确认", null,
+                    value ? "确认没有其他已知风险" : "取消「无其他风险」"));
+            return;
+        }
+        if ("decision".equals(action)) {
+            String key = Texts.trimToNull(pick(req.getCatchupDraftKey(), draft.getCatchupDraftKey()));
+            if (key == null) {
+                throw AppException.badRequest("请先选择要处理的工作项或风险");
+            }
+            String decision = normalizeCatchupDecision(pick(req.getCatchupDecision(), draft.getCatchupDecision()),
+                    key.startsWith("risk:") ? "risk" : "work");
+            if (decision == null) {
+                throw AppException.badRequest("请选择处理方式");
+            }
+            out.getChanges().add(change("decision", "补记对象", null,
+                    nz(draft.getCatchupDraftTitle()).isEmpty() ? key : draft.getCatchupDraftTitle()));
+            out.getChanges().add(change("decisionAction", "处理方式", null, catchupDecisionName(decision)));
+            if ("clear".equals(decision)) {
+                out.getWarnings().add("会清除这条补记的处理结果，回到未处理状态。");
+            } else if ("answer".equals(decision)) {
+                String answer = normalizeCatchupAnswer(pick(req.getCatchupAnswer(), draft.getCatchupAnswer()));
+                if (answer == null) {
+                    throw AppException.badRequest("请选择这条工作项当前的状态");
+                }
+            } else if ("edit".equals(decision)) {
+                String title = Texts.trimToNull(pick(req.getCatchupTitle(), draft.getCatchupTitle()));
+                String answer = normalizeCatchupAnswer(pick(req.getCatchupAnswer(), draft.getCatchupAnswer()));
+                String note = Texts.trimToNull(pick(req.getCatchupNote(), draft.getCatchupNote()));
+                if (title == null && answer == null && note == null) {
+                    throw AppException.badRequest("修订需要至少给出新标题、状态或备注之一");
+                }
+            }
+            return;
+        }
+        List<CatchupTimeRequest.Cell> cells = req.getCatchupTimeCells() != null
+                && !req.getCatchupTimeCells().isEmpty() ? req.getCatchupTimeCells() : draft.getCatchupTimeCells();
+        if (cells == null || cells.isEmpty()) {
+            throw AppException.badRequest("请说明项目、日期与分钟数");
+        }
+        out.getChanges().add(change("catchupTimeCells", "工时归属", null, "将覆盖 " + cells.size() + " 个格子"));
+        out.getWarnings().add("其它未填写的格子保持原样；单日合计不能超过 24 小时。");
+    }
+
+    private void previewManageReleasePrep(AiAssistantPreview out, String userId, String workspaceId,
+                                          AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("发布准备暂不可用，请稍后再试");
+        }
+        String planId = Texts.trimToNull(pick(req.getPlanId(), draft.getReleasePlanId()));
+        if (planId == null) {
+            throw AppException.badRequest("请先选择发布计划");
+        }
+        String action = normalizePrepAction(pick(req.getPrepAction(), draft.getPrepAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择发布准备操作");
+        }
+        out.setTitle(draft.getReleasePlanName());
+        out.setTargetHref(versionHref(draft));
+        if ("notify".equals(action)) {
+            String scope = normalizePrepScope(pick(req.getPrepScope(), draft.getPrepScope()));
+            boolean onlyUnconfirmed = req.getPrepOnlyUnconfirmed() != null
+                    ? req.getPrepOnlyUnconfirmed() : Boolean.TRUE.equals(draft.getPrepOnlyUnconfirmed());
+            Map<String, Object> recipients = opsService.releasePrepRecipients(userId, workspaceId, planId,
+                    scope == null ? "all" : scope, onlyUnconfirmed);
+            Integer count = intOf(recipients == null ? null : recipients.get("total"));
+            out.getChanges().add(change("prepAction", "操作", null, "推送发布准备提醒"));
+            out.getWarnings().add("提醒范围：" + ("owners".equals(scope) ? "计划负责人" : "全部可见成员")
+                    + (onlyUnconfirmed ? "，只发未确认的人" : "")
+                    + "；当前匹配 " + (count == null ? 0 : count) + " 人。");
+            if (Boolean.FALSE.equals(draft.getPrepEmailAvailable())) {
+                out.getWarnings().add("部分成员没有邮箱，邮件渠道会跳过他们。");
+            }
+            return;
+        }
+        if ("receipt".equals(action)) {
+            out.getChanges().add(change("prepAction", "操作", null, "登记提醒回执"));
+            if (!"acked".equals(draft.getPrepReceiptState())) {
+                out.getWarnings().add("你当前不在最近一次提醒范围内时，登记回执会失败。");
+            }
+            return;
+        }
+        String taskId = Texts.trimToNull(pick(req.getPrepTaskId(), draft.getPrepTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择要处理的工作项");
+        }
+        if ("uncheck".equals(action)) {
+            out.getChanges().add(change("prepState", "确认状态", "已确认", null));
+            return;
+        }
+        String state = normalizePrepState(pick(req.getPrepState(), draft.getPrepState()));
+        if (state == null) {
+            throw AppException.badRequest("请选择「已确认」或「有风险」");
+        }
+        out.getChanges().add(change("prepState", "确认状态", null,
+                "risk".equals(state) ? "有风险" : "已确认"));
+        out.getWarnings().add("只能确认自己负责的工作项；计划范围变化时需要刷新后重试。");
+    }
+
+    private ReleaseAccessScopeDto scopeViewOf(String action, String workspaceId) {
+        if ("publication_access".equals(action)) return opsService.publicationAccessView(workspaceId);
+        if ("bug_close_access".equals(action)) return opsService.bugCloseAccessView(workspaceId);
+        return opsService.releaseAccessView(workspaceId);
+    }
+
+    private static List<String> normalizePolicyScopes(ReleaseAccessScopeDto view, List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            throw AppException.badRequest("权限策略至少保留一种身份");
+        }
+        Set<String> tokens = new LinkedHashSet<String>();
+        for (String item : raw) {
+            String token = matchPolicyScopeToken(view, item);
+            if (token == null) {
+                throw AppException.badRequest("未知身份：" + item);
+            }
+            tokens.add(token);
+        }
+        if (tokens.isEmpty()) {
+            throw AppException.badRequest("权限策略至少保留一种身份");
+        }
+        List<String> ordered = new ArrayList<String>();
+        if (view != null && view.getOptions() != null) {
+            for (ReleaseAccessScopeDto.Option o : view.getOptions()) {
+                if (tokens.contains(o.getValue())) ordered.add(o.getValue());
+            }
+        }
+        return ordered;
+    }
+
+    private Invite resolveInviteForAction(String userId, String workspaceId, String reqQuery, String reqId,
+                                          String draftQuery, String draftId) {
+        String id = Texts.trimToNull(reqId != null ? reqId : draftId);
+        String q = Texts.trimToNull(reqQuery != null ? reqQuery : draftQuery);
+        PageResult<Invite> page = opsService.invites(userId, workspaceId);
+        List<Invite> invites = page == null || page.getItems() == null ? new ArrayList<Invite>() : page.getItems();
+        if (id != null) {
+            for (Invite inv : invites) {
+                if (id.equals(inv.getId())) {
+                    return inv;
+                }
+            }
+            throw AppException.notFound("邀请不存在或已被撤销，请刷新后重试");
+        }
+        if (q == null) {
+            throw AppException.badRequest("请先选择要撤销的邀请");
+        }
+        List<Invite> matches = new ArrayList<Invite>();
+        for (Invite inv : invites) {
+            if (q.equalsIgnoreCase(inv.getId())
+                    || (inv.getTargetEmail() != null && (q.equalsIgnoreCase(inv.getTargetEmail())
+                            || containsIgnoreCase(inv.getTargetEmail(), q)))) {
+                matches.add(inv);
+            }
+        }
+        if (matches.size() == 1) {
+            return matches.get(0);
+        }
+        if (matches.isEmpty()) {
+            throw AppException.notFound("没有匹配的邀请链接");
+        }
+        throw AppException.badRequest("匹配到多条邀请，请指明受邀邮箱或邀请码");
+    }
+
+    private static BoardColumn resolveColumnByRaw(List<BoardColumn> columns, String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        for (BoardColumn c : columns) {
+            if (value.equals(c.getId())) {
+                return c;
+            }
+        }
+        for (BoardColumn c : columns) {
+            if (value.equals(nz(c.getName()))) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private static String dependencyTypeText(String type) {
+        if ("SS".equals(type)) return "SS 开始-开始";
+        if ("FF".equals(type)) return "FF 完成-完成";
+        if ("SF".equals(type)) return "SF 开始-完成";
+        return "FS 完成-开始";
+    }
+
+    private static String dependencyLagText(Integer lag) {
+        int days = lag == null ? 0 : lag;
+        if (days == 0) return "无滞后";
+        return (days > 0 ? "滞后 " : "提前 ") + Math.abs(days) + " 天";
+    }
+
+    private static String titlesPreview(List<String> titles) {
+        if (titles == null || titles.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder("：");
+        int max = Math.min(3, titles.size());
+        for (int i = 0; i < max; i++) {
+            if (i > 0) {
+                sb.append("、");
+            }
+            sb.append(Texts.cut(nz(titles.get(i)), 20));
+        }
+        if (titles.size() > max) {
+            sb.append(" 等");
+        }
+        return sb.toString();
+    }
+
+    private static String caseSetVisibilityName(String visibility) {
+        if ("members".equals(visibility)) return "指定成员";
+        if ("personal".equals(visibility)) return "仅自己";
+        return "团队共享";
+    }
+
+    private AiAssistantConfirmResponse confirmManageTestCase(String userId, String workspaceId,
+                                                             AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeCaseAction(pick(req.getCaseAction(), draft.getCaseAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择用例动作");
+        }
+        String reqId = Texts.trimToNull(pick(req.getReqId(), draft.getReqId()));
+        if (reqId == null) {
+            throw AppException.badRequest("请先选择所属项目");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("case");
+        out.setReqId(reqId);
+        out.setHref("#/testcases");
+        if ("copy".equals(action)) {
+            String caseId = Texts.trimToNull(pick(req.getCaseId(), draft.getCaseId()));
+            if (caseId == null) {
+                throw AppException.badRequest("请选择要复制的用例");
+            }
+            TestCase created = testCaseService.copy(userId, workspaceId, caseId);
+            out.setCaseId(created.getId());
+            out.setTitle(created.getTitle());
+            out.setMessage("已复制用例「" + nz(draft.getCaseTitle()) + "」为「" + created.getTitle() + "」。");
+            return out;
+        }
+        if ("delete".equals(action)) {
+            String caseId = Texts.trimToNull(pick(req.getCaseId(), draft.getCaseId()));
+            if (caseId == null) {
+                throw AppException.badRequest("请选择要删除的用例");
+            }
+            testCaseService.delete(userId, workspaceId, caseId);
+            out.setCaseId(caseId);
+            out.setTitle(draft.getCaseTitle());
+            out.setMessage("已删除用例「" + nz(draft.getCaseTitle()) + "」，执行流水与计划圈选一并清理。");
+            return out;
+        }
+        List<String> ids = req.getCaseTargetIds() != null && !req.getCaseTargetIds().isEmpty()
+                ? req.getCaseTargetIds() : draft.getCaseTargetIds();
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("请选择目标用例");
+        }
+        out.setTitle(ids.size() + " 条用例");
+        if ("batch_delete".equals(action)) {
+            TestCaseBatchRequest body = new TestCaseBatchRequest();
+            body.setIds(ids);
+            Map<String, Object> result = testCaseService.batchDelete(userId, workspaceId, body);
+            out.setMessage("已删除 " + result.get("deleted") + " 条用例"
+                    + (intValue(result.get("skipped")) > 0 ? "，跳过 " + result.get("skipped") + " 条（不存在或无权限）" : "")
+                    + "。");
+            return out;
+        }
+        if ("batch_update".equals(action)) {
+            TestCaseBatchRequest body = new TestCaseBatchRequest();
+            body.setIds(ids);
+            String priority = optionalPriority(pick(req.getPriority(), draft.getPriority()));
+            if (priority != null) {
+                body.setPriorityAction("set");
+                body.setPriority(priority);
+            }
+            String moduleId = Texts.trimToNull(pick(req.getCaseMoveModuleId(), draft.getCaseMoveModuleId()));
+            if (moduleId == null) {
+                moduleId = Texts.trimToNull(draft.getCaseMoveModuleQuery());
+            }
+            if (moduleId != null) {
+                body.setModuleAction("set");
+                body.setModuleId(moduleId);
+            }
+            if (priority == null && moduleId == null) {
+                throw AppException.badRequest("请说明要调整优先级还是目标目录");
+            }
+            Map<String, Object> result = testCaseService.batchUpdate(userId, workspaceId, body);
+            out.setMessage("已调整 " + result.get("updated") + " 条用例"
+                    + (priority == null ? "" : "，优先级 " + priority)
+                    + (moduleId == null ? "" : "，目录改为「" + nz(draft.getCaseMoveModuleName()) + "」") + "。");
+            return out;
+        }
+        if ("move".equals(action)) {
+            String moduleId = Texts.trimToNull(pick(req.getCaseMoveModuleId(), draft.getCaseMoveModuleId()));
+            if (moduleId == null) {
+                throw AppException.badRequest("请选择目标目录");
+            }
+            CaseSelection selection = new CaseSelection();
+            selection.setIds(ids);
+            CaseMoveRequest body = new CaseMoveRequest();
+            body.setSelection(selection);
+            body.setModuleId(moduleId);
+            testCaseService.moveModule(userId, workspaceId, body);
+            out.setMessage("已把 " + ids.size() + " 条用例移动到「" + nz(draft.getCaseMoveModuleName()) + "」。");
+            return out;
+        }
+        if ("reorder".equals(action)) {
+            String position = normalizeMovePosition(pick(req.getCaseOrderPosition(), draft.getCaseOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择移到最前还是最后");
+            }
+            List<String> orderTargets = req.getCaseOrderIds() != null && !req.getCaseOrderIds().isEmpty()
+                    ? req.getCaseOrderIds() : ids;
+            String moduleId = Texts.trimToNull(pick(req.getCaseMoveModuleId(), draft.getCaseMoveModuleId()));
+            if (moduleId == null) {
+                TestCaseView first = testCaseService.view(workspaceId, userId, orderTargets.get(0));
+                moduleId = first == null ? null : Texts.trimToNull(first.getModuleId());
+                if (moduleId == null) {
+                    moduleId = "__none";
+                }
+            }
+            List<String> current = testCaseService.orderIds(userId, workspaceId, reqId, moduleId);
+            if (!current.containsAll(orderTargets)) {
+                throw AppException.badRequest("要排序的用例不在同一目录内，请先统一目录再排序");
+            }
+            List<String> next = new ArrayList<String>();
+            List<String> rest = new ArrayList<String>();
+            for (String id : current) {
+                if (!orderTargets.contains(id)) {
+                    rest.add(id);
+                }
+            }
+            if ("first".equals(position)) {
+                next.addAll(orderTargets);
+                next.addAll(rest);
+            } else {
+                next.addAll(rest);
+                next.addAll(orderTargets);
+            }
+            CaseOrderRequest body = new CaseOrderRequest();
+            body.setReqId(reqId);
+            body.setIds(next);
+            body.setModuleId("__none".equals(moduleId) ? null : moduleId);
+            testCaseService.reorder(userId, workspaceId, body);
+            out.setMessage("已把 " + orderTargets.size() + " 条用例" + ("first".equals(position) ? "移到最前" : "移到最后") + "。");
+            return out;
+        }
+        throw AppException.badRequest("暂不支持该用例动作");
+    }
+
+    private AiAssistantConfirmResponse confirmManageTestPlan(String userId, String workspaceId,
+                                                             AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeTestPlanManageAction(pick(req.getPlanAction(), draft.getPlanAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择计划动作");
+        }
+        String reqId = Texts.trimToNull(pick(req.getReqId(), draft.getReqId()));
+        if (reqId == null) {
+            throw AppException.badRequest("请先选择所属项目");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("test_plan");
+        out.setReqId(reqId);
+        out.setHref("#/testplans");
+        boolean batch = "batch_status".equals(action) || "batch_version".equals(action)
+                || "batch_delete".equals(action);
+        if (batch) {
+            List<String> ids = req.getPlanTargetIds() != null && !req.getPlanTargetIds().isEmpty()
+                    ? req.getPlanTargetIds() : draft.getPlanTargetIds();
+            if (ids.isEmpty()) {
+                throw AppException.badRequest("请选择目标测试计划");
+            }
+            out.setTitle(ids.size() + " 个测试计划");
+            if ("batch_status".equals(action)) {
+                String status = normalizePlanStatus(pick(req.getPlanBatchStatus(), draft.getPlanBatchStatus()));
+                if (status == null) {
+                    throw AppException.badRequest("请选择目标状态");
+                }
+                String reason = Texts.trimToNull(pick(req.getPlanBatchReason(), draft.getPlanBatchReason()));
+                for (String id : ids) {
+                    testPlanService.setStatus(userId, workspaceId, id, status, reason);
+                }
+                out.setMessage("已把 " + ids.size() + " 个测试计划状态改为「" + planStatusName(status) + "」。");
+                return out;
+            }
+            if ("batch_version".equals(action)) {
+                String versionId = Texts.trimToNull(pick(req.getPlanBatchVersionId(), draft.getPlanBatchVersionId()));
+                if (versionId == null) {
+                    throw AppException.badRequest("请选择要关联的版本");
+                }
+                for (String id : ids) {
+                    testPlanService.setVersion(userId, workspaceId, id, versionId);
+                }
+                out.setMessage("已把 " + ids.size() + " 个测试计划关联到版本「"
+                        + nz(draft.getPlanBatchVersionName()) + "」。");
+                return out;
+            }
+            for (String id : ids) {
+                testPlanService.delete(userId, workspaceId, id);
+            }
+            out.setMessage("已删除 " + ids.size() + " 个测试计划，用例本体保留。");
+            return out;
+        }
+        String planId = Texts.trimToNull(pick(req.getPlanId(), draft.getPlanId()));
+        if (planId == null) {
+            throw AppException.badRequest("请选择目标测试计划");
+        }
+        if ("delete".equals(action)) {
+            testPlanService.delete(userId, workspaceId, planId);
+            out.setTitle(draft.getPlanTitle());
+            out.setMessage("已删除测试计划「" + nz(draft.getPlanTitle()) + "」。");
+            return out;
+        }
+        if ("update".equals(action)) {
+            TestPlanView current = resolvePlanByContext(workspaceId, userId, planId);
+            if (current == null) {
+                throw AppException.notFound("测试计划不存在或你没有权限");
+            }
+            TestPlanSaveRequest save = new TestPlanSaveRequest();
+            save.setReqId(reqId);
+            String title = cleanText(pick(req.getTitle(), draft.getTitle()), 100);
+            save.setName(title == null ? current.getName() : title);
+            save.setVersionId(current.getVersionId());
+            save.setPlannedStart(req.getPlannedStart() != null ? req.getPlannedStart()
+                    : (draft.getPlannedStart() != null ? draft.getPlannedStart() : current.getPlannedStart()));
+            save.setPlannedEnd(req.getPlannedEnd() != null ? req.getPlannedEnd()
+                    : (draft.getPlannedEnd() != null ? draft.getPlannedEnd() : current.getPlannedEnd()));
+            save.setNote(Texts.trimToNull(pick(req.getNote(), draft.getNote())) != null
+                    ? Texts.trimToNull(pick(req.getNote(), draft.getNote())) : current.getNote());
+            String owner = Texts.trimToNull(pick(req.getOwnerUserId(), draft.getOwnerUserId()));
+            save.setExecutorUserId(owner == null ? current.getExecutorUserId() : owner);
+            TestPlanView updated = testPlanService.update(userId, workspaceId, planId, save);
+            out.setTitle(updated == null ? save.getName() : updated.getName());
+            out.setMessage("已更新测试计划「" + out.getTitle() + "」。");
+            return out;
+        }
+        if ("set_required".equals(action)) {
+            Boolean required = req.getPlanRequired() != null ? req.getPlanRequired() : draft.getPlanRequired();
+            if (required == null) {
+                throw AppException.badRequest("请选择是否标记为发布必测");
+            }
+            List<String> caseIds = req.getPlanCaseIds() != null && !req.getPlanCaseIds().isEmpty()
+                    ? req.getPlanCaseIds() : draft.getPlanCaseIds();
+            if (caseIds.isEmpty()) {
+                throw AppException.badRequest("请点名计划内的用例");
+            }
+            for (String caseId : caseIds) {
+                testPlanService.setRequired(userId, workspaceId, planId, caseId, required.booleanValue());
+            }
+            out.setTitle(draft.getPlanTitle());
+            out.setMessage("已把 " + caseIds.size() + " 条用例" + (required ? "标记" : "取消") + "为发布必测。");
+            return out;
+        }
+        if ("add_cases".equals(action) || "add_regression".equals(action)) {
+            List<String> caseIds = req.getPlanCaseIds() != null && !req.getPlanCaseIds().isEmpty()
+                    ? req.getPlanCaseIds() : draft.getPlanCaseIds();
+            if (caseIds.isEmpty()) {
+                throw AppException.badRequest("请点名要加入计划的用例");
+            }
+            PlanBatchRequest body = new PlanBatchRequest();
+            body.setCaseIds(caseIds);
+            body.setRequired(req.getPlanRequired() != null ? req.getPlanRequired() : draft.getPlanRequired());
+            int added = testPlanService.addCases(userId, workspaceId, planId, body);
+            out.setTitle(draft.getPlanTitle());
+            out.setMessage("已向测试计划「" + nz(draft.getPlanTitle()) + "」加入 " + added + " 条用例"
+                    + (caseIds.size() > added ? "，跳过 " + (caseIds.size() - added) + " 条已在计划内" : "") + "。");
+            return out;
+        }
+        throw AppException.badRequest("暂不支持该计划动作");
+    }
+
+    private AiAssistantConfirmResponse confirmManageCaseSet(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeCaseSetAction(pick(req.getCaseSetAction(), draft.getCaseSetAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择用例集动作");
+        }
+        String reqId = Texts.trimToNull(pick(req.getReqId(), draft.getReqId()));
+        if (reqId == null) {
+            throw AppException.badRequest("请先选择所属项目");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("case");
+        out.setReqId(reqId);
+        out.setHref("#/testcases");
+        if ("create".equals(action)) {
+            CaseSetSaveRequest body = new CaseSetSaveRequest();
+            body.setReqId(reqId);
+            String name = cleanText(pick(req.getCaseSetName(), draft.getCaseSetName()), 60);
+            if (name == null) {
+                throw AppException.badRequest("请填写用例集名称");
+            }
+            body.setName(name);
+            body.setNote(Texts.trimToNull(pick(req.getCaseSetNote(), draft.getCaseSetNote())));
+            body.setVisibility(normalizeVisibility(pick(req.getCaseSetVisibility(), draft.getCaseSetVisibility())));
+            body.setKind("manual");
+            body.setParentId(Texts.trimToNull(pick(req.getCaseSetParentId(), draft.getCaseSetParentId())));
+            body.setMemberIds(req.getCaseSetMemberIds() != null && !req.getCaseSetMemberIds().isEmpty()
+                    ? req.getCaseSetMemberIds() : draft.getCaseSetMemberIds());
+            CaseSetView view = caseSetService.create(userId, workspaceId, body);
+            out.setTitle(view == null ? name : view.getName());
+            out.setMessage("已新建用例集「" + out.getTitle() + "」。");
+            return out;
+        }
+        String setId = Texts.trimToNull(pick(req.getCaseSetId(), draft.getCaseSetId()));
+        if (setId == null) {
+            throw AppException.badRequest("请选择用例集");
+        }
+        if ("delete".equals(action) || "delete_pack".equals(action)) {
+            if ("delete_pack".equals(action)) {
+                Map<String, Object> result = caseSetService.deletePack(userId, workspaceId, setId);
+                out.setMessage("已整包删除用例集「" + nz(draft.getCaseSetCurrentName()) + "」"
+                        + (result.get("deleted") == null ? "" : "及组内 " + result.get("deleted") + " 条用例") + "。");
+            } else {
+                caseSetService.delete(userId, workspaceId, setId);
+                out.setMessage("已删除用例集「" + nz(draft.getCaseSetCurrentName()) + "」，组内用例本体保留。");
+            }
+            out.setTitle(draft.getCaseSetCurrentName());
+            return out;
+        }
+        if ("update".equals(action)) {
+            CaseSetSaveRequest body = new CaseSetSaveRequest();
+            body.setName(cleanText(pick(req.getCaseSetName(), draft.getCaseSetName()), 60));
+            if (body.getName() == null) {
+                throw AppException.badRequest("请填写用例集名称");
+            }
+            body.setNote(Texts.trimToNull(pick(req.getCaseSetNote(), draft.getCaseSetNote())));
+            body.setVisibility(normalizeVisibility(pick(req.getCaseSetVisibility(), draft.getCaseSetVisibility())));
+            body.setKind("manual");
+            body.setParentId(Texts.trimToNull(pick(req.getCaseSetParentId(), draft.getCaseSetParentId())));
+            body.setMemberIds(req.getCaseSetMemberIds() != null && !req.getCaseSetMemberIds().isEmpty()
+                    ? req.getCaseSetMemberIds() : draft.getCaseSetMemberIds());
+            CaseSetView view = caseSetService.update(userId, workspaceId, setId, body);
+            out.setTitle(view == null ? body.getName() : view.getName());
+            out.setMessage("已更新用例集「" + out.getTitle() + "」。");
+            return out;
+        }
+        if ("order".equals(action)) {
+            String position = normalizeMovePosition(pick(req.getCaseModuleOrderPosition(),
+                    draft.getCaseModuleOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择移到最前还是最后");
+            }
+            CaseSetView target = null;
+            List<CaseSetView> all;
+            try {
+                all = caseSetService.list(workspaceId, userId, reqId);
+            } catch (RuntimeException e) {
+                all = new ArrayList<CaseSetView>();
+            }
+            for (CaseSetView s : all) {
+                if (setId.equals(s.getId())) {
+                    target = s;
+                    break;
+                }
+            }
+            if (target == null) {
+                throw AppException.notFound("用例集不存在或你没有权限");
+            }
+            String parentId = target.getParentId() == null ? "" : target.getParentId();
+            List<String> siblings = new ArrayList<String>();
+            for (CaseSetView s : all) {
+                String p = s.getParentId() == null ? "" : s.getParentId();
+                if (p.equals(parentId) && !s.getId().equals(setId)) {
+                    siblings.add(s.getId());
+                }
+            }
+            List<String> next = new ArrayList<String>();
+            if ("first".equals(position)) {
+                next.add(setId);
+                next.addAll(siblings);
+            } else {
+                next.addAll(siblings);
+                next.add(setId);
+            }
+            CaseSetOrderRequest body = new CaseSetOrderRequest();
+            body.setReqId(reqId);
+            body.setParentId(parentId);
+            body.setIds(next);
+            caseSetService.order(userId, workspaceId, body);
+            out.setTitle(target.getName());
+            out.setMessage("已把用例集「" + target.getName() + "」"
+                    + ("first".equals(position) ? "移到最前" : "移到最后") + "。");
+            return out;
+        }
+        if ("add_members".equals(action) || "remove_members".equals(action)) {
+            List<String> ids = req.getCaseTargetIds() != null && !req.getCaseTargetIds().isEmpty()
+                    ? req.getCaseTargetIds() : draft.getCaseTargetIds();
+            if (ids.isEmpty()) {
+                throw AppException.badRequest("请点名要加入或移出的用例");
+            }
+            CaseSelection selection = new CaseSelection();
+            selection.setIds(ids);
+            Map<String, Object> result = "add_members".equals(action)
+                    ? caseSetService.addMembers(userId, workspaceId, setId, selection)
+                    : caseSetService.removeMembers(userId, workspaceId, setId, selection);
+            out.setTitle(draft.getCaseSetCurrentName());
+            out.setMessage(("add_members".equals(action) ? "已加入 " : "已移出 ")
+                    + (result.get("updated") != null ? result.get("updated") : ids.size()) + " 条用例。");
+            return out;
+        }
+        throw AppException.badRequest("暂不支持该用例集动作");
+    }
+
+    private AiAssistantConfirmResponse confirmManageTestModule(String userId, String workspaceId,
+                                                              AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeCaseModuleAction(pick(req.getCaseModuleAction(), draft.getCaseModuleAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择目录动作");
+        }
+        String reqId = Texts.trimToNull(pick(req.getReqId(), draft.getReqId()));
+        if (reqId == null) {
+            throw AppException.badRequest("请先选择所属项目");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("category");
+        out.setReqId(reqId);
+        out.setHref("#/testcases");
+        if ("create".equals(action)) {
+            TestModuleSaveRequest body = new TestModuleSaveRequest();
+            body.setReqId(reqId);
+            String name = cleanText(pick(req.getCaseModuleNodeName(), draft.getTitle()), 50);
+            if (name == null) {
+                throw AppException.badRequest("请填写目录名称");
+            }
+            body.setName(name);
+            body.setParentId(Texts.trimToNull(pick(req.getCaseModuleParentId(), draft.getCaseModuleParentId())));
+            CaseModuleNode node = testModuleService.create(userId, workspaceId, body);
+            out.setTitle(node == null ? name : node.getName());
+            out.setMessage("已新建用例目录「" + out.getTitle() + "」。");
+            return out;
+        }
+        String nodeId = Texts.trimToNull(pick(req.getCaseModuleNodeId(), draft.getCaseModuleNodeId()));
+        if (nodeId == null) {
+            throw AppException.badRequest("请选择目标目录");
+        }
+        if ("delete".equals(action)) {
+            testModuleService.delete(userId, workspaceId, nodeId,
+                    Texts.trimToNull(pick(req.getCaseModuleTargetId(), draft.getCaseModuleTargetId())));
+            out.setTitle(draft.getCaseModuleNodeName());
+            out.setMessage("已删除用例目录「" + nz(draft.getCaseModuleNodeName()) + "」，目录下的用例已迁移。");
+            return out;
+        }
+        if ("rename".equals(action) || "move".equals(action)) {
+            TestModuleSaveRequest body = new TestModuleSaveRequest();
+            String name = "rename".equals(action)
+                    ? cleanText(pick(req.getCaseModuleNodeName(), draft.getTitle()), 50)
+                    : draft.getCaseModuleNodeName();
+            if (name == null) {
+                throw AppException.badRequest("请填写目录名称");
+            }
+            body.setName(name);
+            body.setParentId("move".equals(action)
+                    ? (Texts.trimToNull(pick(req.getCaseModuleParentId(), draft.getCaseModuleParentId())) == null
+                    ? "" : Texts.trimToNull(pick(req.getCaseModuleParentId(), draft.getCaseModuleParentId())))
+                    : Texts.trimToNull(pick(req.getCaseModuleParentId(), draft.getCaseModuleParentId())));
+            CaseModuleNode node = testModuleService.update(userId, workspaceId, nodeId, body);
+            out.setTitle(node == null ? name : node.getName());
+            out.setMessage(("rename".equals(action) ? "已重命名目录为「" : "已移动目录「")
+                    + out.getTitle() + "」。");
+            return out;
+        }
+        if ("order".equals(action)) {
+            String position = normalizeMovePosition(pick(req.getCaseModuleOrderPosition(),
+                    draft.getCaseModuleOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择移到最前还是最后");
+            }
+            List<CaseModuleNode> nodes = testCaseService.moduleTree(workspaceId, userId, reqId);
+            CaseModuleNode target = null;
+            for (CaseModuleNode n : nodes) {
+                if (nodeId.equals(n.getId())) {
+                    target = n;
+                    break;
+                }
+            }
+            if (target == null) {
+                throw AppException.notFound("目录不存在或你没有权限");
+            }
+            String parentId = target.getParentId() == null ? "" : target.getParentId();
+            List<String> next = new ArrayList<String>();
+            if ("first".equals(position)) {
+                next.add(nodeId);
+            }
+            for (CaseModuleNode n : nodes) {
+                String p = n.getParentId() == null ? "" : n.getParentId();
+                if (p.equals(parentId) && !nodeId.equals(n.getId())) {
+                    next.add(n.getId());
+                }
+            }
+            if ("last".equals(position)) {
+                next.add(nodeId);
+            }
+            testModuleService.order(userId, workspaceId, reqId, parentId, next);
+            out.setTitle(target.getName());
+            out.setMessage("已把目录「" + target.getName() + "」"
+                    + ("first".equals(position) ? "移到最前" : "移到最后") + "。");
+            return out;
+        }
+        throw AppException.badRequest("暂不支持该目录动作");
+    }
+
+    private AiAssistantConfirmResponse confirmManageCaseComment(String userId, String workspaceId,
+                                                                AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeCaseCommentAction(pick(req.getCaseCommentAction(), draft.getCaseCommentAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择评论动作");
+        }
+        String caseId = Texts.trimToNull(pick(req.getCaseId(), draft.getCaseId()));
+        if (caseId == null) {
+            throw AppException.badRequest("请选择目标用例");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("comment");
+        out.setCaseId(caseId);
+        out.setReqId(Texts.trimToNull(pick(req.getReqId(), draft.getReqId())));
+        out.setTitle(draft.getCaseTitle());
+        out.setHref("#/testcases");
+        if ("create".equals(action)) {
+            String content = cleanText(pick(req.getContent(), draft.getContent()), 2000);
+            if (content == null) {
+                throw AppException.badRequest("评论正文不能为空");
+            }
+            List<String> mentions = req.getMentionUserIds() != null && !req.getMentionUserIds().isEmpty()
+                    ? req.getMentionUserIds() : draft.getMentionUserIds();
+            CaseComment comment = caseCommentService.create(userId, workspaceId, caseId, content, mentions);
+            out.setMessage("已在用例「" + nz(draft.getCaseTitle()) + "」下发表评论"
+                    + (mentions.isEmpty() ? "。" : "，并 @ 了 " + mentions.size() + " 位成员。"));
+            if (comment != null) {
+                out.setTitle(draft.getCaseTitle());
+            }
+            return out;
+        }
+        Long commentId = req.getCaseCommentId() != null ? req.getCaseCommentId() : draft.getCaseCommentId();
+        if (commentId == null) {
+            throw AppException.badRequest("请选择要删除的评论");
+        }
+        caseCommentService.delete(userId, workspaceId, commentId);
+        out.setMessage("已删除用例「" + nz(draft.getCaseTitle()) + "」下的一条评论。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageVersionMember(String userId, String workspaceId,
+                                                                  AiAssistantConfirmRequest req,
+                                                                  AiAssistantDraft draft) {
+        String action = normalizeVersionMemberAction(pick(req.getVersionMemberAction(), draft.getVersionMemberAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择人员动作");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (versionId == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("version");
+        out.setVersionId(versionId);
+        out.setReqId(Texts.trimToNull(draft.getReqId()));
+        out.setTitle(draft.getVersionTitle());
+        out.setHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+        if ("add".equals(action)) {
+            List<String> ids = req.getVersionMemberIds() != null && !req.getVersionMemberIds().isEmpty()
+                    ? req.getVersionMemberIds() : draft.getVersionMemberIds();
+            if (ids == null || ids.isEmpty()) {
+                throw AppException.badRequest("请选择要加入的成员");
+            }
+            VersionMembersResponse result = versionMemberService.add(userId, workspaceId, versionId, ids);
+            out.setMessage("已加入 " + ids.size() + " 位相关人员，当前共 "
+                    + (result == null ? ids.size() : result.getTotalCount()) + " 人。");
+            return out;
+        }
+        if ("remove".equals(action)) {
+            String memberId = Texts.trimToNull(req.getVersionMemberId()) != null
+                    ? req.getVersionMemberId() : draft.getVersionMemberId();
+            if (memberId == null) {
+                throw AppException.badRequest("请选择要移出的成员");
+            }
+            versionMemberService.remove(userId, workspaceId, versionId, memberId);
+            out.setMessage("已从版本相关人员中移出「"
+                    + nz(optionLabel(draft.getVersionMemberOptions(), memberId)) + "」。");
+            return out;
+        }
+        Map<String, Object> result = versionMemberService.remind(userId, workspaceId, versionId);
+        int recipients = result == null ? 0 : intValue(result.get("recipients"));
+        int delivered = result == null ? 0 : intValue(result.get("delivered"));
+        out.setMessage("已提醒 " + recipients + " 位相关人员（送达 " + delivered + " 人）。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageVersionComment(String userId, String workspaceId,
+                                                                   AiAssistantConfirmRequest req,
+                                                                   AiAssistantDraft draft) {
+        String action = normalizeVersionCommentAction(pick(req.getVersionCommentAction(), draft.getVersionCommentAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择评论动作");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (versionId == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("comment");
+        out.setVersionId(versionId);
+        out.setReqId(Texts.trimToNull(draft.getReqId()));
+        out.setTitle(draft.getVersionTitle());
+        out.setHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+        if ("create".equals(action) || "edit".equals(action)) {
+            String content = cleanText(pick(req.getContent(), draft.getContent()), 1000);
+            if (content == null) {
+                throw AppException.badRequest("评论正文不能为空");
+            }
+            List<String> mentions = req.getMentionUserIds() != null && !req.getMentionUserIds().isEmpty()
+                    ? req.getMentionUserIds() : draft.getMentionUserIds();
+            content = appendVersionMentions(content, mentions);
+            if ("create".equals(action)) {
+                VersionCommentRequest request = new VersionCommentRequest();
+                request.setContent(content);
+                versionCommentService.create(userId, workspaceId, versionId, request);
+                out.setMessage("已在版本「" + nz(draft.getVersionTitle()) + "」下发表评论"
+                        + (mentions.isEmpty() ? "。" : "，并 @ 了 " + mentions.size() + " 位成员。"));
+                return out;
+            }
+            String commentId = Texts.trimToNull(req.getVersionCommentId()) != null
+                    ? req.getVersionCommentId() : draft.getVersionCommentId();
+            if (commentId == null) {
+                throw AppException.badRequest("请选择要编辑的评论");
+            }
+            VersionCommentEditRequest request = new VersionCommentEditRequest();
+            request.setContent(content);
+            versionCommentService.edit(userId, workspaceId, versionId, commentId, request);
+            out.setMessage("已更新版本「" + nz(draft.getVersionTitle()) + "」下的一条评论。");
+            return out;
+        }
+        String commentId = Texts.trimToNull(req.getVersionCommentId()) != null
+                ? req.getVersionCommentId() : draft.getVersionCommentId();
+        if (commentId == null) {
+            throw AppException.badRequest("请选择目标评论");
+        }
+        if ("delete".equals(action)) {
+            versionCommentService.delete(userId, workspaceId, versionId, commentId);
+            out.setMessage("已删除版本「" + nz(draft.getVersionTitle()) + "」下的一条评论。");
+            return out;
+        }
+        boolean resolved = "resolve".equals(action);
+        versionCommentService.resolve(userId, workspaceId, versionId, commentId, resolved);
+        out.setMessage("已" + (resolved ? "标记解决" : "重新打开") + "版本「"
+                + nz(draft.getVersionTitle()) + "」下的一条评论。");
+        return out;
+    }
+
+    private String appendVersionMentions(String content, List<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return content;
+        }
+        StringBuilder sb = new StringBuilder(content);
+        for (String id : userIds) {
+            AppUser user = userMapper.selectById(id);
+            if (user == null) {
+                continue;
+            }
+            String name = Texts.trimToNull(user.getDisplayName());
+            if (name == null) {
+                name = Texts.trimToNull(user.getUsername());
+            }
+            if (name == null || content.contains("@" + name)) {
+                continue;
+            }
+            sb.append(" @").append(name);
+        }
+        return sb.toString();
+    }
+
+    private AiAssistantConfirmResponse confirmManageVersionDocs(String userId, String workspaceId,
+                                                                AiAssistantConfirmRequest req,
+                                                                AiAssistantDraft draft) {
+        String action = normalizeVersionDocAction(pick(req.getVersionDocAction(), draft.getVersionDocAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择文档动作");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (versionId == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        String docId = Texts.trimToNull(req.getVersionDocId()) != null
+                ? req.getVersionDocId() : draft.getVersionDocId();
+        if (docId == null) {
+            throw AppException.badRequest("请选择要操作的文档");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("doc");
+        out.setVersionId(versionId);
+        out.setDocId(docId);
+        out.setReqId(Texts.trimToNull(draft.getReqId()));
+        out.setTitle(draft.getVersionDocTitle());
+        out.setHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+        if ("link".equals(action)) {
+            versionService.linkDoc(userId, workspaceId, versionId, docId);
+            out.setMessage("已把「" + nz(draft.getVersionDocTitle()) + "」挂到版本「"
+                    + nz(draft.getVersionTitle()) + "」。");
+        } else {
+            versionService.unlinkDoc(userId, workspaceId, versionId, docId);
+            out.setMessage("已解除「" + nz(draft.getVersionDocTitle()) + "」在版本「"
+                    + nz(draft.getVersionTitle()) + "」上的挂载。");
+        }
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmReceiveTestSubmission(String userId, String workspaceId,
+                                                                    AiAssistantConfirmRequest req,
+                                                                    AiAssistantDraft draft) {
+        String submissionId = Texts.trimToNull(req.getVersionSubmissionId()) != null
+                ? req.getVersionSubmissionId() : draft.getVersionSubmissionId();
+        if (submissionId == null) {
+            throw AppException.badRequest("请选择要接收的提测单");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (versionId == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        VersionTestSubmissionView view = versionTestService.receive(userId, workspaceId, submissionId);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("version");
+        out.setVersionId(versionId);
+        out.setReqId(Texts.trimToNull(draft.getReqId()));
+        out.setTitle(draft.getVersionTitle());
+        out.setHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+        out.setMessage("已接收版本「" + nz(draft.getVersionTitle()) + "」第"
+                + (view == null || view.getRoundNo() == null ? "" : view.getRoundNo()) + "轮提测（提测单 "
+                + (view == null ? submissionId : nz(view.getSubmissionNo())) + "）。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageDeliveryNote(String userId, String workspaceId,
+                                                                 AiAssistantConfirmRequest req,
+                                                                 AiAssistantDraft draft) {
+        String action = normalizeDeliveryNoteAction(pick(req.getDeliveryNoteAction(), draft.getDeliveryNoteAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择交付说明动作");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (versionId == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("version");
+        out.setVersionId(versionId);
+        out.setReqId(Texts.trimToNull(draft.getReqId()));
+        out.setTitle(draft.getVersionTitle());
+        out.setHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+        if ("revoke".equals(action)) {
+            String snapshotId = Texts.trimToNull(req.getDeliveryNoteSnapshotId()) != null
+                    ? req.getDeliveryNoteSnapshotId() : draft.getDeliveryNoteSnapshotId();
+            if (snapshotId == null) {
+                throw AppException.badRequest("请选择要撤销分享的快照");
+            }
+            deliveryNoteService.revokeShare(workspaceId, userId, snapshotId);
+            out.setMessage("已撤销快照 " + nz(draft.getDeliveryNoteDocNo()) + " 的分享链接。");
+            return out;
+        }
+        DeliveryNoteSaveRequest save = buildDeliveryNoteSave(workspaceId, userId, versionId, req, draft);
+        if ("save".equals(action)) {
+            if (save == null) {
+                throw AppException.badRequest("请说明要更新的交付说明内容");
+            }
+            DeliveryNoteResponse saved = deliveryNoteService.save(workspaceId, userId, versionId, save);
+            out.setMessage("已保存版本「" + nz(draft.getVersionTitle()) + "」的交付说明人工层（修订 "
+                    + (saved == null ? "" : saved.getRevision()) + "）。");
+            return out;
+        }
+        if ("snapshot".equals(action)) {
+            DeliveryNoteResponse saved = deliveryNoteService.createSnapshot(workspaceId, userId, versionId, save);
+            out.setMessage("已冻结交付说明快照 " + (saved == null ? "" : nz(saved.getDocNo())) + "。");
+            if (saved != null) {
+                out.setDocId(saved.getSnapshotId());
+            }
+            return out;
+        }
+        String snapshotId = Texts.trimToNull(req.getDeliveryNoteSnapshotId()) != null
+                ? req.getDeliveryNoteSnapshotId() : draft.getDeliveryNoteSnapshotId();
+        if (snapshotId == null) {
+            DeliveryNoteResponse frozen = deliveryNoteService.createSnapshot(workspaceId, userId, versionId, save);
+            snapshotId = frozen == null ? null : frozen.getSnapshotId();
+        } else if (save != null) {
+            deliveryNoteService.save(workspaceId, userId, versionId, save);
+        }
+        if (snapshotId == null) {
+            throw AppException.badRequest("没有可分享的快照，请先冻结一份");
+        }
+        DeliveryShareResponse share = deliveryNoteService.createShare(workspaceId, userId, snapshotId,
+                req.getDeliveryShareAllowDownload() != null ? req.getDeliveryShareAllowDownload()
+                        : draft.getDeliveryShareAllowDownload(),
+                req.getDeliveryShareDays() != null ? req.getDeliveryShareDays() : draft.getDeliveryShareDays(),
+                null, null,
+                Texts.trimToNull(req.getDeliveryShareWatermark()) != null
+                        ? req.getDeliveryShareWatermark() : draft.getDeliveryShareWatermark());
+        out.setDocId(snapshotId);
+        out.setMessage("已生成交付说明只读链接（快照 " + nz(share == null ? draft.getDeliveryNoteDocNo() : share.getDocNo())
+                + "）：share.html?token=" + (share == null ? "" : nz(share.getToken())) + "&kind=delivery"
+                + "。访问密码与域名白名单请在交付说明页人工设置。");
+        return out;
+    }
+
+    private DeliveryNoteSaveRequest buildDeliveryNoteSave(String workspaceId, String userId, String versionId,
+                                                          AiAssistantConfirmRequest req,
+                                                          AiAssistantDraft draft) {
+        String audience = pick(req.getDeliveryNoteAudience(), draft.getDeliveryNoteAudience());
+        String support = pick(req.getDeliveryNoteSupportContact(), draft.getDeliveryNoteSupportContact());
+        String acceptance = pick(req.getDeliveryNoteAcceptance(), draft.getDeliveryNoteAcceptance());
+        String summary = pick(req.getDeliveryNoteSummary(), draft.getDeliveryNoteSummary());
+        String note = pick(req.getDeliveryNoteNote(), draft.getDeliveryNoteNote());
+        String tone = normalizeDeliveryTone(pick(req.getDeliveryNoteTone(), draft.getDeliveryNoteTone()));
+        if (audience == null && support == null && acceptance == null && summary == null
+                && note == null && tone == null) {
+            return null;
+        }
+        DeliveryNoteResponse current = deliveryNoteService.aggregate(workspaceId, userId, versionId, null);
+        DeliveryNoteSaveRequest save = new DeliveryNoteSaveRequest();
+        save.setAudience(audience != null ? audience : (current == null ? null : current.getAudience()));
+        save.setSupportContact(support != null ? support : (current == null ? null : current.getSupportContact()));
+        save.setAcceptanceNote(acceptance != null ? acceptance : (current == null ? null : current.getAcceptanceNote()));
+        Map<String, Object> options = new LinkedHashMap<String, Object>();
+        if (current != null && current.getOptions() != null) {
+            options.putAll(current.getOptions());
+        }
+        if (tone != null) {
+            options.put("tone", tone);
+        }
+        save.setOptions(options);
+        Map<String, String> narratives = new LinkedHashMap<String, String>();
+        if (current != null && current.getNarratives() != null) {
+            narratives.putAll(current.getNarratives());
+        }
+        if (summary != null) {
+            narratives.put("summary", summary);
+        }
+        if (note != null) {
+            narratives.put("note", note);
+        }
+        save.setNarratives(narratives);
+        if (current != null) {
+            save.setConfirmed(current.getConfirmed());
+            save.setRevision(current.getRevision());
+        }
+        return save;
+    }
+
+    private AiAssistantConfirmResponse confirmManageReleasePlanShare(String userId, String workspaceId,
+                                                                     AiAssistantConfirmRequest req,
+                                                                     AiAssistantDraft draft) {
+        String action = normalizePlanShareAction(pick(req.getPlanShareAction(), draft.getPlanShareAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分享动作");
+        }
+        String planId = Texts.trimToNull(req.getPlanId()) != null ? req.getPlanId() : draft.getPlanId();
+        if (planId == null) {
+            throw AppException.badRequest("请选择发布计划");
+        }
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("version");
+        out.setVersionId(versionId);
+        out.setReqId(Texts.trimToNull(draft.getReqId()));
+        out.setTitle(draft.getPlanQuery());
+        out.setHref(versionId == null ? null
+                : "#/version?id=" + encode(versionId) + "&reqId=" + encode(nz(draft.getReqId())));
+        if ("revoke".equals(action)) {
+            releasePlanShareService.revoke(userId, workspaceId, planId);
+            out.setMessage("已停止发布计划「" + nz(draft.getPlanQuery()) + "」的只读分享，旧链接立即失效。");
+            return out;
+        }
+        ReleasePlanShare share = releasePlanShareService.createShare(userId, workspaceId, planId);
+        out.setMessage("已生成发布计划「" + nz(draft.getPlanQuery()) + "」的只读链接：share.html?token="
+                + (share == null ? "" : nz(share.getToken())) + "&kind=plan");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageBranch(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("分支操作暂不可用，请稍后再试");
+        }
+        String action = normalizeBranchAction(pick(req.getBranchAction(), draft.getBranchAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分支操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("branch");
+        out.setHref("#/branches");
+        if ("create".equals(action)) {
+            String name = Texts.trimToNull(pick(req.getBranchName(), draft.getBranchName()));
+            if (name == null) {
+                throw AppException.badRequest("请填写分支名");
+            }
+            BranchSaveRequest save = new BranchSaveRequest();
+            save.setReqId(Texts.trimToNull(pick(req.getReqId(), draft.getReqId())));
+            save.setName(name);
+            save.setStatus(normalizeBranchStatus(pick(req.getBranchStatus(), draft.getBranchStatus())));
+            save.setTargetBranch(Texts.trimToNull(pick(req.getBranchTargetBranch(), draft.getBranchTargetBranch())));
+            save.setOwnerUserId(Texts.trimToNull(pick(req.getOwnerUserId(), draft.getOwnerUserId())));
+            save.setNote(Texts.trimToNull(pick(req.getNote(), draft.getBranchNote())));
+            DevBranch created = opsService.createBranch(userId, workspaceId, save);
+            out.setTitle(created.getName());
+            out.setReqId(created.getReqId());
+            out.setStatusName(branchStatusName(created.getStatus()));
+            out.setMessage("已新建分支「" + Texts.cut(nz(created.getName()), 60) + "」（"
+                    + branchStatusName(created.getStatus()) + "）。");
+            return out;
+        }
+        DevBranch branch = loadBranchForAction(userId, workspaceId, req, draft);
+        out.setTitle(branch.getName());
+        out.setReqId(branch.getReqId());
+        if ("delete".equals(action)) {
+            boolean deleteRemote = Boolean.TRUE.equals(req.getBranchDeleteRemote() != null
+                    ? req.getBranchDeleteRemote() : draft.getBranchDeleteRemote());
+            AppUser me = userMapper.selectById(userId);
+            boolean platformAdmin = me != null && "admin".equals(me.getRole());
+            opsService.deleteBranch(userId, workspaceId, branch.getId(), deleteRemote, platformAdmin);
+            out.setMessage("已删除分支「" + Texts.cut(nz(branch.getName()), 60) + "」"
+                    + (deleteRemote ? "，并同步删除 GitLab 远程分支。" : "。"));
+            return out;
+        }
+        BranchSaveRequest save = new BranchSaveRequest();
+        save.setName(Texts.trimToNull(pick(req.getBranchName(), draft.getBranchName())));
+        save.setTargetBranch(Texts.trimToNull(pick(req.getBranchTargetBranch(), draft.getBranchTargetBranch())));
+        save.setOwnerUserId(Texts.trimToNull(pick(req.getOwnerUserId(), draft.getOwnerUserId())));
+        save.setNote(Texts.trimToNull(pick(req.getNote(), draft.getBranchNote())));
+        DevBranch updated = opsService.updateBranch(userId, workspaceId, branch.getId(), save);
+        out.setTitle(updated.getName());
+        out.setStatusName(branchStatusName(updated.getStatus()));
+        out.setMessage("分支「" + Texts.cut(nz(updated.getName()), 60) + "」已更新。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmMilestoneAction(String userId, String workspaceId,
+                                                              AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("里程碑暂不可用，请稍后再试");
+        }
+        MilestoneView milestone = loadMilestoneForAction(userId, workspaceId, req, draft);
+        String action = normalizeMilestoneAction(pick(req.getMilestoneAction(), draft.getMilestoneAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择里程碑动作");
+        }
+        String reason = Texts.trimToNull(pick(req.getMilestoneReason(), draft.getMilestoneReason()));
+        MilestoneActionRequest body = new MilestoneActionRequest();
+        body.setRevision(milestone.getRevision());
+        body.setReason(reason);
+        if ("reschedule".equals(action)) {
+            body.setTargetDate(req.getTargetDate() != null ? req.getTargetDate() : draft.getMilestoneTargetDate());
+        } else if ("achieve".equals(action)) {
+            body.setNote(Texts.trimToNull(pick(req.getNote(), draft.getNote())));
+        }
+        MilestoneView result = opsService.milestoneAction(userId, workspaceId, milestone.getId(), action, body);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("milestone");
+        out.setTitle(result.getName());
+        out.setReqId(result.getReqId());
+        out.setStatusName(milestoneStatusText(result.getStatus()));
+        out.setHref("#/board");
+        out.setMessage("里程碑「" + Texts.cut(nz(result.getName()), 60) + "」已" + milestoneActionName(action)
+                + "（当前" + milestoneStatusText(result.getStatus()) + "）。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmDeleteRisk(String userId, String workspaceId,
+                                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (riskService == null) {
+            throw AppException.badRequest("风险登记暂不可用，请稍后再试");
+        }
+        String riskId = Texts.trimToNull(pick(req.getRiskId(), draft.getRiskId()));
+        if (riskId == null) {
+            throw AppException.badRequest("请选择要删除的风险");
+        }
+        ProjectRiskView risk = riskService.detail(workspaceId, userId, riskId);
+        riskService.delete(userId, workspaceId, riskId);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("risk");
+        out.setTitle(risk.getTitle());
+        out.setReqId(risk.getReqId());
+        out.setHref("#/riskregister");
+        out.setMessage("已删除风险「" + Texts.cut(nz(risk.getTitle()), 60) + "」。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageCategory(String userId, String workspaceId,
+                                                             AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("分类操作暂不可用，请稍后再试");
+        }
+        String reqId = pick(req.getReqId(), draft.getReqId());
+        if (reqId == null) {
+            throw AppException.badRequest("请先选择所属项目");
+        }
+        String action = normalizeCategoryManageAction(pick(req.getCategoryAction(), draft.getCategoryAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分类操作");
+        }
+        String categoryId = Texts.trimToNull(pick(req.getCategoryId(), draft.getCategoryTargetId()));
+        if (categoryId == null) {
+            throw AppException.badRequest("请选择要操作的分类");
+        }
+        List<Category> cats = opsService.categories(workspaceId, reqId);
+        Category target = null;
+        for (Category c : cats) {
+            if (categoryId.equals(c.getId())) {
+                target = c;
+                break;
+            }
+        }
+        if (target == null) {
+            throw AppException.badRequest("分类不存在或已删除，请刷新后重试");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("category");
+        out.setTitle(target.getName());
+        out.setReqId(reqId);
+        out.setHref("#/board");
+        if ("delete".equals(action)) {
+            String moveTargetId = Texts.trimToNull(pick(req.getCategoryMoveTargetId(), draft.getCategoryMoveTargetId()));
+            opsService.deleteCategory(workspaceId, userId, categoryId, moveTargetId);
+            out.setMessage("已删除分类「" + Texts.cut(nz(target.getName()), 40) + "」，内容已迁到同项目其他分类。");
+            return out;
+        }
+        projectAccess.assertWrite(workspaceId, userId, reqId);
+        String position = normalizeCategoryOrderPosition(pick(req.getCategoryOrderPosition(), draft.getCategoryOrderPosition()));
+        if (position == null) {
+            throw AppException.badRequest("请选择排序位置");
+        }
+        String anchorId = Texts.trimToNull(pick(req.getCategoryOrderAnchorId(), draft.getCategoryOrderAnchorId()));
+        String parentKey = categoryParentKey(target.getParentId());
+        List<Category> siblings = new ArrayList<Category>();
+        for (Category c : cats) {
+            if (parentKey.equals(categoryParentKey(c.getParentId()))) {
+                siblings.add(c);
+            }
+        }
+        Collections.sort(siblings, new Comparator<Category>() {
+            @Override
+            public int compare(Category a, Category b) {
+                int sa = a.getSortOrder() == null ? 0 : a.getSortOrder();
+                int sb = b.getSortOrder() == null ? 0 : b.getSortOrder();
+                if (sa != sb) {
+                    return sa < sb ? -1 : 1;
+                }
+                return nz(a.getId()).compareTo(nz(b.getId()));
+            }
+        });
+        List<String> ids = new ArrayList<String>();
+        for (Category c : siblings) {
+            ids.add(c.getId());
+        }
+        ids.remove(categoryId);
+        int index;
+        if ("first".equals(position)) {
+            index = 0;
+        } else if ("last".equals(position)) {
+            index = ids.size();
+        } else {
+            int anchorIndex = anchorId == null ? -1 : ids.indexOf(anchorId);
+            if (anchorIndex < 0) {
+                throw AppException.badRequest("参照分类不在同一级，或已被删除；请刷新后重试");
+            }
+            index = "before".equals(position) ? anchorIndex : anchorIndex + 1;
+        }
+        ids.add(index, categoryId);
+        opsService.orderCategories(workspaceId, userId, reqId, parentKey, ids);
+        String anchorName = null;
+        for (Category c : cats) {
+            if (c.getId().equals(anchorId)) {
+                anchorName = c.getName();
+                break;
+            }
+        }
+        out.setMessage("已把分类「" + Texts.cut(nz(target.getName()), 40) + "」"
+                + categoryOrderText(position, anchorName) + "。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageDependency(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String action = normalizeDependencyAction(pick(req.getDependencyAction(), draft.getDependencyAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择依赖操作");
+        }
+        String taskId = pick(req.getTaskId(), draft.getTaskId());
+        String fromId = pick(req.getDependsOnTaskId(), draft.getDependsOnTaskId());
+        if (taskId == null || fromId == null) {
+            throw AppException.badRequest("请先选择前驱和后继工作项");
+        }
+        Task from = loadVisibleTask(workspaceId, userId, fromId);
+        Task to = loadVisibleTask(workspaceId, userId, taskId);
+        if (from == null || to == null) {
+            throw AppException.notFound("工作项不存在或你没有访问权限");
+        }
+        projectAccess.assertWriteForUpdate(workspaceId, userId, from.getReqId());
+        projectAccess.assertWriteForUpdate(workspaceId, userId, to.getReqId());
+        TaskDependency edge = findDependency(userId, workspaceId, fromId, taskId);
+        if (edge == null) {
+            throw AppException.badRequest("没有找到这两条工作项之间的依赖，请刷新后重试");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("dependency");
+        out.setTaskId(taskId);
+        out.setReqId(to.getReqId());
+        out.setHref("#/gantt");
+        String pair = "「" + Texts.cut(nz(from.getTitle()), 30) + "」 → 「" + Texts.cut(nz(to.getTitle()), 30) + "」";
+        if ("delete".equals(action)) {
+            ganttService.deleteDep(workspaceId, userId, edge.getId());
+            out.setMessage("已删除工作项依赖 " + pair + "。");
+            return out;
+        }
+        GanttDepRequest save = new GanttDepRequest();
+        save.setFromTaskId(fromId);
+        save.setToTaskId(taskId);
+        save.setDepType(normalizeDependencyType(pick(req.getDependencyType(), draft.getDependencyType())));
+        save.setLagDays(req.getLagDays() != null ? req.getLagDays() : draft.getLagDays());
+        TaskDependency updated = ganttService.updateDep(workspaceId, userId, edge.getId(), save);
+        out.setTitle(updated == null ? null : updated.getId());
+        out.setMessage("已更新工作项依赖 " + pair + "（"
+                + dependencyTypeText(updated == null ? edge.getDepType() : updated.getDepType()) + "，"
+                + dependencyLagText(updated == null ? edge.getLagDays() : updated.getLagDays()) + "）。");
+        return out;
+    }
+
+    private static int intValue(Object raw) {
+        return raw instanceof Number ? ((Number) raw).intValue() : 0;
+    }
+
+    // ==================== 批次8 执行 ====================
+
+    private AiAssistantConfirmResponse confirmManageProject(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("项目操作暂不可用，请稍后再试");
+        }
+        String action = normalizeProjectAction(pick(req.getProjectAction(), draft.getProjectAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择项目操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("project");
+        if ("create".equals(action)) {
+            String name = Texts.trimToNull(pick(req.getProjectName(), draft.getProjectNameValue()));
+            if (name == null) {
+                throw AppException.badRequest("请填写项目名称");
+            }
+            ReqSaveRequest save = new ReqSaveRequest();
+            save.setName(name);
+            save.setDescription(Texts.trimToNull(pick(req.getProjectDescription(), draft.getProjectDescription())));
+            save.setObjective(Texts.trimToNull(pick(req.getProjectObjective(), draft.getProjectObjective())));
+            save.setOwnerUserId(Texts.trimToNull(pick(req.getProjectOwnerUserId(), draft.getProjectOwnerUserId())));
+            String status = normalizeProjectStatus(pick(req.getProjectStatus(), draft.getProjectStatus()));
+            save.setStatus(status == null ? "active" : status);
+            save.setPlannedStart(req.getPlannedStart() != null ? req.getPlannedStart() : draft.getProjectPlannedStart());
+            save.setPlannedEnd(req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getProjectPlannedEnd());
+            String setRaw = req.getProjectSetId() != null ? req.getProjectSetId() : draft.getProjectSetId();
+            if (setRaw != null && !setRaw.isEmpty()) {
+                save.setSetId(setRaw);
+            }
+            save.setTemplate(normalizeProjectTemplate(pick(req.getProjectTemplate(), draft.getProjectTemplate())));
+            Requirement created = opsService.createProject(userId, workspaceId, save);
+            out.setTitle(created.getName());
+            out.setReqId(created.getId());
+            out.setHref("#/project?id=" + encode(created.getId()));
+            out.setMessage("已新建项目「" + Texts.cut(nz(created.getName()), 40) + "」。");
+            return out;
+        }
+        Requirement current = loadProjectForAction(userId, workspaceId, req, draft);
+        out.setReqId(current.getId());
+        out.setTitle(current.getName());
+        if ("delete".equals(action)) {
+            String confirm = Texts.trimToNull(pick(req.getProjectDeleteConfirm(), draft.getProjectDeleteConfirm()));
+            if (confirm == null || !confirm.equals(current.getName())) {
+                throw AppException.badRequest("删除项目需要输入完整项目名确认：" + current.getName());
+            }
+            com.hourglass.dto.RequirementDeleteResult result =
+                    opsService.deleteProject(userId, workspaceId, current.getId());
+            out.setHref("#/projects");
+            out.setMessage("已删除项目「" + Texts.cut(nz(current.getName()), 40) + "」：解绑 "
+                    + (result == null ? 0 : result.getUnlinked()) + " 个工作项，并删除 "
+                    + (result == null ? 0 : result.getDocs()) + " 篇文档、"
+                    + (result == null ? 0 : result.getVersions()) + " 个版本与 "
+                    + (result == null ? 0 : result.getDemands()) + " 条需求池。");
+            return out;
+        }
+        if ("archive".equals(action) || "restore".equals(action)) {
+            boolean archived = "archive".equals(action);
+            Requirement result = opsService.archiveProject(userId, workspaceId, current.getId(), archived);
+            out.setHref("#/projects");
+            out.setTitle(result == null ? current.getName() : result.getName());
+            out.setMessage("已" + (archived ? "归档" : "取消归档") + "项目「"
+                    + Texts.cut(nz(current.getName()), 40) + "」。");
+            return out;
+        }
+        if ("move_set".equals(action)) {
+            String setRaw = req.getProjectSetId() != null ? req.getProjectSetId() : draft.getProjectSetId();
+            if (setRaw == null) {
+                throw AppException.badRequest("请选择目标项目集，或填「未分组」");
+            }
+            opsService.moveProjectToSet(userId, workspaceId, current.getId(), setRaw);
+            out.setHref("#/projects");
+            out.setMessage("已将项目「" + Texts.cut(nz(current.getName()), 40) + "」移入"
+                    + (setRaw.isEmpty() ? "未分组" : "「" + nz(draft.getProjectSetName()) + "」") + "。");
+            return out;
+        }
+        if ("first_release".equals(action)) {
+            LocalDate date = req.getFirstReleaseDate() != null
+                    ? req.getFirstReleaseDate() : draft.getProjectFirstReleaseDate();
+            if (date == null) {
+                throw AppException.badRequest("请填写首版上线日期");
+            }
+            opsService.markFirstRelease(userId, workspaceId, current.getId(), date);
+            out.setHref("#/project?id=" + encode(current.getId()));
+            out.setMessage("已将项目「" + Texts.cut(nz(current.getName()), 40) + "」的首版上线日期标记为 "
+                    + dateText(date) + "。");
+            return out;
+        }
+        if ("reorder".equals(action)) {
+            String position = normalizeCategoryOrderPosition(pick(req.getProjectOrderPosition(), draft.getProjectOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择排序位置");
+            }
+            String anchorId = Texts.trimToNull(pick(req.getProjectOrderAnchorId(), draft.getProjectOrderAnchorId()));
+            List<String> ids = new ArrayList<String>();
+            for (Requirement r : opsService.allProjects(userId, workspaceId)) {
+                ids.add(r.getId());
+            }
+            List<String> ordered = reorderedIds(ids, current.getId(), position, anchorId);
+            opsService.reorderProjects(userId, workspaceId, ordered);
+            out.setHref("#/projects");
+            out.setMessage("已调整项目「" + Texts.cut(nz(current.getName()), 40) + "」的顺序："
+                    + projectOrderText(position, Texts.trimToNull(draft.getProjectOrderAnchorName())) + "。");
+            return out;
+        }
+        ReqSaveRequest save = new ReqSaveRequest();
+        String name = Texts.trimToNull(pick(req.getProjectName(), draft.getProjectNameValue()));
+        save.setName(name == null ? current.getName() : name);
+        String description = Texts.trimToNull(pick(req.getProjectDescription(), draft.getProjectDescription()));
+        save.setDescription(description == null ? current.getDescription() : description);
+        String objective = Texts.trimToNull(pick(req.getProjectObjective(), draft.getProjectObjective()));
+        save.setObjective(objective == null ? current.getObjective() : objective);
+        String ownerUserId = Texts.trimToNull(pick(req.getProjectOwnerUserId(), draft.getProjectOwnerUserId()));
+        save.setOwnerUserId(ownerUserId == null ? current.getOwnerUserId() : ownerUserId);
+        String status = normalizeProjectStatus(pick(req.getProjectStatus(), draft.getProjectStatus()));
+        save.setStatus(status == null ? (current.getStatus() == null ? "active" : current.getStatus()) : status);
+        LocalDate start = req.getPlannedStart() != null ? req.getPlannedStart() : draft.getProjectPlannedStart();
+        save.setPlannedStart(start == null ? current.getPlannedStart() : start);
+        LocalDate end = req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getProjectPlannedEnd();
+        save.setPlannedEnd(end == null ? current.getPlannedEnd() : end);
+        String setRaw = req.getProjectSetId() != null ? req.getProjectSetId() : draft.getProjectSetId();
+        if (setRaw != null) {
+            save.setSetId(setRaw);
+        }
+        save.setUpdatedAt(current.getUpdatedAt());
+        Requirement updated = opsService.updateProject(userId, workspaceId, current.getId(), save);
+        out.setTitle(updated == null ? current.getName() : updated.getName());
+        out.setHref("#/project?id=" + encode(current.getId()));
+        out.setMessage("已更新项目「" + Texts.cut(nz(out.getTitle()), 40) + "」。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageProjectSet(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("项目集操作暂不可用，请稍后再试");
+        }
+        String action = normalizeSetAction(pick(req.getSetAction(), draft.getSetAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择项目集操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("project_set");
+        if ("create".equals(action)) {
+            String name = Texts.trimToNull(pick(req.getSetName(), draft.getSetNameValue()));
+            if (name == null) {
+                throw AppException.badRequest("请填写项目集名称");
+            }
+            ProjectSetSaveRequest save = new ProjectSetSaveRequest();
+            save.setName(name);
+            save.setDescription(Texts.trimToNull(pick(req.getSetDescription(), draft.getSetDescription())));
+            save.setOwnerUserId(Texts.trimToNull(pick(req.getSetOwnerUserId(), draft.getSetOwnerUserId())));
+            String status = normalizeProjectStatus(pick(req.getSetStatus(), draft.getSetStatus()));
+            save.setStatus(status == null ? "active" : status);
+            save.setPlannedStart(req.getSetPlannedStart() != null ? req.getSetPlannedStart() : draft.getSetPlannedStart());
+            save.setPlannedEnd(req.getSetPlannedEnd() != null ? req.getSetPlannedEnd() : draft.getSetPlannedEnd());
+            save.setColor(Texts.trimToNull(pick(req.getSetColor(), draft.getSetColor())));
+            ProjectSet created = opsService.createProjectSet(userId, workspaceId, save);
+            out.setTitle(created.getName());
+            out.setHref("#/projects");
+            out.setMessage("已新建项目集「" + Texts.cut(nz(created.getName()), 60) + "」。");
+            return out;
+        }
+        ProjectSet current = loadProjectSetForAction(userId, workspaceId, req, draft);
+        out.setTitle(current.getName());
+        if ("delete".equals(action)) {
+            opsService.deleteProjectSet(userId, workspaceId, current.getId());
+            out.setHref("#/projects");
+            out.setMessage("已删除项目集「" + Texts.cut(nz(current.getName()), 60) + "」，其中项目回到未分组。");
+            return out;
+        }
+        if ("reorder".equals(action)) {
+            String position = normalizeCategoryOrderPosition(pick(req.getSetOrderPosition(), draft.getSetOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择排序位置");
+            }
+            String anchorId = Texts.trimToNull(pick(req.getSetOrderAnchorId(), draft.getSetOrderAnchorId()));
+            List<String> ids = new ArrayList<String>();
+            for (ProjectSet s : opsService.projectSets(userId, workspaceId)) {
+                ids.add(s.getId());
+            }
+            List<String> ordered = reorderedIds(ids, current.getId(), position, anchorId);
+            opsService.reorderProjectSets(userId, workspaceId, ordered);
+            out.setHref("#/projects");
+            out.setMessage("已调整项目集「" + Texts.cut(nz(current.getName()), 60) + "」的顺序："
+                    + projectOrderText(position, Texts.trimToNull(draft.getSetOrderAnchorName())) + "。");
+            return out;
+        }
+        ProjectSetSaveRequest save = new ProjectSetSaveRequest();
+        String name = Texts.trimToNull(pick(req.getSetName(), draft.getSetNameValue()));
+        save.setName(name == null ? current.getName() : name);
+        String description = Texts.trimToNull(pick(req.getSetDescription(), draft.getSetDescription()));
+        save.setDescription(description == null ? current.getDescription() : description);
+        String ownerUserId = Texts.trimToNull(pick(req.getSetOwnerUserId(), draft.getSetOwnerUserId()));
+        save.setOwnerUserId(ownerUserId == null ? current.getOwnerUserId() : ownerUserId);
+        String status = normalizeProjectStatus(pick(req.getSetStatus(), draft.getSetStatus()));
+        save.setStatus(status == null ? (current.getStatus() == null ? "active" : current.getStatus()) : status);
+        LocalDate start = req.getSetPlannedStart() != null ? req.getSetPlannedStart() : draft.getSetPlannedStart();
+        save.setPlannedStart(start == null ? current.getPlannedStart() : start);
+        LocalDate end = req.getSetPlannedEnd() != null ? req.getSetPlannedEnd() : draft.getSetPlannedEnd();
+        save.setPlannedEnd(end == null ? current.getPlannedEnd() : end);
+        String color = Texts.trimToNull(pick(req.getSetColor(), draft.getSetColor()));
+        save.setColor(color == null ? current.getColor() : color);
+        save.setUpdatedAt(current.getUpdatedAt());
+        ProjectSet updated = opsService.updateProjectSet(userId, workspaceId, current.getId(), save);
+        out.setTitle(updated == null ? current.getName() : updated.getName());
+        out.setHref("#/projects");
+        out.setMessage("已更新项目集「" + Texts.cut(nz(out.getTitle()), 60) + "」。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageColumn(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("看板列操作暂不可用，请稍后再试");
+        }
+        String action = normalizeColumnAction(pick(req.getColumnAction(), draft.getColumnAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择看板列操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("column");
+        out.setHref("#/settings");
+        if ("create".equals(action)) {
+            String name = Texts.trimToNull(pick(req.getColumnName(), draft.getColumnNameValue()));
+            if (name == null) {
+                throw AppException.badRequest("请填写列名");
+            }
+            ColumnRequest body = new ColumnRequest();
+            body.setName(name);
+            body.setColor(Texts.trimToNull(pick(req.getColumnColor(), draft.getColumnColor())));
+            String rule = normalizeColumnRule(pick(req.getColumnRule(), draft.getColumnRule()));
+            body.setProcessingRule(rule == null ? "normal" : rule);
+            BoardColumn created = opsService.createColumn(userId, workspaceId, body);
+            out.setTitle(created.getName());
+            out.setMessage("已新建看板列「" + Texts.cut(nz(created.getName()), 12) + "」（"
+                    + columnRuleName(created.getProcessingRule()) + "）。");
+            return out;
+        }
+        BoardColumn current = loadColumnForAction(workspaceId, req, draft);
+        out.setTitle(current.getName());
+        if ("delete".equals(action)) {
+            opsService.deleteColumn(userId, workspaceId, current.getId());
+            out.setMessage("已删除看板列「" + Texts.cut(nz(current.getName()), 12) + "」，其下工作项已移入其他列。");
+            return out;
+        }
+        if ("order".equals(action)) {
+            String position = normalizeCategoryOrderPosition(pick(req.getColumnOrderPosition(), draft.getColumnOrderPosition()));
+            if (position == null) {
+                throw AppException.badRequest("请选择排序位置");
+            }
+            String anchorId = Texts.trimToNull(pick(req.getColumnOrderAnchorId(), draft.getColumnOrderAnchorId()));
+            List<String> ids = new ArrayList<String>();
+            for (BoardColumn c : opsService.boardColumns(workspaceId)) {
+                ids.add(c.getId());
+            }
+            List<String> ordered = reorderedIds(ids, current.getId(), position, anchorId);
+            opsService.orderColumns(userId, workspaceId, ordered);
+            out.setMessage("已调整看板列「" + Texts.cut(nz(current.getName()), 12) + "」的顺序："
+                    + projectOrderText(position, Texts.trimToNull(draft.getColumnOrderAnchorName())) + "。");
+            return out;
+        }
+        ColumnRequest body = new ColumnRequest();
+        String name = Texts.trimToNull(pick(req.getColumnName(), draft.getColumnNameValue()));
+        body.setName(name == null ? current.getName() : name);
+        String color = Texts.trimToNull(pick(req.getColumnColor(), draft.getColumnColor()));
+        body.setColor(color == null ? current.getColor() : color);
+        String rule = normalizeColumnRule(pick(req.getColumnRule(), draft.getColumnRule()));
+        body.setProcessingRule(rule == null ? current.getProcessingRule() : rule);
+        BoardColumn updated = opsService.updateColumn(userId, workspaceId, current.getId(), body);
+        out.setTitle(updated == null ? current.getName() : updated.getName());
+        out.setMessage("已更新看板列「" + Texts.cut(nz(out.getTitle()), 12) + "」。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageTransition(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("流转规则暂不可用，请稍后再试");
+        }
+        String action = normalizeTransitionAction(pick(req.getTransitionAction(), draft.getTransitionAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择流转操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("transition");
+        out.setHref("#/settings");
+        if ("reset".equals(action)) {
+            opsService.resetTransitions(userId, workspaceId);
+            out.setTitle("恢复默认流转规则");
+            out.setMessage("已清除全部显式流转配置，回到默认规则。");
+            return out;
+        }
+        List<BoardColumn> columns = opsService.boardColumns(workspaceId);
+        BoardColumn from = resolveColumnByRaw(columns, pick(req.getTransitionFrom(), draft.getTransitionFromId()));
+        BoardColumn to = resolveColumnByRaw(columns, pick(req.getTransitionTo(), draft.getTransitionToId()));
+        if (from == null || to == null) {
+            throw AppException.badRequest("请选择来源列和目标列");
+        }
+        if (from.getId().equals(to.getId())) {
+            throw AppException.badRequest("同列内是排序，不需要配置流转规则");
+        }
+        String rule = normalizeTransitionRule(pick(req.getTransitionRule(), draft.getTransitionRule()));
+        if (rule == null) {
+            throw AppException.badRequest("请选择流转规则");
+        }
+        opsService.saveTransition(userId, workspaceId, from.getId(), to.getId(), rule);
+        out.setTitle(from.getName() + " → " + to.getName());
+        out.setMessage("已将「" + from.getName() + " → " + to.getName() + "」的流转规则设为「"
+                + transitionRuleName(rule) + "」。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageMember(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("成员操作暂不可用，请稍后再试");
+        }
+        String action = normalizeMemberAction(pick(req.getMemberAction(), draft.getMemberAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择成员操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("member");
+        out.setHref("#/settings");
+        List<String> batchIds = req.getMemberUserIds() != null ? req.getMemberUserIds() : draft.getMemberUserIds();
+        boolean batch = batchIds != null && !batchIds.isEmpty();
+        List<WorkspaceMember> members = opsService.members(userId, workspaceId);
+        if (members == null) {
+            members = new ArrayList<WorkspaceMember>();
+        }
+        if (batch) {
+            if (!"role".equals(action) && !"department".equals(action)) {
+                throw AppException.badRequest("只有调整角色或部门支持批量操作");
+            }
+            List<String> names = listMemberNames(members, batchIds);
+            String who = names.isEmpty() ? batchIds.size() + " 位成员" : String.join("、", names);
+            if ("role".equals(action)) {
+                String role = normalizeSpaceRole(pick(req.getMemberRole(), draft.getMemberRole()));
+                if (role == null) {
+                    throw AppException.badRequest("请选择空间角色");
+                }
+                List<String> changed = opsService.batchUpdateMemberRole(userId, workspaceId, batchIds, role);
+                out.setTitle("批量调整空间角色");
+                out.setMessage("已将 " + (changed == null ? 0 : changed.size()) + " 位成员的空间角色调整为「"
+                        + spaceRoleName(role) + "」：" + Texts.cut(who, 40) + "。");
+                return out;
+            }
+            String department = req.getMemberDepartment() != null
+                    ? req.getMemberDepartment() : draft.getMemberDepartment();
+            opsService.batchUpdateMemberDepartment(userId, workspaceId, batchIds, department);
+            String dept = Texts.trimToNull(department);
+            out.setTitle("批量设置部门");
+            out.setMessage("已将 " + batchIds.size() + " 位成员的部门设为「"
+                    + (dept == null ? "无" : dept) + "」：" + Texts.cut(who, 40) + "。");
+            return out;
+        }
+        String targetId = Texts.trimToNull(pick(req.getMemberUserId(), draft.getMemberUserId()));
+        if (targetId == null) {
+            throw AppException.badRequest("请先选择成员");
+        }
+        WorkspaceMember target = findMember(members, targetId);
+        if (target == null) {
+            throw AppException.notFound("成员不存在：" + targetId);
+        }
+        String targetName = memberNameOf(target);
+        out.setTitle(targetName);
+        if ("role".equals(action)) {
+            String role = normalizeSpaceRole(pick(req.getMemberRole(), draft.getMemberRole()));
+            if (role == null) {
+                throw AppException.badRequest("请选择空间角色");
+            }
+            opsService.updateMemberRole(userId, workspaceId, targetId, role);
+            out.setMessage("已将「" + Texts.cut(targetName, 12) + "」的空间角色调整为「"
+                    + spaceRoleName(role) + "」。");
+            return out;
+        }
+        if ("remove".equals(action)) {
+            String confirm = Texts.trimToNull(pick(req.getMemberDeleteConfirm(), draft.getMemberDeleteConfirm()));
+            if (confirm == null || !confirm.equals(targetName)) {
+                throw AppException.badRequest("移出成员需要输入成员姓名确认：" + targetName);
+            }
+            boolean self = userId.equals(targetId);
+            opsService.removeMember(userId, workspaceId, targetId);
+            out.setMessage(self ? "你已退出该空间。"
+                    : "已将「" + Texts.cut(targetName, 12) + "」移出空间。");
+            return out;
+        }
+        if ("department".equals(action)) {
+            String next = req.getMemberDepartment() != null
+                    ? req.getMemberDepartment() : draft.getMemberDepartment();
+            String shown = Texts.trimToNull(opsService.updateMemberDepartment(userId, workspaceId, targetId, next));
+            out.setMessage("已将「" + Texts.cut(targetName, 12) + "」的部门设为「"
+                    + (shown == null ? "无" : shown) + "」。");
+            return out;
+        }
+        if ("company".equals(action)) {
+            String next = req.getMemberCompany() != null ? req.getMemberCompany() : draft.getMemberCompany();
+            String shown = Texts.trimToNull(opsService.updateMemberCompany(userId, workspaceId, targetId, next));
+            out.setMessage("已将「" + Texts.cut(targetName, 12) + "」的公司设为「"
+                    + (shown == null ? "无" : shown) + "」。");
+            return out;
+        }
+        String next = req.getMemberJobTitle() != null ? req.getMemberJobTitle() : draft.getMemberJobTitle();
+        String shown = Texts.trimToNull(opsService.updateMemberJobTitle(userId, workspaceId, targetId, next));
+        out.setMessage("已将「" + Texts.cut(targetName, 12) + "」的岗位设为「"
+                + (shown == null ? "无" : shown) + "」。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageInvite(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("邀请操作暂不可用，请稍后再试");
+        }
+        String action = normalizeInviteAction(pick(req.getInviteAction(), draft.getInviteAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择邀请操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("invite");
+        out.setHref("#/settings");
+        if ("revoke".equals(action)) {
+            Invite target = resolveInviteForAction(userId, workspaceId, req.getInviteQuery(), null,
+                    draft.getInviteQuery(), draft.getInviteTargetId());
+            opsService.revokeInvite(userId, workspaceId, target.getId());
+            out.setTitle("撤销邀请链接");
+            out.setMessage("已撤销邀请「" + inviteLabel(target) + "」，该链接立即失效。");
+            return out;
+        }
+        String email = Texts.trimToNull(req.getInviteEmail() != null ? req.getInviteEmail() : draft.getInviteEmail());
+        InviteCreateRequest request = new InviteCreateRequest();
+        request.setTargetEmail(email);
+        List<String> ids = req.getInviteGrantProjectIds() != null
+                ? req.getInviteGrantProjectIds() : draft.getInviteGrantProjectIds();
+        List<String> accesses = req.getInviteGrantAccesses() != null
+                ? req.getInviteGrantAccesses() : draft.getInviteGrantAccesses();
+        List<InviteCreateRequest.Grant> grants = new ArrayList<InviteCreateRequest.Grant>();
+        for (int i = 0; ids != null && i < ids.size(); i++) {
+            String access = normalizeGrantAccess(i < accesses.size() ? accesses.get(i) : null);
+            if (access == null) access = "write";
+            if (!"write".equals(access) && !"test".equals(access) && !"read".equals(access)) {
+                continue;
+            }
+            InviteCreateRequest.Grant grant = new InviteCreateRequest.Grant();
+            grant.setProjectId(ids.get(i));
+            grant.setAccess(access);
+            grants.add(grant);
+        }
+        if (!grants.isEmpty()) {
+            request.setGrants(grants);
+        }
+        opsService.createInvite(userId, workspaceId, request);
+        out.setTitle(email == null ? "邀请链接" : "定向邀请");
+        out.setMessage((email == null ? "已生成 7 天有效的通用邀请链接" : "已生成 7 天有效的定向邀请（" + maskInviteEmail(email) + "）")
+                + (grants.isEmpty() ? "" : "，预分配 " + grants.size() + " 个项目")
+                + "。邀请码只在空间设置的邀请列表显示，请到设置页复制链接发给对方。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageSpace(String userId, String workspaceId,
+                                                          AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("空间设置暂不可用，请稍后再试");
+        }
+        String action = normalizeSpaceAction(pick(req.getSpaceAction(), draft.getSpaceAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择空间操作");
+        }
+        Workspace ws = opsService.requireOwner(userId, workspaceId);
+        if ("personal".equals(ws.getType())) {
+            throw AppException.badRequest("个人空间不支持改名或删除，请在个人设置中调整");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("space");
+        out.setHref("#/settings");
+        if ("rename".equals(action)) {
+            String name = Texts.trimToNull(req.getSpaceName() != null ? req.getSpaceName() : draft.getSpaceName());
+            if (name == null) {
+                throw AppException.badRequest("空间名称不能为空");
+            }
+            if (name.length() > 20) {
+                throw AppException.badRequest("空间名称不能超过 20 字");
+            }
+            Workspace saved = opsService.renameWorkspace(userId, workspaceId, name);
+            String shown = saved == null ? name : saved.getName();
+            out.setTitle(shown);
+            out.setMessage("空间已改名为「" + Texts.cut(shown, 20) + "」。");
+            return out;
+        }
+        String confirm = Texts.trimToNull(req.getSpaceDeleteConfirm() != null
+                ? req.getSpaceDeleteConfirm() : draft.getSpaceDeleteConfirm());
+        if (confirm == null || !confirm.equals(nz(ws.getName()))) {
+            throw AppException.badRequest("删除空间需要输入空间名称确认：" + nz(ws.getName()));
+        }
+        opsService.deleteWorkspace(userId, workspaceId);
+        out.setTitle("空间已删除");
+        out.setMessage("共享空间「" + Texts.cut(ws.getName(), 20) + "」已删除。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManagePolicy(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("权限策略暂不可用，请稍后再试");
+        }
+        String action = normalizePolicyAction(pick(req.getPolicyAction(), draft.getPolicyAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择要调整的权限策略");
+        }
+        opsService.requireManager(userId, workspaceId);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("policy");
+        out.setHref("#/settings");
+        if ("access_policy".equals(action)) {
+            List<String> write = req.getPolicyWriteCaps() != null
+                    ? new ArrayList<String>(req.getPolicyWriteCaps()) : draft.getPolicyWriteCaps();
+            List<String> test = req.getPolicyTestCaps() != null
+                    ? new ArrayList<String>(req.getPolicyTestCaps()) : draft.getPolicyTestCaps();
+            if (!write.contains("edit_workitem")) {
+                throw AppException.badRequest("「可参与」必须保留「编辑工作项」");
+            }
+            Map<String, List<String>> tiers = new LinkedHashMap<String, List<String>>();
+            tiers.put("write", write);
+            tiers.put("test", test);
+            opsService.saveAccessPolicy(userId, workspaceId, tiers);
+            AccessPolicyDto view = opsService.accessPolicyView(workspaceId);
+            List<AiAssistantOption> capOptions = new ArrayList<AiAssistantOption>();
+            if (view != null && view.getOptions() != null) {
+                for (AccessPolicyDto.Option o : view.getOptions()) {
+                    capOptions.add(new AiAssistantOption(o.getValue(), o.getLabel()));
+                }
+            }
+            out.setTitle("档位能力配置");
+            out.setMessage("已更新档位能力：可参与「" + policyCapText(capOptions, write)
+                    + "」，可测试「" + policyCapText(capOptions, test) + "」。");
+            return out;
+        }
+        if ("member_labels".equals(action)) {
+            String kind = normalizeLabelKind(pick(req.getPolicyLabelKind(), draft.getPolicyLabelKind()));
+            if (kind == null) {
+                throw AppException.badRequest("请选择标签类别");
+            }
+            String labelAction = normalizeLabelAction(pick(req.getPolicyLabelAction(), draft.getPolicyLabelAction()));
+            if (labelAction == null) labelAction = "add";
+            List<String> requested = req.getPolicyLabelValues() != null
+                    ? req.getPolicyLabelValues() : draft.getPolicyLabelValues();
+            requested = cleanLabelValues(kind, requested);
+            if (requested.isEmpty()) {
+                throw AppException.badRequest("请给出要维护的" + labelKindName(kind) + "标签");
+            }
+            List<String> current = opsService.customMemberLabelTitles(workspaceId, kind);
+            List<String> next = nextLabelValues(labelAction, current, requested);
+            MemberLabelOptions request = new MemberLabelOptions();
+            List<String> roles = "role".equals(kind) ? next : opsService.customMemberLabelTitles(workspaceId, "role");
+            List<String> companies = "company".equals(kind)
+                    ? next : opsService.customMemberLabelTitles(workspaceId, "company");
+            request.setRoleTitles(roles);
+            request.setCompanyNames(companies);
+            /* 未涉及的部门传 null，保留现有字典；只有本次维护部门时才整体替换（[] 表示清空） */
+            request.setDepartmentNames("department".equals(kind) ? next : null);
+            opsService.saveMemberLabelOptions(userId, workspaceId, request);
+            out.setTitle(labelKindName(kind) + "标签字典");
+            out.setMessage("已将「" + labelKindName(kind) + "」自定义字典更新为："
+                    + (next.isEmpty() ? "空" : String.join("、", next)) + "。");
+            return out;
+        }
+        ReleaseAccessScopeDto view = scopeViewOf(action, workspaceId);
+        List<String> selected = req.getPolicyScopes() != null ? req.getPolicyScopes() : draft.getPolicyScopes();
+        List<String> normalized = normalizePolicyScopes(view, selected);
+        if ("publication_access".equals(action)) {
+            opsService.savePublicationAccess(userId, workspaceId, normalized);
+        } else if ("bug_close_access".equals(action)) {
+            opsService.saveBugCloseAccess(userId, workspaceId, normalized);
+        } else {
+            opsService.saveReleaseAccess(userId, workspaceId, normalized);
+        }
+        out.setTitle(policyActionName(action));
+        out.setMessage("已更新" + policyActionName(action) + "为："
+                + policyScopeText(view, normalized) + "。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageProfile(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("个人资料暂不可用，请稍后再试");
+        }
+        String currentName = nz(draft.getProfileCurrentDisplayName());
+        String name = Texts.trimToNull(req.getProfileDisplayName() != null
+                ? req.getProfileDisplayName() : draft.getProfileDisplayName());
+        if (name == null) {
+            name = currentName;
+        }
+        if (name.length() > 32) {
+            throw AppException.badRequest("显示名不能超过 32 字");
+        }
+        String emailRaw = req.getProfileEmail() != null ? req.getProfileEmail()
+                : (draft.getProfileEmail() != null ? draft.getProfileEmail() : draft.getProfileCurrentEmail());
+        String email = Texts.trimToNull(emailRaw);
+        if (email != null && (email.length() > 254 || !PROFILE_EMAIL.matcher(email).matches())) {
+            throw AppException.badRequest("邮箱格式不正确");
+        }
+        ProfileUpdateRequest body = new ProfileUpdateRequest();
+        body.setDisplayName(name);
+        body.setEmail(email);
+        AppUser saved = opsService.updateProfile(userId, body);
+        String shown = saved == null || saved.getDisplayName() == null ? name : saved.getDisplayName();
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("profile");
+        out.setHref("#/profile");
+        out.setTitle(shown);
+        out.setMessage("个人资料已更新：显示名「" + Texts.cut(shown, 32) + "」，邮箱"
+                + (email == null ? "已清除" : "为 " + email) + "。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageNotificationPrefs(String userId, String workspaceId,
+                                                                     AiAssistantConfirmRequest req,
+                                                                     AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("通知设置暂不可用，请稍后再试");
+        }
+        String type = normalizeNotifyEvent(pick(req.getNotifyPrefEventType(), draft.getNotifyPrefEventType()));
+        if (type == null) {
+            throw AppException.badRequest("请选择通知事件");
+        }
+        NotificationPreferenceItem current = null;
+        for (NotificationPreferenceItem item : opsService.notificationPreferences(userId)) {
+            if (type.equals(item.getEventType())) {
+                current = item;
+                break;
+            }
+        }
+        if (current == null) {
+            current = new NotificationPreferenceItem(type, Boolean.TRUE, Boolean.FALSE, null);
+        }
+        boolean inApp = req.getNotifyPrefInApp() != null ? req.getNotifyPrefInApp()
+                : (draft.getNotifyPrefInApp() != null ? draft.getNotifyPrefInApp()
+                : Boolean.TRUE.equals(current.getInApp()));
+        boolean email = req.getNotifyPrefEmail() != null ? req.getNotifyPrefEmail()
+                : (draft.getNotifyPrefEmail() != null ? draft.getNotifyPrefEmail()
+                : Boolean.TRUE.equals(current.getEmail()));
+        Boolean wecom = req.getNotifyPrefWecom() != null ? req.getNotifyPrefWecom()
+                : (draft.getNotifyPrefWecom() != null ? draft.getNotifyPrefWecom() : current.getWecom());
+        if ("scheduled_reminder".equals(type)) {
+            inApp = true;
+        }
+        opsService.saveNotificationPreference(userId, type, inApp, email, wecom);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("notification_pref");
+        out.setHref("#/profile");
+        out.setTitle(notifyEventName(type));
+        StringBuilder sb = new StringBuilder("已更新「").append(notifyEventName(type)).append("」提醒：站内")
+                .append(onOff(inApp)).append("，邮件").append(onOff(email));
+        if (wecom != null) {
+            sb.append("，企业微信").append(onOff(wecom));
+        }
+        out.setMessage(sb.append("。").toString());
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageWorkHours(String userId, String workspaceId,
+                                                              AiAssistantConfirmRequest req,
+                                                              AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("计时设置暂不可用，请稍后再试");
+        }
+        Integer sh = req.getWorkStartHour() != null ? req.getWorkStartHour() : draft.getWorkStartHour();
+        Integer eh = req.getWorkEndHour() != null ? req.getWorkEndHour() : draft.getWorkEndHour();
+        Integer mh = req.getWorkMaxHours() != null ? req.getWorkMaxHours() : draft.getWorkMaxHours();
+        if (sh == null || sh < 0 || sh > 23) {
+            throw AppException.badRequest("上班时间需在 0-23 点之间");
+        }
+        if (eh == null || eh < 1 || eh > 24) {
+            throw AppException.badRequest("下班时间需在 1-24 点之间");
+        }
+        if (eh <= sh) {
+            throw AppException.badRequest("下班时间必须晚于上班时间");
+        }
+        if (mh == null || mh < 1 || mh > 24) {
+            throw AppException.badRequest("每天上限需在 1-24 小时之间");
+        }
+        WorkHoursRequest body = new WorkHoursRequest();
+        body.setStartHour(sh);
+        body.setEndHour(eh);
+        body.setMaxHours(mh);
+        opsService.updateWorkHours(userId, body);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("work_hours");
+        out.setHref("#/profile");
+        out.setTitle("计时设置");
+        out.setMessage("计时设置已更新：" + padHour(sh) + "–" + padHour(eh) + "，每天最多 " + mh + " 小时；"
+                + "只影响之后的计时折算。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageAutomation(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req,
+                                                               AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("自动化设置暂不可用，请稍后再试");
+        }
+        String action = normalizeAutomationAction(pick(req.getAutomationAction(), draft.getAutomationAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择要调整的自动化内容");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("automation");
+        out.setHref("#/settings");
+        if ("rules".equals(action)) {
+            opsService.requireManager(userId, workspaceId);
+            Map<String, Boolean> requested = req.getAutomationRules() != null
+                    ? req.getAutomationRules() : draft.getAutomationRules();
+            if (requested == null || requested.isEmpty()) {
+                throw AppException.badRequest("请至少说明一条规则开关");
+            }
+            Map<String, Boolean> current = draft.getAutomationCurrentRules() == null
+                    ? new LinkedHashMap<String, Boolean>() : draft.getAutomationCurrentRules();
+            Map<String, Boolean> changes = new LinkedHashMap<String, Boolean>();
+            List<String> changeNotes = new ArrayList<String>();
+            for (AiAssistantOption option : draft.getAutomationRuleOptions()) {
+                String key = option.getValue();
+                if (!requested.containsKey(key)) continue;
+                Boolean after = requested.get(key);
+                if (after == null) continue;
+                boolean before = Boolean.TRUE.equals(current.get(key));
+                if (before != after) {
+                    changes.put(key, after);
+                    changeNotes.add(option.getLabel() + (after ? " 开启" : " 关闭"));
+                }
+            }
+            Integer days = req.getAutomationOverdueDays() != null
+                    ? req.getAutomationOverdueDays() : draft.getAutomationOverdueDays();
+            if (days != null && (days < 1 || days > 30)) {
+                throw AppException.badRequest("逾期天数需在 1–30 天之间");
+            }
+            int currentDays = draft.getAutomationCurrentOverdueDays() == null
+                    ? 3 : draft.getAutomationCurrentOverdueDays();
+            boolean daysChanged = days != null && days != currentDays;
+            if (daysChanged) {
+                Boolean overdue = requested.containsKey("overdue_reminder")
+                        ? requested.get("overdue_reminder") : current.get("overdue_reminder");
+                changes.put("overdue_reminder", overdue == null || overdue);
+                changeNotes.add("逾期提醒天数改为 " + days + " 天");
+            }
+            if (changes.isEmpty()) {
+                throw AppException.badRequest("没有需要保存的改动，请说明要调整哪条规则");
+            }
+            Map<String, Object> body = new LinkedHashMap<String, Object>();
+            body.put("rules", changes);
+            if (daysChanged) {
+                body.put("overdueDays", days);
+            }
+            opsService.updateAutomationRules(userId, workspaceId, body);
+            out.setTitle("自动化规则已更新");
+            out.setMessage("已保存：" + String.join("、", changeNotes) + "；下一轮定时任务按新规则执行。");
+            return out;
+        }
+        String type = normalizeReportType(pick(req.getReportType(), draft.getReportType()));
+        if (type == null) {
+            throw AppException.badRequest("请选择报告类型");
+        }
+        if ("report_send".equals(action)) {
+            String versionId = null;
+            if ("version".equals(type)) {
+                versionId = Texts.trimToNull(req.getReportVersionId() != null
+                        ? req.getReportVersionId() : draft.getReportVersionId());
+                if (versionId == null) {
+                    throw AppException.badRequest("请选择要发送的版本");
+                }
+            }
+            Map<String, Object> result = opsService.sendReport(userId, workspaceId, type, versionId);
+            boolean sent = result != null && Boolean.TRUE.equals(result.get("sent"));
+            String message = result == null || result.get("message") == null
+                    ? "" : String.valueOf(result.get("message"));
+            out.setTitle(sent ? "已发送" + reportTypeName(type) : "发送未完成");
+            out.setMessage(message);
+            if (!sent) {
+                out.setVerifyNote("报告没有发出：请到个人设置检查订阅与发送渠道配置。");
+            }
+            return out;
+        }
+        Boolean enabled = req.getReportEnabled() != null ? req.getReportEnabled() : draft.getReportEnabled();
+        if (enabled == null) {
+            throw AppException.badRequest("请说明订阅开关");
+        }
+        String channels = normalizeReportChannels(req.getReportChannels() != null
+                ? req.getReportChannels() : draft.getReportChannels());
+        if (channels == null) {
+            throw AppException.badRequest("发送渠道只能是 站内 / 邮件 / 站内+邮件");
+        }
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("enabled", enabled);
+        body.put("channels", channels);
+        if ("weekly".equals(type)) {
+            Integer weekday = req.getReportWeekday() != null ? req.getReportWeekday() : draft.getReportWeekday();
+            Integer sendHour = req.getReportSendHour() != null ? req.getReportSendHour() : draft.getReportSendHour();
+            if (weekday == null || weekday < 1 || weekday > 7) {
+                throw AppException.badRequest("发送星期需在 1–7 之间");
+            }
+            if (sendHour == null || sendHour < 0 || sendHour > 23) {
+                throw AppException.badRequest("发送小时需在 0–23 之间");
+            }
+            body.put("weekday", weekday);
+            body.put("sendHour", sendHour);
+        }
+        opsService.updateReport(userId, workspaceId, type, body);
+        out.setTitle(reportTypeName(type) + "订阅已保存");
+        out.setMessage("订阅已" + (enabled ? "开启" : "关闭") + "，发送渠道：" + reportChannelsName(channels)
+                + ("weekly".equals(type) ? "；每周" + weekLabel(body.get("weekday") == null
+                        ? draft.getReportWeekday() : ((Number) body.get("weekday")).intValue())
+                        + " " + padHour(((Number) body.get("sendHour")).intValue()) + " 发送" : "")
+                + "。报告只发给你自己。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManagerNudge(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("管理催办暂不可用，请稍后再试");
+        }
+        opsService.requireManager(userId, workspaceId);
+        List<String> ids = req.getNudgeTaskIds() != null ? req.getNudgeTaskIds() : draft.getNudgeTaskIds();
+        if (ids == null || ids.isEmpty()) {
+            throw AppException.badRequest("请选择要催办的工作项");
+        }
+        if (ids.size() > 100) {
+            throw AppException.badRequest("一次最多催办 100 个工作项");
+        }
+        Map<String, Object> result = opsService.nudge(workspaceId, userId, ids);
+        int sent = result == null || !(result.get("sent") instanceof Number)
+                ? 0 : ((Number) result.get("sent")).intValue();
+        int skipped = result == null || !(result.get("skipped") instanceof Number)
+                ? 0 : ((Number) result.get("skipped")).intValue();
+        int deduped = result == null || !(result.get("deduped") instanceof Number)
+                ? 0 : ((Number) result.get("deduped")).intValue();
+        int failed = result == null || !(result.get("failed") instanceof Number)
+                ? 0 : ((Number) result.get("failed")).intValue();
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("nudge");
+        out.setHref("#/risks");
+        out.setTitle(sent > 0 ? "已发起催办" : "没有发出催办");
+        out.setMessage("发出 " + sent + " 条，跳过 " + skipped + " 条，去重 " + deduped + " 条，失败 "
+                + failed + " 条。跳过与去重的工作项没有新增提醒，详见风险页。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageNotify(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("空间推送设置暂不可用，请稍后再试");
+        }
+        opsService.requireOwner(userId, workspaceId);
+        Boolean enabled = req.getNotifyEnabled() != null ? req.getNotifyEnabled() : draft.getNotifyEnabled();
+        Boolean inApp = req.getNotifyInAppEnabled() != null ? req.getNotifyInAppEnabled()
+                : draft.getNotifyInAppEnabled();
+        String channel = normalizeNotifyChannel(req.getNotifyChannel() != null
+                ? req.getNotifyChannel() : draft.getNotifyChannel());
+        if (enabled == null || inApp == null) {
+            throw AppException.badRequest("请说明外部推送与站内推送的开关");
+        }
+        if (channel == null) {
+            throw AppException.badRequest("推送渠道不合法");
+        }
+        opsService.updateNotifySettings(userId, workspaceId, enabled, inApp, channel);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("notify");
+        out.setHref("#/settings");
+        out.setTitle("空间推送设置");
+        out.setMessage("外部推送已" + (enabled ? "开启" : "关闭") + "，站内推送已" + (inApp ? "开启" : "关闭")
+                + "，渠道为「" + notifyChannelName(channel) + "」。"
+                + (draft.isNotifyConfigured() ? "" : "推送地址与令牌尚未配置，需到设置页手工补齐后才会真正发出。"));
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageGanttShare(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req,
+                                                               AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("甘特分享暂不可用，请稍后再试");
+        }
+        String action = normalizeGanttShareAction(pick(req.getGanttShareAction(), draft.getGanttShareAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择分享操作");
+        }
+        opsService.requireOwner(userId, workspaceId);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("gantt_share");
+        out.setHref("#/gantt");
+        if ("revoke".equals(action)) {
+            opsService.revokeGanttShare(userId, workspaceId);
+            out.setTitle("已停止甘特分享");
+            out.setMessage("甘特只读分享链接已失效。");
+            return out;
+        }
+        GanttShare share = opsService.createGanttShare(userId, workspaceId);
+        String token = share == null ? null : Texts.trimToNull(share.getToken());
+        String url = token == null ? null : "share.html?token=" + token;
+        out.setTitle("甘特只读分享已生成");
+        out.setMessage(url == null ? "分享链接生成失败，请稍后重试。"
+                : "只读链接：" + url + (share.getExpiresAt() == null ? ""
+                : "（有效期至 " + share.getExpiresAt() + "）") + "；旧链接已失效。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmRiskFromTask(String userId, String workspaceId,
+                                                          AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (riskService == null) {
+            throw AppException.badRequest("风险登记暂不可用，请稍后再试");
+        }
+        String taskId = Texts.trimToNull(pick(req.getTaskId(), draft.getTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择要转为风险的工作项");
+        }
+        String kind = normalizeRiskFromTaskKind(pick(req.getRiskFromTaskKind(), draft.getRiskKind()));
+        if (kind == null) {
+            kind = "overdue";
+        }
+        Map<String, Object> result = riskService.fromTask(userId, workspaceId, taskId, kind);
+        boolean created = Boolean.TRUE.equals(result.get("created"));
+        Object item = result.get("item");
+        String riskTitle = item instanceof ProjectRiskView ? ((ProjectRiskView) item).getTitle() : null;
+        String taskTitle = Texts.cut(nz(draft.getTaskTitle()), 60);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("risk");
+        out.setTitle(riskTitle != null ? riskTitle : draft.getTaskTitle());
+        out.setReqId(item instanceof ProjectRiskView ? ((ProjectRiskView) item).getReqId() : draft.getReqId());
+        out.setHref("#/riskregister");
+        out.setMessage(created
+                ? "已把工作项「" + taskTitle + "」登记为" + riskFromTaskKindName(kind) + "风险。"
+                : "工作项「" + taskTitle + "」已有未关闭风险「" + Texts.cut(nz(riskTitle), 60)
+                        + "」，本次直接复用，未重复创建。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmBranchOutcome(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("分支操作暂不可用，请稍后再试");
+        }
+        String outcome = normalizeBranchOutcome(pick(req.getBranchOutcome(), draft.getBranchOutcome()));
+        if (outcome == null) {
+            throw AppException.badRequest("请选择人工判定结果");
+        }
+        List<String> ids = new ArrayList<String>();
+        List<String> clientIds = req.getBranchOutcomeIds();
+        if (clientIds != null) {
+            for (String id : clientIds) {
+                String value = Texts.trimToNull(id);
+                if (value != null && !ids.contains(value)) {
+                    ids.add(value);
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            ids.addAll(draft.getBranchOutcomeIds());
+        }
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("请先选择要判定的分支");
+        }
+        String decision = "clear".equals(outcome) ? "" : outcome;
+        String reason = Texts.cut(Texts.trimToNull(pick(req.getBranchOutcomeReason(), draft.getBranchOutcomeReason())), 32);
+        String note = Texts.cut(Texts.trimToNull(pick(req.getBranchOutcomeNote(), draft.getBranchOutcomeNote())), 200);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("branch");
+        out.setHref("#/branches");
+        if (ids.size() == 1) {
+            BranchOutcomeRequest body = new BranchOutcomeRequest();
+            body.setDecision(decision);
+            body.setReason(reason);
+            body.setNote(note);
+            DevBranch branch = opsService.decideBranchOutcome(userId, workspaceId, ids.get(0), body);
+            out.setTitle(branch.getName());
+            out.setReqId(branch.getReqId());
+            out.setMessage("已将分支「" + Texts.cut(nz(branch.getName()), 60) + "」人工判定为「"
+                    + branchOutcomeName(outcome) + "」。");
+            return out;
+        }
+        BranchOutcomeBatchRequest batch = new BranchOutcomeBatchRequest();
+        batch.setIds(ids);
+        batch.setDecision(decision);
+        batch.setReason(reason);
+        batch.setNote(note);
+        List<BranchOutcomeResult> results = opsService.decideBranchOutcomes(userId, workspaceId, batch);
+        int ok = 0;
+        List<String> failures = new ArrayList<String>();
+        if (results != null) {
+            for (BranchOutcomeResult r : results) {
+                if (r.isOk()) {
+                    ok++;
+                } else {
+                    failures.add(nz(r.getName()) + "：" + nz(r.getMessage()));
+                }
+            }
+        }
+        out.setTitle(ids.size() + " 个分支");
+        out.setMessage("已人工判定为「" + branchOutcomeName(outcome) + "」：成功 " + ok + " 个，失败 "
+                + failures.size() + " 个。" + (failures.isEmpty() ? "" : "未成功：" + String.join("；", failures)));
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageGanttBaseline(String userId, String workspaceId,
+                                                                  AiAssistantConfirmRequest req,
+                                                                  AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("甘特基线暂不可用，请稍后再试");
+        }
+        String action = normalizeBaselineAction(pick(req.getBaselineAction(), draft.getBaselineAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择基线操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("gantt");
+        out.setHref("#/gantt");
+        if ("clear".equals(action)) {
+            opsService.clearGanttBaseline(userId, workspaceId);
+            out.setTitle("已清除甘特基线");
+            out.setMessage("全空间甘特基线已清除，工作项日期不受影响；之后可重新拍摄对照基线。");
+            return out;
+        }
+        GanttResponse.BaselinePointMapHolder holder = opsService.captureGanttBaseline(userId, workspaceId);
+        int count = holder == null || holder.getBaseline() == null ? 0 : holder.getBaseline().size();
+        out.setTitle("已重拍甘特基线");
+        out.setMessage("按当前计划起止重新拍摄了基线，共 " + count + " 个工作项；旧基线已覆盖，工作项日期未改动。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManagePriorities(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req,
+                                                               AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("优先级设置暂不可用，请稍后再试");
+        }
+        String action = normalizePriorityAction(pick(req.getPriorityAction(), draft.getPriorityAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择优先级操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("priority");
+        out.setHref("#/settings");
+        if ("reset".equals(action)) {
+            opsService.resetPriorities(userId, workspaceId);
+            out.setTitle("已恢复默认优先级");
+            out.setMessage("P0–P3 的显示名与颜色已恢复内置默认，工作项上的优先级值未变。");
+            return out;
+        }
+        String code = normalizePriorityCode(pick(req.getPriorityCode(), draft.getPriorityCode()));
+        if (code == null) {
+            throw AppException.badRequest("请选择 P0–P3 中的一档");
+        }
+        String name = Texts.cut(Texts.trimToNull(pick(req.getPriorityName(), draft.getPriorityName())), 12);
+        if (name == null) {
+            throw AppException.badRequest("请说明新的显示名");
+        }
+        String color = normalizePriorityColor(pick(req.getPriorityColor(), draft.getPriorityColor()));
+        WorkspacePriority updated = opsService.updatePriority(userId, workspaceId, code, name, color);
+        String finalName = updated == null ? name : nz(updated.getName());
+        String finalColor = updated == null ? nz(color) : nz(updated.getColor());
+        out.setTitle(code + " 优先级已更新");
+        out.setMessage("「" + code + "」显示名改为「" + finalName + "」，颜色 " + finalColor
+                + "。仅影响显示，筛选、排序与导出口径不变。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageCatchup(String userId, String workspaceId,
+                                                            AiAssistantConfirmRequest req,
+                                                            AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("周五补记暂不可用，请稍后再试");
+        }
+        String action = normalizeCatchupAction(pick(req.getCatchupAction(), draft.getCatchupAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择补记操作");
+        }
+        String week = pick(req.getCatchupWeek(), draft.getCatchupWeek());
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("catchup");
+        out.setHref("#/catchup");
+        if ("start".equals(action)) {
+            CatchupView view = opsService.catchupStart(userId, workspaceId, week);
+            out.setTitle("已开始本周补记");
+            out.setMessage("本周补记已开始：待确认工作项 " + intOf0(view, "pending") + " 条，待处理风险 "
+                    + (intOf0(view, "riskTotal") - intOf0(view, "riskHandled")) + " 条。");
+            return out;
+        }
+        if ("submit".equals(action)) {
+            CatchupView view = opsService.catchupSubmit(userId, workspaceId, week);
+            out.setTitle("已提交本周补记");
+            out.setMessage("本周补记已提交：确认工作项 " + intOf0(view, "done") + " 条，处理风险 "
+                    + intOf0(view, "riskHandled") + " 条。提交后 5 分钟内可在补记页撤销。");
+            return out;
+        }
+        if ("undo".equals(action)) {
+            opsService.catchupUndo(userId, workspaceId, week);
+            out.setTitle("已撤销提交");
+            out.setMessage("本周补记已回到草稿状态，可继续逐条确认；已写入工作项时间线的记录不会删除。");
+            return out;
+        }
+        if ("skip".equals(action)) {
+            opsService.catchupSkip(userId, workspaceId, week);
+            out.setTitle("已跳过本周补记");
+            out.setMessage("本周补记已标记为跳过，计时与工作项记录不受影响；之后仍可重新开始。");
+            return out;
+        }
+        if ("no_other_risk".equals(action)) {
+            Boolean value = req.getNoOtherRiskValue() != null
+                    ? req.getNoOtherRiskValue() : draft.getCatchupNoOtherRiskValue();
+            if (value == null) {
+                throw AppException.badRequest("请说明是确认无其他风险，还是取消确认");
+            }
+            opsService.catchupNoOtherRisk(userId, workspaceId, week, value);
+            out.setTitle(value ? "已确认无其他风险" : "已取消风险确认");
+            out.setMessage(value ? "已记录：本周没有其他已知风险。" : "已取消「本周无其他风险」的确认。");
+            return out;
+        }
+        if ("decision".equals(action)) {
+            String key = Texts.trimToNull(pick(req.getCatchupDraftKey(), draft.getCatchupDraftKey()));
+            if (key == null) {
+                throw AppException.badRequest("请先选择要处理的工作项或风险");
+            }
+            String decision = normalizeCatchupDecision(pick(req.getCatchupDecision(), draft.getCatchupDecision()),
+                    key.startsWith("risk:") ? "risk" : "work");
+            if (decision == null) {
+                throw AppException.badRequest("请选择处理方式");
+            }
+            CatchupDecisionRequest body = new CatchupDecisionRequest();
+            body.setWeek(week);
+            body.setDraftKey(key);
+            body.setKind(key.startsWith("risk:") ? "risk" : "work");
+            body.setAction(decision);
+            body.setAnswer(normalizeCatchupAnswer(pick(req.getCatchupAnswer(), draft.getCatchupAnswer())));
+            body.setTitle(Texts.cut(Texts.trimToNull(pick(req.getCatchupTitle(), draft.getCatchupTitle())), 120));
+            body.setNote(Texts.cut(Texts.trimToNull(pick(req.getCatchupNote(), draft.getCatchupNote())), 500));
+            opsService.catchupDecide(userId, workspaceId, body);
+            String title = Texts.trimToNull(draft.getCatchupDraftTitle());
+            out.setTitle("已记录补记");
+            out.setMessage("「" + (title == null ? key : title) + "」：" + catchupDecisionName(decision) + "。");
+            return out;
+        }
+        List<CatchupTimeRequest.Cell> requested = req.getCatchupTimeCells() != null
+                && !req.getCatchupTimeCells().isEmpty() ? req.getCatchupTimeCells() : draft.getCatchupTimeCells();
+        if (requested == null || requested.isEmpty()) {
+            throw AppException.badRequest("请说明项目、日期与分钟数");
+        }
+        CatchupView current = opsService.catchupView(userId, workspaceId, week);
+        CatchupTimeRequest body = new CatchupTimeRequest();
+        body.setWeek(current.getWeekStart());
+        body.setCells(mergeCatchupTime(current, requested));
+        opsService.catchupTime(userId, workspaceId, body);
+        int total = 0;
+        for (CatchupTimeRequest.Cell cell : requested) {
+            total += cell.getMinutes() == null ? 0 : cell.getMinutes();
+        }
+        out.setTitle("已保存工时归属");
+        out.setMessage("已按项目归属 " + requested.size() + " 个格子，共 " + minutesText(total)
+                + "；其它格子保持原样。");
+        return out;
+    }
+
+    private static int intOf0(CatchupView view, String key) {
+        Integer n = view == null || view.getCounts() == null ? null : intOf(view.getCounts().get(key));
+        return n == null ? 0 : n;
+    }
+
+    private static String minutesText(int minutes) {
+        if (minutes <= 0) {
+            return "0 小时";
+        }
+        int hours = minutes / 60;
+        int rest = minutes % 60;
+        if (hours == 0) {
+            return rest + " 分钟";
+        }
+        return rest == 0 ? hours + " 小时" : hours + " 小时 " + rest + " 分钟";
+    }
+
+    /** 补记工时保存是整张网格覆盖：把本次请求合并进当前网格，未提到的格子保留原值 */
+    private static List<CatchupTimeRequest.Cell> mergeCatchupTime(CatchupView view,
+                                                                 List<CatchupTimeRequest.Cell> requested) {
+        List<String> days = new ArrayList<String>();
+        Map<String, int[]> grid = new LinkedHashMap<String, int[]>();
+        if (view != null && view.getTime() != null) {
+            days.addAll(view.getTime().getDays());
+            for (CatchupTimeGrid.Row row : view.getTime().getRows()) {
+                int[] mins = new int[days.size()];
+                for (int i = 0; i < mins.length && i < row.getMinutes().size(); i++) {
+                    Integer m = row.getMinutes().get(i);
+                    mins[i] = m == null ? 0 : m;
+                }
+                grid.put(row.getKey(), mins);
+            }
+        }
+        for (CatchupTimeRequest.Cell cell : requested) {
+            if (cell == null || Texts.trimToNull(cell.getRowKey()) == null) continue;
+            String key = cell.getRowKey().trim();
+            int idx = days.indexOf(cell.getDay());
+            if (idx < 0) {
+                throw AppException.badRequest("工时日期不在本周范围：" + cell.getDay());
+            }
+            int[] mins = grid.get(key);
+            if (mins == null) {
+                mins = new int[days.size()];
+                grid.put(key, mins);
+            }
+            mins[idx] = cell.getMinutes() == null ? 0 : cell.getMinutes();
+        }
+        List<CatchupTimeRequest.Cell> out = new ArrayList<CatchupTimeRequest.Cell>();
+        for (Map.Entry<String, int[]> entry : grid.entrySet()) {
+            String key = entry.getKey();
+            String reqId = "unassigned".equals(key) || key.length() <= 4 ? null : key.substring(4);
+            for (int i = 0; i < days.size(); i++) {
+                CatchupTimeRequest.Cell cell = new CatchupTimeRequest.Cell();
+                cell.setRowKey(key);
+                cell.setDay(days.get(i));
+                cell.setReqId(reqId);
+                cell.setMinutes(entry.getValue()[i]);
+                out.add(cell);
+            }
+        }
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmManageReleasePrep(String userId, String workspaceId,
+                                                                AiAssistantConfirmRequest req,
+                                                                AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("发布准备暂不可用，请稍后再试");
+        }
+        String planId = Texts.trimToNull(pick(req.getPlanId(), draft.getReleasePlanId()));
+        if (planId == null) {
+            throw AppException.badRequest("请先选择发布计划");
+        }
+        String action = normalizePrepAction(pick(req.getPrepAction(), draft.getPrepAction()));
+        if (action == null) {
+            throw AppException.badRequest("请选择发布准备操作");
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("release_prep");
+        out.setVersionId(draft.getVersionId());
+        out.setReqId(draft.getReqId());
+        out.setTitle(draft.getReleasePlanName());
+        out.setHref(versionHref(draft));
+        String planName = nz(draft.getReleasePlanName());
+        if ("notify".equals(action)) {
+            ReleasePrepNotifyRequest body = new ReleasePrepNotifyRequest();
+            String scope = normalizePrepScope(pick(req.getPrepScope(), draft.getPrepScope()));
+            body.setScope(scope == null ? "all" : scope);
+            body.setOnlyUnconfirmed(req.getPrepOnlyUnconfirmed() != null
+                    ? req.getPrepOnlyUnconfirmed() : Boolean.TRUE.equals(draft.getPrepOnlyUnconfirmed()));
+            List<String> channels = normalizePrepChannels(req.getPrepChannels() != null
+                    ? req.getPrepChannels() : draft.getPrepChannels());
+            body.setChannels(channels);
+            body.setNote(Texts.cut(Texts.trimToNull(pick(req.getPrepNote(), null)), 200));
+            Map<String, Object> res = opsService.releasePrepNotify(userId, workspaceId, planId, body);
+            Integer count = intOf(res == null ? null : res.get("recipientCount"));
+            boolean duplicate = res != null && Boolean.TRUE.equals(res.get("duplicate"));
+            out.setTitle("已提醒发布准备");
+            out.setMessage(duplicate
+                    ? "最近一次相同的发布准备提醒仍在生效，已复用，未重复推送。"
+                    : "已向 " + (count == null ? 0 : count) + " 位成员发出「" + Texts.cut(planName, 60)
+                            + "」发布准备提醒（" + prepChannelNames(channels) + "）。");
+            return out;
+        }
+        if ("receipt".equals(action)) {
+            opsService.releasePrepReceipt(userId, workspaceId, planId);
+            out.setTitle("已登记回执");
+            out.setMessage("已登记「" + Texts.cut(planName, 60) + "」发布准备提醒的回执，推送记录中会显示已读。");
+            return out;
+        }
+        String taskId = Texts.trimToNull(pick(req.getPrepTaskId(), draft.getPrepTaskId()));
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择要处理的工作项");
+        }
+        if ("uncheck".equals(action)) {
+            opsService.releasePrepUndoCheck(userId, workspaceId, planId, taskId);
+            out.setTitle("已撤销确认");
+            out.setMessage("已撤销工作项「" + Texts.cut(nz(draft.getPrepTaskTitle()), 60) + "」的发布准备确认。");
+            return out;
+        }
+        String state = normalizePrepState(pick(req.getPrepState(), draft.getPrepState()));
+        if (state == null) {
+            throw AppException.badRequest("请选择「已确认」或「有风险」");
+        }
+        ReleasePrepCheckRequest check = new ReleasePrepCheckRequest();
+        check.setState(state);
+        check.setNote(Texts.cut(Texts.trimToNull(pick(req.getPrepNote(), null)), 500));
+        opsService.releasePrepCheck(userId, workspaceId, planId, taskId, check);
+        out.setTitle("已确认工作项");
+        out.setMessage("已将工作项「" + Texts.cut(nz(draft.getPrepTaskTitle()), 60) + "」标记为"
+                + ("risk".equals(state) ? "有风险" : "已确认") + "。");
+        return out;
+    }
+
+    private static String prepChannelNames(List<String> channels) {
+        List<String> names = new ArrayList<String>();
+        for (String channel : channels) {
+            if ("in_app".equals(channel)) names.add("站内");
+            else if ("email".equals(channel)) names.add("邮件");
+            else if ("wecom".equals(channel)) names.add("企微");
+            else if ("group".equals(channel)) names.add("群");
+        }
+        return String.join("、", names);
+    }
+
+    private static String versionHref(AiAssistantDraft draft) {
+        if (Texts.trimToNull(draft.getVersionId()) == null) {
+            return "#/phase?reqId=" + encode(nz(draft.getReqId()));
+        }
+        return "#/version?id=" + encode(draft.getVersionId()) + "&reqId=" + encode(nz(draft.getReqId()));
+    }
+
+    private static List<String> reorderedIds(List<String> current, String movingId, String position, String anchorId) {
+        List<String> ids = new ArrayList<String>(current);
+        ids.remove(movingId);
+        int index;
+        if ("first".equals(position)) {
+            index = 0;
+        } else if ("last".equals(position)) {
+            index = ids.size();
+        } else {
+            int anchorIndex = anchorId == null ? -1 : ids.indexOf(anchorId);
+            if (anchorIndex < 0) {
+                throw AppException.badRequest("参照项不存在，请刷新后重试");
+            }
+            index = "before".equals(position) ? anchorIndex : anchorIndex + 1;
+        }
+        ids.add(index, movingId);
+        return ids;
+    }
+
+    private static boolean boolText(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        String value = raw.trim();
+        return "true".equalsIgnoreCase(value) || "1".equals(value) || "是".equals(value);
+    }
+
+    private static String normalizeTaskLifecycleAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("cancel".equalsIgnoreCase(value) || "取消".equals(value)) return "cancel";
+        if ("uncancel".equalsIgnoreCase(value) || "恢复取消".equals(value)) return "uncancel";
+        if ("reopen".equalsIgnoreCase(value) || "取消完成".equals(value) || "重开".equals(value)) return "reopen";
+        if ("delete".equalsIgnoreCase(value) || "删除".equals(value)) return "delete";
+        if ("restore".equalsIgnoreCase(value) || "回收站恢复".equals(value) || "从回收站恢复".equals(value)) return "restore";
+        if ("purge".equalsIgnoreCase(value) || "彻底删除".equals(value)) return "purge";
+        return null;
+    }
+
+    private static String taskLifecycleName(String action) {
+        if ("cancel".equals(action)) return "取消工作项";
+        if ("uncancel".equals(action)) return "恢复已取消工作项";
+        if ("reopen".equals(action)) return "取消完成";
+        if ("delete".equals(action)) return "移入回收站";
+        if ("restore".equals(action)) return "从回收站恢复";
+        if ("purge".equals(action)) return "彻底删除";
+        return "工作项生命周期操作";
+    }
+
+    private static String normalizeCancelReason(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if (Consts.CANCEL_REASON_NAMES.containsKey(value)) {
+            return value;
+        }
+        if ("不做".equals(value) || "不做了".equals(value)) return "not_do";
+        if ("重复".equals(value) || "重复项".equals(value)) return "dup";
+        if ("延期".equals(value) || "推迟".equals(value)) return "deferred";
+        if ("设计如此".equals(value)) return "design";
+        return null;
+    }
+
+    private static String normalizeSubtaskAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("done".equalsIgnoreCase(value) || "完成".equals(value) || "勾选".equals(value)) return "done";
+        if ("undone".equalsIgnoreCase(value) || "取消完成".equals(value) || "取消勾选".equals(value)) return "undone";
+        if ("rename".equalsIgnoreCase(value) || "改名".equals(value) || "重命名".equals(value)) return "rename";
+        if ("delete".equalsIgnoreCase(value) || "删除".equals(value)) return "delete";
+        return null;
+    }
+
+    private static String subtaskActionName(String action) {
+        if ("done".equals(action)) return "勾选检查项";
+        if ("undone".equals(action)) return "取消勾选检查项";
+        if ("rename".equals(action)) return "重命名检查项";
+        if ("delete".equals(action)) return "删除检查项";
+        return "检查项操作";
+    }
+
+    private static String normalizeTestClaimAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("claim".equalsIgnoreCase(value) || "认领".equals(value)) return "claim";
+        if ("assign".equalsIgnoreCase(value) || "指派".equals(value)) return "assign";
+        if ("clear".equalsIgnoreCase(value) || "清空".equals(value) || "取消指派".equals(value)) return "clear";
+        return null;
+    }
+
+    private static String normalizeTimerAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("start".equalsIgnoreCase(value) || "开始".equals(value) || "开始计时".equals(value)) return "start";
+        if ("stop".equalsIgnoreCase(value) || "停止".equals(value) || "停止计时".equals(value)) return "stop";
+        return null;
+    }
+
+    private static String normalizeWatcherAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return "add";
+        }
+        return "remove".equalsIgnoreCase(value) || "移除".equals(value) || "移出".equals(value) ? "remove" : "add";
+    }
+
+    private static String normalizeWatcherTargetType(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("task".equalsIgnoreCase(value) || "工作项".equals(value)) return "task";
+        if ("demand".equalsIgnoreCase(value) || "需求".equals(value)) return "demand";
+        if ("release_plan".equalsIgnoreCase(value) || "发布计划".equals(value)) return "release_plan";
+        return null;
+    }
+
+    private static String normalizeDemandTrashAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("delete".equalsIgnoreCase(value) || "删除".equals(value) || "移入回收站".equals(value)) return "delete";
+        if ("undelete".equalsIgnoreCase(value) || "restore".equalsIgnoreCase(value)
+                || "恢复".equals(value) || "从回收站恢复".equals(value)) return "undelete";
+        if ("purge".equalsIgnoreCase(value) || "彻底删除".equals(value)) return "purge";
+        return null;
+    }
+
+    private static String demandTrashActionName(String action) {
+        if ("undelete".equals(action)) return "从回收站恢复需求";
+        if ("purge".equals(action)) return "彻底删除需求";
+        return "移入回收站";
+    }
+
+    private static String normalizeDemandDocAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("attach".equalsIgnoreCase(value) || "link".equalsIgnoreCase(value)
+                || "关联".equals(value) || "挂载".equals(value)) return "attach";
+        if ("detach".equalsIgnoreCase(value) || "unlink".equalsIgnoreCase(value)
+                || "解除".equals(value) || "取消关联".equals(value)) return "detach";
+        return null;
+    }
+
+    private static String demandDocActionName(String action) {
+        return "detach".equals(action) ? "解除需求文档关联" : "关联需求文档";
+    }
+
+    private static String normalizeDemandOrderPosition(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("first".equalsIgnoreCase(value) || "最前".equals(value) || "顶部".equals(value)
+                || "置顶".equals(value)) return "first";
+        if ("last".equalsIgnoreCase(value) || "最后".equals(value) || "底部".equals(value)
+                || "置底".equals(value)) return "last";
+        if ("before".equalsIgnoreCase(value) || "之前".equals(value) || "前面".equals(value)) return "before";
+        if ("after".equalsIgnoreCase(value) || "之后".equals(value) || "后面".equals(value)) return "after";
+        return null;
+    }
+
+    private static String demandOrderActionName(String position) {
+        if ("first".equals(position)) return "移到最前";
+        if ("last".equals(position)) return "移到最后";
+        if ("before".equals(position)) return "移到参照需求之前";
+        if ("after".equals(position)) return "移到参照需求之后";
+        return "调整需求顺序";
+    }
+
+    private static String normalizeCommentAction(String raw) {
+        String value = Texts.trimToNull(raw);
+        if (value == null) {
+            return null;
+        }
+        if ("edit".equalsIgnoreCase(value) || "编辑".equals(value) || "修改".equals(value)) return "edit";
+        if ("delete".equalsIgnoreCase(value) || "删除".equals(value)) return "delete";
+        if ("resolve".equalsIgnoreCase(value) || "解决".equals(value)) return "resolve";
+        if ("unresolve".equalsIgnoreCase(value) || "重新打开".equals(value) || "未解决".equals(value)) {
+            return "unresolve";
+        }
+        if ("to_task".equalsIgnoreCase(value) || "转为工作项".equals(value) || "转任务".equals(value)) {
+            return "to_task";
+        }
+        return null;
+    }
+
+    private static String commentActionName(String action) {
+        if ("edit".equals(action)) return "编辑评论";
+        if ("delete".equals(action)) return "删除评论";
+        if ("resolve".equals(action)) return "标记评论已解决";
+        if ("unresolve".equals(action)) return "重新打开评论";
+        if ("to_task".equals(action)) return "评论转为工作项";
+        return "管理评论";
     }
 
     // ==================== 缺失字段盘点 ====================
@@ -11066,6 +24531,92 @@ public class AiAssistantService {
             }
             return list;
         }
+        if ("record_release".equals(intent)) {
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? (Texts.trimToNull(d.getReqId()) == null ? "请先选择项目" : "没有匹配到唯一版本，请换更精确的版本名")
+                        : "匹配到多个版本，请选择要记录发布的版本");
+                list.add(m);
+                return list;
+            }
+            if (d.getReleaseResult() == null) {
+                AiAssistantMissing m = missing("releaseResult", "发布结果");
+                m.getOptions().add(new AiAssistantOption("success", "成功"));
+                m.getOptions().add(new AiAssistantOption("failed", "失败"));
+                list.add(m);
+                return list;
+            }
+            if (d.getReleaseTaskIds().isEmpty()) {
+                AiAssistantMissing m = missing("releaseTaskIds", "实际发布工作项");
+                m.setHint("该版本下没有可记录发布的工作项，请确认版本范围");
+                list.add(m);
+                return list;
+            }
+            if ("failed".equals(d.getReleaseResult()) && Texts.trimToNull(d.getReleaseFailureReason()) == null) {
+                list.add(missing("releaseFailureReason", "失败原因"));
+                return list;
+            }
+            if (d.isReleaseNeedsDeviation() && Texts.trimToNull(d.getReleaseDeviationReason()) == null) {
+                AiAssistantMissing m = missing("releaseDeviationReason", "未按计划发布的原因");
+                m.setHint(d.getReleaseWarnings().isEmpty()
+                        ? "本次发布与计划范围存在偏差，请说明原因"
+                        : "发布检查/范围偏差：" + String.join("；", d.getReleaseWarnings()));
+                list.add(m);
+            }
+            return list;
+        }
+        if ("release_plan_action".equals(intent)) {
+            if (d.getReleasePlanAction() == null) {
+                AiAssistantMissing m = missing("releasePlanAction", "发布计划动作");
+                m.getOptions().add(new AiAssistantOption("complete", "按事实收口"));
+                m.getOptions().add(new AiAssistantOption("reopen", "重开"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(m.getOptions().isEmpty() ? "没有匹配到唯一版本，请换更精确的版本名" : "匹配到多个版本，请选择");
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getReleasePlanId()) == null) {
+                AiAssistantMissing m = missing("releasePlanId", "发布计划");
+                m.getOptions().addAll(d.getReleasePlanCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "该版本下没有匹配的发布计划，请换更精确的计划名" : "匹配到多个发布计划，请选择");
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getReleasePlanActionNote()) == null) {
+                list.add(missing("releasePlanActionNote", "操作原因"));
+            }
+            return list;
+        }
+        if ("demand_delivery_judge".equals(intent)) {
+            if (Texts.trimToNull(d.getDemandId()) == null) {
+                AiAssistantMissing m = missing("demandId", "需求");
+                m.getOptions().addAll(d.getDemandCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有匹配到唯一需求，请换更精确的标题关键词" : "匹配到多条需求，请选择");
+                list.add(m);
+                return list;
+            }
+            if ("judge".equals(d.getDeliveryAction()) && d.getDeliveryStage() == null) {
+                AiAssistantMissing m = missing("deliveryStage", "人工判定阶段");
+                m.getOptions().add(new AiAssistantOption("donePending", "已完成待发布"));
+                m.getOptions().add(new AiAssistantOption("delivered", "已交付"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getDeliveryNote()) == null) {
+                list.add(missing("deliveryNote", "判定原因"));
+            }
+            return list;
+        }
         if ("create_test_case".equals(intent)) {
             if (Texts.trimToNull(d.getReqId()) == null) {
                 AiAssistantMissing m = missing("reqId", "所属项目");
@@ -11118,6 +24669,25 @@ public class AiAssistantService {
             }
             return list;
         }
+        if ("delete_risk".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                AiAssistantMissing m = missing("reqId", "所属项目");
+                for (AiAssistantProject p : writableOptions(projects)) {
+                    m.getOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+                }
+                list.add(m);
+                return list;
+            }
+            if (d.getRiskId() == null) {
+                AiAssistantMissing m = missing("riskId", "要删除的风险");
+                m.getOptions().addAll(d.getRiskCandidates());
+                m.setHint(!d.getRiskCandidates().isEmpty() ? "匹配到多条风险，请选择一条"
+                        : (Texts.trimToNull(d.getRiskQuery()) == null ? "请说明要删除的风险标题"
+                        : "没有找到匹配的风险，换个标题关键词"));
+                list.add(m);
+            }
+            return list;
+        }
         if ("version_action".equals(intent)) {
             if (Texts.trimToNull(d.getReqId()) == null) {
                 AiAssistantMissing m = missing("reqId", "所属项目");
@@ -11132,7 +24702,8 @@ public class AiAssistantService {
                 m.getOptions().add(new AiAssistantOption("start", "开始开发"));
                 m.getOptions().add(new AiAssistantOption("close", "关闭版本"));
                 m.getOptions().add(new AiAssistantOption("cancel", "取消版本"));
-                m.setHint("开始用于计划中的版本；关闭/取消用于结束版本，需要填写原因");
+                m.getOptions().add(new AiAssistantOption("delete", "删除版本"));
+                m.setHint("开始用于计划中的版本；关闭/取消用于结束版本，需要填写原因；删除用于清掉已无引用的版本");
                 list.add(m);
                 return list;
             }
@@ -11151,7 +24722,7 @@ public class AiAssistantService {
                 }
                 return list;
             }
-            if (!"start".equals(d.getLifecycleAction())
+            if (("close".equals(d.getLifecycleAction()) || "cancel".equals(d.getLifecycleAction()))
                     && Texts.trimToNull(d.getVersionLifecycleReason()) == null) {
                 list.add(missing("versionLifecycleReason",
                         "close".equals(d.getLifecycleAction()) ? "关闭原因" : "取消原因"));
@@ -11181,6 +24752,45 @@ public class AiAssistantService {
                 m.getOptions().add(new AiAssistantOption("merging", "待合并"));
                 m.getOptions().add(new AiAssistantOption("released", "已发布"));
                 list.add(m);
+            }
+            return list;
+        }
+        if ("manage_branch".equals(intent)) {
+            if (d.getBranchAction() == null) {
+                AiAssistantMissing m = missing("branchAction", "分支操作");
+                m.getOptions().add(new AiAssistantOption("create", "新建分支"));
+                m.getOptions().add(new AiAssistantOption("update", "编辑分支"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除分支"));
+                list.add(m);
+                return list;
+            }
+            if ("create".equals(d.getBranchAction())) {
+                if (Texts.trimToNull(d.getBranchName()) == null) {
+                    list.add(missing("name", "分支名"));
+                }
+                return list;
+            }
+            if (d.getBranchId() == null) {
+                if (!d.getBranchCandidates().isEmpty()) {
+                    AiAssistantMissing m = missing("branchId", "要操作的分支");
+                    m.getOptions().addAll(d.getBranchCandidates());
+                    m.setHint("匹配到多条分支，请选择一条");
+                    list.add(m);
+                } else if (Texts.trimToNull(d.getBranchQuery()) == null) {
+                    list.add(missing("branchQuery", "分支名称关键词"));
+                } else {
+                    AiAssistantMissing m = missing("branchQuery", "分支名称关键词");
+                    m.setHint("没有找到匹配的分支，换个名称关键词；名称和归属项目以手工录入为准");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("update".equals(d.getBranchAction())
+                    && Texts.trimToNull(d.getBranchName()) == null
+                    && Texts.trimToNull(d.getBranchTargetBranch()) == null
+                    && Texts.trimToNull(d.getBranchNote()) == null
+                    && d.getOwnerUserId() == null) {
+                list.add(missing("name", "要修改的字段（新分支名、目标分支、备注或负责人）"));
             }
             return list;
         }
@@ -11269,6 +24879,14 @@ public class AiAssistantService {
             }
             if (NOTE_REQUIRED.contains(d.getDemandAction()) && Texts.trimToNull(d.getNote()) == null) {
                 list.add(missing("note", demandActionName(d.getDemandAction()) + "原因"));
+            }
+            if ("candidate".equals(d.getDemandAction()) && Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "目标版本");
+                m.getOptions().addAll(d.getVersions());
+                list.add(m);
+            }
+            if ("defer".equals(d.getDemandAction()) && d.getDemandDecisionDueDate() == null) {
+                list.add(missing("decisionDueDate", "复核日期"));
             }
             return list;
         }
@@ -11548,6 +25166,50 @@ public class AiAssistantService {
             }
             return list;
         }
+        if ("milestone_action".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                AiAssistantMissing m = missing("reqId", "所属项目");
+                for (AiAssistantProject p : writableOptions(projects)) {
+                    m.getOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+                }
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getMilestoneId()) == null) {
+                if (!d.getMilestoneCandidates().isEmpty()) {
+                    AiAssistantMissing m = missing("milestoneId", "要操作的里程碑");
+                    m.getOptions().addAll(d.getMilestoneCandidates());
+                    m.setHint("匹配到多个里程碑，请选择一个");
+                    list.add(m);
+                } else if (Texts.trimToNull(d.getMilestoneQuery()) == null) {
+                    list.add(missing("milestoneQuery", "里程碑名称关键词"));
+                } else {
+                    AiAssistantMissing m = missing("milestoneQuery", "里程碑名称关键词");
+                    m.setHint("没有找到匹配的里程碑，换个名称关键词");
+                    list.add(m);
+                }
+                return list;
+            }
+            if (d.getMilestoneAction() == null) {
+                AiAssistantMissing m = missing("milestoneAction", "里程碑动作");
+                m.getOptions().add(new AiAssistantOption("reschedule", "改期"));
+                m.getOptions().add(new AiAssistantOption("cancel", "取消里程碑"));
+                m.getOptions().add(new AiAssistantOption("achieve", "确认达成"));
+                m.getOptions().add(new AiAssistantOption("revoke", "撤销达成"));
+                m.setHint("改期与取消需要原因；确认达成/撤销只适用于人工确认型里程碑");
+                list.add(m);
+                return list;
+            }
+            if ("reschedule".equals(d.getMilestoneAction()) && d.getMilestoneTargetDate() == null) {
+                list.add(missing("targetDate", "新的目标日期"));
+            }
+            if (("reschedule".equals(d.getMilestoneAction()) || "cancel".equals(d.getMilestoneAction())
+                    || "revoke".equals(d.getMilestoneAction()))
+                    && Texts.trimToNull(d.getMilestoneReason()) == null) {
+                list.add(missing("reason", milestoneActionName(d.getMilestoneAction()) + "原因"));
+            }
+            return list;
+        }
         if ("save_category".equals(intent)) {
             if (Texts.trimToNull(d.getReqId()) == null) {
                 AiAssistantMissing m = missing("reqId", "所属项目");
@@ -11565,6 +25227,67 @@ public class AiAssistantService {
                 AiAssistantMissing m = missing("categoryParentId", "上级分类");
                 m.getOptions().addAll(d.getCategoryTargetOptions());
                 m.setHint("没有唯一匹配到上级分类；不选表示建在顶级");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_category".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                AiAssistantMissing m = missing("reqId", "所属项目");
+                for (AiAssistantProject p : writableOptions(projects)) {
+                    m.getOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+                }
+                list.add(m);
+                return list;
+            }
+            if (d.getCategoryAction() == null) {
+                AiAssistantMissing m = missing("categoryAction", "分类操作");
+                m.getOptions().add(new AiAssistantOption("delete", "删除分类"));
+                m.getOptions().add(new AiAssistantOption("reorder", "调整同级顺序"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getCategoryTargetId()) == null) {
+                if (!d.getCategoryTargetOptions().isEmpty()) {
+                    AiAssistantMissing m = missing("categoryId", "要操作的分类");
+                    m.getOptions().addAll(d.getCategoryTargetOptions());
+                    m.setHint("匹配到多条分类，请选择一条");
+                    list.add(m);
+                } else if (Texts.trimToNull(d.getCategoryQuery()) == null) {
+                    list.add(missing("categoryQuery", "分类名称关键词"));
+                } else {
+                    AiAssistantMissing m = missing("categoryQuery", "分类名称关键词");
+                    m.setHint("没有找到匹配的分类，换个名称关键词");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("delete".equals(d.getCategoryAction())) {
+                if (Texts.trimToNull(d.getCategoryMoveTargetQuery()) != null
+                        && Texts.trimToNull(d.getCategoryMoveTargetId()) == null
+                        && !d.getCategoryMoveTargetOptions().isEmpty()) {
+                    AiAssistantMissing m = missing("categoryMoveTargetId", "内容迁移目标");
+                    m.getOptions().addAll(d.getCategoryMoveTargetOptions());
+                    m.setHint("没有唯一匹配到迁移目标分类；不选由系统选同项目其他分类");
+                    list.add(m);
+                }
+                return list;
+            }
+            if (d.getCategoryOrderPosition() == null) {
+                AiAssistantMissing m = missing("categoryOrderPosition", "排序位置");
+                m.getOptions().add(new AiAssistantOption("first", "移到同级最前"));
+                m.getOptions().add(new AiAssistantOption("last", "移到同级最后"));
+                m.getOptions().add(new AiAssistantOption("before", "移到参照分类之前"));
+                m.getOptions().add(new AiAssistantOption("after", "移到参照分类之后"));
+                list.add(m);
+                return list;
+            }
+            if (("before".equals(d.getCategoryOrderPosition()) || "after".equals(d.getCategoryOrderPosition()))
+                    && Texts.trimToNull(d.getCategoryOrderAnchorId()) == null) {
+                AiAssistantMissing m = missing("categoryOrderAnchorId", "同级参照分类");
+                m.getOptions().addAll(d.getCategoryOrderAnchorOptions());
+                m.setHint(Texts.trimToNull(d.getCategoryOrderAnchorQuery()) == null
+                        ? "请说明要移到哪个同级分类的前/后" : "没有唯一匹配到同级参照分类，请从列表选择");
                 list.add(m);
             }
             return list;
@@ -11603,6 +25326,14 @@ public class AiAssistantService {
             if (Texts.trimToNull(d.getTitle()) == null) {
                 list.add(missing("title", "文档标题"));
             }
+            if (d.getDocTemplateId() == null && d.getDocTemplateQuery() != null) {
+                AiAssistantMissing m = missing("docTemplateId", "文档模板");
+                m.getOptions().addAll(d.getDocTemplateCandidates());
+                m.setHint(d.getDocTemplateCandidates().isEmpty()
+                        ? "没有匹配到模板：" + d.getDocTemplateQuery() + "，可改为空白文档"
+                        : "匹配到多套模板，请选择一套");
+                list.add(m);
+            }
             if ("members".equals(d.getDocVisibility()) && d.getDocMemberIds().isEmpty()) {
                 AiAssistantMissing m = missing("memberIds", "指定成员");
                 m.getOptions().addAll(d.getDocMemberOptions());
@@ -11612,6 +25343,298 @@ public class AiAssistantService {
             return list;
         }
         if ("query".equals(intent)) {
+            return list;
+        }
+        if ("task_lifecycle".equals(intent)) {
+            if (d.getTaskLifecycleAction() == null) {
+                AiAssistantMissing m = missing("taskLifecycleAction", "生命周期动作");
+                m.getOptions().add(new AiAssistantOption("cancel", "取消工作项"));
+                m.getOptions().add(new AiAssistantOption("uncancel", "恢复已取消工作项"));
+                m.getOptions().add(new AiAssistantOption("reopen", "取消完成"));
+                m.getOptions().add(new AiAssistantOption("delete", "移入回收站"));
+                m.getOptions().add(new AiAssistantOption("restore", "从回收站恢复"));
+                m.getOptions().add(new AiAssistantOption("purge", "彻底删除"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "目标工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint(m.getOptions().isEmpty() ? "没有唯一匹配到工作项，请换更精确的标题" : "匹配到多条工作项，请选择");
+                list.add(m);
+                return list;
+            }
+            if ("cancel".equals(d.getTaskLifecycleAction())) {
+                if (d.getTaskLifecycleReason() == null) {
+                    AiAssistantMissing m = missing("taskLifecycleReason", "取消原因");
+                    m.getOptions().add(new AiAssistantOption("not_do", "不做"));
+                    m.getOptions().add(new AiAssistantOption("dup", "重复"));
+                    m.getOptions().add(new AiAssistantOption("deferred", "延期"));
+                    m.getOptions().add(new AiAssistantOption("design", "设计如此"));
+                    list.add(m);
+                }
+                if (Texts.trimToNull(d.getTaskLifecycleNote()) == null) {
+                    list.add(missing("taskLifecycleNote", "取消说明"));
+                }
+            } else if ("uncancel".equals(d.getTaskLifecycleAction())
+                    && Texts.trimToNull(d.getTaskLifecycleNote()) == null) {
+                list.add(missing("taskLifecycleNote", "恢复说明"));
+            }
+            return list;
+        }
+        if ("copy_task".equals(intent)) {
+            if (Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "要复制的工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint(m.getOptions().isEmpty() ? "没有唯一匹配到工作项，请换更精确的标题" : "匹配到多条工作项，请选择");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("move_task_project".equals(intent)) {
+            if (Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "目标工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint(m.getOptions().isEmpty() ? "没有唯一匹配到工作项，请换更精确的标题" : "匹配到多条工作项，请选择");
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getTaskMoveProjectId()) == null) {
+                AiAssistantMissing m = missing("targetProjectId", "目标项目");
+                m.getOptions().addAll(d.getTaskMoveProjectOptions());
+                m.setHint(d.getTaskMoveProjectQuery() == null
+                        ? "请选择目标项目"
+                        : "没有唯一匹配到项目：" + d.getTaskMoveProjectQuery());
+                list.add(m);
+            }
+            return list;
+        }
+        if ("subtask_action".equals(intent)) {
+            if (Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint(m.getOptions().isEmpty() ? "没有唯一匹配到工作项，请换更精确的标题" : "匹配到多条工作项，请选择");
+                list.add(m);
+                return list;
+            }
+            if (d.getSubtaskAction() == null) {
+                AiAssistantMissing m = missing("subtaskAction", "检查项动作");
+                m.getOptions().add(new AiAssistantOption("done", "勾选完成"));
+                m.getOptions().add(new AiAssistantOption("undone", "取消勾选"));
+                m.getOptions().add(new AiAssistantOption("rename", "重命名"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getSubtaskId()) == null) {
+                AiAssistantMissing m = missing("subtaskId", "检查项");
+                m.getOptions().addAll(d.getSubtaskCandidates());
+                m.setHint(m.getOptions().isEmpty() ? "该工作项还没有检查项" : "没有唯一匹配到检查项，请选择");
+                list.add(m);
+                return list;
+            }
+            if ("rename".equals(d.getSubtaskAction()) && Texts.trimToNull(d.getSubtaskTitle()) == null) {
+                list.add(missing("subtaskTitle", "检查项新标题"));
+            }
+            return list;
+        }
+        if ("claim_test".equals(intent)) {
+            if (Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "目标工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint(m.getOptions().isEmpty() ? "没有唯一匹配到工作项，请换更精确的标题" : "匹配到多条工作项，请选择");
+                list.add(m);
+                return list;
+            }
+            if (d.getTestClaimAction() == null) {
+                AiAssistantMissing m = missing("testClaimAction", "测试负责人动作");
+                m.getOptions().add(new AiAssistantOption("claim", "我自己认领"));
+                m.getOptions().add(new AiAssistantOption("assign", "指派给成员"));
+                m.getOptions().add(new AiAssistantOption("clear", "清空测试负责人"));
+                list.add(m);
+                return list;
+            }
+            if ("assign".equals(d.getTestClaimAction()) && Texts.trimToNull(d.getTesterUserId()) == null) {
+                AiAssistantMissing m = missing("testerUserId", "测试负责人");
+                m.getOptions().addAll(d.getTesterOptions());
+                m.setHint("没有唯一匹配到成员，请从列表选择");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("timer_control".equals(intent)) {
+            if (Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "目标工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint(m.getOptions().isEmpty() ? "没有唯一匹配到工作项，请换更精确的标题" : "匹配到多条工作项，请选择");
+                list.add(m);
+                return list;
+            }
+            if (d.getTimerAction() == null) {
+                AiAssistantMissing m = missing("timerAction", "计时动作");
+                m.getOptions().add(new AiAssistantOption("start", "开始计时"));
+                m.getOptions().add(new AiAssistantOption("stop", "停止计时"));
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_watchers".equals(intent)) {
+            if (d.getWatcherTargetType() == null) {
+                AiAssistantMissing m = missing("watcherTargetType", "关注对象类型");
+                m.getOptions().add(new AiAssistantOption("task", "工作项"));
+                m.getOptions().add(new AiAssistantOption("demand", "需求"));
+                m.getOptions().add(new AiAssistantOption("release_plan", "发布计划"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getWatcherTargetId()) == null) {
+                AiAssistantMissing m = missing("watcherTargetId", "关注对象");
+                m.getOptions().addAll(d.getWatcherTargetCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有匹配到" + reminderTypeName(d.getWatcherTargetType()) + "，请换更精确的标题"
+                        : "匹配到多条" + reminderTypeName(d.getWatcherTargetType()) + "，请选择");
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getWatcherUserId()) == null) {
+                AiAssistantMissing m = missing("watcherUserId", "关注人");
+                m.getOptions().addAll(d.getWatcherUserOptions());
+                m.setHint(d.getWatcherMemberQuery() == null
+                        ? "请选择要添加/移出的成员"
+                        : "没有唯一匹配到成员：" + d.getWatcherMemberQuery());
+                list.add(m);
+            }
+            return list;
+        }
+        if ("demand_trash".equals(intent)) {
+            if (d.getDemandTrashAction() == null) {
+                AiAssistantMissing m = missing("demandTrashAction", "需求删除动作");
+                m.getOptions().add(new AiAssistantOption("delete", "移入回收站"));
+                m.getOptions().add(new AiAssistantOption("undelete", "从回收站恢复"));
+                m.getOptions().add(new AiAssistantOption("purge", "彻底删除"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getDemandId()) == null) {
+                AiAssistantMissing m = missing("demandId", "目标需求");
+                m.getOptions().addAll(d.getDemandCandidates());
+                boolean recycle = "undelete".equals(d.getDemandTrashAction())
+                        || "purge".equals(d.getDemandTrashAction());
+                m.setHint(m.getOptions().isEmpty()
+                        ? (recycle ? "回收站里没有匹配到需求，请换删除前的标题关键词"
+                        : "没有唯一匹配到需求，请换更精确的标题")
+                        : "匹配到多条需求，请选择一条");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_demand_docs".equals(intent)) {
+            if (d.getDemandDocAction() == null) {
+                AiAssistantMissing m = missing("demandDocAction", "文档关联动作");
+                m.getOptions().add(new AiAssistantOption("attach", "关联文档"));
+                m.getOptions().add(new AiAssistantOption("detach", "解除关联"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getDemandId()) == null) {
+                AiAssistantMissing m = missing("demandId", "目标需求");
+                m.getOptions().addAll(d.getDemandCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有唯一匹配到需求，请换更精确的标题" : "匹配到多条需求，请选择一条");
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getDocId()) == null) {
+                AiAssistantMissing m = missing("docId", "目标文档");
+                m.getOptions().addAll(d.getDocCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? ("detach".equals(d.getDemandDocAction())
+                        ? "该需求下没有匹配到已关联文档" : "没有唯一匹配到同项目文档，请换更精确的标题")
+                        : "匹配到多条文档，请选择一篇");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("reorder_demand".equals(intent)) {
+            if (d.getDemandOrderPosition() == null) {
+                AiAssistantMissing m = missing("demandOrderPosition", "移动位置");
+                m.getOptions().add(new AiAssistantOption("first", "移到最前"));
+                m.getOptions().add(new AiAssistantOption("last", "移到最后"));
+                m.getOptions().add(new AiAssistantOption("before", "移到某条之前"));
+                m.getOptions().add(new AiAssistantOption("after", "移到某条之后"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getDemandId()) == null) {
+                AiAssistantMissing m = missing("demandId", "要移动的需求");
+                m.getOptions().addAll(d.getDemandCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有唯一匹配到需求，请换更精确的标题" : "匹配到多条需求，请选择一条");
+                list.add(m);
+                return list;
+            }
+            boolean anchored = "before".equals(d.getDemandOrderPosition())
+                    || "after".equals(d.getDemandOrderPosition());
+            if (anchored && Texts.trimToNull(d.getDemandOrderAnchorId()) == null) {
+                AiAssistantMissing m = missing("demandOrderAnchorId", "参照需求");
+                m.getOptions().addAll(d.getDemandOrderAnchorCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "同状态列里没有匹配到参照需求，请换更精确的标题"
+                        : "匹配到多条参照需求，请选择一条");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_comment".equals(intent)) {
+            if (d.getCommentTargetType() == null) {
+                AiAssistantMissing m = missing("commentTargetType", "评论所属对象");
+                m.getOptions().add(new AiAssistantOption("task", "工作项评论"));
+                m.getOptions().add(new AiAssistantOption("demand", "需求评论"));
+                list.add(m);
+                return list;
+            }
+            if ("task".equals(d.getCommentTargetType()) && Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "目标工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有唯一匹配到工作项，请换更精确的标题" : "匹配到多条工作项，请选择");
+                list.add(m);
+                return list;
+            }
+            if ("demand".equals(d.getCommentTargetType()) && Texts.trimToNull(d.getDemandId()) == null) {
+                AiAssistantMissing m = missing("demandId", "目标需求");
+                m.getOptions().addAll(d.getDemandCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有唯一匹配到需求，请换更精确的标题" : "匹配到多条需求，请选择一条");
+                list.add(m);
+                return list;
+            }
+            if (d.getCommentAction() == null) {
+                AiAssistantMissing m = missing("commentAction", "评论动作");
+                if ("task".equals(d.getCommentTargetType())) {
+                    m.getOptions().add(new AiAssistantOption("edit", "编辑评论"));
+                    m.getOptions().add(new AiAssistantOption("delete", "删除评论"));
+                } else {
+                    m.getOptions().add(new AiAssistantOption("resolve", "标记已解决"));
+                    m.getOptions().add(new AiAssistantOption("unresolve", "重新打开"));
+                    m.getOptions().add(new AiAssistantOption("delete", "删除评论"));
+                    m.getOptions().add(new AiAssistantOption("to_task", "转为工作项"));
+                }
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getCommentId()) == null) {
+                AiAssistantMissing m = missing("commentId", "目标评论");
+                m.getOptions().addAll(d.getCommentCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有匹配到评论，请换评论内容里的关键词"
+                        : "匹配到多条评论，请选择一条");
+                list.add(m);
+                return list;
+            }
+            if ("edit".equals(d.getCommentAction()) && Texts.trimToNull(d.getCommentContent()) == null) {
+                list.add(missing("commentContent", "新的评论内容"));
+            }
             return list;
         }
         if ("update_task".equals(intent)) {
@@ -11637,8 +25660,9 @@ public class AiAssistantService {
             if (d.getOwnerUserId() == null && d.getPriority() == null && d.getStartDate() == null
                     && d.getDueDate() == null && d.getDescription() == null && d.getLinkDemandId() == null
                     && d.getTitle() == null && d.getItemType() == null && d.getSeverity() == null
-                    && d.getTaskCategoryId() == null && d.getTaskCategoryQuery() == null) {
-                list.add(missing("ownerUserId", "要更新的字段（标题、类型、负责人、分类、关联需求、优先级、日期或描述）"));
+                    && d.getTaskCategoryId() == null && d.getTaskCategoryQuery() == null
+                    && d.getTaskEstimateMinutes() == null && d.getTaskTestEstimateMinutes() == null) {
+                list.add(missing("ownerUserId", "要更新的字段（标题、类型、负责人、分类、关联需求、优先级、日期、预估或描述）"));
             }
             if (d.getTaskCategoryId() == null && d.getTaskCategoryQuery() != null) {
                 AiAssistantMissing m = missing("taskCategoryId", "分类");
@@ -11733,6 +25757,759 @@ public class AiAssistantService {
             }
             return list;
         }
+        if ("update_doc_body".equals(intent)) {
+            if (Texts.trimToNull(d.getDocId()) == null) {
+                AiAssistantMissing m = missing("docId", "目标文档");
+                m.getOptions().addAll(d.getDocCandidates());
+                m.setHint(d.getDocCandidates().isEmpty()
+                        ? "没有找到匹配的文档，换一个标题关键词或从文档页打开后再说"
+                        : "匹配到多篇文档，请选择一篇");
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getContent()) == null) {
+                list.add(missing("content", "要写入的正文"));
+            }
+            return list;
+        }
+        if ("manage_doc".equals(intent)) {
+            if (Texts.trimToNull(d.getDocId()) == null) {
+                AiAssistantMissing m = missing("docId", "目标文档");
+                m.getOptions().addAll(d.getDocCandidates());
+                m.setHint(d.getDocCandidates().isEmpty()
+                        ? (d.isDocTrashed()
+                        ? "回收站里没有匹配到文档；恢复/彻底删除只对已删除的文档生效"
+                        : "没有找到匹配的文档，换一个标题关键词或从文档页打开后再说")
+                        : "匹配到多篇文档，请选择一篇");
+                list.add(m);
+                return list;
+            }
+            String action = d.getDocAction();
+            if (action == null) {
+                AiAssistantMissing m = missing("docAction", "文档动作");
+                m.getOptions().add(new AiAssistantOption("publish", "发布"));
+                m.getOptions().add(new AiAssistantOption("unpublish", "撤回发布"));
+                m.getOptions().add(new AiAssistantOption("status", "修改状态"));
+                m.getOptions().add(new AiAssistantOption("favorite", "收藏"));
+                m.getOptions().add(new AiAssistantOption("unfavorite", "取消收藏"));
+                m.getOptions().add(new AiAssistantOption("duplicate", "复制文档"));
+                m.getOptions().add(new AiAssistantOption("trash", "移入回收站"));
+                m.getOptions().add(new AiAssistantOption("restore", "从回收站恢复"));
+                m.getOptions().add(new AiAssistantOption("purge", "彻底删除"));
+                m.getOptions().add(new AiAssistantOption("move_project", "更换项目"));
+                m.getOptions().add(new AiAssistantOption("restore_version", "恢复历史版本"));
+                m.getOptions().add(new AiAssistantOption("reorder", "调整顺序"));
+                list.add(m);
+                return list;
+            }
+            if ("status".equals(action) && d.getDocStatus() == null) {
+                AiAssistantMissing m = missing("docStatus", "目标状态");
+                m.getOptions().add(new AiAssistantOption("draft", "草稿"));
+                m.getOptions().add(new AiAssistantOption("active", "进行中"));
+                m.getOptions().add(new AiAssistantOption("done", "已完成"));
+                list.add(m);
+                return list;
+            }
+            if ("move_project".equals(action) && Texts.trimToNull(d.getDocMoveProjectId()) == null) {
+                AiAssistantMissing m = missing("docMoveProjectId", "目标项目");
+                m.getOptions().addAll(d.getDocMoveProjectOptions());
+                m.setHint(d.getDocMoveProjectQuery() == null
+                        ? "请选择目标项目" : "没有唯一匹配到项目：" + d.getDocMoveProjectQuery());
+                list.add(m);
+                return list;
+            }
+            if ("restore_version".equals(action) && Texts.trimToNull(d.getDocHistoryId()) == null) {
+                AiAssistantMissing m = missing("docHistoryId", "历史版本");
+                m.getOptions().addAll(d.getDocHistoryCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "这篇文档还没有可恢复的历史版本" : "请选择要恢复的历史版本");
+                list.add(m);
+                return list;
+            }
+            if ("reorder".equals(action)) {
+                if (d.getDocOrderPosition() == null) {
+                    AiAssistantMissing m = missing("docOrderPosition", "移动位置");
+                    m.getOptions().add(new AiAssistantOption("first", "移到最前"));
+                    m.getOptions().add(new AiAssistantOption("last", "移到最后"));
+                    m.getOptions().add(new AiAssistantOption("before", "移到某篇之前"));
+                    m.getOptions().add(new AiAssistantOption("after", "移到某篇之后"));
+                    list.add(m);
+                    return list;
+                }
+                if (("before".equals(d.getDocOrderPosition()) || "after".equals(d.getDocOrderPosition()))
+                        && Texts.trimToNull(d.getDocOrderAnchorId()) == null) {
+                    AiAssistantMissing m = missing("docOrderAnchorId", "参照文档");
+                    m.getOptions().addAll(d.getDocOrderAnchorCandidates());
+                    m.setHint(d.getDocOrderAnchorQuery() == null
+                            ? "请选择同级参照文档" : "同级里没有唯一匹配到：" + d.getDocOrderAnchorQuery());
+                    list.add(m);
+                }
+            }
+            return list;
+        }
+        if ("manage_doc_share".equals(intent)) {
+            if (Texts.trimToNull(d.getDocId()) == null) {
+                AiAssistantMissing m = missing("docId", "目标文档");
+                m.getOptions().addAll(d.getDocCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有找到匹配的文档，换一个标题关键词" : "匹配到多篇文档，请选择一篇");
+                list.add(m);
+                return list;
+            }
+            if (d.getShareAction() == null) {
+                AiAssistantMissing m = missing("shareAction", "分享动作");
+                m.getOptions().add(new AiAssistantOption("create", "生成/重置分享链接"));
+                m.getOptions().add(new AiAssistantOption("revoke", "撤销分享链接"));
+                m.getOptions().add(new AiAssistantOption("notify", "通知成员"));
+                list.add(m);
+                return list;
+            }
+            if ("notify".equals(d.getShareAction())) {
+                if (d.getShareNotifyScope() == null) {
+                    AiAssistantMissing m = missing("shareNotifyScope", "通知范围");
+                    m.getOptions().add(new AiAssistantOption("project", "项目成员"));
+                    m.getOptions().add(new AiAssistantOption("workspace", "空间成员"));
+                    m.getOptions().add(new AiAssistantOption("members", "文档指定成员"));
+                    m.getOptions().add(new AiAssistantOption("users", "指定成员"));
+                    list.add(m);
+                    return list;
+                }
+                if ("users".equals(d.getShareNotifyScope()) && d.getShareUserIds().isEmpty()) {
+                    AiAssistantMissing m = missing("shareUserIds", "通知谁");
+                    m.getOptions().addAll(d.getShareUserOptions());
+                    m.setHint(d.getShareUserNames().isEmpty()
+                            ? "请选择要通知的成员" : "没有唯一匹配到成员：" + String.join("、", d.getShareUserNames()));
+                    list.add(m);
+                }
+            }
+            return list;
+        }
+        if ("manage_doc_comments".equals(intent)) {
+            if (Texts.trimToNull(d.getDocId()) == null) {
+                AiAssistantMissing m = missing("docId", "目标文档");
+                m.getOptions().addAll(d.getDocCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有找到匹配的文档，换一个标题关键词" : "匹配到多篇文档，请选择一篇");
+                list.add(m);
+                return list;
+            }
+            if (d.getDocCommentAction() == null) {
+                AiAssistantMissing m = missing("docCommentAction", "评论动作");
+                m.getOptions().add(new AiAssistantOption("create", "发表评论"));
+                m.getOptions().add(new AiAssistantOption("edit", "编辑评论"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除评论"));
+                m.getOptions().add(new AiAssistantOption("resolve", "标记解决"));
+                m.getOptions().add(new AiAssistantOption("unresolve", "重新打开"));
+                m.getOptions().add(new AiAssistantOption("react", "表情回应"));
+                m.getOptions().add(new AiAssistantOption("to_task", "转为工作项"));
+                list.add(m);
+                return list;
+            }
+            if ("create".equals(d.getDocCommentAction())) {
+                if (Texts.trimToNull(d.getDocCommentContent()) == null) {
+                    list.add(missing("docCommentContent", "评论正文"));
+                }
+                if (!d.getDocMentionNames().isEmpty()) {
+                    AiAssistantMissing m = missing("docMentionUserIds", "要 @ 的成员");
+                    m.getOptions().addAll(d.getDocMentionOptions());
+                    m.setHint("没有唯一匹配到成员：" + String.join("、", d.getDocMentionNames()));
+                    list.add(m);
+                }
+                return list;
+            }
+            if (Texts.trimToNull(d.getDocCommentId()) == null) {
+                AiAssistantMissing m = missing("docCommentId", "目标评论");
+                m.getOptions().addAll(d.getDocCommentCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? (d.getDocCommentQuery() == null ? "请补充评论内容里的关键词"
+                        : "没有匹配到评论：" + d.getDocCommentQuery() + "，换个关键词再说一次")
+                        : "匹配到多条评论，请选择一条");
+                list.add(m);
+                return list;
+            }
+            if ("edit".equals(d.getDocCommentAction()) && Texts.trimToNull(d.getDocCommentContent()) == null) {
+                list.add(missing("docCommentContent", "新的评论内容"));
+            }
+            if ("react".equals(d.getDocCommentAction()) && Texts.trimToNull(d.getDocEmoji()) == null) {
+                list.add(missing("docEmoji", "表情"));
+            }
+            return list;
+        }
+        if ("manage_doc_category".equals(intent)) {
+            if (d.getDocCategoryAction() == null) {
+                AiAssistantMissing m = missing("docCategoryAction", "分类动作");
+                m.getOptions().add(new AiAssistantOption("create", "新建分类"));
+                m.getOptions().add(new AiAssistantOption("rename", "重命名"));
+                m.getOptions().add(new AiAssistantOption("visibility", "调整可见范围"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除分类"));
+                list.add(m);
+                return list;
+            }
+            if ("create".equals(d.getDocCategoryAction())) {
+                if (Texts.trimToNull(d.getDocCategoryNameValue()) == null) {
+                    list.add(missing("docCategoryNameValue", "分类名称"));
+                }
+                if (d.getDocCategoryParentId() == null && d.getDocCategoryParentQuery() != null) {
+                    AiAssistantMissing m = missing("docCategoryParentId", "上级分类");
+                    m.getOptions().addAll(d.getDocCategoryParentOptions());
+                    m.setHint("没有唯一匹配到上级分类，请从列表选择");
+                    list.add(m);
+                }
+                return list;
+            }
+            if (Texts.trimToNull(d.getDocCategoryTargetId()) == null) {
+                AiAssistantMissing m = missing("docCategoryTargetId", "目标分类");
+                m.getOptions().addAll(d.getDocCategoryOptions());
+                m.setHint(d.getDocCategoryQuery() == null ? "请选择要操作的分类"
+                        : "没有唯一匹配到分类：" + d.getDocCategoryQuery());
+                list.add(m);
+                return list;
+            }
+            if ("rename".equals(d.getDocCategoryAction())
+                    && Texts.trimToNull(d.getDocCategoryNameValue()) == null) {
+                list.add(missing("docCategoryNameValue", "分类新名称"));
+            }
+            if ("visibility".equals(d.getDocCategoryAction())) {
+                if (d.getDocCategoryVisibility() == null) {
+                    AiAssistantMissing m = missing("docCategoryVisibility", "可见范围");
+                    m.getOptions().add(new AiAssistantOption("team", "团队共享"));
+                    m.getOptions().add(new AiAssistantOption("members", "指定成员"));
+                    m.getOptions().add(new AiAssistantOption("personal", "仅自己"));
+                    list.add(m);
+                } else if ("members".equals(d.getDocCategoryVisibility())
+                        && d.getDocCategoryMemberIds().isEmpty()) {
+                    AiAssistantMissing m = missing("docCategoryMemberIds", "指定成员");
+                    m.getOptions().addAll(d.getDocCategoryMemberOptions());
+                    m.setHint("「指定成员」可见需要至少选一位成员");
+                    list.add(m);
+                }
+            }
+            return list;
+        }
+        if ("manage_doc_template".equals(intent)) {
+            if (d.getDocTemplateAction() == null) {
+                AiAssistantMissing m = missing("docTemplateAction", "模板动作");
+                m.getOptions().add(new AiAssistantOption("save", "新建/更新模板"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除模板"));
+                list.add(m);
+                return list;
+            }
+            if ("delete".equals(d.getDocTemplateAction()) && Texts.trimToNull(d.getDocTemplateId()) == null) {
+                AiAssistantMissing m = missing("docTemplateId", "目标模板");
+                m.getOptions().addAll(d.getDocTemplateCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "没有匹配到自定义模板（内置模板不能删除）" : "请选择要删除的自定义模板");
+                list.add(m);
+                return list;
+            }
+            if ("save".equals(d.getDocTemplateAction())) {
+                if (Texts.trimToNull(d.getDocTemplateName()) == null) {
+                    list.add(missing("docTemplateName", "模板名称"));
+                }
+                if (Texts.trimToNull(d.getDocTemplateContent()) == null) {
+                    list.add(missing("docTemplateContent", "模板正文骨架"));
+                }
+            }
+            return list;
+        }
+        if ("manage_test_case".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (d.getCaseAction() == null) {
+                AiAssistantMissing m = missing("caseAction", "用例动作");
+                m.getOptions().add(new AiAssistantOption("copy", "复制用例"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除用例"));
+                m.getOptions().add(new AiAssistantOption("batch_delete", "批量删除用例"));
+                m.getOptions().add(new AiAssistantOption("batch_update", "批量调整用例"));
+                m.getOptions().add(new AiAssistantOption("move", "移动用例目录"));
+                m.getOptions().add(new AiAssistantOption("reorder", "调整用例顺序"));
+                list.add(m);
+                return list;
+            }
+            boolean single = "copy".equals(d.getCaseAction()) || "delete".equals(d.getCaseAction());
+            if (single) {
+                if (Texts.trimToNull(d.getCaseId()) == null) {
+                    AiAssistantMissing m = missing("caseId", "目标用例");
+                    m.getOptions().addAll(d.getCaseCandidates());
+                    m.setHint(d.getCaseCandidates().isEmpty()
+                            ? "没有找到匹配的用例，换一个标题关键词或先确定所属项目"
+                            : "匹配到多条用例，请选择一条");
+                    list.add(m);
+                }
+                return list;
+            }
+            if (d.getCaseTargetIds().isEmpty()) {
+                AiAssistantMissing m = missing("caseTargetIds", "目标用例");
+                m.getOptions().addAll(d.getCaseCandidates());
+                m.setHint(!d.getCaseUnmatchedQueries().isEmpty()
+                        ? "没有唯一匹配到：" + String.join("、", d.getCaseUnmatchedQueries())
+                        : (d.isCaseModuleAll() && d.getCaseMoveModuleId() == null
+                        ? "请先选择目录，或改为点名具体用例" : "请点名具体用例，或选择目录下的全部用例"));
+                list.add(m);
+                return list;
+            }
+            if ("batch_update".equals(d.getCaseAction())) {
+                if (d.getPriority() == null && d.getCaseMoveModuleId() == null
+                        && Texts.trimToNull(d.getCaseMoveModuleQuery()) == null) {
+                    list.add(missing("priority", "要调整的字段（优先级或目标目录）"));
+                }
+                if (d.getCaseMoveModuleId() == null && d.getCaseMoveModuleQuery() != null) {
+                    AiAssistantMissing m = missing("caseMoveModuleId", "目标目录");
+                    m.getOptions().addAll(d.getCaseModuleOptions());
+                    m.setHint("没有唯一匹配到目录，请从列表选择");
+                    list.add(m);
+                }
+            }
+            if ("move".equals(d.getCaseAction()) && d.getCaseMoveModuleId() == null
+                    && d.getCaseMoveModuleQuery() == null) {
+                list.add(missing("caseMoveModuleId", "目标目录"));
+            }
+            if ("move".equals(d.getCaseAction()) && d.getCaseMoveModuleId() == null
+                    && d.getCaseMoveModuleQuery() != null) {
+                AiAssistantMissing m = missing("caseMoveModuleId", "目标目录");
+                m.getOptions().addAll(d.getCaseModuleOptions());
+                m.setHint("没有唯一匹配到目录，请从列表选择");
+                list.add(m);
+            }
+            if ("reorder".equals(d.getCaseAction()) && d.getCaseOrderPosition() == null) {
+                list.add(missing("caseOrderPosition", "排序位置（移到最前或最后）"));
+            }
+            return list;
+        }
+        if ("manage_test_plan".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (d.getPlanAction() == null) {
+                AiAssistantMissing m = missing("planAction", "计划动作");
+                m.getOptions().add(new AiAssistantOption("update", "更新计划"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除计划"));
+                m.getOptions().add(new AiAssistantOption("batch_status", "批量改状态"));
+                m.getOptions().add(new AiAssistantOption("batch_version", "批量关联版本"));
+                m.getOptions().add(new AiAssistantOption("batch_delete", "批量删除计划"));
+                m.getOptions().add(new AiAssistantOption("set_required", "设置发布必测"));
+                m.getOptions().add(new AiAssistantOption("add_cases", "加入用例"));
+                m.getOptions().add(new AiAssistantOption("add_regression", "加入回归用例"));
+                list.add(m);
+                return list;
+            }
+            boolean batch = "batch_status".equals(d.getPlanAction()) || "batch_version".equals(d.getPlanAction())
+                    || "batch_delete".equals(d.getPlanAction());
+            if (batch) {
+                if (d.getPlanTargetIds().isEmpty()) {
+                    AiAssistantMissing m = missing("planTargetIds", "目标测试计划");
+                    m.getOptions().addAll(d.getPlanCandidates());
+                    m.setHint(!d.getPlanUnmatchedQueries().isEmpty()
+                            ? "没有唯一匹配到：" + String.join("、", d.getPlanUnmatchedQueries())
+                            : "请点名具体测试计划");
+                    list.add(m);
+                    return list;
+                }
+                if ("batch_status".equals(d.getPlanAction()) && d.getPlanBatchStatus() == null) {
+                    AiAssistantMissing m = missing("planBatchStatus", "目标状态");
+                    m.getOptions().add(new AiAssistantOption("draft", "草稿"));
+                    m.getOptions().add(new AiAssistantOption("running", "进行中"));
+                    m.getOptions().add(new AiAssistantOption("done", "已完成"));
+                    list.add(m);
+                }
+                if ("batch_version".equals(d.getPlanAction()) && d.getPlanBatchVersionId() == null) {
+                    AiAssistantMissing m = missing("planBatchVersionId", "目标版本");
+                    m.getOptions().addAll(d.getPlanBatchVersionOptions());
+                    m.setHint("没有唯一匹配到版本，请从列表选择");
+                    list.add(m);
+                }
+                return list;
+            }
+            if (Texts.trimToNull(d.getPlanId()) == null) {
+                AiAssistantMissing m = missing("planId", "目标测试计划");
+                m.getOptions().addAll(d.getPlanCandidates());
+                m.setHint(d.getPlanCandidates().isEmpty()
+                        ? "没有找到匹配的测试计划，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个测试计划，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if ("update".equals(d.getPlanAction())) {
+                if (d.getTitle() == null && d.getPlannedStart() == null && d.getPlannedEnd() == null
+                        && d.getNote() == null && d.getOwnerUserId() == null && d.getOwnerName() == null) {
+                    list.add(missing("title", "要更新的字段（名称、起止日期、说明或执行人）"));
+                }
+            }
+            if ("set_required".equals(d.getPlanAction())) {
+                if (d.getPlanRequired() == null) {
+                    list.add(missing("planRequired", "是否标记为发布必测"));
+                }
+                if (d.getPlanCaseIds().isEmpty()) {
+                    AiAssistantMissing m = missing("planCaseIds", "计划内用例");
+                    m.getOptions().addAll(d.getPlanCaseCandidates());
+                    m.setHint(!d.getPlanCaseUnmatched().isEmpty()
+                            ? "计划内没有匹配到：" + String.join("、", d.getPlanCaseUnmatched())
+                            : "请点名计划内的具体用例");
+                    list.add(m);
+                }
+            }
+            if ("add_cases".equals(d.getPlanAction()) || "add_regression".equals(d.getPlanAction())) {
+                if (d.getPlanCaseIds().isEmpty()) {
+                    list.add(missing("planCaseIds", "要加入计划的用例"));
+                }
+            }
+            return list;
+        }
+        if ("manage_case_set".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (d.getCaseSetAction() == null) {
+                AiAssistantMissing m = missing("caseSetAction", "用例集动作");
+                m.getOptions().add(new AiAssistantOption("create", "新建用例集"));
+                m.getOptions().add(new AiAssistantOption("update", "编辑用例集"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除用例集"));
+                m.getOptions().add(new AiAssistantOption("delete_pack", "整包删除用例集"));
+                m.getOptions().add(new AiAssistantOption("order", "调整顺序"));
+                m.getOptions().add(new AiAssistantOption("add_members", "加入用例"));
+                m.getOptions().add(new AiAssistantOption("remove_members", "移出用例"));
+                list.add(m);
+                return list;
+            }
+            boolean create = "create".equals(d.getCaseSetAction());
+            if (!create && Texts.trimToNull(d.getCaseSetId()) == null) {
+                AiAssistantMissing m = missing("caseSetId", "目标用例集");
+                m.getOptions().addAll(d.getCaseSetCandidates());
+                m.setHint(d.getCaseSetCandidates().isEmpty()
+                        ? "没有找到匹配的用例集，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个用例集，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if (create || "update".equals(d.getCaseSetAction())) {
+                if (Texts.trimToNull(d.getCaseSetName()) == null) {
+                    list.add(missing("caseSetName", "用例集名称"));
+                }
+                if ("dynamic".equals(d.getCaseSetKind())) {
+                    list.add(missing("caseSetKind", "动态分组规则（请到用例页设置，助手只支持手工分组）"));
+                }
+                if ("members".equals(d.getCaseSetVisibility()) && d.getCaseSetMemberIds().isEmpty()) {
+                    AiAssistantMissing m = missing("caseSetMemberIds", "指定成员");
+                    m.getOptions().addAll(d.getCaseSetMemberOptions());
+                    m.setHint("「指定成员」可见需要至少选一位成员");
+                    list.add(m);
+                }
+                if (d.getCaseSetParentQuery() != null && d.getCaseSetParentId() == null) {
+                    AiAssistantMissing m = missing("caseSetParentId", "父用例集");
+                    m.getOptions().addAll(d.getCaseSetParentOptions());
+                    m.setHint("没有唯一匹配到父用例集，请从列表选择");
+                    list.add(m);
+                }
+            }
+            if (("add_members".equals(d.getCaseSetAction())
+                    || "remove_members".equals(d.getCaseSetAction())) && d.getCaseTargetIds().isEmpty()) {
+                AiAssistantMissing m = missing("caseTargetIds", "目标用例");
+                m.setHint(!d.getCaseUnmatchedQueries().isEmpty()
+                        ? "没有唯一匹配到：" + String.join("、", d.getCaseUnmatchedQueries())
+                        : "请点名具体用例");
+                list.add(m);
+            }
+            if ("order".equals(d.getCaseSetAction())) {
+                if (d.getCaseModuleOrderPosition() == null) {
+                    list.add(missing("caseModuleOrderPosition", "排序位置（移到最前或最后）"));
+                }
+            }
+            return list;
+        }
+        if ("manage_test_module".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (d.getCaseModuleAction() == null) {
+                AiAssistantMissing m = missing("caseModuleAction", "目录动作");
+                m.getOptions().add(new AiAssistantOption("create", "新建目录"));
+                m.getOptions().add(new AiAssistantOption("rename", "重命名目录"));
+                m.getOptions().add(new AiAssistantOption("move", "移动目录"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除目录"));
+                m.getOptions().add(new AiAssistantOption("order", "调整顺序"));
+                list.add(m);
+                return list;
+            }
+            boolean create = "create".equals(d.getCaseModuleAction());
+            if (!create && Texts.trimToNull(d.getCaseModuleNodeId()) == null) {
+                AiAssistantMissing m = missing("caseModuleNodeId", "目标目录");
+                m.getOptions().addAll(d.getCaseModuleCandidates());
+                m.setHint(d.getCaseModuleCandidates().isEmpty()
+                        ? "没有找到匹配的目录，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个目录，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if ((create || "rename".equals(d.getCaseModuleAction()))
+                    && Texts.trimToNull(d.getTitle()) == null) {
+                list.add(missing("title", "目录名称"));
+            }
+            if (d.getCaseModuleParentQuery() != null && d.getCaseModuleParentId() == null) {
+                AiAssistantMissing m = missing("caseModuleParentId", "上级目录");
+                m.getOptions().addAll(d.getCaseModuleOptions());
+                m.setHint("没有唯一匹配到上级目录，请从列表选择");
+                list.add(m);
+            }
+            if ("delete".equals(d.getCaseModuleAction())
+                    && d.getCaseModuleTargetQuery() != null && d.getCaseModuleTargetId() == null) {
+                AiAssistantMissing m = missing("caseModuleTargetId", "迁移目标目录");
+                m.getOptions().addAll(d.getCaseModuleOptions());
+                m.setHint("没有唯一匹配到迁移目标，请从列表选择");
+                list.add(m);
+            }
+            if ("order".equals(d.getCaseModuleAction()) && d.getCaseModuleOrderPosition() == null) {
+                list.add(missing("caseModuleOrderPosition", "排序位置（移到最前或最后）"));
+            }
+            return list;
+        }
+        if ("manage_case_comment".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (Texts.trimToNull(d.getCaseId()) == null) {
+                AiAssistantMissing m = missing("caseId", "目标用例");
+                m.getOptions().addAll(d.getCaseCandidates());
+                m.setHint(d.getCaseCandidates().isEmpty()
+                        ? "没有找到匹配的用例，换一个标题关键词或先确定所属项目"
+                        : "匹配到多条用例，请选择一条");
+                list.add(m);
+                return list;
+            }
+            if (d.getCaseCommentAction() == null) {
+                AiAssistantMissing m = missing("caseCommentAction", "评论动作");
+                m.getOptions().add(new AiAssistantOption("create", "发表评论"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除评论"));
+                list.add(m);
+                return list;
+            }
+            if ("create".equals(d.getCaseCommentAction())) {
+                if (Texts.trimToNull(d.getContent()) == null) {
+                    list.add(missing("content", "评论正文"));
+                }
+                if (d.getMentionNames().size() > 0 && d.getMentionUserIds().isEmpty()) {
+                    AiAssistantMissing m = missing("mentionUserIds", "@成员");
+                    m.getOptions().addAll(d.getMentionOptions());
+                    list.add(m);
+                }
+            }
+            if ("delete".equals(d.getCaseCommentAction()) && d.getCaseCommentId() == null) {
+                AiAssistantMissing m = missing("caseCommentId", "目标评论");
+                m.getOptions().addAll(d.getCaseCommentCandidates());
+                m.setHint(d.getCaseCommentCandidates().isEmpty()
+                        ? "这条用例下没有匹配到评论" : "匹配到多条评论，请选择一条");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_version_member".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "目标版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(d.getVersionCandidates().isEmpty()
+                        ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个版本，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if (d.getVersionMemberAction() == null) {
+                AiAssistantMissing m = missing("versionMemberAction", "人员动作");
+                m.getOptions().add(new AiAssistantOption("add", "添加相关人员"));
+                m.getOptions().add(new AiAssistantOption("remove", "移出相关人员"));
+                m.getOptions().add(new AiAssistantOption("remind", "提醒相关人员"));
+                list.add(m);
+                return list;
+            }
+            if ("add".equals(d.getVersionMemberAction()) && d.getVersionMemberIds().isEmpty()) {
+                AiAssistantMissing m = missing("versionMemberIds", "要加入的成员");
+                m.getOptions().addAll(d.getVersionMemberAddOptions());
+                m.setHint(d.getVersionMemberNames().isEmpty()
+                        ? "从空间成员中选择" : "没有唯一匹配到：" + String.join("、", d.getVersionMemberNames()));
+                list.add(m);
+            }
+            if ("remove".equals(d.getVersionMemberAction()) && d.getVersionMemberId() == null) {
+                AiAssistantMissing m = missing("versionMemberId", "要移出的成员");
+                m.getOptions().addAll(d.getVersionMemberOptions());
+                m.setHint(d.getVersionMemberOptions().isEmpty()
+                        ? "该版本还没有手动添加的相关人员" : "只能移出手动名单里的成员");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_version_comment".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "目标版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(d.getVersionCandidates().isEmpty()
+                        ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个版本，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if (d.getVersionCommentAction() == null) {
+                AiAssistantMissing m = missing("versionCommentAction", "评论动作");
+                m.getOptions().add(new AiAssistantOption("create", "发表评论"));
+                m.getOptions().add(new AiAssistantOption("edit", "编辑评论"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除评论"));
+                m.getOptions().add(new AiAssistantOption("resolve", "标记解决"));
+                m.getOptions().add(new AiAssistantOption("unresolve", "重新打开"));
+                list.add(m);
+                return list;
+            }
+            if (("create".equals(d.getVersionCommentAction()) || "edit".equals(d.getVersionCommentAction()))
+                    && Texts.trimToNull(d.getContent()) == null) {
+                list.add(missing("content", "评论正文"));
+            }
+            if (!"create".equals(d.getVersionCommentAction()) && d.getVersionCommentId() == null) {
+                AiAssistantMissing m = missing("versionCommentId", "目标评论");
+                m.getOptions().addAll(d.getVersionCommentCandidates());
+                m.setHint(d.getVersionCommentCandidates().isEmpty()
+                        ? "该版本下没有匹配到评论" : "匹配到多条评论，请选择一条");
+                list.add(m);
+            }
+            if (d.getMentionNames().size() > 0 && d.getMentionUserIds().isEmpty()) {
+                AiAssistantMissing m = missing("mentionUserIds", "@成员");
+                m.getOptions().addAll(d.getMentionOptions());
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_version_docs".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "目标版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(d.getVersionCandidates().isEmpty()
+                        ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个版本，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if (d.getVersionDocAction() == null) {
+                AiAssistantMissing m = missing("versionDocAction", "文档动作");
+                m.getOptions().add(new AiAssistantOption("link", "挂载文档"));
+                m.getOptions().add(new AiAssistantOption("unlink", "解除挂载"));
+                list.add(m);
+                return list;
+            }
+            if (d.getVersionDocId() == null) {
+                AiAssistantMissing m = missing("versionDocId", "目标文档");
+                m.getOptions().addAll(d.getVersionDocCandidates());
+                m.setHint(d.getVersionDocCandidates().isEmpty()
+                        ? "没有匹配到文档：挂载只支持版本覆盖项目内可见的交付文档"
+                        : "匹配到多篇文档，请选择一篇");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("receive_test_submission".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "目标版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(d.getVersionCandidates().isEmpty()
+                        ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个版本，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if (d.getVersionSubmissionId() == null) {
+                AiAssistantMissing m = missing("versionSubmissionId", "提测单");
+                m.getOptions().addAll(d.getVersionSubmissionOptions());
+                m.setHint(d.getVersionSubmissionOptions().isEmpty()
+                        ? "该版本还没有提测记录，先在工作项页发起提测"
+                        : "按轮次选择要接收的提测单");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_delivery_note".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "目标版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(d.getVersionCandidates().isEmpty()
+                        ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个版本，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if (d.getDeliveryNoteAction() == null) {
+                AiAssistantMissing m = missing("deliveryNoteAction", "交付说明动作");
+                m.getOptions().add(new AiAssistantOption("save", "编辑人工层"));
+                m.getOptions().add(new AiAssistantOption("snapshot", "冻结快照"));
+                m.getOptions().add(new AiAssistantOption("share", "生成分享链接"));
+                m.getOptions().add(new AiAssistantOption("revoke", "撤销分享"));
+                list.add(m);
+                return list;
+            }
+            if ("save".equals(d.getDeliveryNoteAction())
+                    && d.getDeliveryNoteAudience() == null && d.getDeliveryNoteSupportContact() == null
+                    && d.getDeliveryNoteAcceptance() == null && d.getDeliveryNoteSummary() == null
+                    && d.getDeliveryNoteNote() == null && d.getDeliveryNoteTone() == null) {
+                list.add(missing("summary", "要更新的内容（面向对象、支持方式、验收说明、摘要、补充说明或语气）"));
+            }
+            if ("revoke".equals(d.getDeliveryNoteAction()) && d.getDeliveryNoteSnapshotId() == null) {
+                AiAssistantMissing m = missing("deliveryNoteSnapshotId", "要撤销分享的快照");
+                m.getOptions().addAll(d.getDeliveryNoteSnapshotOptions());
+                m.setHint(d.getDeliveryNoteSnapshotOptions().isEmpty()
+                        ? "该版本还没有冻结过快照" : "选择要撤销分享的快照");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_release_plan_share".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                list.add(projectMissing(projects));
+                return list;
+            }
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "目标版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(d.getVersionCandidates().isEmpty()
+                        ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个版本，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if (d.getPlanShareAction() == null) {
+                AiAssistantMissing m = missing("planShareAction", "分享动作");
+                m.getOptions().add(new AiAssistantOption("create", "生成分享链接"));
+                m.getOptions().add(new AiAssistantOption("revoke", "停止分享"));
+                list.add(m);
+                return list;
+            }
+            if (d.getPlanId() == null) {
+                AiAssistantMissing m = missing("planId", "发布计划");
+                m.getOptions().addAll(d.getReleasePlanCandidates());
+                m.setHint(d.getReleasePlanCandidates().isEmpty()
+                        ? "该版本下没有匹配到发布计划" : "匹配到多个发布计划，请选择一个");
+                list.add(m);
+            }
+            return list;
+        }
         if ("update_case".equals(intent)) {
             if (Texts.trimToNull(d.getReqId()) == null) {
                 AiAssistantMissing m = missing("reqId", "所属项目");
@@ -11812,6 +26589,773 @@ public class AiAssistantService {
             }
             return list;
         }
+        if ("manage_dependency".equals(intent)) {
+            if (Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "后继工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                list.add(m);
+            }
+            if (Texts.trimToNull(d.getDependsOnTaskId()) == null) {
+                AiAssistantMissing m = missing("dependsOnTaskId", "前驱工作项");
+                for (AiAssistantOption o : d.getTaskCandidates()) {
+                    if (o.getValue().startsWith("dep:")) {
+                        m.getOptions().add(new AiAssistantOption(o.getValue().substring(4), o.getLabel()));
+                    }
+                }
+                list.add(m);
+            }
+            if (d.getDependencyAction() == null) {
+                AiAssistantMissing m = missing("dependencyAction", "依赖操作");
+                m.getOptions().add(new AiAssistantOption("update", "修改类型或滞后"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除依赖"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getDependencyId()) == null) {
+                AiAssistantMissing m = missing("dependencyId", "已有依赖");
+                m.setHint("这两条工作项之间还没有依赖；如需新增请改用「新增依赖」");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_project".equals(intent)) {
+            if (d.getProjectAction() == null) {
+                AiAssistantMissing m = missing("projectAction", "项目操作");
+                m.getOptions().add(new AiAssistantOption("create", "新建项目"));
+                m.getOptions().add(new AiAssistantOption("update", "修改项目"));
+                m.getOptions().add(new AiAssistantOption("archive", "归档项目"));
+                m.getOptions().add(new AiAssistantOption("restore", "取消归档"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除项目"));
+                m.getOptions().add(new AiAssistantOption("move_set", "调整项目集"));
+                m.getOptions().add(new AiAssistantOption("reorder", "调整顺序"));
+                m.getOptions().add(new AiAssistantOption("first_release", "标记首版上线"));
+                list.add(m);
+                return list;
+            }
+            if ("create".equals(d.getProjectAction())) {
+                if (Texts.trimToNull(d.getProjectNameValue()) == null) {
+                    list.add(missing("name", "项目名称"));
+                }
+                return list;
+            }
+            if (Texts.trimToNull(d.getProjectId()) == null) {
+                if (!d.getProjectCandidates().isEmpty()) {
+                    AiAssistantMissing m = missing("projectId", "要操作的项目");
+                    m.getOptions().addAll(d.getProjectCandidates());
+                    m.setHint("匹配到多个项目，请选择一个");
+                    list.add(m);
+                } else if (Texts.trimToNull(d.getProjectQuery()) == null) {
+                    list.add(missing("projectQuery", "项目名称关键词"));
+                } else {
+                    AiAssistantMissing m = missing("projectQuery", "项目名称关键词");
+                    m.setHint("没有找到匹配的项目，换个名称关键词");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("delete".equals(d.getProjectAction())) {
+                String confirm = Texts.trimToNull(d.getProjectDeleteConfirm());
+                if (confirm == null) {
+                    AiAssistantMissing m = missing("confirmName", "项目全名");
+                    m.setHint("删除会连带需求、文档、版本与用例，必须输入项目全名「"
+                            + nz(d.getProjectTitle()) + "」确认");
+                    list.add(m);
+                } else if (!confirm.equals(nz(d.getProjectTitle()))) {
+                    AiAssistantMissing m = missing("confirmName", "项目全名");
+                    m.setHint("输入的名称与项目不一致，请输入「" + nz(d.getProjectTitle()) + "」确认删除");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("reorder".equals(d.getProjectAction())) {
+                if (d.getProjectOrderPosition() == null) {
+                    AiAssistantMissing m = missing("position", "排序位置");
+                    m.getOptions().add(new AiAssistantOption("first", "移到最前"));
+                    m.getOptions().add(new AiAssistantOption("last", "移到最后"));
+                    m.getOptions().add(new AiAssistantOption("before", "移到参照项目之前"));
+                    m.getOptions().add(new AiAssistantOption("after", "移到参照项目之后"));
+                    list.add(m);
+                    return list;
+                }
+                if (("before".equals(d.getProjectOrderPosition()) || "after".equals(d.getProjectOrderPosition()))
+                        && Texts.trimToNull(d.getProjectOrderAnchorId()) == null) {
+                    AiAssistantMissing m = missing("anchorQuery", "参照项目");
+                    m.getOptions().addAll(d.getProjectOrderAnchorCandidates());
+                    m.setHint(Texts.trimToNull(d.getProjectOrderAnchorQuery()) == null
+                            ? "请说明要移到哪个项目的前/后" : "没有唯一匹配到参照项目，请从列表选择");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("move_set".equals(d.getProjectAction())) {
+                if (d.getProjectSetId() == null) {
+                    AiAssistantMissing m = missing("setName", "目标项目集");
+                    m.getOptions().addAll(d.getProjectSetOptions());
+                    m.setHint("填「未分组」表示移出项目集；也可直接选择已有项目集");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("first_release".equals(d.getProjectAction()) && d.getProjectFirstReleaseDate() == null) {
+                list.add(missing("firstReleaseDate", "首版上线日期"));
+                return list;
+            }
+            if ("update".equals(d.getProjectAction())
+                    && Texts.trimToNull(d.getProjectNameValue()) == null
+                    && Texts.trimToNull(d.getProjectDescription()) == null
+                    && Texts.trimToNull(d.getProjectObjective()) == null
+                    && Texts.trimToNull(d.getProjectOwnerUserId()) == null
+                    && d.getProjectStatus() == null
+                    && d.getProjectPlannedStart() == null
+                    && d.getProjectPlannedEnd() == null
+                    && d.getProjectSetId() == null) {
+                list.add(missing("name", "要修改的字段（名称、描述、目标、负责人、状态、计划日期或项目集）"));
+            }
+            return list;
+        }
+        if ("manage_project_set".equals(intent)) {
+            if (d.getSetAction() == null) {
+                AiAssistantMissing m = missing("setAction", "项目集操作");
+                m.getOptions().add(new AiAssistantOption("create", "新建项目集"));
+                m.getOptions().add(new AiAssistantOption("update", "修改项目集"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除项目集"));
+                m.getOptions().add(new AiAssistantOption("reorder", "调整顺序"));
+                list.add(m);
+                return list;
+            }
+            if ("create".equals(d.getSetAction())) {
+                if (Texts.trimToNull(d.getSetNameValue()) == null) {
+                    list.add(missing("name", "项目集名称"));
+                }
+                return list;
+            }
+            if (Texts.trimToNull(d.getSetId()) == null) {
+                if (!d.getSetCandidates().isEmpty()) {
+                    AiAssistantMissing m = missing("setId", "要操作的项目集");
+                    m.getOptions().addAll(d.getSetCandidates());
+                    m.setHint("匹配到多个项目集，请选择一个");
+                    list.add(m);
+                } else if (Texts.trimToNull(d.getSetQuery()) == null) {
+                    list.add(missing("setQuery", "项目集名称关键词"));
+                } else {
+                    AiAssistantMissing m = missing("setQuery", "项目集名称关键词");
+                    m.setHint("没有找到匹配的项目集，换个名称关键词");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("reorder".equals(d.getSetAction())) {
+                if (d.getSetOrderPosition() == null) {
+                    AiAssistantMissing m = missing("position", "排序位置");
+                    m.getOptions().add(new AiAssistantOption("first", "移到最前"));
+                    m.getOptions().add(new AiAssistantOption("last", "移到最后"));
+                    m.getOptions().add(new AiAssistantOption("before", "移到参照项目集之前"));
+                    m.getOptions().add(new AiAssistantOption("after", "移到参照项目集之后"));
+                    list.add(m);
+                    return list;
+                }
+                if (("before".equals(d.getSetOrderPosition()) || "after".equals(d.getSetOrderPosition()))
+                        && Texts.trimToNull(d.getSetOrderAnchorId()) == null) {
+                    AiAssistantMissing m = missing("anchorQuery", "参照项目集");
+                    m.getOptions().addAll(d.getSetOrderAnchorCandidates());
+                    m.setHint(Texts.trimToNull(d.getSetOrderAnchorQuery()) == null
+                            ? "请说明要移到哪个项目集的前/后" : "没有唯一匹配到参照项目集，请从列表选择");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("update".equals(d.getSetAction())
+                    && Texts.trimToNull(d.getSetNameValue()) == null
+                    && Texts.trimToNull(d.getSetDescription()) == null
+                    && Texts.trimToNull(d.getSetOwnerUserId()) == null
+                    && d.getSetStatus() == null
+                    && Texts.trimToNull(d.getSetColor()) == null
+                    && d.getSetPlannedStart() == null
+                    && d.getSetPlannedEnd() == null) {
+                list.add(missing("name", "要修改的字段（名称、说明、负责人、状态、颜色或计划日期）"));
+            }
+            return list;
+        }
+        if ("manage_column".equals(intent)) {
+            if (d.getColumnAction() == null) {
+                AiAssistantMissing m = missing("columnAction", "看板列操作");
+                m.getOptions().add(new AiAssistantOption("create", "新建看板列"));
+                m.getOptions().add(new AiAssistantOption("update", "修改看板列"));
+                m.getOptions().add(new AiAssistantOption("order", "调整顺序"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除看板列"));
+                list.add(m);
+                return list;
+            }
+            if ("create".equals(d.getColumnAction())) {
+                if (Texts.trimToNull(d.getColumnNameValue()) == null) {
+                    list.add(missing("name", "列名"));
+                }
+                return list;
+            }
+            if (Texts.trimToNull(d.getColumnId()) == null) {
+                if (!d.getColumnCandidates().isEmpty()) {
+                    AiAssistantMissing m = missing("columnId", "要操作的看板列");
+                    m.getOptions().addAll(d.getColumnCandidates());
+                    m.setHint("匹配到多个看板列，请选择一个");
+                    list.add(m);
+                } else if (Texts.trimToNull(d.getColumnQuery()) == null) {
+                    list.add(missing("columnQuery", "看板列名称关键词"));
+                } else {
+                    AiAssistantMissing m = missing("columnQuery", "看板列名称关键词");
+                    m.setHint("没有找到匹配的看板列，换个名称关键词");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("order".equals(d.getColumnAction())) {
+                if (d.getColumnOrderPosition() == null) {
+                    AiAssistantMissing m = missing("position", "排序位置");
+                    m.getOptions().add(new AiAssistantOption("first", "移到最前"));
+                    m.getOptions().add(new AiAssistantOption("last", "移到最后"));
+                    m.getOptions().add(new AiAssistantOption("before", "移到参照列之前"));
+                    m.getOptions().add(new AiAssistantOption("after", "移到参照列之后"));
+                    list.add(m);
+                    return list;
+                }
+                if (("before".equals(d.getColumnOrderPosition()) || "after".equals(d.getColumnOrderPosition()))
+                        && Texts.trimToNull(d.getColumnOrderAnchorId()) == null) {
+                    AiAssistantMissing m = missing("anchorQuery", "参照看板列");
+                    m.getOptions().addAll(d.getColumnOrderAnchorCandidates());
+                    m.setHint(Texts.trimToNull(d.getColumnOrderAnchorQuery()) == null
+                            ? "请说明要移到哪一列的前/后" : "没有唯一匹配到参照列，请从列表选择");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("update".equals(d.getColumnAction())
+                    && Texts.trimToNull(d.getColumnNameValue()) == null
+                    && Texts.trimToNull(d.getColumnColor()) == null
+                    && d.getColumnRule() == null) {
+                list.add(missing("name", "要修改的字段（列名、颜色或计时规则）"));
+            }
+            return list;
+        }
+        if ("manage_transition".equals(intent)) {
+            if (d.getTransitionAction() == null) {
+                AiAssistantMissing m = missing("transitionAction", "流转操作");
+                m.getOptions().add(new AiAssistantOption("save", "设置流转规则"));
+                m.getOptions().add(new AiAssistantOption("reset", "恢复默认流转"));
+                list.add(m);
+                return list;
+            }
+            if ("reset".equals(d.getTransitionAction())) {
+                return list;
+            }
+            if (Texts.trimToNull(d.getTransitionFromId()) == null) {
+                AiAssistantMissing m = missing("fromColumn", "来源列");
+                m.getOptions().addAll(d.getTransitionFromOptions());
+                if (m.getOptions().isEmpty()) {
+                    m.setHint("来源列不存在，请刷新后重试或输入列名");
+                }
+                list.add(m);
+            }
+            if (Texts.trimToNull(d.getTransitionToId()) == null) {
+                AiAssistantMissing m = missing("toColumn", "目标列");
+                m.getOptions().addAll(d.getTransitionToOptions());
+                if (m.getOptions().isEmpty()) {
+                    m.setHint("目标列不存在，请刷新后重试或输入列名");
+                }
+                list.add(m);
+            }
+            if (d.getTransitionRule() == null) {
+                AiAssistantMissing m = missing("rule", "流转规则");
+                m.getOptions().add(new AiAssistantOption("allow", "允许直接移动"));
+                m.getOptions().add(new AiAssistantOption("reason", "移动时填写原因"));
+                m.getOptions().add(new AiAssistantOption("deny", "禁止直接移动"));
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_member".equals(intent)) {
+            if (d.getMemberAction() == null) {
+                AiAssistantMissing m = missing("memberAction", "成员操作");
+                m.getOptions().add(new AiAssistantOption("role", "调整空间角色"));
+                m.getOptions().add(new AiAssistantOption("department", "修改部门"));
+                m.getOptions().add(new AiAssistantOption("company", "修改公司"));
+                m.getOptions().add(new AiAssistantOption("job_title", "修改岗位"));
+                m.getOptions().add(new AiAssistantOption("remove", "移出空间"));
+                list.add(m);
+                return list;
+            }
+            boolean batch = !d.getMemberUserIds().isEmpty() || !d.getMemberUnresolvedQueries().isEmpty();
+            if (batch) {
+                if (!d.getMemberUnresolvedQueries().isEmpty()) {
+                    AiAssistantMissing m = missing("memberQueries", "要操作的成员");
+                    m.getOptions().addAll(d.getMemberCandidates());
+                    m.setHint("没有唯一匹配到：" + String.join("、", d.getMemberUnresolvedQueries())
+                            + "，请从列表补选或换个姓名");
+                    list.add(m);
+                    return list;
+                }
+            } else if (Texts.trimToNull(d.getMemberUserId()) == null) {
+                if (!d.getMemberCandidates().isEmpty()) {
+                    AiAssistantMissing m = missing("memberUserId", "要操作的成员");
+                    m.getOptions().addAll(d.getMemberCandidates());
+                    m.setHint("匹配到多位成员，请选择一个");
+                    list.add(m);
+                } else if (d.getMemberQuery() == null) {
+                    list.add(missing("memberQuery", "成员姓名/登录名"));
+                } else {
+                    AiAssistantMissing m = missing("memberQuery", "成员姓名/登录名");
+                    m.setHint("没有找到匹配的成员，换个姓名或登录名");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("role".equals(d.getMemberAction())) {
+                if (d.getMemberRole() == null) {
+                    AiAssistantMissing m = missing("role", "空间角色");
+                    m.getOptions().add(new AiAssistantOption("owner", "空间主"));
+                    m.getOptions().add(new AiAssistantOption("admin", "管理员"));
+                    m.getOptions().add(new AiAssistantOption("member", "成员"));
+                    m.getOptions().add(new AiAssistantOption("viewer", "查看者"));
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("remove".equals(d.getMemberAction())) {
+                String confirm = Texts.trimToNull(d.getMemberDeleteConfirm());
+                if (confirm == null) {
+                    AiAssistantMissing m = missing("confirmName", "成员姓名");
+                    m.setHint("移出空间会把该成员从本空间全部项目中移除；请输入成员姓名「"
+                            + nz(d.getMemberName()) + "」确认");
+                    list.add(m);
+                } else if (!confirm.equals(nz(d.getMemberName()))) {
+                    AiAssistantMissing m = missing("confirmName", "成员姓名");
+                    m.setHint("输入的姓名与成员不一致，请输入「" + nz(d.getMemberName()) + "」确认移出");
+                    list.add(m);
+                }
+            }
+            return list;
+        }
+        if ("manage_invite".equals(intent)) {
+            if (d.getInviteAction() == null) {
+                AiAssistantMissing m = missing("inviteAction", "邀请操作");
+                m.getOptions().add(new AiAssistantOption("create", "生成邀请链接"));
+                m.getOptions().add(new AiAssistantOption("revoke", "撤销邀请链接"));
+                list.add(m);
+                return list;
+            }
+            if ("revoke".equals(d.getInviteAction())) {
+                if (Texts.trimToNull(d.getInviteTargetId()) == null) {
+                    AiAssistantMissing m = missing("inviteQuery", "要撤销的邀请");
+                    m.getOptions().addAll(d.getInviteCandidates());
+                    m.setHint(d.getInviteCandidates().isEmpty()
+                            ? "当前没有可撤销的邀请链接"
+                            : "匹配到多条邀请，请指明受邀邮箱或邀请码");
+                    list.add(m);
+                }
+                return list;
+            }
+            if (!d.getInviteUnresolvedGrants().isEmpty()) {
+                AiAssistantMissing m = missing("inviteGrants", "预分配项目");
+                m.getOptions().addAll(d.getInviteGrantProjectOptions());
+                m.setHint("没有唯一匹配到项目：" + String.join("、", d.getInviteUnresolvedGrants())
+                        + "，请从列表选择或去掉预分配");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_space".equals(intent)) {
+            if (d.getSpaceAction() == null) {
+                AiAssistantMissing m = missing("spaceAction", "空间操作");
+                m.getOptions().add(new AiAssistantOption("rename", "修改空间名称"));
+                m.getOptions().add(new AiAssistantOption("delete", "删除空间"));
+                list.add(m);
+                return list;
+            }
+            if ("rename".equals(d.getSpaceAction())) {
+                if (Texts.trimToNull(d.getSpaceName()) == null) {
+                    list.add(missing("spaceName", "新的空间名称"));
+                }
+            } else if ("delete".equals(d.getSpaceAction())) {
+                String confirm = Texts.trimToNull(d.getSpaceDeleteConfirm());
+                String current = nz(d.getSpaceCurrentName());
+                if (confirm == null || !confirm.equals(current)) {
+                    AiAssistantMissing m = missing("confirmName", "当前空间名称");
+                    m.setHint("删除不可恢复；请输入空间名称「" + current + "」确认");
+                    list.add(m);
+                }
+            }
+            return list;
+        }
+        if ("manage_policy".equals(intent)) {
+            if (d.getPolicyAction() == null) {
+                AiAssistantMissing m = missing("policyAction", "权限策略");
+                m.getOptions().add(new AiAssistantOption("release_access", "发布维护权限"));
+                m.getOptions().add(new AiAssistantOption("publication_access", "人工标记发布权限"));
+                m.getOptions().add(new AiAssistantOption("bug_close_access", "缺陷关闭权限"));
+                m.getOptions().add(new AiAssistantOption("access_policy", "档位能力配置"));
+                m.getOptions().add(new AiAssistantOption("member_labels", "成员标签字典"));
+                list.add(m);
+                return list;
+            }
+            if ("access_policy".equals(d.getPolicyAction())) {
+                if (d.isPolicyCapChangeRequested() && d.getPolicyTier() == null) {
+                    AiAssistantMissing m = missing("tier", "要调整的档位");
+                    m.getOptions().addAll(d.getPolicyTierOptions());
+                    m.setHint("要调整「可参与」还是「可测试」档位的能力？");
+                    list.add(m);
+                }
+                if (!d.getPolicyUnresolvedCaps().isEmpty()) {
+                    AiAssistantMissing m = missing("capabilities", "能力");
+                    m.getOptions().addAll(d.getPolicyCapOptions());
+                    m.setHint("没有识别到能力：" + String.join("、", d.getPolicyUnresolvedCaps())
+                            + "，请从列表选择");
+                    list.add(m);
+                }
+                if (!d.getPolicyWriteCaps().contains("edit_workitem")) {
+                    AiAssistantMissing m = missing("writeCapabilities", "「可参与」能力");
+                    m.setHint("「可参与」必须保留「编辑工作项」，否则无法保存");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("member_labels".equals(d.getPolicyAction())) {
+                if (d.getPolicyLabelKind() == null) {
+                    AiAssistantMissing m = missing("labelKind", "标签类别");
+                    m.getOptions().addAll(d.getPolicyLabelKindOptions());
+                    list.add(m);
+                    return list;
+                }
+                if (d.getPolicyLabelValues().isEmpty()) {
+                    AiAssistantMissing m = missing("labelValues", "标签值");
+                    m.setHint("请给出要" + ("remove".equals(d.getPolicyLabelAction()) ? "移除" : "维护")
+                            + "的" + labelKindName(d.getPolicyLabelKind()) + "标签，多个用顿号分隔");
+                    list.add(m);
+                }
+                return list;
+            }
+            if (!d.getPolicyUnresolvedScopes().isEmpty()) {
+                AiAssistantMissing m = missing("scopes", "可操作身份");
+                m.getOptions().addAll(d.getPolicyScopeOptions());
+                m.setHint("没有识别到身份：" + String.join("、", d.getPolicyUnresolvedScopes())
+                        + "，请从列表选择");
+                list.add(m);
+            } else if (d.getPolicyScopes().isEmpty()) {
+                AiAssistantMissing m = missing("scopes", "可操作身份");
+                m.getOptions().addAll(d.getPolicyScopeOptions());
+                m.setHint("至少保留一种身份，否则无人可执行");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_profile".equals(intent)) {
+            String nextName = Texts.trimToNull(d.getProfileDisplayName());
+            String nextEmail = d.getProfileEmail() != null ? d.getProfileEmail() : d.getProfileCurrentEmail();
+            boolean nameChanged = nextName != null && !nextName.equals(nz(d.getProfileCurrentDisplayName()));
+            boolean emailChanged = !nz(nextEmail).equals(nz(d.getProfileCurrentEmail()));
+            if (!nameChanged && !emailChanged) {
+                AiAssistantMissing m = missing("profileChange", "要修改的内容");
+                m.setHint("请说明新的显示名或邮箱，例如「显示名改成张三」「邮箱改成 san@example.com」");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_notification_prefs".equals(intent)) {
+            if (d.getNotifyPrefEventType() == null) {
+                AiAssistantMissing m = missing("eventType", "通知事件");
+                m.getOptions().addAll(d.getNotifyPrefEventOptions());
+                m.setHint("请选择要调整的通知事件");
+                list.add(m);
+                return list;
+            }
+            boolean unchanged = Boolean.TRUE.equals(d.getNotifyPrefInApp()) == d.isNotifyPrefCurrentInApp()
+                    && Boolean.TRUE.equals(d.getNotifyPrefEmail()) == d.isNotifyPrefCurrentEmail()
+                    && sameNullableBool(d.getNotifyPrefWecom(), d.getNotifyPrefCurrentWecom());
+            if (unchanged) {
+                AiAssistantMissing m = missing("notifyPrefChange", "要调整的渠道");
+                m.setHint("「" + notifyEventName(d.getNotifyPrefEventType()) + "」的渠道开关与当前一致，请说明要开启还是关闭哪个渠道");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_work_hours".equals(intent)) {
+            Integer sh = d.getWorkStartHour();
+            Integer eh = d.getWorkEndHour();
+            Integer mh = d.getWorkMaxHours();
+            if (sh == null || sh < 0 || sh > 23) {
+                list.add(missing("startHour", "上班时间（0-23 点）"));
+            } else if (eh == null || eh < 1 || eh > 24) {
+                list.add(missing("endHour", "下班时间（1-24 点）"));
+            } else if (eh <= sh) {
+                AiAssistantMissing m = missing("endHour", "下班时间");
+                m.setHint("下班时间必须晚于上班时间，例如 9 点到 18 点");
+                list.add(m);
+            } else if (mh == null || mh < 1 || mh > 24) {
+                list.add(missing("maxHours", "每天最多计入小时（1-24）"));
+            } else if (sh.equals(d.getWorkCurrentStartHour()) && eh.equals(d.getWorkCurrentEndHour())
+                    && mh.equals(d.getWorkCurrentMaxHours())) {
+                AiAssistantMissing m = missing("workHoursChange", "要调整的计时设置");
+                m.setHint("工作时段与每天上限和当前一致，请说明新的时间或上限");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_automation".equals(intent)) {
+            if (d.getAutomationAction() == null) {
+                AiAssistantMissing m = missing("automationAction", "自动化操作");
+                m.getOptions().add(new AiAssistantOption("rules", "自动化规则"));
+                m.getOptions().add(new AiAssistantOption("report", "报告订阅"));
+                m.getOptions().add(new AiAssistantOption("report_send", "立即发送报告"));
+                list.add(m);
+                return list;
+            }
+            if ("rules".equals(d.getAutomationAction())) {
+                Integer days = d.getAutomationOverdueDays();
+                if (days == null || days < 1 || days > 30) {
+                    list.add(missing("overdueDays", "逾期提醒天数（1-30 天）"));
+                }
+                return list;
+            }
+            if (d.getReportType() == null) {
+                AiAssistantMissing m = missing("reportType", "报告类型");
+                m.getOptions().addAll(d.getReportTypeOptions());
+                list.add(m);
+                return list;
+            }
+            if ("report_send".equals(d.getAutomationAction())) {
+                if ("version".equals(d.getReportType()) && Texts.trimToNull(d.getReportVersionId()) == null) {
+                    AiAssistantMissing m = missing("reportVersionId", "要发送的版本");
+                    m.getOptions().addAll(d.getReportVersionCandidates());
+                    m.setHint(d.getReportVersionCandidates().isEmpty()
+                            ? "没有匹配到可发送的版本，请换个版本名，或改用周报"
+                            : "匹配到多个版本，请选择一个");
+                    list.add(m);
+                }
+                return list;
+            }
+            Integer weekday = d.getReportWeekday();
+            Integer sendHour = d.getReportSendHour();
+            boolean unchanged = Boolean.TRUE.equals(d.getReportEnabled()) == d.isReportCurrentEnabled()
+                    && nz(d.getReportChannels()).equals(nz(d.getReportCurrentChannels()))
+                    && ("version".equals(d.getReportType())
+                    || (weekday != null && weekday.equals(d.getReportCurrentWeekday())
+                    && sendHour != null && sendHour.equals(d.getReportCurrentSendHour())));
+            if (unchanged) {
+                AiAssistantMissing m = missing("reportChange", "要调整的订阅内容");
+                m.setHint("订阅设置与当前一致，请说明要开启/关闭，或新的渠道与发送时间");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manager_nudge".equals(intent)) {
+            if (!d.getNudgeUnresolvedQueries().isEmpty()) {
+                AiAssistantMissing m = missing("nudgeQueries", "要催办的工作项");
+                m.getOptions().addAll(d.getNudgeCandidates());
+                m.setHint("没有唯一匹配到逾期工作项：" + String.join("、", d.getNudgeUnresolvedQueries())
+                        + "，请从列表补选或换个标题/负责人");
+                list.add(m);
+                return list;
+            }
+            if (d.getNudgeOverdueCount() == 0) {
+                AiAssistantMissing m = missing("nudgeTaskIds", "逾期工作项");
+                m.setHint("当前没有逾期工作项可催办");
+                list.add(m);
+                return list;
+            }
+            if (d.getNudgeTaskIds().size() > 100) {
+                AiAssistantMissing m = missing("nudgeQueries", "要催办的工作项");
+                m.setHint("当前有 " + d.getNudgeTaskIds().size() + " 个逾期工作项，一次最多催办 100 个，请点名一部分");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_notify".equals(intent)) {
+            boolean unchanged = Boolean.TRUE.equals(d.getNotifyEnabled()) == d.isNotifyCurrentEnabled()
+                    && Boolean.TRUE.equals(d.getNotifyInAppEnabled()) == d.isNotifyCurrentInAppEnabled()
+                    && nz(d.getNotifyChannel()).equals(nz(d.getNotifyCurrentChannel()));
+            if (unchanged) {
+                AiAssistantMissing m = missing("notifyChange", "要调整的推送设置");
+                m.setHint("外部推送、站内推送与渠道都和当前一致，请说明要开启、关闭还是换渠道");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_gantt_share".equals(intent)) {
+            if (d.getGanttShareAction() == null) {
+                AiAssistantMissing m = missing("shareAction", "分享操作");
+                m.getOptions().add(new AiAssistantOption("create", "生成只读分享链接"));
+                m.getOptions().add(new AiAssistantOption("revoke", "停止分享"));
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_gantt_baseline".equals(intent)) {
+            if (d.getBaselineAction() == null) {
+                AiAssistantMissing m = missing("baselineAction", "基线操作");
+                m.getOptions().add(new AiAssistantOption("capture", "按当前计划重拍基线"));
+                m.getOptions().add(new AiAssistantOption("clear", "清除基线"));
+                list.add(m);
+            }
+            return list;
+        }
+        if ("risk_from_task".equals(intent)) {
+            if (Texts.trimToNull(d.getTaskId()) == null) {
+                AiAssistantMissing m = missing("taskId", "要转为风险的工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "换个更精确的工作项标题关键词，或从工作项页面再让我转风险"
+                        : "匹配到多条工作项，请选择一条");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("branch_outcome".equals(intent)) {
+            if (d.getBranchOutcome() == null) {
+                AiAssistantMissing m = missing("branchOutcome", "人工判定结果");
+                m.getOptions().add(new AiAssistantOption("done", "已合并"));
+                m.getOptions().add(new AiAssistantOption("canceled", "已取消"));
+                m.getOptions().add(new AiAssistantOption("ignored", "忽略"));
+                m.getOptions().add(new AiAssistantOption("clear", "撤销判定"));
+                list.add(m);
+                return list;
+            }
+            if (d.getBranchOutcomeIds().isEmpty()) {
+                AiAssistantMissing m = missing("branchOutcomeIds", "要判定的分支");
+                m.getOptions().addAll(d.getBranchOutcomeCandidates());
+                m.setHint(!d.getBranchUnmatchedQueries().isEmpty()
+                        ? "没有唯一匹配到：" + String.join("、", d.getBranchUnmatchedQueries())
+                        + "。请从候选中选择或换个分支名关键词。"
+                        : "请点名要判定的分支，一次可多选");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("manage_release_prep".equals(intent)) {
+            if (Texts.trimToNull(d.getReleasePlanId()) == null) {
+                AiAssistantMissing m = missing("planId", "发布计划");
+                m.getOptions().addAll(d.getReleasePlanCandidates());
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(m.getOptions().isEmpty()
+                        ? "先说明所属项目或版本，并从发布计划页面再让我操作"
+                        : "匹配到多个发布计划，请选择一条");
+                list.add(m);
+                return list;
+            }
+            if (d.getPrepAction() == null) {
+                AiAssistantMissing m = missing("prepAction", "发布准备操作");
+                m.getOptions().add(new AiAssistantOption("notify", "推送提醒"));
+                m.getOptions().add(new AiAssistantOption("receipt", "登记回执"));
+                m.getOptions().add(new AiAssistantOption("check", "确认工作项"));
+                m.getOptions().add(new AiAssistantOption("uncheck", "撤销确认"));
+                list.add(m);
+                return list;
+            }
+            if ("check".equals(d.getPrepAction()) || "uncheck".equals(d.getPrepAction())) {
+                if (Texts.trimToNull(d.getPrepTaskId()) == null) {
+                    AiAssistantMissing m = missing("prepTaskId", "要确认的工作项");
+                    m.getOptions().addAll(d.getPrepTaskCandidates());
+                    m.setHint(m.getOptions().isEmpty()
+                            ? "计划里没有你负责的工作项，或换个工作项标题关键词"
+                            : "请选择要确认的工作项");
+                    list.add(m);
+                }
+                if ("check".equals(d.getPrepAction()) && d.getPrepState() == null) {
+                    AiAssistantMissing m = missing("prepState", "确认结果");
+                    m.getOptions().add(new AiAssistantOption("ok", "已确认"));
+                    m.getOptions().add(new AiAssistantOption("risk", "有风险"));
+                    list.add(m);
+                }
+            }
+            return list;
+        }
+        if ("manage_priorities".equals(intent)) {
+            if (d.getPriorityAction() == null) {
+                AiAssistantMissing m = missing("priorityAction", "优先级操作");
+                m.getOptions().add(new AiAssistantOption("update", "调整显示名或颜色"));
+                m.getOptions().add(new AiAssistantOption("reset", "恢复内置默认"));
+                list.add(m);
+                return list;
+            }
+            if ("update".equals(d.getPriorityAction())) {
+                if (d.getPriorityCode() == null) {
+                    AiAssistantMissing m = missing("priorityCode", "优先级档位");
+                    m.getOptions().addAll(d.getPriorityRows());
+                    m.setHint("请选择 P0–P3 中的一档");
+                    list.add(m);
+                    return list;
+                }
+                if (Texts.trimToNull(d.getPriorityName()) == null) {
+                    list.add(missing("priorityName", "新的显示名（最多 12 字）"));
+                }
+            }
+            return list;
+        }
+        if ("manage_catchup".equals(intent)) {
+            if (d.getCatchupAction() == null) {
+                AiAssistantMissing m = missing("catchupAction", "补记操作");
+                m.getOptions().add(new AiAssistantOption("start", "开始本周补记"));
+                m.getOptions().add(new AiAssistantOption("decision", "处理一条工作项或风险"));
+                m.getOptions().add(new AiAssistantOption("time", "登记工时归属"));
+                m.getOptions().add(new AiAssistantOption("no_other_risk", "确认无其他风险"));
+                m.getOptions().add(new AiAssistantOption("submit", "提交本周补记"));
+                m.getOptions().add(new AiAssistantOption("undo", "撤销提交（5 分钟内）"));
+                m.getOptions().add(new AiAssistantOption("skip", "跳过本周"));
+                list.add(m);
+                return list;
+            }
+            if ("decision".equals(d.getCatchupAction())) {
+                if (Texts.trimToNull(d.getCatchupDraftKey()) == null) {
+                    AiAssistantMissing m = missing("draftKey", "补记对象");
+                    m.getOptions().addAll(d.getCatchupDraftOptions());
+                    m.setHint(!d.getCatchupUnmatchedQueries().isEmpty()
+                            ? "没有匹配到本周补记对象：" + String.join("、", d.getCatchupUnmatchedQueries())
+                            + "。请从候选中选择，或换个标题关键词。"
+                            : "请选择要处理的工作项或风险");
+                    list.add(m);
+                    return list;
+                }
+                if (d.getCatchupDecision() == null) {
+                    AiAssistantMissing m = missing("decision", "处理方式");
+                    if ("risk".equals(d.getCatchupKind())) {
+                        m.getOptions().add(new AiAssistantOption("confirm", "已确认风险"));
+                        m.getOptions().add(new AiAssistantOption("record", "记录交付物"));
+                        m.getOptions().add(new AiAssistantOption("ignore", "忽略"));
+                        m.getOptions().add(new AiAssistantOption("unblock", "解除阻塞"));
+                    } else {
+                        m.getOptions().add(new AiAssistantOption("accept", "确认完成"));
+                        m.getOptions().add(new AiAssistantOption("skip", "跳过"));
+                        m.getOptions().add(new AiAssistantOption("answer", "更新状态"));
+                        m.getOptions().add(new AiAssistantOption("edit", "修订标题或备注"));
+                    }
+                    list.add(m);
+                    return list;
+                }
+                if ("answer".equals(d.getCatchupDecision()) && d.getCatchupAnswer() == null) {
+                    AiAssistantMissing m = missing("answer", "当前状态");
+                    m.getOptions().add(new AiAssistantOption("完成", "完成"));
+                    m.getOptions().add(new AiAssistantOption("进行中", "进行中"));
+                    m.getOptions().add(new AiAssistantOption("阻塞", "阻塞"));
+                    m.getOptions().add(new AiAssistantOption("不是工作项", "不是工作项"));
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("time".equals(d.getCatchupAction())) {
+                if (d.getCatchupTimeCells().isEmpty()) {
+                    AiAssistantMissing m = missing("timeCells", "工时归属");
+                    m.setHint(!d.getCatchupUnmatchedQueries().isEmpty()
+                            ? "没有匹配到项目：" + String.join("、", d.getCatchupUnmatchedQueries())
+                            + "。请说明项目、日期与分钟数，例如「周三支付网关 2 小时」。"
+                            : "请说明项目、日期与分钟数，例如「周三支付网关 2 小时」。");
+                    list.add(m);
+                }
+                return list;
+            }
+            if ("no_other_risk".equals(d.getCatchupAction()) && d.getCatchupNoOtherRiskValue() == null) {
+                AiAssistantMissing m = missing("noOtherRiskValue", "是否确认无其他风险");
+                m.getOptions().add(new AiAssistantOption("true", "确认没有其他风险"));
+                m.getOptions().add(new AiAssistantOption("false", "取消确认"));
+                list.add(m);
+            }
+            return list;
+        }
         if ("add_comment".equals(intent)) {
             if ("demand".equals(d.getCommentTargetType()) && Texts.trimToNull(d.getDemandId()) == null) {
                 AiAssistantMissing m = missing("demandId", "目标需求");
@@ -11887,6 +27431,14 @@ public class AiAssistantService {
             }
         }
         return Consts.columnName(id);
+    }
+
+    private static AiAssistantMissing projectMissing(List<ProjectRef> projects) {
+        AiAssistantMissing m = missing("reqId", "所属项目");
+        for (AiAssistantProject p : visibleOptions(projects)) {
+            m.getOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+        }
+        return m;
     }
 
     private static AiAssistantMissing missing(String field, String label) {
@@ -12336,13 +27888,25 @@ public class AiAssistantService {
     }
 
     /** 当前状态下当前用户可执行的流转：评审类要写权限，排期/发布类要管理权 */
-    private static List<String> allowedDemandActions(String status, String closeReason,
+    private static List<String> allowedDemandActions(Demand d, String userId,
                                                      boolean canWrite, boolean canManage) {
+        String status = d.getStatus();
+        String closeReason = d.getCloseReason();
+        boolean held = Boolean.TRUE.equals(d.getHeld());
         List<String> out = new ArrayList<String>();
         if ("review".equals(status)) {
             if (canWrite) {
                 out.add("pass");
                 out.add("rej");
+                if (d.getReviewerUserId() == null && !userId.equals(d.getCreatedBy())) {
+                    out.add("claim_review");
+                }
+            }
+            if (canManage) {
+                out.add("candidate");
+                if (d.getCandidateVersionId() != null) {
+                    out.add("uncandidate");
+                }
             }
         } else if ("pass".equals(status)) {
             if (canWrite) {
@@ -12364,6 +27928,16 @@ public class AiAssistantService {
             }
             if (canWrite && "rej".equals(closeReason)) {
                 out.add("reopen");
+            }
+        }
+        if (canManage && !"done".equals(status) && !"closed".equals(status)) {
+            if (held) {
+                out.add("unhold");
+            } else {
+                out.add("hold");
+                if ("review".equals(status) || "pass".equals(status) || "plan".equals(status)) {
+                    out.add("defer");
+                }
             }
         }
         if (canManage && ("review".equals(status) || "pass".equals(status) || "plan".equals(status))) {
@@ -12393,6 +27967,9 @@ public class AiAssistantService {
         }
         if ("unplan".equals(action)) {
             return "pass";
+        }
+        if ("defer".equals(action)) {
+            return "closed";
         }
         return null;
     }
@@ -14134,7 +29711,9 @@ public class AiAssistantService {
         String v = cn.toLowerCase(Locale.ROOT);
         if ("pass".equals(v) || "rej".equals(v) || "plan".equals(v) || "replan".equals(v)
                 || "unpass".equals(v) || "unplan".equals(v) || "cancel".equals(v)
-                || "restore".equals(v) || "reopen".equals(v)) {
+                || "restore".equals(v) || "reopen".equals(v)
+                || "claim_review".equals(v) || "candidate".equals(v) || "uncandidate".equals(v)
+                || "hold".equals(v) || "unhold".equals(v) || "defer".equals(v)) {
             return v;
         }
         if ("通过".equals(cn) || "评审通过".equals(cn)) {
@@ -14163,6 +29742,24 @@ public class AiAssistantService {
         }
         if ("重新打开".equals(cn) || "重开".equals(cn)) {
             return "reopen";
+        }
+        if ("认领评审".equals(cn) || "认领".equals(cn)) {
+            return "claim_review";
+        }
+        if ("列入候选".equals(cn) || "加入候选".equals(cn) || "候选".equals(cn)) {
+            return "candidate";
+        }
+        if ("移出候选".equals(cn) || "取消候选".equals(cn)) {
+            return "uncandidate";
+        }
+        if ("冻结".equals(cn) || "暂停".equals(cn)) {
+            return "hold";
+        }
+        if ("解冻".equals(cn) || "解除冻结".equals(cn)) {
+            return "unhold";
+        }
+        if ("暂缓".equals(cn) || "暂缓待复核".equals(cn)) {
+            return "defer";
         }
         return null;
     }
@@ -14222,6 +29819,24 @@ public class AiAssistantService {
         }
         if ("reopen".equals(action)) {
             return "重新打开";
+        }
+        if ("claim_review".equals(action)) {
+            return "认领评审";
+        }
+        if ("candidate".equals(action)) {
+            return "列入版本候选";
+        }
+        if ("uncandidate".equals(action)) {
+            return "移出版本候选";
+        }
+        if ("hold".equals(action)) {
+            return "冻结";
+        }
+        if ("unhold".equals(action)) {
+            return "解冻";
+        }
+        if ("defer".equals(action)) {
+            return "暂缓";
         }
         return action;
     }

@@ -1775,13 +1775,16 @@ function ensureMarkdown(){
    前端只负责展示和改选，确认时服务端会按当前权限与目标最新状态重新校验。 */
 
 var ITEM_KINDS = ["新功能", "体验优化", "缺陷", "其他"];
-var NOTE_REQUIRED = { rej: 1, replan: 1, unplan: 1, cancel: 1, restore: 1 };
+var NOTE_REQUIRED = { rej: 1, replan: 1, unplan: 1, cancel: 1, restore: 1, hold: 1, defer: 1 };
 var ACTION_NAME = { pass: "通过", rej: "拒绝", plan: "排期", replan: "调期", unpass: "撤回评审",
-  unplan: "撤销排期", cancel: "取消", restore: "恢复", reopen: "重新打开" };
+  unplan: "撤销排期", cancel: "取消", restore: "恢复", reopen: "重新打开",
+  claim_review: "认领评审", candidate: "列入候选", uncandidate: "移出候选",
+  hold: "冻结", unhold: "解冻", defer: "暂缓" };
 var STATUS_NAME = { review: "待评审", pass: "已通过", plan: "已排期", done: "已完成", closed: "已关闭", rej: "已拒绝", canceled: "已取消", cancelled: "已取消" };
 /* 拒绝 / 取消的落点是已关闭（关闭原因区分），重开回到待评审，恢复回到已通过 */
 var TARGET_STATUS = { pass: "pass", rej: "closed", plan: "plan", replan: "plan", unpass: "review",
-  reopen: "review", unplan: "pass", restore: "pass", cancel: "closed" };
+  reopen: "review", unplan: "pass", restore: "pass", cancel: "closed", defer: "closed",
+  claim_review: "review", candidate: "review", uncandidate: "review" };
 var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确认的需求",
   demand_action: "待确认的需求流转", move_task: "待确认的工作项流转", update_task: "待确认的工作项更新",
   update_demand: "待确认的需求更新", update_doc: "待确认的文档更新", update_case: "待确认的用例更新",
@@ -1802,7 +1805,38 @@ var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确�
   create_doc: "待确认的文档", save_risk: "待确认的风险登记",
   set_reminder: "待确认的定时提醒", watch_object: "待确认的关注",
   publication_judge: "待确认的发布标记",
-  version_action: "待确认的版本状态流转", set_branch_status: "待确认的分支状态流转" };
+  record_release: "待确认的发布记录", release_plan_action: "待确认的发布计划动作",
+  demand_delivery_judge: "待确认的人工交付判定",
+  version_action: "待确认的版本状态流转", set_branch_status: "待确认的分支状态流转",
+  task_lifecycle: "待确认的工作项生命周期", copy_task: "待确认的工作项复制",
+  move_task_project: "待确认的所属项目调整", subtask_action: "待确认的检查项动作",
+  claim_test: "待确认的测试负责人", timer_control: "待确认的计时操作",
+  manage_watchers: "待确认的关注人变更",
+  demand_trash: "待确认的需求回收站操作", manage_demand_docs: "待确认的需求文档关联",
+  reorder_demand: "待确认的需求排序", manage_comment: "待确认的评论操作",
+  update_doc_body: "待确认的文档正文更新", manage_doc: "待确认的文档操作",
+  manage_doc_share: "待确认的文档分享", manage_doc_comments: "待确认的文档评论",
+  manage_doc_category: "待确认的文档分类", manage_doc_template: "待确认的文档模板",
+  manage_test_case: "待确认的用例操作", manage_test_plan: "待确认的测试计划操作",
+  manage_case_set: "待确认的用例集操作", manage_test_module: "待确认的用例目录操作",
+  manage_case_comment: "待确认的用例评论",
+  manage_version_member: "待确认的版本相关人员", manage_version_comment: "待确认的版本评论",
+  manage_version_docs: "待确认的版本文档挂载", receive_test_submission: "待确认的提测接收",
+  manage_delivery_note: "待确认的交付说明操作", manage_release_plan_share: "待确认的发布计划分享",
+  manage_branch: "待确认的分支操作", milestone_action: "待确认的里程碑动作",
+  delete_risk: "待确认的风险删除", manage_category: "待确认的分类操作",
+  manage_dependency: "待确认的依赖操作",
+  manage_project: "待确认的项目操作", manage_project_set: "待确认的项目集操作",
+  manage_column: "待确认的看板列操作", manage_transition: "待确认的流转规则",
+  manage_member: "待确认的成员操作", manage_invite: "待确认的邀请操作",
+  manage_space: "待确认的空间设置", manage_policy: "待确认的权限策略",
+  manage_profile: "待确认的个人资料", manage_notification_prefs: "待确认的通知偏好",
+  manage_work_hours: "待确认的计时设置", manage_automation: "待确认的自动化设置",
+  manager_nudge: "待确认的催办", manage_notify: "待确认的空间推送",
+  manage_gantt_share: "待确认的甘特分享", manage_gantt_baseline: "待确认的甘特基线",
+  branch_outcome: "待确认的分支人工判定", risk_from_task: "待确认的工作项转风险",
+  manage_release_prep: "待确认的发布准备",
+  manage_priorities: "待确认的优先级设置", manage_catchup: "待确认的补记操作" };
 var DEP_TYPES = [{ value:"FS", label:"FS · 完成后开始" }, { value:"SS", label:"SS · 同时开始" },
   { value:"FF", label:"FF · 同时完成" }, { value:"SF", label:"SF · 完成后完成" }];
 var COMMENT_TARGETS = [{ value:"demand", label:"需求" }, { value:"task", label:"工作项" }];
@@ -1828,6 +1862,47 @@ var VISIBILITY_OPTIONS = [["team","团队共享"],["members","指定成员"],["p
   .map(function(o){ return { value:o[0], label:o[1] }; });
 var DOC_TYPE_OPTIONS = [["requirement","需求"],["technical","技术方案"],["acceptance","测试验收"],["other","其他"]]
   .map(function(o){ return { value:o[0], label:o[1] }; });
+/* 文档正文 / 管理 / 分享 / 评论 / 分类 / 模板：枚举与服务端 normalize* 方法保持一致 */
+var DOC_BODY_MODE_OPTIONS = [["replace","覆盖整篇"],["append","追加到末尾"],["prepend","插入到开头"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var DOC_MANAGE_ACTION_OPTIONS = [["publish","发布"],["unpublish","撤回发布"],["status","修改状态"],
+  ["favorite","收藏"],["unfavorite","取消收藏"],["duplicate","复制文档"],["trash","移入回收站"],
+  ["restore","从回收站恢复"],["purge","彻底删除"],["move_project","更换项目"],
+  ["restore_version","恢复历史版本"],["reorder","调整顺序"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var DOC_STATUS_OPTIONS = [["draft","草稿"],["active","进行中"],["done","已完成"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var DOC_ORDER_OPTIONS = [["first","移到最前"],["last","移到最后"],["before","移到某篇之前"],["after","移到某篇之后"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var SHARE_ACTION_OPTIONS = [["create","生成/重置分享链接"],["revoke","撤销分享链接"],["notify","通知成员"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var SHARE_NOTIFY_SCOPE_OPTIONS = [["project","项目成员"],["workspace","空间成员"],["members","文档指定成员"],["users","指定成员"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var DOC_COMMENT_ACTION_OPTIONS = [["create","发表评论"],["edit","编辑评论"],["delete","删除评论"],
+  ["resolve","标记解决"],["unresolve","重新打开"],["react","表情回应"],["to_task","转为工作项"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var DOC_CATEGORY_ACTION_OPTIONS = [["create","新建分类"],["rename","重命名"],["visibility","调整可见范围"],["delete","删除分类"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var DOC_TEMPLATE_ACTION_OPTIONS = [["save","新建/更新模板"],["delete","删除模板"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var DOC_TEMPLATE_FORMAT_OPTIONS = [["markdown","Markdown"],["html","富文本 HTML"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+/* 批次5：用例 / 测试计划 / 用例集 / 目录 / 评论 */
+var CASE_MANAGE_ACTION_OPTIONS = [["copy","复制用例"],["delete","删除用例"],["batch_delete","批量删除"],
+  ["batch_update","批量调整"],["move","移动目录"],["reorder","调整顺序"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var TEST_PLAN_MANAGE_ACTION_OPTIONS = [["update","更新计划"],["delete","删除计划"],["batch_status","批量改状态"],
+  ["batch_version","批量关联版本"],["batch_delete","批量删除"],["set_required","设置发布必测"],
+  ["add_cases","加入用例"],["add_regression","加入回归用例"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CASE_SET_ACTION_OPTIONS = [["create","新建用例集"],["update","编辑用例集"],["delete","删除用例集"],
+  ["delete_pack","整包删除"],["order","调整顺序"],["add_members","加入用例"],["remove_members","移出用例"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CASE_MODULE_ACTION_OPTIONS = [["create","新建目录"],["rename","重命名目录"],["move","移动目录"],
+  ["delete","删除目录"],["order","调整顺序"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CASE_COMMENT_ACTION_OPTIONS = [["create","发表评论"],["delete","删除评论"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
 /* 风险等级 / 状态：与服务端 normalizeRiskLevel / normalizeRiskStatus 枚举保持一致 */
 var RISK_LEVEL_OPTIONS = [["low","低"],["medium","中"],["high","高"]]
   .map(function(o){ return { value:o[0], label:o[1] }; });
@@ -1838,6 +1913,118 @@ var VERSION_ACTION_OPTIONS = [["start","开始开发"],["close","关闭版本"],
   .map(function(o){ return { value:o[0], label:o[1] }; });
 var BRANCH_STATUS_OPTIONS = [["dev","开发中"],["testing","待测试"],["merging","待合并"],["released","已发布"]]
   .map(function(o){ return { value:o[0], label:o[1] }; });
+/* 批次7：分支管理 / 里程碑动作 / 分类删除排序 / 依赖管理，取值与服务端 normalize* 枚举一致 */
+var BRANCH_MANAGE_ACTION_OPTIONS = [["create","新建分支"],["update","编辑分支"],["delete","删除分支"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var MILESTONE_ACTION_OPTIONS = [["reschedule","改期"],["cancel","取消里程碑"],
+  ["achieve","确认达成"],["revoke","撤销达成"]].map(function(o){ return { value:o[0], label:o[1] }; });
+var CATEGORY_MANAGE_ACTION_OPTIONS = [["delete","删除分类"],["reorder","调整同级顺序"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CATEGORY_ORDER_POSITION_OPTIONS = [["first","移到同级最前"],["last","移到同级最后"],
+  ["before","移到参照分类之前"],["after","移到参照分类之后"]].map(function(o){ return { value:o[0], label:o[1] }; });
+var DEPENDENCY_MANAGE_ACTION_OPTIONS = [["update","修改类型或滞后"],["delete","删除依赖"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+/* 批次8：项目 / 项目集 / 看板列 / 流转矩阵，取值与服务端 normalize* 枚举一致 */
+var PROJECT_MANAGE_ACTION_OPTIONS = [["create","新建项目"],["update","修改项目"],["archive","归档项目"],
+  ["restore","取消归档"],["delete","删除项目"],["move_set","调整项目集"],["reorder","调整顺序"],
+  ["first_release","标记首版上线"]].map(function(o){ return { value:o[0], label:o[1] }; });
+var PROJECT_STATUS_OPTIONS = [["active","进行中"],["done","已完成"],["hold","挂起"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var PROJECT_TEMPLATE_OPTIONS = [["blank","空白项目"],["standard","标准项目"],["test","测试项目"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var PROJECT_SET_ACTION_OPTIONS = [["create","新建项目集"],["update","修改项目集"],["delete","删除项目集"],
+  ["reorder","调整顺序"]].map(function(o){ return { value:o[0], label:o[1] }; });
+var COLUMN_ACTION_OPTIONS = [["create","新建看板列"],["update","修改看板列"],["order","调整顺序"],
+  ["delete","删除看板列"]].map(function(o){ return { value:o[0], label:o[1] }; });
+var COLUMN_RULE_OPTIONS = [["normal","正常计时"],["waiting","不计时"],["ended","结束计时"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var TRANSITION_ACTION_OPTIONS = [["save","设置流转规则"],["reset","恢复默认流转"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var TRANSITION_RULE_OPTIONS = [["allow","允许直接移动"],["reason","移动时填写原因"],["deny","禁止直接移动"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var MEMBER_ACTION_OPTIONS = [["role","调整空间角色"],["department","修改部门"],["company","修改公司"],
+  ["job_title","修改岗位"],["remove","移出空间"]].map(function(o){ return { value:o[0], label:o[1] }; });
+var MEMBER_ROLE_OPTIONS = [["owner","空间主"],["admin","管理员"],["member","成员"],["viewer","查看者"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var INVITE_ACTION_OPTIONS = [["create","生成邀请链接"],["revoke","撤销邀请链接"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var INVITE_ACCESS_OPTIONS = [["write","可参与"],["test","可测试"],["read","只读"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var SPACE_ACTION_OPTIONS = [["rename","修改空间名称"],["delete","删除空间"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var POLICY_ACTION_OPTIONS = [["release_access","发布维护权限"],["publication_access","人工标记发布权限"],
+  ["bug_close_access","缺陷关闭权限"],["access_policy","档位能力配置"],["member_labels","成员标签字典"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var POLICY_LABEL_KIND_OPTIONS = [["role","职能"],["company","公司"],["department","部门"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var POLICY_LABEL_ACTION_OPTIONS = [["add","新增"],["remove","移除"],["replace","整份替换"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var ORDER_POSITION_OPTIONS = [["first","移到最前"],["last","移到最后"],["before","移到参照项之前"],["after","移到参照项之后"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+/* 批次8：自动化 / 报告订阅 / 空间推送 / 甘特分享，取值与服务端 normalize* 枚举一致 */
+var AUTOMATION_ACTION_OPTIONS = [["rules","自动化规则"],["report","报告订阅"],["report_send","立即发送报告"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var REPORT_TYPE_OPTIONS = [["weekly","每周工作小结"],["version","版本报告"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var REPORT_CHANNEL_OPTIONS = [["inapp","仅站内"],["email","仅邮件"],["both","站内 + 邮件"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var NOTIFY_CHANNEL_OPTIONS = [["webhook","企业微信 / 钉钉 webhook"],["serverchan","Server 酱"],["pushplus","PushPlus"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var GANTT_SHARE_ACTION_OPTIONS = [["create","生成只读分享链接"],["revoke","停止分享"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+/* 批次9：工作项转风险 / 甘特基线 / 分支人工判定 / 发布准备 */
+var RISK_FROM_TASK_KIND_OPTIONS = [["overdue","逾期"],["blocked","阻塞"],["stagnant","停滞"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var GANTT_BASELINE_ACTION_OPTIONS = [["capture","按当前计划重拍基线"],["clear","清除基线"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var BRANCH_OUTCOME_OPTIONS = [["done","已合并"],["canceled","已取消"],["ignored","忽略"],["clear","撤销判定"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var PREP_ACTION_OPTIONS = [["notify","推送提醒"],["receipt","登记回执"],["check","确认工作项"],["uncheck","撤销确认"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var PREP_SCOPE_OPTIONS = [["all","全部可见成员"],["owners","仅计划负责人"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var PREP_STATE_OPTIONS = [["ok","已确认"],["risk","有风险"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var PREP_CHANNEL_OPTIONS = [["in_app","站内"],["email","邮件"],["wecom","企微"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+/* 批次10：优先级显示配置 / 周补记 */
+var PRIORITY_ACTION_OPTIONS = [["update","调整显示名或颜色"],["reset","恢复内置默认"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CATCHUP_ACTION_OPTIONS = [["start","开始本周补记"],["decision","处理一条工作项或风险"],
+  ["time","登记工时归属"],["no_other_risk","确认无其他风险"],["submit","提交本周补记"],
+  ["undo","撤销提交（5 分钟内）"],["skip","跳过本周补记"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CATCHUP_WORK_DECISION_OPTIONS = [["accept","确认完成"],["skip","跳过（不算工作项）"],
+  ["answer","更新状态"],["edit","修订标题或备注"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CATCHUP_RISK_DECISION_OPTIONS = [["confirm","已确认风险"],["record","记录交付物"],
+  ["ignore","忽略"],["unblock","解除阻塞"],["clear","撤销处理"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CATCHUP_ANSWER_OPTIONS = ["完成","进行中","阻塞","不是工作项"]
+  .map(function(v){ return { value:v, label:v }; });
+var WEEKDAY_OPTIONS = [1,2,3,4,5,6,7].map(function(n){
+  return { value:n, label:"周" + "一二三四五六日".charAt(n - 1) };
+});
+var SEND_HOUR_OPTIONS = (function(){
+  var arr = [];
+  for(var h = 0; h < 24; h++) arr.push({ value:h, label:two(h) + ":00" });
+  return arr;
+})();
+var WORK_START_OPTIONS = (function(){
+  var arr = [];
+  for(var h = 0; h < 24; h++) arr.push({ value:h, label:two(h) + ":00" });
+  return arr;
+})();
+var WORK_END_OPTIONS = (function(){
+  var arr = [];
+  for(var h = 1; h <= 24; h++) arr.push({ value:h, label:two(h) + ":00" });
+  return arr;
+})();
+var WORK_MAX_OPTIONS = (function(){
+  var arr = [];
+  for(var h = 1; h <= 24; h++) arr.push({ value:h, label:h + " 小时" });
+  return arr;
+})();
 function versionStatusName(v){
   if(v === "planned") return "计划中";
   if(v === "active") return "进行中";
@@ -1899,7 +2086,7 @@ function hasUpdateFields(d, action){
   var values;
   if(action === "update_task"){
     values = [d.title, d.itemType, d.severity, d.taskCategoryId, d.ownerUserId, d.priority,
-      d.startDate, d.dueDate, d.description, d.linkDemandId];
+      d.startDate, d.dueDate, d.description, d.linkDemandId, d.taskEstimateMinutes, d.taskTestEstimateMinutes];
   } else if(action === "update_doc"){
     values = [d.title, d.docCategoryId, d.docParentId];
   } else if(action === "update_case"){
@@ -1963,6 +2150,11 @@ function normalizeDraft(d){
     demandCloseStage: d.demandCloseStage || d.closeStage || "",
     demandAction: d.demandAction || "",
     note: d.note || "",
+    demandHoldUntil: d.demandHoldUntil || "",
+    demandDecisionDueDate: d.demandDecisionDueDate || "",
+    demandHeld: typeof d.demandHeld === "boolean" ? d.demandHeld : null,
+    demandReviewerName: d.demandReviewerName || "",
+    demandCandidateVersionName: d.demandCandidateVersionName || "",
     versionId: d.versionId || "",
     versionName: d.versionName || "",
     taskId: d.taskId || "",
@@ -1979,7 +2171,12 @@ function normalizeDraft(d){
     dependsOnTaskQuery: d.dependsOnTaskQuery || "",
     dependencyType: DEP_TYPES.some(function(t){ return t.value === d.dependencyType; }) ? d.dependencyType : "FS",
     lagDays: typeof d.lagDays === "number" ? d.lagDays : 0,
-    commentTargetType: d.commentTargetType === "demand" ? "demand" : "task",
+    /* manage_dependency：动作与已定位的依赖 */
+    dependencyAction: d.dependencyAction || "",
+    dependencyId: d.dependencyId || "",
+    dependencyCurrentType: d.dependencyCurrentType || "",
+    dependencyCurrentLagDays: typeof d.dependencyCurrentLagDays === "number" ? d.dependencyCurrentLagDays : null,
+    commentTargetType: d.commentTargetType === "demand" ? "demand" : (d.commentTargetType === "task" ? "task" : ""),
     content: d.content || "",
     mentionUserIds: list(d.mentionUserIds),
     mentionOptions: list(d.mentionOptions),
@@ -2024,6 +2221,182 @@ function normalizeDraft(d){
     docVisibility: d.docVisibility || "",
     docMemberIds: list(d.docMemberIds),
     docMemberOptions: list(d.docMemberOptions),
+    /* update_doc_body：写入方式；正文复用 content */
+    docBodyMode: d.docBodyMode || "",
+    /* manage_doc：发布 / 状态 / 收藏 / 复制 / 回收站 / 换项目 / 历史版本 / 排序 */
+    docAction: d.docAction || "",
+    docStatus: d.docStatus || "",
+    docCurrentStatus: d.docCurrentStatus || "",
+    docPublished: typeof d.docPublished === "boolean" ? d.docPublished : null,
+    docTrashed: !!d.docTrashed,
+    docCopyTitle: d.docCopyTitle || "",
+    docMoveProjectId: d.docMoveProjectId || "",
+    docMoveProjectName: d.docMoveProjectName || "",
+    docMoveProjectQuery: d.docMoveProjectQuery || "",
+    docMoveProjectOptions: list(d.docMoveProjectOptions),
+    docHistoryId: d.docHistoryId || "",
+    docHistoryTitle: d.docHistoryTitle || "",
+    docHistoryCandidates: list(d.docHistoryCandidates),
+    docOrderPosition: d.docOrderPosition || "",
+    docOrderAnchorId: d.docOrderAnchorId || "",
+    docOrderAnchorTitle: d.docOrderAnchorTitle || "",
+    docOrderAnchorQuery: d.docOrderAnchorQuery || "",
+    docOrderAnchorCandidates: list(d.docOrderAnchorCandidates),
+    /* manage_doc_share */
+    shareAction: d.shareAction || "",
+    shareDays: typeof d.shareDays === "number" ? d.shareDays : null,
+    shareAllowCopy: typeof d.shareAllowCopy === "boolean" ? d.shareAllowCopy : null,
+    shareWatermark: d.shareWatermark || "",
+    shareMaxVisits: typeof d.shareMaxVisits === "number" ? d.shareMaxVisits : null,
+    shareNotifyScope: d.shareNotifyScope || "",
+    shareUserIds: list(d.shareUserIds),
+    shareUserNames: list(d.shareUserNames),
+    shareUserOptions: list(d.shareUserOptions),
+    shareNote: d.shareNote || "",
+    shareActive: typeof d.shareActive === "boolean" ? d.shareActive : null,
+    /* manage_doc_comments */
+    docCommentAction: d.docCommentAction || "",
+    docCommentId: d.docCommentId || "",
+    docCommentQuery: d.docCommentQuery || "",
+    docCommentContent: d.docCommentContent || "",
+    docEmoji: d.docEmoji || "",
+    docCommentCandidates: list(d.docCommentCandidates),
+    docMentionUserIds: list(d.docMentionUserIds),
+    docMentionNames: list(d.docMentionNames),
+    docMentionOptions: list(d.docMentionOptions),
+    /* manage_doc_category */
+    docCategoryAction: d.docCategoryAction || "",
+    docCategoryTargetId: d.docCategoryTargetId || "",
+    docCategoryTargetName: d.docCategoryTargetName || "",
+    docCategoryNameValue: d.docCategoryNameValue || "",
+    docCategoryParentId: d.docCategoryParentId || "",
+    docCategoryParentQuery: d.docCategoryParentQuery || "",
+    docCategoryParentOptions: list(d.docCategoryParentOptions),
+    docCategoryVisibility: d.docCategoryVisibility || "",
+    docCategoryMemberIds: list(d.docCategoryMemberIds),
+    docCategoryMemberOptions: list(d.docCategoryMemberOptions),
+    /* manage_doc_template */
+    docTemplateAction: d.docTemplateAction || "",
+    docTemplateId: d.docTemplateId || "",
+    docTemplateName: d.docTemplateName || "",
+    docTemplateQuery: d.docTemplateQuery || "",
+    docTemplateType: d.docTemplateType || "",
+    docTemplateFormat: d.docTemplateFormat || "",
+    docTemplateContent: d.docTemplateContent || "",
+    docTemplateCandidates: list(d.docTemplateCandidates),
+    /* 批次5：用例 / 测试计划 / 用例集 / 目录 / 评论 */
+    caseAction: d.caseAction || "",
+    caseActionName: d.caseActionName || "",
+    caseTargetIds: list(d.caseTargetIds),
+    caseTargetTitles: list(d.caseTargetTitles),
+    caseTargetQueries: list(d.caseTargetQueries),
+    caseUnmatchedQueries: list(d.caseUnmatchedQueries),
+    caseOrderIds: list(d.caseOrderIds),
+    caseOrderPosition: d.caseOrderPosition || "",
+    caseMoveModuleId: d.caseMoveModuleId || "",
+    caseMoveModuleName: d.caseMoveModuleName || "",
+    caseMoveModuleQuery: d.caseMoveModuleQuery || "",
+    caseModuleAll: !!d.caseModuleAll,
+    planAction: d.planAction || "",
+    planActionName: d.planActionName || "",
+    planTargetIds: list(d.planTargetIds),
+    planTargetTitles: list(d.planTargetTitles),
+    planTargetQueries: list(d.planTargetQueries),
+    planUnmatchedQueries: list(d.planUnmatchedQueries),
+    planBatchStatus: d.planBatchStatus || "",
+    planBatchVersionId: d.planBatchVersionId || "",
+    planBatchVersionName: d.planBatchVersionName || "",
+    planBatchVersionQuery: d.planBatchVersionQuery || "",
+    planBatchVersionOptions: list(d.planBatchVersionOptions),
+    planRequired: typeof d.planRequired === "boolean" ? d.planRequired : null,
+    planBatchReason: d.planBatchReason || "",
+    planCaseQueries: list(d.planCaseQueries),
+    planCaseIds: list(d.planCaseIds),
+    planCaseTitles: list(d.planCaseTitles),
+    planCaseUnmatched: list(d.planCaseUnmatched),
+    planCaseCandidates: list(d.planCaseCandidates),
+    caseSetAction: d.caseSetAction || "",
+    caseSetActionName: d.caseSetActionName || "",
+    caseSetId: d.caseSetId || "",
+    caseSetName: d.caseSetName || "",
+    caseSetQuery: d.caseSetQuery || "",
+    caseSetCurrentName: d.caseSetCurrentName || "",
+    caseSetKind: d.caseSetKind || "manual",
+    caseSetVisibility: d.caseSetVisibility || "",
+    caseSetMemberIds: list(d.caseSetMemberIds),
+    caseSetMemberOptions: list(d.caseSetMemberOptions),
+    caseSetNote: d.caseSetNote || "",
+    caseSetParentId: d.caseSetParentId || "",
+    caseSetParentName: d.caseSetParentName || "",
+    caseSetParentQuery: d.caseSetParentQuery || "",
+    caseSetParentOptions: list(d.caseSetParentOptions),
+    caseSetCandidates: list(d.caseSetCandidates),
+    caseSetCaseCount: typeof d.caseSetCaseCount === "number" ? d.caseSetCaseCount : 0,
+    caseModuleAction: d.caseModuleAction || "",
+    caseModuleActionName: d.caseModuleActionName || "",
+    caseModuleNodeId: d.caseModuleNodeId || "",
+    caseModuleNodeName: d.caseModuleNodeName || "",
+    caseModuleNodeQuery: d.caseModuleNodeQuery || "",
+    caseModuleParentId: d.caseModuleParentId || "",
+    caseModuleParentName: d.caseModuleParentName || "",
+    caseModuleParentQuery: d.caseModuleParentQuery || "",
+    caseModuleTargetId: d.caseModuleTargetId || "",
+    caseModuleTargetName: d.caseModuleTargetName || "",
+    caseModuleTargetQuery: d.caseModuleTargetQuery || "",
+    caseModuleOrderPosition: d.caseModuleOrderPosition || "",
+    caseModuleCandidates: list(d.caseModuleCandidates),
+    caseCommentAction: d.caseCommentAction || "",
+    caseCommentActionName: d.caseCommentActionName || "",
+    caseCommentId: d.caseCommentId == null ? "" : String(d.caseCommentId),
+    caseCommentQuery: d.caseCommentQuery || "",
+    caseCommentPreview: d.caseCommentPreview || "",
+    caseCommentCandidates: list(d.caseCommentCandidates),
+    /* 批次6：版本人员 / 评论 / 文档挂载 / 提测 / 交付说明 / 计划分享 */
+    versionMemberAction: d.versionMemberAction || "",
+    versionMemberActionName: d.versionMemberActionName || "",
+    versionMemberId: d.versionMemberId || "",
+    versionMemberName: d.versionMemberName || "",
+    versionMemberQuery: d.versionMemberQuery || "",
+    versionMemberIds: list(d.versionMemberIds),
+    versionMemberNames: list(d.versionMemberNames),
+    versionMemberOptions: list(d.versionMemberOptions),
+    versionMemberAddOptions: list(d.versionMemberAddOptions),
+    versionMemberCurrentCount: typeof d.versionMemberCurrentCount === "number" ? d.versionMemberCurrentCount : 0,
+    versionCommentAction: d.versionCommentAction || "",
+    versionCommentActionName: d.versionCommentActionName || "",
+    versionCommentId: d.versionCommentId || "",
+    versionCommentQuery: d.versionCommentQuery || "",
+    versionCommentPreview: d.versionCommentPreview || "",
+    versionCommentCandidates: list(d.versionCommentCandidates),
+    versionDocAction: d.versionDocAction || "",
+    versionDocActionName: d.versionDocActionName || "",
+    versionDocId: d.versionDocId || "",
+    versionDocQuery: d.versionDocQuery || "",
+    versionDocTitle: d.versionDocTitle || "",
+    versionDocCandidates: list(d.versionDocCandidates),
+    versionSubmissionId: d.versionSubmissionId || "",
+    versionSubmissionRound: typeof d.versionSubmissionRound === "number" ? d.versionSubmissionRound : null,
+    versionSubmissionOptions: list(d.versionSubmissionOptions),
+    versionSubmissionRecipientCount: typeof d.versionSubmissionRecipientCount === "number" ? d.versionSubmissionRecipientCount : 0,
+    versionSubmissionReceivedCount: typeof d.versionSubmissionReceivedCount === "number" ? d.versionSubmissionReceivedCount : 0,
+    deliveryNoteAction: d.deliveryNoteAction || "",
+    deliveryNoteActionName: d.deliveryNoteActionName || "",
+    deliveryNoteAudience: d.deliveryNoteAudience || "",
+    deliveryNoteSupportContact: d.deliveryNoteSupportContact || "",
+    deliveryNoteAcceptance: d.deliveryNoteAcceptance || "",
+    deliveryNoteSummary: d.deliveryNoteSummary || "",
+    deliveryNoteNote: d.deliveryNoteNote || "",
+    deliveryNoteTone: d.deliveryNoteTone || "",
+    deliveryNoteSnapshotId: d.deliveryNoteSnapshotId || "",
+    deliveryNoteDocNo: d.deliveryNoteDocNo || "",
+    deliveryNoteRevision: typeof d.deliveryNoteRevision === "number" ? d.deliveryNoteRevision : null,
+    deliveryNoteSnapshotOptions: list(d.deliveryNoteSnapshotOptions),
+    deliveryShareDays: typeof d.deliveryShareDays === "number" ? d.deliveryShareDays : null,
+    deliveryShareAllowDownload: typeof d.deliveryShareAllowDownload === "boolean" ? d.deliveryShareAllowDownload : null,
+    deliveryShareWatermark: d.deliveryShareWatermark || "",
+    planShareAction: d.planShareAction || "",
+    planShareActionName: d.planShareActionName || "",
+    planShareUrl: d.planShareUrl || "",
     /* update_case：标题 / 前置 / 测试数据 / 优先级 / 类型 / 阶段 / 目录 / 步骤 */
     caseId: d.caseId || "",
     caseQuery: d.caseQuery || "",
@@ -2057,6 +2430,11 @@ function normalizeDraft(d){
     branchStatus: d.branchStatus || "",
     branchNote: d.branchNote || "",
     branchCandidates: list(d.branchCandidates),
+    /* manage_branch：动作与可编辑字段；编辑时服务端只回目标值，当前值由选中分支后补取 */
+    branchAction: d.branchAction || "",
+    branchName: d.branchName || "",
+    branchTargetBranch: d.branchTargetBranch || "",
+    branchDeleteRemote: !!d.branchDeleteRemote,
     /* update_task 分类 */
     taskCategoryId: d.taskCategoryId || "",
     taskCategoryName: d.taskCategoryName || "",
@@ -2164,6 +2542,10 @@ function normalizeDraft(d){
     milestoneTaskIds: list(d.milestoneTaskIds),
     milestoneTaskTitles: list(d.milestoneTaskTitles),
     milestoneCandidates: list(d.milestoneCandidates),
+    /* milestone_action：动作、原因与当前状态名称 */
+    milestoneAction: d.milestoneAction || "",
+    milestoneReason: d.milestoneReason || "",
+    milestoneCurrentStatusName: d.milestoneCurrentStatusName || "",
     categoryAction: d.categoryAction || "",
     categoryTargetId: d.categoryTargetId || "",
     categoryTargetName: d.categoryTargetName || "",
@@ -2171,6 +2553,135 @@ function normalizeDraft(d){
     categoryParentId: d.categoryParentId || "",
     categoryParentQuery: d.categoryParentQuery || "",
     categoryTargetOptions: list(d.categoryTargetOptions),
+    /* manage_category：删除的迁移目标 / 排序位置与同级参照 */
+    categoryMoveTargetId: d.categoryMoveTargetId || "",
+    categoryMoveTargetName: d.categoryMoveTargetName || "",
+    categoryMoveTargetOptions: list(d.categoryMoveTargetOptions),
+    categoryOrderPosition: d.categoryOrderPosition || "",
+    categoryOrderAnchorId: d.categoryOrderAnchorId || "",
+    categoryOrderAnchorName: d.categoryOrderAnchorName || "",
+    categoryOrderAnchorOptions: list(d.categoryOrderAnchorOptions),
+    categorySiblingCount: typeof d.categorySiblingCount === "number" ? d.categorySiblingCount : 0,
+    /* 批次8：项目 / 项目集 / 看板列 / 流转矩阵 */
+    projectAction: d.projectAction || "",
+    projectId: d.projectId || "",
+    projectQuery: d.projectQuery || "",
+    projectTitle: d.projectTitle || "",
+    projectCandidates: list(d.projectCandidates),
+    projectNameValue: d.projectNameValue || "",
+    projectDescription: d.projectDescription || "",
+    projectObjective: d.projectObjective || "",
+    projectOwnerUserId: d.projectOwnerUserId || "",
+    projectSetId: d.projectSetId || "",
+    projectSetName: d.projectSetName || "",
+    projectSetQuery: d.projectSetQuery || "",
+    projectSetOptions: list(d.projectSetOptions),
+    projectStatus: d.projectStatus || "",
+    projectTemplate: d.projectTemplate || "",
+    projectPlannedStart: d.projectPlannedStart || "",
+    projectPlannedEnd: d.projectPlannedEnd || "",
+    projectArchived: typeof d.projectArchived === "boolean" ? d.projectArchived : null,
+    projectDeleteConfirm: d.projectDeleteConfirm || "",
+    projectOrderPosition: d.projectOrderPosition || "",
+    projectOrderAnchorId: d.projectOrderAnchorId || "",
+    projectOrderAnchorName: d.projectOrderAnchorName || "",
+    projectOrderAnchorQuery: d.projectOrderAnchorQuery || "",
+    projectOrderAnchorCandidates: list(d.projectOrderAnchorCandidates),
+    projectFirstReleaseDate: d.projectFirstReleaseDate || "",
+    setAction: d.setAction || "",
+    setId: d.setId || "",
+    setQuery: d.setQuery || "",
+    setName: d.setName || "",
+    setCandidates: list(d.setCandidates),
+    setNameValue: d.setNameValue || "",
+    setDescription: d.setDescription || "",
+    setOwnerUserId: d.setOwnerUserId || "",
+    setStatus: d.setStatus || "",
+    setColor: d.setColor || "",
+    setPlannedStart: d.setPlannedStart || "",
+    setPlannedEnd: d.setPlannedEnd || "",
+    setOrderPosition: d.setOrderPosition || "",
+    setOrderAnchorId: d.setOrderAnchorId || "",
+    setOrderAnchorName: d.setOrderAnchorName || "",
+    setOrderAnchorQuery: d.setOrderAnchorQuery || "",
+    setOrderAnchorCandidates: list(d.setOrderAnchorCandidates),
+    columnAction: d.columnAction || "",
+    columnId: d.columnId || "",
+    columnQuery: d.columnQuery || "",
+    columnCurrentName: d.columnCurrentName || "",
+    columnCandidates: list(d.columnCandidates),
+    columnNameValue: d.columnNameValue || "",
+    columnColor: d.columnColor || "",
+    columnRule: d.columnRule || "",
+    columnOrderPosition: d.columnOrderPosition || "",
+    columnOrderAnchorId: d.columnOrderAnchorId || "",
+    columnOrderAnchorName: d.columnOrderAnchorName || "",
+    columnOrderAnchorQuery: d.columnOrderAnchorQuery || "",
+    columnOrderAnchorCandidates: list(d.columnOrderAnchorCandidates),
+    transitionAction: d.transitionAction || "",
+    transitionFromId: d.transitionFromId || "",
+    transitionFromName: d.transitionFromName || "",
+    transitionFromOptions: list(d.transitionFromOptions),
+    transitionToId: d.transitionToId || "",
+    transitionToName: d.transitionToName || "",
+    transitionToOptions: list(d.transitionToOptions),
+    transitionRule: d.transitionRule || "",
+    memberAction: d.memberAction || "",
+    memberActionName: d.memberActionName || "",
+    memberUserId: d.memberUserId || "",
+    memberQuery: d.memberQuery || "",
+    memberName: d.memberName || "",
+    memberUsername: d.memberUsername || "",
+    memberCurrentRole: d.memberCurrentRole || "",
+    memberSelf: !!d.memberSelf,
+    memberCandidates: list(d.memberCandidates),
+    memberOptions: list(d.memberOptions),
+    memberUserIds: list(d.memberUserIds),
+    memberNames: list(d.memberNames),
+    memberUnresolvedQueries: list(d.memberUnresolvedQueries),
+    memberRole: d.memberRole || "",
+    memberCompany: typeof d.memberCompany === "string" ? d.memberCompany : null,
+    memberJobTitle: typeof d.memberJobTitle === "string" ? d.memberJobTitle : null,
+    memberDepartment: typeof d.memberDepartment === "string" ? d.memberDepartment : null,
+    memberDeleteConfirm: d.memberDeleteConfirm || "",
+    inviteAction: d.inviteAction || "",
+    inviteActionName: d.inviteActionName || "",
+    inviteEmail: d.inviteEmail || "",
+    inviteQuery: d.inviteQuery || "",
+    inviteTargetId: d.inviteTargetId || "",
+    inviteTargetName: d.inviteTargetName || "",
+    inviteCandidates: list(d.inviteCandidates),
+    inviteGrantProjectIds: list(d.inviteGrantProjectIds),
+    inviteGrantProjectNames: list(d.inviteGrantProjectNames),
+    inviteGrantAccesses: list(d.inviteGrantAccesses),
+    inviteGrantProjectOptions: list(d.inviteGrantProjectOptions),
+    inviteUnresolvedGrants: list(d.inviteUnresolvedGrants),
+    spaceAction: d.spaceAction || "",
+    spaceActionName: d.spaceActionName || "",
+    spaceName: d.spaceName || "",
+    spaceCurrentName: d.spaceCurrentName || "",
+    spaceDeleteConfirm: d.spaceDeleteConfirm || "",
+    spacePersonal: !!d.spacePersonal,
+    spaceSoleOwner: !!d.spaceSoleOwner,
+    policyAction: d.policyAction || "",
+    policyActionName: d.policyActionName || "",
+    policyScopeOptions: list(d.policyScopeOptions),
+    policyScopes: list(d.policyScopes),
+    policyCurrentScopes: list(d.policyCurrentScopes),
+    policyUnresolvedScopes: list(d.policyUnresolvedScopes),
+    policyTier: d.policyTier || "",
+    policyTierOptions: list(d.policyTierOptions),
+    policyCapOptions: list(d.policyCapOptions),
+    policyWriteCaps: list(d.policyWriteCaps),
+    policyTestCaps: list(d.policyTestCaps),
+    policyCurrentWriteCaps: list(d.policyCurrentWriteCaps),
+    policyCurrentTestCaps: list(d.policyCurrentTestCaps),
+    policyUnresolvedCaps: list(d.policyUnresolvedCaps),
+    policyLabelKindOptions: list(d.policyLabelKindOptions),
+    policyLabelKind: d.policyLabelKind || "",
+    policyLabelAction: d.policyLabelAction || "",
+    policyLabelValues: list(d.policyLabelValues),
+    policyLabelCurrentValues: list(d.policyLabelCurrentValues),
     grantAccess: d.grantAccess || "",
     grantProjectOptions: list(d.grantProjectOptions),
     /* save_risk：风险登记 / 更新 */
@@ -2211,7 +2722,213 @@ function normalizeDraft(d){
     publicationMissingQueries: list(d.publicationMissingQueries),
     publicationEffectiveOn: d.publicationEffectiveOn || "",
     publicationNote: d.publicationNote || "",
-    publicationScopeText: d.publicationScopeText || ""
+    publicationScopeText: d.publicationScopeText || "",
+    /* record_release：记录正式发布 */
+    releaseResult: d.releaseResult || "",
+    releaseEnvironment: d.releaseEnvironment || "production",
+    releaseOperation: d.releaseOperation || "deploy",
+    releaseOccurredAt: d.releaseOccurredAt || "",
+    releaseTaskIds: list(d.releaseTaskIds),
+    releaseTaskTitles: list(d.releaseTaskTitles),
+    releaseTaskCount: typeof d.releaseTaskCount === "number" ? d.releaseTaskCount : 0,
+    releaseCandidates: list(d.releaseCandidates),
+    releaseNotes: d.releaseNotes || "",
+    releaseFailureReason: d.releaseFailureReason || "",
+    releaseDeviationReason: d.releaseDeviationReason || "",
+    releaseNeedsDeviation: !!d.releaseNeedsDeviation,
+    releaseWarnings: list(d.releaseWarnings),
+    /* release_plan_action：发布计划收口 / 重开 / 删除 */
+    releasePlanAction: d.releasePlanAction || "",
+    releasePlanActionNote: d.releasePlanActionNote || "",
+    /* demand_delivery_judge：人工交付判定 */
+    deliveryAction: d.deliveryAction || "judge",
+    deliveryStage: d.deliveryStage || "",
+    deliveryStageName: d.deliveryStageName || "",
+    deliveryEffectiveOn: d.deliveryEffectiveOn || "",
+    deliveryNote: d.deliveryNote || "",
+    deliveryRevision: typeof d.deliveryRevision === "number" ? d.deliveryRevision : null,
+    /* task_lifecycle / copy_task / move_task_project */
+    taskLifecycleAction: d.taskLifecycleAction || "",
+    taskLifecycleReason: d.taskLifecycleReason || "",
+    taskLifecycleNote: d.taskLifecycleNote || "",
+    taskLifecycleForce: !!d.taskLifecycleForce,
+    taskCopyTitle: d.taskCopyTitle || "",
+    taskMoveProjectId: d.taskMoveProjectId || "",
+    taskMoveProjectName: d.taskMoveProjectName || "",
+    taskMoveProjectQuery: d.taskMoveProjectQuery || "",
+    taskMoveProjectOptions: list(d.taskMoveProjectOptions),
+    /* subtask_action */
+    subtaskAction: d.subtaskAction || "",
+    subtaskId: d.subtaskId == null ? "" : String(d.subtaskId),
+    subtaskTitle: d.subtaskTitle || "",
+    subtaskQuery: d.subtaskQuery || "",
+    subtaskCandidates: list(d.subtaskCandidates),
+    /* claim_test / timer_control */
+    testClaimAction: d.testClaimAction || "",
+    testerUserId: d.testerUserId || "",
+    testerName: d.testerName || "",
+    testerOptions: list(d.testerOptions),
+    timerAction: d.timerAction || "",
+    taskTimerRunning: typeof d.taskTimerRunning === "boolean" ? d.taskTimerRunning : null,
+    /* manage_watchers */
+    watcherAction: d.watcherAction === "remove" ? "remove" : (d.watcherAction === "add" ? "add" : ""),
+    watcherTargetType: d.watcherTargetType || "",
+    watcherTargetQuery: d.watcherTargetQuery || "",
+    watcherTargetId: d.watcherTargetId || "",
+    watcherTargetName: d.watcherTargetName || "",
+    watcherTargetCandidates: list(d.watcherTargetCandidates),
+    watcherUserId: d.watcherUserId || "",
+    watcherUserName: d.watcherUserName || "",
+    watcherMemberQuery: d.watcherMemberQuery || "",
+    watcherUserOptions: list(d.watcherUserOptions),
+    /* demand_trash / manage_demand_docs / reorder_demand */
+    demandTrashAction: d.demandTrashAction || "",
+    demandDocAction: d.demandDocAction || "",
+    demandOrderPosition: d.demandOrderPosition || "",
+    demandOrderAnchorId: d.demandOrderAnchorId || "",
+    demandOrderAnchorTitle: d.demandOrderAnchorTitle || "",
+    demandOrderAnchorQuery: d.demandOrderAnchorQuery || "",
+    demandOrderAnchorCandidates: list(d.demandOrderAnchorCandidates),
+    /* manage_comment */
+    commentAction: d.commentAction || "",
+    commentId: d.commentId == null ? "" : String(d.commentId),
+    commentQuery: d.commentQuery || "",
+    commentContent: d.commentContent || "",
+    commentTargetTitle: d.commentTargetTitle || "",
+    commentCandidates: list(d.commentCandidates),
+    /* update_task：预估工时（分钟） */
+    taskEstimateMinutes: typeof d.taskEstimateMinutes === "number" ? d.taskEstimateMinutes : null,
+    taskTestEstimateMinutes: typeof d.taskTestEstimateMinutes === "number" ? d.taskTestEstimateMinutes : null,
+    /* 批次8：个人资料 / 通知偏好 / 计时设置 */
+    profileDisplayName: d.profileDisplayName || "",
+    profileCurrentDisplayName: d.profileCurrentDisplayName || "",
+    profileEmail: typeof d.profileEmail === "string" ? d.profileEmail : null,
+    profileCurrentEmail: d.profileCurrentEmail || "",
+    notifyPrefEventOptions: list(d.notifyPrefEventOptions),
+    notifyPrefEventType: d.notifyPrefEventType || "",
+    notifyPrefEventName: d.notifyPrefEventName || "",
+    notifyPrefInApp: typeof d.notifyPrefInApp === "boolean" ? d.notifyPrefInApp : null,
+    notifyPrefEmail: typeof d.notifyPrefEmail === "boolean" ? d.notifyPrefEmail : null,
+    notifyPrefWecom: typeof d.notifyPrefWecom === "boolean" ? d.notifyPrefWecom : null,
+    notifyPrefCurrentInApp: !!d.notifyPrefCurrentInApp,
+    notifyPrefCurrentEmail: !!d.notifyPrefCurrentEmail,
+    notifyPrefCurrentWecom: typeof d.notifyPrefCurrentWecom === "boolean" ? d.notifyPrefCurrentWecom : null,
+    workStartHour: typeof d.workStartHour === "number" ? d.workStartHour : null,
+    workEndHour: typeof d.workEndHour === "number" ? d.workEndHour : null,
+    workMaxHours: typeof d.workMaxHours === "number" ? d.workMaxHours : null,
+    workCurrentStartHour: typeof d.workCurrentStartHour === "number" ? d.workCurrentStartHour : 9,
+    workCurrentEndHour: typeof d.workCurrentEndHour === "number" ? d.workCurrentEndHour : 18,
+    workCurrentMaxHours: typeof d.workCurrentMaxHours === "number" ? d.workCurrentMaxHours : 8,
+    /* 批次8：自动化规则 / 报告订阅 */
+    automationAction: d.automationAction || "",
+    automationActionName: d.automationActionName || "",
+    automationRuleOptions: list(d.automationRuleOptions),
+    automationRules: Object.assign({}, d.automationRules || {}),
+    automationCurrentRules: Object.assign({}, d.automationCurrentRules || {}),
+    automationOverdueDays: typeof d.automationOverdueDays === "number" ? d.automationOverdueDays : null,
+    automationCurrentOverdueDays: typeof d.automationCurrentOverdueDays === "number" ? d.automationCurrentOverdueDays : null,
+    reportType: d.reportType || "",
+    reportTypeName: d.reportTypeName || "",
+    reportTypeOptions: list(d.reportTypeOptions),
+    reportEnabled: typeof d.reportEnabled === "boolean" ? d.reportEnabled : null,
+    reportCurrentEnabled: !!d.reportCurrentEnabled,
+    reportChannels: d.reportChannels || "",
+    reportCurrentChannels: d.reportCurrentChannels || "",
+    reportWeekday: typeof d.reportWeekday === "number" ? d.reportWeekday : null,
+    reportCurrentWeekday: typeof d.reportCurrentWeekday === "number" ? d.reportCurrentWeekday : null,
+    reportSendHour: typeof d.reportSendHour === "number" ? d.reportSendHour : null,
+    reportCurrentSendHour: typeof d.reportCurrentSendHour === "number" ? d.reportCurrentSendHour : null,
+    reportMailEnabled: typeof d.reportMailEnabled === "boolean" ? d.reportMailEnabled : true,
+    reportVersionId: d.reportVersionId || "",
+    reportVersionTitle: d.reportVersionTitle || "",
+    reportVersionCandidates: list(d.reportVersionCandidates),
+    /* 批次8：管理催办 */
+    nudgeTaskIds: list(d.nudgeTaskIds),
+    nudgeTaskTitles: list(d.nudgeTaskTitles),
+    nudgeQueries: list(d.nudgeQueries),
+    nudgeUnresolvedQueries: list(d.nudgeUnresolvedQueries),
+    nudgeCandidates: list(d.nudgeCandidates),
+    nudgeOverdueCount: typeof d.nudgeOverdueCount === "number" ? d.nudgeOverdueCount : 0,
+    nudgeAll: !!d.nudgeAll,
+    /* 批次8：空间推送开关 */
+    notifyEnabled: typeof d.notifyEnabled === "boolean" ? d.notifyEnabled : null,
+    notifyCurrentEnabled: !!d.notifyCurrentEnabled,
+    notifyInAppEnabled: typeof d.notifyInAppEnabled === "boolean" ? d.notifyInAppEnabled : null,
+    notifyCurrentInAppEnabled: !!d.notifyCurrentInAppEnabled,
+    notifyChannel: d.notifyChannel || "",
+    notifyCurrentChannel: d.notifyCurrentChannel || "",
+    notifyChannelOptions: list(d.notifyChannelOptions),
+    notifyConfigured: !!d.notifyConfigured,
+    /* 批次8：甘特只读分享 */
+    ganttShareAction: d.ganttShareAction || "",
+    ganttShareActionName: d.ganttShareActionName || "",
+    ganttShareActive: !!d.ganttShareActive,
+    ganttShareExpiresAt: d.ganttShareExpiresAt || "",
+    ganttShareUrl: d.ganttShareUrl || "",
+    /* 批次9：工作项转风险 / 甘特基线 / 分支人工判定 / 发布准备 */
+    riskKind: d.riskKind || "overdue",
+    riskKindName: d.riskKindName || "",
+    baselineAction: d.baselineAction || "",
+    baselineActionName: d.baselineActionName || "",
+    baselineCount: typeof d.baselineCount === "number" ? d.baselineCount : 0,
+    baselineAt: d.baselineAt || "",
+    branchOutcome: d.branchOutcome || "",
+    branchOutcomeName: d.branchOutcomeName || "",
+    branchOutcomeReason: d.branchOutcomeReason || "",
+    branchOutcomeNote: d.branchOutcomeNote || "",
+    branchQueries: list(d.branchQueries),
+    branchOutcomeIds: list(d.branchOutcomeIds),
+    branchOutcomeTitles: list(d.branchOutcomeTitles),
+    branchUnmatchedQueries: list(d.branchUnmatchedQueries),
+    branchOutcomeCandidates: list(d.branchOutcomeCandidates),
+    prepAction: d.prepAction || "",
+    prepActionName: d.prepActionName || "",
+    prepScope: d.prepScope || "all",
+    prepOnlyUnconfirmed: !!d.prepOnlyUnconfirmed,
+    prepChannels: list(d.prepChannels),
+    prepState: d.prepState || "",
+    prepNote: d.prepNote || "",
+    prepRecipientCount: typeof d.prepRecipientCount === "number" ? d.prepRecipientCount : null,
+    prepUnconfirmedCount: typeof d.prepUnconfirmedCount === "number" ? d.prepUnconfirmedCount : null,
+    prepEmailAvailable: typeof d.prepEmailAvailable === "boolean" ? d.prepEmailAvailable : null,
+    prepTaskQuery: d.prepTaskQuery || "",
+    prepTaskId: d.prepTaskId || "",
+    prepTaskTitle: d.prepTaskTitle || "",
+    prepTaskCandidates: list(d.prepTaskCandidates),
+    prepMineTotal: typeof d.prepMineTotal === "number" ? d.prepMineTotal : 0,
+    prepMinePending: typeof d.prepMinePending === "number" ? d.prepMinePending : 0,
+    prepReceiptState: d.prepReceiptState || "",
+    /* 批次10：优先级显示配置 / 周补记 */
+    priorityAction: d.priorityAction || "",
+    priorityActionName: d.priorityActionName || "",
+    priorityCode: d.priorityCode || "",
+    priorityName: d.priorityName || "",
+    priorityColor: d.priorityColor || "",
+    priorityCurrentName: d.priorityCurrentName || "",
+    priorityCurrentColor: d.priorityCurrentColor || "",
+    priorityRows: list(d.priorityRows),
+    catchupAction: d.catchupAction || "",
+    catchupActionName: d.catchupActionName || "",
+    catchupWeek: d.catchupWeek || "",
+    catchupWeekStart: d.catchupWeekStart || "",
+    catchupWeekEnd: d.catchupWeekEnd || "",
+    catchupStatus: d.catchupStatus || "",
+    catchupStatusLabel: d.catchupStatusLabel || "",
+    catchupDraftKey: d.catchupDraftKey || "",
+    catchupDraftTitle: d.catchupDraftTitle || "",
+    catchupKind: d.catchupKind || "",
+    catchupDecision: d.catchupDecision || "",
+    catchupDecisionName: d.catchupDecisionName || "",
+    catchupAnswer: d.catchupAnswer || "",
+    catchupTitle: d.catchupTitle || "",
+    catchupNote: d.catchupNote || "",
+    catchupDraftOptions: list(d.catchupDraftOptions),
+    catchupUnmatchedQueries: list(d.catchupUnmatchedQueries),
+    catchupTimeCells: list(d.catchupTimeCells),
+    catchupTimeLabels: list(d.catchupTimeLabels),
+    catchupNoOtherRiskValue: typeof d.catchupNoOtherRiskValue === "boolean" ? d.catchupNoOtherRiskValue : null,
+    catchupPendingCount: typeof d.catchupPendingCount === "number" ? d.catchupPendingCount : 0,
+    catchupTotalCount: typeof d.catchupTotalCount === "number" ? d.catchupTotalCount : 0
   };
 }
 
@@ -2223,8 +2940,9 @@ function copyDraft(){
     || draft.action === "create_test_case"
     || draft.action === "update_version" || draft.action === "add_subtask"
     || draft.action === "create_version" || draft.action === "create_test_plan"
-    || draft.action === "copy_test_plan";
+    || draft.action === "copy_test_plan" || draft.action === "manage_test_plan";
   var planDates = draft.action === "create_test_plan" || draft.action === "copy_test_plan"
+    || draft.action === "manage_test_plan"
     || draft.action === "update_demand" || draft.action === "demand_action";
   return {
     action: draft.action,
@@ -2238,10 +2956,15 @@ function copyDraft(){
     plannedEnd: planDates ? (draft.plannedEnd || null) : null,
     itemType: draft.action === "update_task" ? (draft.itemType || "") : (draft.itemType || "task"),
     reqId: draft.reqId || "",
-    priority: draft.priority || "",
+    priority: draft.action === "manage_test_case"
+      ? (draft.caseAction === "batch_update" ? (draft.priority || "") : "")
+      : (draft.priority || ""),
     startDate: draft.startDate || null,
     dueDate: draft.dueDate || null,
-    targetDate: draft.action === "create_version" || draft.action === "update_version" ? (draft.targetDate || null) : null,
+    targetDate: draft.action === "create_version" || draft.action === "update_version"
+      ? (draft.targetDate || null)
+      : (draft.action === "milestone_action" && draft.milestoneAction === "reschedule"
+        ? (draft.milestoneTargetDate || null) : null),
     severity: draft.severity || "",
     boardColumn: draft.boardColumn || "backlog",
     fromDemand: !!draft.fromDemand,
@@ -2249,60 +2972,88 @@ function copyDraft(){
     bindTaskId: draft.action === "create_demand" && draft.bindTask ? (draft.bindTaskId || "") : "",
     taskId: draft.action === "update_task" || draft.action === "move_task" || draft.action === "add_subtask"
       || draft.action === "add_dependency" || (draft.action === "add_comment" && draft.commentTargetType === "task")
-      || draft.action === "log_time" ? (draft.taskId || "") : "",
+      || draft.action === "log_time" || draft.action === "task_lifecycle" || draft.action === "copy_task"
+      || draft.action === "move_task_project" || draft.action === "subtask_action"
+      || draft.action === "claim_test" || draft.action === "timer_control" || draft.action === "manage_dependency"
+      || (draft.action === "manage_comment" && draft.commentTargetType === "task") ? (draft.taskId || "") : "",
     taskQuery: draft.taskQuery || "",
     demandQuery: draft.demandQuery || "",
     demandId: draft.fromDemand ? (draft.demandId || "") : (draft.action === "update_demand"
-      || (draft.action === "add_comment" && draft.commentTargetType === "demand") ? (draft.demandId || "") : ""),
-    dependsOnTaskId: draft.action === "add_dependency" ? (draft.dependsOnTaskId || "") : "",
-    dependencyType: draft.action === "add_dependency" ? (draft.dependencyType || "FS") : "",
-    lagDays: draft.action === "add_dependency" ? draft.lagDays : null,
-    commentTargetType: draft.action === "add_comment" ? draft.commentTargetType : "",
-    content: draft.action === "add_comment" ? (draft.content || "") : "",
-    mentionUserIds: draft.action === "add_comment" ? list(draft.mentionUserIds) : [],
+      || draft.action === "demand_trash" || draft.action === "manage_demand_docs" || draft.action === "reorder_demand"
+      || (draft.action === "add_comment" && draft.commentTargetType === "demand")
+      || (draft.action === "manage_comment" && draft.commentTargetType === "demand") ? (draft.demandId || "") : ""),
+    dependsOnTaskId: draft.action === "add_dependency" || draft.action === "manage_dependency"
+      ? (draft.dependsOnTaskId || "") : "",
+    dependencyType: draft.action === "add_dependency" ? (draft.dependencyType || "FS")
+      : draft.action === "manage_dependency" ? (draft.dependencyType || "") : "",
+    lagDays: draft.action === "add_dependency" ? draft.lagDays
+      : draft.action === "manage_dependency" ? draft.lagDays : null,
+    commentTargetType: draft.action === "add_comment" || draft.action === "manage_comment"
+      ? draft.commentTargetType : "",
     timeDate: draft.action === "log_time" ? (draft.timeDate || null) : null,
     minutes: draft.action === "log_time" ? draft.minutes : null,
     forUserId: draft.action === "log_time" ? (draft.forUserId || "") : "",
     timeNote: draft.action === "log_time" ? (draft.timeNote || "") : "",
     targetColumn: draft.action === "move_task" ? (draft.targetColumn || "") : "",
-    reason: draft.action === "move_task" ? (draft.reason || "") : "",
+    reason: draft.action === "move_task" ? (draft.reason || "")
+      : draft.action === "milestone_action" ? (draft.milestoneReason || "") : "",
     demandAction: draft.action === "demand_action" ? (draft.demandAction || "") : "",
-    note: draft.action === "demand_action" || draft.action === "move_task"
-      || draft.action === "create_test_plan" || draft.action === "set_test_plan_status"
-      ? (draft.note || draft.reason || "") : "",
+    note: draft.action === "manage_branch" ? (draft.branchNote || "")
+      : draft.action === "milestone_action" ? (draft.note || "")
+      : draft.action === "demand_action" || draft.action === "move_task"
+        || draft.action === "create_test_plan" || draft.action === "set_test_plan_status"
+        || draft.action === "manage_test_plan"
+        ? (draft.note || draft.reason || "") : "",
     ownerUserId: draft.action === "update_task" || draft.action === "create_task"
-      || draft.action === "create_test_plan" || draft.action === "assign_test_plan_cases"
+      || draft.action === "create_test_plan" || draft.action === "manage_test_plan"
+      || draft.action === "assign_test_plan_cases"
       || draft.action === "batch_update_tasks"
       || draft.action === "save_release_plan" || draft.action === "save_milestone"
-      || draft.action === "grant_project_access" ? (draft.ownerUserId || "") : "",
+      || draft.action === "grant_project_access" || draft.action === "manage_branch"
+      ? (draft.ownerUserId || "") : "",
     linkDemandId: draft.action === "update_task" ? (draft.linkDemandId || "") : "",
     linkDemandQuery: draft.action === "update_task" ? (draft.linkDemandQuery || "") : "",
     /* batch_update_tasks：一次调整多条工作项的公共字段 */
     taskIds: draft.action === "batch_update_tasks" ? list(draft.taskIds) : [],
     taskQueries: draft.action === "batch_update_tasks" ? list(draft.taskQueries) : [],
-    planCaseIds: draft.action === "remove_test_plan_cases" ? list(draft.planCaseIds) : [],
+    planCaseIds: (draft.action === "remove_test_plan_cases" || draft.action === "manage_test_plan")
+      ? list(draft.planCaseIds) : [],
     planId: draft.planId || "",
     planTitle: draft.planTitle || "",
     planQuery: draft.planQuery || "",
     planStatus: draft.planStatus || "",
     /* update_doc：目标与待改字段 */
-    docId: draft.action === "update_doc" ? (draft.docId || "") : "",
-    docQuery: draft.action === "update_doc" ? (draft.docQuery || "") : "",
+    docId: draft.action === "update_doc" || draft.action === "manage_demand_docs"
+      || draft.action === "update_doc_body" || draft.action === "manage_doc"
+      || draft.action === "manage_doc_share" || draft.action === "manage_doc_comments"
+      ? (draft.docId || "") : "",
+    docQuery: draft.action === "update_doc" || draft.action === "manage_demand_docs"
+      || draft.action === "update_doc_body" || draft.action === "manage_doc"
+      || draft.action === "manage_doc_share" || draft.action === "manage_doc_comments"
+      ? (draft.docQuery || "") : "",
     categoryQuery: draft.action === "update_task" ? (draft.taskCategoryQuery || "")
-      : draft.action === "update_doc" ? (draft.docCategoryQuery || "") : (draft.categoryQuery || ""),
+      : draft.action === "update_doc" ? (draft.docCategoryQuery || "")
+      : draft.action === "manage_doc_category" && !draft.docCategoryTargetId ? (draft.docCategoryQuery || "")
+      : (draft.categoryQuery || ""),
     parentDocQuery: draft.action === "update_doc" ? (draft.docParentQuery || "") : "",
     parentDocId: draft.action === "update_doc" ? (draft.docParentId || "") : "",
     /* update_case：目标与字段 */
     caseId: draft.action === "update_case" || draft.action === "run_test_case"
-      || draft.action === "file_case_defect" ? (draft.caseId || "") : "",
+      || draft.action === "file_case_defect" || draft.action === "manage_case_comment"
+      ? (draft.caseId || "") : "",
     caseQuery: draft.action === "update_case" || draft.action === "run_test_case"
-      || draft.action === "file_case_defect" ? (draft.caseQuery || "") : "",
+      || draft.action === "file_case_defect" || draft.action === "manage_case_comment"
+      ? (draft.caseQuery || "") : "",
     precondition: (draft.action === "update_case" || draft.action === "create_test_case") ? (draft.precondition || "") : "",
     testData: (draft.action === "update_case" || draft.action === "create_test_case") ? (draft.testData || "") : "",
     caseType: (draft.action === "update_case" || draft.action === "create_test_case") ? (draft.caseType || "") : "",
     stage: (draft.action === "update_case" || draft.action === "create_test_case") ? (draft.stage || "") : "",
-    moduleQuery: (draft.action === "update_case" || draft.action === "create_test_case") ? (draft.caseModuleQuery || "") : "",
-    moduleId: (draft.action === "update_case" || draft.action === "create_test_case") ? (draft.caseModuleId || "") : "",
+    moduleQuery: (draft.action === "update_case" || draft.action === "create_test_case") ? (draft.caseModuleQuery || "")
+      : draft.action === "manage_test_case" ? (draft.caseMoveModuleQuery || "")
+      : draft.action === "manage_test_module" ? (draft.caseModuleNodeQuery || "") : "",
+    moduleId: (draft.action === "update_case" || draft.action === "create_test_case") ? (draft.caseModuleId || "")
+      : draft.action === "manage_test_case" ? (draft.caseMoveModuleId || "")
+      : draft.action === "manage_test_module" ? (draft.caseModuleNodeId || "") : "",
     steps: (draft.action === "update_case" || draft.action === "create_test_case") ? list(draft.steps) : null,
     /* update_version：目标与待改字段 */
     versionId: draft.action === "update_version" || draft.action === "update_version_scope"
@@ -2312,14 +3063,30 @@ function copyDraft(){
     versionQuery: draft.action === "update_version" || draft.action === "update_version_scope"
       || draft.action === "backfill_version_demands" || draft.action === "save_release_plan"
       || draft.action === "version_action"
-      ? (draft.versionQuery || "") : "",
+      || (draft.action === "manage_test_plan" && draft.planAction === "batch_version")
+      ? (draft.action === "manage_test_plan" ? (draft.planBatchVersionQuery || "") : (draft.versionQuery || "")) : "",
     versionAction: draft.action === "update_version_scope" ? (draft.versionAction || "") : "",
     lifecycleAction: draft.action === "version_action" ? (draft.lifecycleAction || "") : "",
     versionLifecycleReason: draft.action === "version_action" ? (draft.versionLifecycleReason || "") : "",
-    branchId: draft.action === "set_branch_status" ? (draft.branchId || "") : "",
-    branchQuery: draft.action === "set_branch_status" ? (draft.branchQuery || "") : "",
-    branchStatus: draft.action === "set_branch_status" ? (draft.branchStatus || "") : "",
-    branchNote: draft.action === "set_branch_status" ? (draft.branchNote || "") : "",
+    branchAction: draft.action === "manage_branch" ? (draft.branchAction || "") : "",
+    name: draft.action === "manage_branch" ? (draft.branchName || "") : "",
+    targetBranch: draft.action === "manage_branch" ? (draft.branchTargetBranch || "") : "",
+    deleteRemote: draft.action === "manage_branch" ? (draft.branchDeleteRemote ? "true" : "false") : "",
+    branchId: (draft.action === "set_branch_status" || draft.action === "manage_branch")
+      ? (draft.branchId || "") : "",
+    branchQuery: (draft.action === "set_branch_status" || draft.action === "manage_branch")
+      ? (draft.branchQuery || "") : "",
+    branchStatus: (draft.action === "set_branch_status" || draft.action === "manage_branch")
+      ? (draft.branchStatus || "") : "",
+    branchNote: (draft.action === "set_branch_status" || draft.action === "manage_branch")
+      ? (draft.branchNote || "") : "",
+    /* milestone_action / manage_category：续聊时把动作与目标带回，模型只改用户提到的部分 */
+    milestoneAction: draft.action === "milestone_action" ? (draft.milestoneAction || "") : "",
+    categoryAction: draft.action === "manage_category" ? (draft.categoryAction || "") : "",
+    categoryId: draft.action === "manage_category" ? (draft.categoryTargetId || "") : "",
+    targetQuery: draft.action === "manage_category" ? (draft.categoryMoveTargetName || "") : "",
+    position: draft.action === "manage_category" ? (draft.categoryOrderPosition || "") : "",
+    anchorQuery: draft.action === "manage_category" ? (draft.categoryOrderAnchorName || "") : "",
     releasePlanQuery: draft.action === "save_release_plan" ? (draft.releasePlanQuery || "") : "",
     releasePlanStatus: draft.action === "save_release_plan" ? (draft.releasePlanStatus || "") : "",
     /* 续补/微调发布计划时把上一版字段带回，模型才能只改用户提到的部分 */
@@ -2332,7 +3099,8 @@ function copyDraft(){
     releasePlanNotes: draft.action === "save_release_plan" ? (draft.releasePlanNotes || "") : "",
     releasePlanRisks: draft.action === "save_release_plan" ? (draft.releasePlanRisks || "") : "",
     releasePlanReason: draft.action === "save_release_plan" ? (draft.releasePlanReason || "") : "",
-    milestoneQuery: draft.action === "save_milestone" ? (draft.milestoneQuery || "") : "",
+    milestoneQuery: draft.action === "save_milestone" || draft.action === "milestone_action"
+      ? (draft.milestoneQuery || "") : "",
     grantAccess: draft.action === "grant_project_access" ? (draft.grantAccess || "") : "",
     reviewDecision: draft.action === "review_test_cases" ? (draft.reviewDecision || "") : "",
     /* update_demand：分类 / 提出日期 / WSJF / 评审人 */
@@ -2344,8 +3112,8 @@ function copyDraft(){
     wsjfRisk: draft.action === "update_demand" ? draft.wsjfRisk : null,
     wsjfEffort: draft.action === "update_demand" ? draft.wsjfEffort : null,
     /* save_risk：风险定位与字段 */
-    riskId: draft.action === "save_risk" ? (draft.riskId || "") : "",
-    riskQuery: draft.action === "save_risk" ? (draft.riskQuery || "") : "",
+    riskId: draft.action === "save_risk" || draft.action === "delete_risk" ? (draft.riskId || "") : "",
+    riskQuery: draft.action === "save_risk" || draft.action === "delete_risk" ? (draft.riskQuery || "") : "",
     riskTitle: draft.action === "save_risk" ? (draft.riskTitle || "") : "",
     riskDescription: draft.action === "save_risk" ? (draft.riskDescription || "") : "",
     riskProbability: draft.action === "save_risk" ? (draft.riskProbability || "") : "",
@@ -2373,7 +3141,218 @@ function copyDraft(){
     publicationScopePubState: draft.action === "publication_judge" ? (draft.publicationScopePubState || "") : "",
     publicationTaskIds: draft.action === "publication_judge" ? list(draft.publicationTaskIds) : [],
     publicationEffectiveOn: draft.action === "publication_judge" ? (draft.publicationEffectiveOn || null) : null,
-    publicationNote: draft.action === "publication_judge" ? (draft.publicationNote || "") : ""
+    publicationNote: draft.action === "publication_judge" ? (draft.publicationNote || "") : "",
+    /* record_release */
+    releaseResult: draft.action === "record_release" ? (draft.releaseResult || "") : "",
+    releaseEnvironment: draft.action === "record_release" ? (draft.releaseEnvironment || "production") : "",
+    releaseOperation: draft.action === "record_release" ? (draft.releaseOperation || "deploy") : "",
+    releaseTaskIds: draft.action === "record_release" ? list(draft.releaseTaskIds) : [],
+    releaseNotes: draft.action === "record_release" ? (draft.releaseNotes || "") : "",
+    releaseFailureReason: draft.action === "record_release" ? (draft.releaseFailureReason || "") : "",
+    releaseDeviationReason: draft.action === "record_release" ? (draft.releaseDeviationReason || "") : "",
+    /* release_plan_action */
+    releasePlanAction: draft.action === "release_plan_action" ? (draft.releasePlanAction || "") : "",
+    releasePlanActionNote: draft.action === "release_plan_action" ? (draft.releasePlanActionNote || "") : "",
+    /* demand_delivery_judge */
+    deliveryAction: draft.action === "demand_delivery_judge" ? (draft.deliveryAction || "judge") : "",
+    deliveryStage: draft.action === "demand_delivery_judge" ? (draft.deliveryStage || "") : "",
+    deliveryEffectiveOn: draft.action === "demand_delivery_judge" ? (draft.deliveryEffectiveOn || null) : null,
+    deliveryNote: draft.action === "demand_delivery_judge" ? (draft.deliveryNote || "") : "",
+    deliveryRevision: draft.action === "demand_delivery_judge" ? draft.deliveryRevision : null,
+    /* task_lifecycle / copy_task / move_task_project */
+    taskLifecycleAction: draft.action === "task_lifecycle" ? (draft.taskLifecycleAction || "") : "",
+    taskLifecycleReason: draft.action === "task_lifecycle" ? (draft.taskLifecycleReason || "") : "",
+    taskLifecycleNote: draft.action === "task_lifecycle" ? (draft.taskLifecycleNote || "") : "",
+    taskLifecycleForce: draft.action === "task_lifecycle" ? !!draft.taskLifecycleForce : false,
+    taskCopyTitle: draft.action === "copy_task" ? (draft.taskCopyTitle || "") : "",
+    taskMoveProjectId: draft.action === "move_task_project" ? (draft.taskMoveProjectId || "") : "",
+    /* subtask_action / claim_test / timer_control */
+    subtaskAction: draft.action === "subtask_action" ? (draft.subtaskAction || "") : "",
+    subtaskId: draft.action === "subtask_action" ? (draft.subtaskId || "") : "",
+    subtaskTitle: draft.action === "subtask_action" ? (draft.subtaskTitle || "") : "",
+    testClaimAction: draft.action === "claim_test" ? (draft.testClaimAction || "") : "",
+    testerUserId: draft.action === "claim_test" ? (draft.testerUserId || "") : "",
+    timerAction: draft.action === "timer_control" ? (draft.timerAction || "") : "",
+    /* manage_watchers */
+    watcherAction: draft.action === "manage_watchers" ? (draft.watcherAction || "") : "",
+    watcherTargetType: draft.action === "manage_watchers" ? (draft.watcherTargetType || "") : "",
+    watcherTargetQuery: draft.action === "manage_watchers" ? (draft.watcherTargetId ? "" : (draft.watcherTargetQuery || "")) : "",
+    watcherTargetId: draft.action === "manage_watchers" ? (draft.watcherTargetId || "") : "",
+    watcherUserId: draft.action === "manage_watchers" ? (draft.watcherUserId || "") : "",
+    /* update_task：预估工时按分钟回传，0 表示清空 */
+    estimateMinutes: draft.action === "update_task" && typeof draft.taskEstimateMinutes === "number"
+      ? draft.taskEstimateMinutes : null,
+    testEstimateMinutes: draft.action === "update_task" && typeof draft.taskTestEstimateMinutes === "number"
+      ? draft.taskTestEstimateMinutes : null,
+    /* demand_action：冻结恢复日期 / 暂缓复核日期 */
+    demandHoldUntil: draft.action === "demand_action" ? (draft.demandHoldUntil || null) : null,
+    demandDecisionDueDate: draft.action === "demand_action" ? (draft.demandDecisionDueDate || null) : null,
+    /* demand_trash / manage_demand_docs / reorder_demand */
+    demandTrashAction: draft.action === "demand_trash" ? (draft.demandTrashAction || "") : "",
+    demandDocAction: draft.action === "manage_demand_docs" ? (draft.demandDocAction || "") : "",
+    demandOrderPosition: draft.action === "reorder_demand" ? (draft.demandOrderPosition || "") : "",
+    demandOrderAnchorId: draft.action === "reorder_demand" ? (draft.demandOrderAnchorId || "") : "",
+    demandOrderAnchorQuery: draft.action === "reorder_demand" && !draft.demandOrderAnchorId
+      ? (draft.demandOrderAnchorQuery || "") : "",
+    /* manage_comment */
+    commentAction: draft.action === "manage_comment" || draft.action === "manage_case_comment"
+      ? (draft.commentAction || draft.caseCommentAction || "") : "",
+    commentId: draft.action === "manage_comment" || draft.action === "manage_case_comment"
+      ? (draft.commentId || draft.caseCommentId || "") : "",
+    commentQuery: draft.action === "manage_comment" && !draft.commentId ? (draft.commentQuery || "")
+      : (draft.action === "manage_case_comment" && !draft.caseCommentId ? (draft.caseCommentQuery || "") : ""),
+    commentContent: draft.action === "manage_comment" ? (draft.commentContent || "") : "",
+    /* update_doc_body / manage_doc */
+    docBodyMode: draft.action === "update_doc_body" ? (draft.docBodyMode || "") : "",
+    docAction: draft.action === "manage_doc" ? (draft.docAction || "") : "",
+    docStatus: draft.action === "manage_doc" ? (draft.docStatus || "") : "",
+    docCopyTitle: draft.action === "manage_doc" ? (draft.docCopyTitle || "") : "",
+    docMoveProjectId: draft.action === "manage_doc" ? (draft.docMoveProjectId || "") : "",
+    docHistoryId: draft.action === "manage_doc" ? (draft.docHistoryId || "") : "",
+    docOrderPosition: draft.action === "manage_doc" ? (draft.docOrderPosition || "") : "",
+    docOrderAnchorId: draft.action === "manage_doc" ? (draft.docOrderAnchorId || "") : "",
+    docOrderAnchorQuery: draft.action === "manage_doc" && !draft.docOrderAnchorId
+      ? (draft.docOrderAnchorQuery || "") : "",
+    /* manage_doc_share */
+    shareAction: draft.action === "manage_doc_share" ? (draft.shareAction || "") : "",
+    shareDays: draft.action === "manage_doc_share" ? draft.shareDays : null,
+    shareAllowCopy: draft.action === "manage_doc_share" ? draft.shareAllowCopy : null,
+    shareWatermark: draft.action === "manage_doc_share" ? (draft.shareWatermark || "") : "",
+    shareMaxVisits: draft.action === "manage_doc_share" ? draft.shareMaxVisits : null,
+    shareNotifyScope: draft.action === "manage_doc_share" ? (draft.shareNotifyScope || "") : "",
+    shareUserIds: draft.action === "manage_doc_share" ? list(draft.shareUserIds) : [],
+    shareNote: draft.action === "manage_doc_share" ? (draft.shareNote || "") : "",
+    /* manage_doc_comments */
+    docCommentAction: draft.action === "manage_doc_comments" ? (draft.docCommentAction || "") : "",
+    docCommentId: draft.action === "manage_doc_comments" ? (draft.docCommentId || "") : "",
+    docCommentQuery: draft.action === "manage_doc_comments" && !draft.docCommentId
+      ? (draft.docCommentQuery || "") : "",
+    docCommentContent: draft.action === "manage_doc_comments" ? (draft.docCommentContent || "") : "",
+    docEmoji: draft.action === "manage_doc_comments" ? (draft.docEmoji || "") : "",
+    docMentionUserIds: draft.action === "manage_doc_comments" ? list(draft.docMentionUserIds) : [],
+    /* manage_doc_category */
+    docCategoryAction: draft.action === "manage_doc_category" ? (draft.docCategoryAction || "") : "",
+    docCategoryTargetId: draft.action === "manage_doc_category" ? (draft.docCategoryTargetId || "") : "",
+    docCategoryNameValue: draft.action === "manage_doc_category" ? (draft.docCategoryNameValue || "") : "",
+    docCategoryParentId: draft.action === "manage_doc_category" ? (draft.docCategoryParentId || "") : "",
+    docCategoryParentQuery: draft.action === "manage_doc_category" && !draft.docCategoryParentId
+      ? (draft.docCategoryParentQuery || "") : "",
+    docCategoryVisibility: draft.action === "manage_doc_category" ? (draft.docCategoryVisibility || "") : "",
+    docCategoryMemberIds: draft.action === "manage_doc_category" ? list(draft.docCategoryMemberIds) : [],
+    /* manage_doc_template / create_doc */
+    docTemplateAction: draft.action === "manage_doc_template" ? (draft.docTemplateAction || "") : "",
+    docTemplateId: (draft.action === "manage_doc_template" || draft.action === "create_doc")
+      ? (draft.docTemplateId || "") : "",
+    docTemplateName: draft.action === "manage_doc_template" ? (draft.docTemplateName || "") : "",
+    docTemplateQuery: (draft.action === "manage_doc_template" || draft.action === "create_doc")
+      ? (draft.docTemplateQuery || "") : "",
+    docTemplateType: draft.action === "manage_doc_template" ? (draft.docTemplateType || "") : "",
+    docTemplateFormat: draft.action === "manage_doc_template" ? (draft.docTemplateFormat || "") : "",
+    docTemplateContent: draft.action === "manage_doc_template" ? (draft.docTemplateContent || "") : "",
+    /* 批次5：用例 / 计划 / 用例集 / 目录 / 评论 */
+    caseAction: draft.action === "manage_test_case" ? (draft.caseAction || "") : "",
+    caseQueries: draft.action === "manage_test_case" ? list(draft.caseTargetQueries)
+      : (draft.action === "manage_case_set" ? list(draft.caseTargetQueries)
+      : (draft.action === "manage_test_plan" ? list(draft.planCaseQueries) : [])),
+    caseModuleAll: draft.action === "manage_test_case" ? !!draft.caseModuleAll : false,
+    position: draft.action === "manage_test_case" ? (draft.caseOrderPosition || "")
+      : ((draft.action === "manage_test_module" || draft.action === "manage_case_set")
+      ? (draft.caseModuleOrderPosition || "") : ""),
+    planAction: draft.action === "manage_test_plan" ? (draft.planAction || "") : "",
+    planQueries: draft.action === "manage_test_plan" ? list(draft.planTargetQueries) : [],
+    planBatchStatus: draft.action === "manage_test_plan" ? (draft.planBatchStatus || "") : "",
+    required: draft.action === "manage_test_plan" ? draft.planRequired : null,
+    caseSetAction: draft.action === "manage_case_set" ? (draft.caseSetAction || "") : "",
+    caseSetId: draft.action === "manage_case_set" ? (draft.caseSetId || "") : "",
+    caseSetQuery: draft.action === "manage_case_set" && !draft.caseSetId ? (draft.caseSetQuery || "") : "",
+    name: draft.action === "manage_case_set" ? (draft.caseSetName || "")
+      : (draft.action === "manage_test_module" ? (draft.title || "") : ""),
+    kind: draft.action === "manage_case_set" ? (draft.caseSetKind || "manual") : "",
+    visibility: draft.action === "manage_case_set" ? (draft.caseSetVisibility || "") : "",
+    memberIds: draft.action === "manage_case_set" ? list(draft.caseSetMemberIds) : [],
+    caseSetNote: draft.action === "manage_case_set" ? (draft.caseSetNote || "") : "",
+    parentQuery: draft.action === "manage_case_set" ? (draft.caseSetParentQuery || "")
+      : (draft.action === "manage_test_module" ? (draft.caseModuleParentQuery || "") : ""),
+    caseSetParentId: draft.action === "manage_case_set" ? (draft.caseSetParentId || "") : "",
+    caseModuleAction: draft.action === "manage_test_module" ? (draft.caseModuleAction || "") : "",
+    moduleNameQuery: draft.action === "manage_test_module" ? (draft.caseModuleNodeQuery || "") : "",
+    targetQuery: draft.action === "manage_test_module" ? (draft.caseModuleTargetQuery || "") : "",
+    caseModuleTargetId: draft.action === "manage_test_module" ? (draft.caseModuleTargetId || "") : "",
+    caseCommentAction: draft.action === "manage_case_comment" ? (draft.caseCommentAction || "") : "",
+    caseCommentId: draft.action === "manage_case_comment" ? (draft.caseCommentId || "") : "",
+    /* 批次6：版本人员 / 评论 / 文档挂载 / 提测 / 交付说明 / 计划分享 */
+    versionId: draft.action === "manage_version_member" || draft.action === "manage_version_comment"
+      || draft.action === "manage_version_docs" || draft.action === "receive_test_submission"
+      || draft.action === "manage_delivery_note" || draft.action === "manage_release_plan_share"
+      ? (draft.versionId || "") : "",
+    versionQuery: draft.action === "manage_version_member" || draft.action === "manage_version_comment"
+      || draft.action === "manage_version_docs" || draft.action === "receive_test_submission"
+      || draft.action === "manage_delivery_note" || draft.action === "manage_release_plan_share"
+      ? (draft.versionQuery || "") : "",
+    versionMemberAction: draft.action === "manage_version_member" ? (draft.versionMemberAction || "") : "",
+    versionMemberId: draft.action === "manage_version_member" ? (draft.versionMemberId || "") : "",
+    versionMemberIds: draft.action === "manage_version_member" ? list(draft.versionMemberIds) : [],
+    versionMemberQuery: draft.action === "manage_version_member" ? (draft.versionMemberQuery || "") : "",
+    versionCommentAction: draft.action === "manage_version_comment" ? (draft.versionCommentAction || "") : "",
+    versionCommentId: draft.action === "manage_version_comment" ? (draft.versionCommentId || "") : "",
+    versionCommentQuery: draft.action === "manage_version_comment" && !draft.versionCommentId
+      ? (draft.versionCommentQuery || "") : "",
+    versionDocAction: draft.action === "manage_version_docs" ? (draft.versionDocAction || "") : "",
+    versionDocId: draft.action === "manage_version_docs" ? (draft.versionDocId || "") : "",
+    versionDocQuery: draft.action === "manage_version_docs" && !draft.versionDocId
+      ? (draft.versionDocQuery || "") : "",
+    versionSubmissionId: draft.action === "receive_test_submission" ? (draft.versionSubmissionId || "") : "",
+    versionSubmissionRound: draft.action === "receive_test_submission" ? draft.versionSubmissionRound : null,
+    deliveryNoteAction: draft.action === "manage_delivery_note" ? (draft.deliveryNoteAction || "") : "",
+    deliveryNoteAudience: draft.action === "manage_delivery_note" ? (draft.deliveryNoteAudience || "") : "",
+    deliveryNoteSupportContact: draft.action === "manage_delivery_note" ? (draft.deliveryNoteSupportContact || "") : "",
+    deliveryNoteAcceptance: draft.action === "manage_delivery_note" ? (draft.deliveryNoteAcceptance || "") : "",
+    deliveryNoteSummary: draft.action === "manage_delivery_note" ? (draft.deliveryNoteSummary || "") : "",
+    deliveryNoteNote: draft.action === "manage_delivery_note" ? (draft.deliveryNoteNote || "") : "",
+    deliveryNoteTone: draft.action === "manage_delivery_note" ? (draft.deliveryNoteTone || "") : "",
+    deliveryNoteSnapshotId: draft.action === "manage_delivery_note" ? (draft.deliveryNoteSnapshotId || "") : "",
+    deliveryNoteDocNo: draft.action === "manage_delivery_note" ? (draft.deliveryNoteDocNo || "") : "",
+    deliveryNoteRevision: draft.action === "manage_delivery_note" ? draft.deliveryNoteRevision : null,
+    deliveryShareDays: draft.action === "manage_delivery_note" ? draft.deliveryShareDays : null,
+    deliveryShareAllowDownload: draft.action === "manage_delivery_note" ? draft.deliveryShareAllowDownload : null,
+    deliveryShareWatermark: draft.action === "manage_delivery_note" ? (draft.deliveryShareWatermark || "") : "",
+    planShareAction: draft.action === "manage_release_plan_share" ? (draft.planShareAction || "") : "",
+    content: draft.action === "manage_version_comment" ? (draft.content || "") : (
+      draft.action === "add_comment" || draft.action === "update_doc_body"
+        || draft.action === "manage_case_comment" ? (draft.content || "") : ""),
+    mentionUserIds: draft.action === "manage_version_comment" ? list(draft.mentionUserIds) : (
+      draft.action === "add_comment" || draft.action === "manage_case_comment" ? list(draft.mentionUserIds) : []),
+    /* 批次9：工作项转风险 / 甘特基线 / 分支人工判定 / 发布准备 */
+    riskKind: draft.action === "risk_from_task" ? (draft.riskKind || "") : "",
+    baselineAction: draft.action === "manage_gantt_baseline" ? (draft.baselineAction || "") : "",
+    branchOutcome: draft.action === "branch_outcome" ? (draft.branchOutcome || "") : "",
+    branchOutcomeReason: draft.action === "branch_outcome" ? (draft.branchOutcomeReason || "") : "",
+    branchOutcomeNote: draft.action === "branch_outcome" ? (draft.branchOutcomeNote || "") : "",
+    branchQueries: draft.action === "branch_outcome" ? list(draft.branchQueries) : [],
+    branchOutcomeIds: draft.action === "branch_outcome" ? list(draft.branchOutcomeIds) : [],
+    prepAction: draft.action === "manage_release_prep" ? (draft.prepAction || "") : "",
+    prepScope: draft.action === "manage_release_prep" ? (draft.prepScope || "") : "",
+    prepOnlyUnconfirmed: draft.action === "manage_release_prep" ? !!draft.prepOnlyUnconfirmed : false,
+    prepChannels: draft.action === "manage_release_prep" ? list(draft.prepChannels) : [],
+    prepState: draft.action === "manage_release_prep" ? (draft.prepState || "") : "",
+    prepNote: draft.action === "manage_release_prep" ? (draft.prepNote || "") : "",
+    releasePlanId: draft.action === "manage_release_prep" ? (draft.releasePlanId || "") : "",
+    planQuery: draft.action === "manage_release_prep" ? (draft.releasePlanQuery || "") : "",
+    /* 批次10：优先级显示配置 / 周补记 */
+    priorityAction: draft.action === "manage_priorities" ? (draft.priorityAction || "") : "",
+    priorityCode: draft.action === "manage_priorities" ? (draft.priorityCode || "") : "",
+    priorityName: draft.action === "manage_priorities" ? (draft.priorityName || "") : "",
+    priorityColor: draft.action === "manage_priorities" ? (draft.priorityColor || "") : "",
+    catchupAction: draft.action === "manage_catchup" ? (draft.catchupAction || "") : "",
+    catchupWeek: draft.action === "manage_catchup" ? (draft.catchupWeek || "") : "",
+    catchupDraftKey: draft.action === "manage_catchup" ? (draft.catchupDraftKey || "") : "",
+    catchupKind: draft.action === "manage_catchup" ? (draft.catchupKind || "") : "",
+    catchupDecision: draft.action === "manage_catchup" ? (draft.catchupDecision || "") : "",
+    catchupAnswer: draft.action === "manage_catchup" ? (draft.catchupAnswer || "") : "",
+    catchupTitle: draft.action === "manage_catchup" ? (draft.catchupTitle || "") : "",
+    catchupNote: draft.action === "manage_catchup" ? (draft.catchupNote || "") : "",
+    catchupTimeCells: draft.action === "manage_catchup" ? list(draft.catchupTimeCells) : [],
+    noOtherRiskValue: draft.action === "manage_catchup" ? draft.catchupNoOtherRiskValue : null
   };
 }
 
@@ -3060,6 +4039,10 @@ function createDocBody(){
     html += '<label class="ai-field"><span>分类 <em>选填</em></span><select data-ai-doc-category>' +
       optionsHTML(draft.docCategoryOptions, draft.docCategoryId, "不指定分类").html + '</select></label>';
   }
+  if(draft.docTemplateName){
+    html += '<div class="ai-target"><div class="ai-target-meta">套用模板</div>' +
+      '<div class="ai-target-title">' + esc(draft.docTemplateName) + '</div></div>';
+  }
   if(draft.docVisibility === "members"){
     html += aiPeopleMultiFieldHTML("doc-members", '指定成员 <em>可多选</em>',
       draft.docMemberOptions, draft.docMemberIds, "未选择", "点击选择成员");
@@ -3447,6 +4430,21 @@ function watchBody(){
 var PUB_ACTION_OPTIONS = [{ value:"mark", label:"标记为已发布" }, { value:"revoke", label:"撤销发布标记" }];
 var PUB_COMPLETION_OPTIONS = [{ value:"done", label:"只看已完成" }, { value:"all", label:"全部状态" }];
 var PUB_PUBSTATE_OPTIONS = [{ value:"unpublished", label:"未发布" }, { value:"published", label:"已发布" }, { value:"all", label:"不限发布态" }];
+/* 工作项生命周期 / 检查项 / 认领测试 / 计时 / 关注人：枚举与服务端 normalize* 保持一致 */
+var TASK_LIFECYCLE_OPTIONS = [{ value:"cancel", label:"取消工作项" }, { value:"uncancel", label:"恢复已取消工作项" },
+  { value:"reopen", label:"取消完成" }, { value:"delete", label:"移入回收站" },
+  { value:"restore", label:"从回收站恢复" }, { value:"purge", label:"彻底删除" }];
+var CANCEL_REASON_OPTIONS = [{ value:"not_do", label:"不做" }, { value:"dup", label:"重复" },
+  { value:"deferred", label:"延期" }, { value:"design", label:"设计如此" }];
+var SUBTASK_ACTION_OPTIONS = [{ value:"done", label:"勾选完成" }, { value:"undone", label:"取消勾选" },
+  { value:"rename", label:"重命名" }, { value:"delete", label:"删除" }];
+var CLAIM_TEST_OPTIONS = [{ value:"claim", label:"我自己认领" }, { value:"assign", label:"指派给成员" },
+  { value:"clear", label:"清空测试负责人" }];
+var TIMER_OPTIONS = [{ value:"start", label:"开始计时" }, { value:"stop", label:"停止计时" }];
+var WATCHER_ACTION_OPTIONS = [{ value:"add", label:"添加关注人" }, { value:"remove", label:"移出关注人" }];
+var WATCHER_TARGET_TYPE_OPTIONS = [{ value:"task", label:"工作项" }, { value:"demand", label:"需求" },
+  { value:"release_plan", label:"发布计划" }];
+function minutesToHoursText(m){ return typeof m === "number" && m > 0 ? String(Math.round(m / 6) / 10) : ""; }
 
 function publicationToday(){
   var d = new Date();
@@ -3497,6 +4495,1255 @@ function publicationBody(){
   return html;
 }
 
+/* 工作项类卡片共用的目标块：未定时给候选下拉，已定时展示标题与项目 */
+function aiTaskTargetHTML(meta){
+  var html = "";
+  if(!draft.taskId){
+    if(!draft.taskCandidates.length){
+      return '<div class="ai-target"><div class="ai-target-meta">没有在你可见的项目里找到匹配的工作项，换个标题关键词再说一次。</div></div>';
+    }
+    return '<label class="ai-field"><span>匹配到多个工作项，选一个</span><select data-ai-task>' +
+      optionsHTML(draft.taskCandidates, "", "请选择工作项").html + '</select></label>';
+  }
+  html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.taskTitle || "工作项") + '</div>' +
+    '<div class="ai-target-meta">' + esc(meta || (draft.projectName || "项目")) +
+    (draft.currentColumnName ? ' · 当前在「' + esc(draft.currentColumnName) + '」' : "") + '</div></div>';
+  return html;
+}
+
+/* task_lifecycle：取消 / 恢复 / 取消完成 / 回收站 */
+function taskLifecycleBody(){
+  var html = aiTaskTargetHTML();
+  if(!draft.taskId) return html;
+  var action = draft.taskLifecycleAction || "";
+  html += '<label class="ai-field"><span>动作</span><select data-ai-task-lifecycle>' +
+    optionsHTML(TASK_LIFECYCLE_OPTIONS, action, "请选择生命周期动作").html + '</select></label>';
+  if(action === "cancel"){
+    html += '<label class="ai-field"><span>取消原因 <em class="req">必填</em></span><select data-ai-lifecycle-reason>' +
+      optionsHTML(CANCEL_REASON_OPTIONS, draft.taskLifecycleReason, "请选择取消原因").html + '</select></label>';
+    html += '<label class="ai-field"><span>取消说明 <em class="req">必填</em></span>' +
+      '<textarea maxlength="250" data-ai-lifecycle-note placeholder="写清为什么不做，恢复时要靠它判断">' +
+      esc(draft.taskLifecycleNote || "") + '</textarea></label>';
+  } else if(action === "uncancel"){
+    html += '<label class="ai-field"><span>恢复说明 <em class="req">必填</em></span>' +
+      '<textarea maxlength="250" data-ai-lifecycle-note placeholder="写清为什么捡回来">' +
+      esc(draft.taskLifecycleNote || "") + '</textarea></label>';
+  } else if(action === "reopen"){
+    html += '<label class="ai-field"><span>取消完成原因 <em>选填</em></span>' +
+      '<input maxlength="250" data-ai-lifecycle-note value="' + esc(draft.taskLifecycleNote || "") +
+      '" placeholder="例如：验收发现遗漏" /></label>';
+    html += '<label class="ai-check"><input type="checkbox" data-ai-lifecycle-force' +
+      (draft.taskLifecycleForce ? " checked" : "") + ' /> 忽略未完成的检查项，强制取消完成</label>';
+  } else if(action === "delete"){
+    html += '<label class="ai-field"><span>删除说明 <em>选填</em></span>' +
+      '<input maxlength="250" data-ai-lifecycle-note value="' + esc(draft.taskLifecycleNote || "") +
+      '" placeholder="例如：重复录入" /></label>';
+  } else if(action === "restore"){
+    html += '<div class="foot-note">从回收站恢复到删除前所在列；保留期内可随时再次删除。</div>';
+  } else if(action === "purge"){
+    html += tpWarn("彻底删除后无法恢复，工作项与检查项、评论、工时记录一并清除。");
+  }
+  return html;
+}
+
+/* copy_task：复制到同项目「待处理」，新标题留空则自动加「（副本）」 */
+function copyTaskBody(){
+  var html = aiTaskTargetHTML();
+  if(!draft.taskId) return html;
+  html += '<label class="ai-field"><span>新标题 <em>选填</em></span>' +
+    '<input maxlength="60" data-ai-copy-title value="' + esc(draft.taskCopyTitle || "") +
+    '" placeholder="默认在原标题后加「（副本）」" /></label>';
+  html += '<div class="foot-note">复制标题、描述、负责人、日期与分类等字段；不复制流转状态、进度、检查项与评论。</div>';
+  return html;
+}
+
+/* move_task_project：换项目时需求 / 版本 / 分类关联会按服务端规则解除 */
+function moveTaskProjectBody(){
+  var html = aiTaskTargetHTML();
+  if(!draft.taskId) return html;
+  if(draft.taskMoveProjectOptions.length){
+    html += '<label class="ai-field"><span>目标项目</span><select data-ai-move-project>' +
+      optionsHTML(draft.taskMoveProjectOptions, draft.taskMoveProjectId, "请选择目标项目").html + '</select></label>';
+  } else if(draft.taskMoveProjectQuery){
+    html += '<div class="ai-target"><div class="ai-target-meta">没有匹配到可写项目：' +
+      esc(draft.taskMoveProjectQuery) + '，换个名称再说一次。</div></div>';
+  }
+  html += tpWarn("换项目后，原项目的需求、版本与分类关联会解除；需要时请在目标项目重新关联。");
+  return html;
+}
+
+/* subtask_action：勾选 / 取消勾选 / 重命名 / 删除检查项 */
+function subtaskActionBody(){
+  var html = aiTaskTargetHTML();
+  if(!draft.taskId) return html;
+  if(draft.subtaskCandidates.length){
+    html += '<label class="ai-field"><span>检查项</span><select data-ai-subtask>' +
+      optionsHTML(draft.subtaskCandidates, draft.subtaskId, "请选择检查项").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.subtaskQuery ? "没有唯一匹配到检查项：" + esc(draft.subtaskQuery) + "，换个名称或先在工作项里添加检查项。"
+        : "该工作项还没有检查项，请先在工作项详情里添加。") + '</div></div>';
+  }
+  html += '<label class="ai-field"><span>动作</span><select data-ai-subtask-action>' +
+    optionsHTML(SUBTASK_ACTION_OPTIONS, draft.subtaskAction, "请选择检查项动作").html + '</select></label>';
+  if(draft.subtaskAction === "rename"){
+    html += '<label class="ai-field"><span>新标题 <em class="req">必填</em></span>' +
+      '<input maxlength="60" data-ai-subtask-title value="' + esc(draft.subtaskTitle || "") +
+      '" placeholder="检查项的新名称" /></label>';
+  }
+  return html;
+}
+
+/* claim_test：认领 / 指派 / 清空测试负责人 */
+function claimTestBody(){
+  var html = aiTaskTargetHTML();
+  if(!draft.taskId) return html;
+  html += '<label class="ai-field"><span>动作</span><select data-ai-claim-action>' +
+    optionsHTML(CLAIM_TEST_OPTIONS, draft.testClaimAction, "请选择测试负责人动作").html + '</select></label>';
+  if(draft.testClaimAction === "assign"){
+    if(draft.testerOptions.length){
+      html += '<label class="ai-field"><span>测试负责人</span><select data-ai-tester>' +
+        optionsHTML(draft.testerOptions, draft.testerUserId, "请选择成员").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">当前空间没有可指派的启用成员。</div></div>';
+    }
+  } else if(draft.testClaimAction === "claim"){
+    html += '<div class="foot-note">认领要求工作项在「测试中」列，并由服务端校验测试权限。</div>';
+  }
+  return html;
+}
+
+/* timer_control：开始 / 停止自己的计时 */
+function timerControlBody(){
+  var html = aiTaskTargetHTML();
+  if(!draft.taskId) return html;
+  if(draft.taskTimerRunning === true) html += '<div class="foot-note">该工作项正在为你计时。</div>';
+  else if(draft.taskTimerRunning === false) html += '<div class="foot-note">该工作项当前没有你的计时在跑。</div>';
+  html += '<label class="ai-field"><span>动作</span><select data-ai-timer-action>' +
+    optionsHTML(TIMER_OPTIONS, draft.timerAction, "请选择开始还是停止").html + '</select></label>';
+  return html;
+}
+
+/* manage_watchers：代他人添加 / 移出工作项、需求或发布计划的关注者 */
+function manageWatchersBody(){
+  var html = "";
+  var type = draft.watcherTargetType || "";
+  if(draft.watcherTargetId){
+    html += '<div class="ai-target"><div class="ai-target-meta">关注对象 · ' + esc(watchTypeLabel(type) || type) +
+      '</div><div class="ai-target-title">' + esc(draft.watcherTargetName || draft.watcherTargetId) + '</div></div>';
+  } else {
+    html += '<label class="ai-field"><span>对象类型</span><select data-ai-watcher-type>' +
+      optionsHTML(WATCHER_TARGET_TYPE_OPTIONS, type, "请选择关注对象类型").html + '</select></label>';
+    if(draft.watcherTargetCandidates.length){
+      html += '<label class="ai-field"><span>选择' + esc(watchTypeLabel(type) || "对象") + '</span><select data-ai-watcher-target>' +
+        optionsHTML(draft.watcherTargetCandidates, "", "请选择").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.watcherTargetQuery ? "没有唯一匹配到" + esc(watchTypeLabel(type) || "对象") + "：" + esc(draft.watcherTargetQuery)
+          : "请补充要添加 / 移出关注人的对象名称。") + '</div></div>';
+    }
+  }
+  if(draft.watcherUserOptions.length){
+    html += '<label class="ai-field"><span>成员</span><select data-ai-watcher-member>' +
+      optionsHTML(draft.watcherUserOptions, draft.watcherUserId, "请选择成员").html + '</select></label>';
+  } else if(draft.watcherMemberQuery){
+    html += '<div class="ai-target"><div class="ai-target-meta">没有唯一匹配到成员：' +
+      esc(draft.watcherMemberQuery) + '，换个姓名再说一次。</div></div>';
+  }
+  html += '<label class="ai-field"><span>动作</span><select data-ai-watcher-action>' +
+    optionsHTML(WATCHER_ACTION_OPTIONS, draft.watcherAction, "请选择添加还是移出").html + '</select></label>';
+  return html;
+}
+
+var DEMAND_TRASH_OPTIONS = [{ value:"delete", label:"移入回收站" }, { value:"undelete", label:"从回收站恢复" },
+  { value:"purge", label:"彻底删除" }];
+var DEMAND_DOC_ACTION_OPTIONS = [{ value:"attach", label:"关联文档" }, { value:"detach", label:"解除关联" }];
+var DEMAND_ORDER_OPTIONS = [{ value:"first", label:"移到最前" }, { value:"last", label:"移到最后" },
+  { value:"before", label:"移到某条之前" }, { value:"after", label:"移到某条之后" }];
+var TASK_COMMENT_ACTION_OPTIONS = [{ value:"edit", label:"编辑评论" }, { value:"delete", label:"删除评论" }];
+var DEMAND_COMMENT_ACTION_OPTIONS = [{ value:"resolve", label:"标记已解决" }, { value:"unresolve", label:"重新打开" },
+  { value:"delete", label:"删除评论" }, { value:"to_task", label:"转为工作项" }];
+
+/* demand_trash：删除 / 从回收站恢复 / 彻底删除；恢复与彻底删除只认回收站里的需求 */
+function demandTrashBody(){
+  var recycle = draft.demandTrashAction === "undelete" || draft.demandTrashAction === "purge";
+  var html = "";
+  if(draft.demandId){
+    html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.demandTitle || "需求") + '</div>' +
+      '<div class="ai-target-meta">' + (recycle
+        ? "回收站" + (draft.projectName ? " · " + esc(draft.projectName) : "")
+        : esc(draft.projectName || "") + (draft.demandStatusName ? " · " + esc(draft.demandStatusName) : "")) + '</div></div>';
+  } else if(draft.demandCandidates.length){
+    html += '<label class="ai-field"><span>' + (recycle ? "回收站里的需求" : "目标需求") + '</span>' +
+      '<select data-ai-dt-demand>' + optionsHTML(draft.demandCandidates, "", "请选择需求").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' + (recycle
+      ? "回收站里没有匹配到需求；恢复 / 彻底删除只对已删除的需求生效，换个删除前的标题再说一次。"
+      : "没有在你可见的项目里找到匹配的需求，换个标题关键词再说一次。") + '</div></div>';
+  }
+  html += '<label class="ai-field"><span>动作</span><select data-ai-dt-action>' +
+    optionsHTML(DEMAND_TRASH_OPTIONS, draft.demandTrashAction, "请选择删除、恢复还是彻底删除").html + '</select></label>';
+  if(draft.demandTrashAction === "delete"){
+    html += '<label class="ai-field"><span>删除原因 <em>选填</em></span>' +
+      '<input maxlength="200" data-ai-note value="' + esc(draft.note) + '" placeholder="例如：与 DR-12 重复" /></label>';
+  } else if(draft.demandTrashAction === "purge"){
+    html += tpWarn("彻底删除后无法恢复，需求关联、评论与统计数据一并清理。");
+  } else if(draft.demandTrashAction === "undelete"){
+    html += '<div class="foot-note">恢复到删除前的状态与项目；保留期内可随时再次删除。</div>';
+  }
+  return html;
+}
+
+/* manage_demand_docs：把同项目文档挂到需求上，或解除已关联的文档 */
+function manageDemandDocsBody(){
+  var html = "";
+  if(draft.demandId){
+    html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.demandTitle || "需求") + '</div>' +
+      '<div class="ai-target-meta">' + esc(draft.projectName || "") +
+      (draft.demandStatusName ? " · " + esc(draft.demandStatusName) : "") + '</div></div>';
+  } else if(draft.demandCandidates.length){
+    html += '<label class="ai-field"><span>目标需求</span><select data-ai-mdd-demand>' +
+      optionsHTML(draft.demandCandidates, "", "请选择需求").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">没有在你可见的项目里找到匹配的需求，换个标题关键词再说一次。</div></div>';
+  }
+  html += '<label class="ai-field"><span>动作</span><select data-ai-mdd-action>' +
+    optionsHTML(DEMAND_DOC_ACTION_OPTIONS, draft.demandDocAction, "请选择关联还是解除关联").html + '</select></label>';
+  if(!draft.demandId) return html;
+  if(draft.docId){
+    html += '<div class="ai-target"><div class="ai-target-meta">需求文档</div>' +
+      '<div class="ai-target-title">' + esc(draft.docTitle || "文档") + '</div></div>';
+  } else if(draft.docCandidates.length){
+    html += '<label class="ai-field"><span>目标文档</span><select data-ai-mdd-doc>' +
+      optionsHTML(draft.docCandidates, "", "请选择文档").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.demandDocAction === "detach"
+        ? "该需求下没有匹配到已关联文档；解除关联只针对已经挂在需求上的文档。"
+        : "没有唯一匹配到同项目文档，换个标题关键词再说一次。") + '</div></div>';
+  }
+  return html;
+}
+
+/* reorder_demand：只调整同一状态列内的顺序，前后参照也必须是同列需求 */
+function reorderDemandBody(){
+  var html = "";
+  if(draft.demandId){
+    html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.demandTitle || "需求") + '</div>' +
+      '<div class="ai-target-meta">' + esc(draft.projectName || "") +
+      (draft.demandStatusName ? " · " + esc(draft.demandStatusName) : "") + '</div></div>';
+  } else if(draft.demandCandidates.length){
+    html += '<label class="ai-field"><span>要移动的需求</span><select data-ai-rd-demand>' +
+      optionsHTML(draft.demandCandidates, "", "请选择需求").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">没有在你可见的项目里找到匹配的需求，换个标题关键词再说一次。</div></div>';
+  }
+  html += '<label class="ai-field"><span>移动位置</span><select data-ai-rd-position>' +
+    optionsHTML(DEMAND_ORDER_OPTIONS, draft.demandOrderPosition, "请选择移到哪里").html + '</select></label>';
+  if(draft.demandOrderPosition === "before" || draft.demandOrderPosition === "after"){
+    if(draft.demandOrderAnchorId){
+      html += '<div class="ai-target"><div class="ai-target-meta">参照需求</div>' +
+        '<div class="ai-target-title">' + esc(draft.demandOrderAnchorTitle || "需求") + '</div></div>';
+    } else if(draft.demandOrderAnchorCandidates.length){
+      html += '<label class="ai-field"><span>参照需求</span><select data-ai-rd-anchor>' +
+        optionsHTML(draft.demandOrderAnchorCandidates, "", "请选择参照需求").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.demandOrderAnchorQuery
+          ? "同状态列里没有匹配到参照需求：" + esc(draft.demandOrderAnchorQuery) + "，换个标题再说一次。"
+          : "请补充参照需求的标题；参照需求必须与要移动的需求在同一状态列。") + '</div></div>';
+    }
+  }
+  return html;
+}
+
+/* manage_comment：工作项评论编辑 / 删除；需求评论解决 / 重新打开 / 删除 / 转工作项 */
+function manageCommentBody(){
+  var html = '<div class="ai-field-row"><label class="ai-field"><span>评论所属</span>' +
+    '<select data-ai-comment-target-type>' +
+    optionsHTML(COMMENT_TARGETS, draft.commentTargetType, "请选择工作项还是需求").html + '</select></label></div>';
+  if(!draft.commentTargetType){
+    return html + '<div class="foot-note">工作项评论可编辑或删除；需求评论可标记解决、重新打开、删除或转为工作项。</div>';
+  }
+  html += commentTargetBody();
+  var acts = draft.commentTargetType === "demand" ? DEMAND_COMMENT_ACTION_OPTIONS : TASK_COMMENT_ACTION_OPTIONS;
+  html += '<label class="ai-field"><span>动作</span><select data-ai-cm-action>' +
+    optionsHTML(acts, draft.commentAction, "请选择评论动作").html + '</select></label>';
+  var targetReady = draft.commentTargetType === "demand" ? !!draft.demandId : !!draft.taskId;
+  if(!targetReady) return html;
+  if(draft.commentId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标评论</div>' +
+      '<div class="ai-target-title">' + esc(ownerLabel(draft.commentCandidates, draft.commentId) || "评论") + '</div></div>';
+  } else if(draft.commentCandidates.length){
+    html += '<label class="ai-field"><span>目标评论</span><select data-ai-cm-comment>' +
+      optionsHTML(draft.commentCandidates, "", "请选择评论").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.commentQuery ? "没有匹配到评论：" + esc(draft.commentQuery) + "，换个评论内容里的关键词再说一次。"
+        : "请补充评论内容里的关键词，或直接从候选里选择。") + '</div></div>';
+  }
+  if(draft.commentAction === "edit"){
+    html += '<label class="ai-field"><span>新的评论内容 <em class="req">必填</em></span>' +
+      '<textarea maxlength="500" data-ai-cm-content placeholder="修改后的评论内容">' +
+      esc(draft.commentContent || "") + '</textarea></label>';
+  } else if(draft.commentAction === "delete"){
+    html += tpWarn("删除后无法恢复" + (draft.commentTargetType === "demand" ? "；顶层评论会连同回复一起删除。" : "。"));
+  } else if(draft.commentAction === "to_task"){
+    html += '<div class="foot-note">按评论首句新建一条工作项，并把评论标记为已转任务。</div>';
+  }
+  return html;
+}
+
+/* ==================== 批次4：文档正文 / 管理 / 分享 / 评论 / 分类 / 模板 ==================== */
+
+/* 文档类卡片共用目标块：未定时给候选下拉，已定时展示标题与项目 / 状态 */
+function docTargetHTML(){
+  if(draft.docId){
+    var meta = [];
+    if(draft.docTrashed) meta.push("回收站");
+    else {
+      if(draft.projectName) meta.push(draft.projectName);
+      if(draft.docCurrentStatus) meta.push("状态 " + docStatusText(draft.docCurrentStatus));
+      if(draft.docPublished === true) meta.push("已发布");
+      else if(draft.docPublished === false) meta.push("草稿未发布");
+    }
+    return '<div class="ai-target"><div class="ai-target-title">' + esc(draft.docTitle || "文档") + '</div>' +
+      (meta.length ? '<div class="ai-target-meta">' + esc(meta.join(" · ")) + '</div>' : "") + '</div>';
+  }
+  if(draft.docCandidates.length){
+    return '<label class="ai-field"><span>' + (draft.docTrashed ? "回收站里的文档" : "目标文档") + '</span>' +
+      '<select data-ai-doc>' + optionsHTML(draft.docCandidates, "", "请选择文档").html + '</select></label>';
+  }
+  return '<div class="ai-target"><div class="ai-target-meta">' + (draft.docTrashed
+    ? "回收站里没有匹配到文档；恢复 / 彻底删除只对已删除的文档生效，换个删除前的标题再说一次。"
+    : "没有找到匹配的文档，请补充文档标题关键词。") + '</div></div>';
+}
+
+function docStatusText(v){
+  for(var i = 0; i < DOC_STATUS_OPTIONS.length; i++){
+    if(DOC_STATUS_OPTIONS[i].value === v) return DOC_STATUS_OPTIONS[i].label;
+  }
+  return v ? String(v) : "";
+}
+
+/* update_doc_body：覆盖 / 追加 / 开头插入整篇正文；表格与快照文档由服务端拒绝 */
+function updateDocBodyBody(){
+  var html = docTargetHTML();
+  if(!draft.docId) return html;
+  html += '<label class="ai-field"><span>写入方式</span><select data-ai-doc-body-mode>' +
+    optionsHTML(DOC_BODY_MODE_OPTIONS, draft.docBodyMode || "replace", "请选择写入方式").html + '</select></label>';
+  html += '<label class="ai-field"><span>正文 <em class="req">必填</em></span>' +
+    '<textarea maxlength="20000" rows="8" data-ai-doc-body placeholder="Markdown 或 HTML 正文">' +
+    esc(draft.content || "") + '</textarea></label>';
+  html += tpWarn("只支持 Markdown / HTML 文档；覆盖会替换整篇正文，服务端按乐观锁校验最新版本。");
+  return html;
+}
+
+/* manage_doc：发布 / 状态 / 收藏 / 复制 / 回收站 / 换项目 / 历史版本 / 排序 */
+function manageDocBody(){
+  var html = docTargetHTML();
+  if(!draft.docId) return html;
+  html += '<label class="ai-field"><span>动作</span><select data-ai-md-action>' +
+    optionsHTML(DOC_MANAGE_ACTION_OPTIONS, draft.docAction, "请选择文档动作").html + '</select></label>';
+  var action = draft.docAction || "";
+  if(action === "publish"){
+    html += draft.docPublished === true
+      ? '<div class="foot-note">该文档已发布，重复执行不会产生额外影响。</div>'
+      : '<div class="foot-note">发布后按项目的可见范围对成员开放；草稿只对作者与空间管理员可见。</div>';
+  } else if(action === "unpublish"){
+    html += tpWarn("撤回发布后文档转回草稿，已有分享链接会同时失效。");
+  } else if(action === "status"){
+    html += '<label class="ai-field"><span>目标状态</span><select data-ai-md-status>' +
+      optionsHTML(DOC_STATUS_OPTIONS, draft.docStatus, "请选择目标状态").html + '</select></label>';
+  } else if(action === "favorite" || action === "unfavorite"){
+    html += '<div class="foot-note">只影响你个人的「我的收藏」，不改文档内容与发布状态。</div>';
+  } else if(action === "duplicate"){
+    html += '<label class="ai-field"><span>新标题 <em>选填</em></span>' +
+      '<input maxlength="100" data-ai-md-copy-title value="' + esc(draft.docCopyTitle || "") +
+      '" placeholder="默认沿用原标题" /></label>';
+    html += '<div class="foot-note">复制正文、分类与父级；不复制评论、历史版本与分享链接。</div>';
+  } else if(action === "trash"){
+    html += tpWarn("移入回收站后从文档列表消失，保留期内可在回收站恢复。");
+  } else if(action === "restore"){
+    html += '<div class="foot-note">从回收站恢复到删除前的分类与父级位置。</div>';
+  } else if(action === "purge"){
+    html += tpWarn("彻底删除后无法恢复，评论、历史版本与分享链接一并清除。");
+  } else if(action === "move_project"){
+    var opts = draft.docMoveProjectOptions.filter(function(o){ return !draft.reqId || o.value !== draft.reqId; });
+    if(opts.length){
+      html += '<label class="ai-field"><span>目标项目</span><select data-ai-md-project>' +
+        optionsHTML(opts, draft.docMoveProjectId, "请选择目标项目").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.docMoveProjectQuery ? "没有匹配到可写项目：" + esc(draft.docMoveProjectQuery) + "，换个名称再说一次。"
+          : "没有可迁移的其他项目。") + '</div></div>';
+    }
+    html += tpWarn("换项目后，原项目的分类与需求 / 工作项关联会按服务端规则解除。");
+  } else if(action === "restore_version"){
+    if(draft.docHistoryCandidates.length){
+      html += '<label class="ai-field"><span>历史版本</span><select data-ai-md-history>' +
+        optionsHTML(draft.docHistoryCandidates, draft.docHistoryId, "请选择历史版本").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">这篇文档还没有可恢复的历史版本。</div></div>';
+    }
+    html += '<div class="foot-note">恢复前会把当前正文再留一版快照，随时可以回退。</div>';
+  } else if(action === "reorder"){
+    html += '<label class="ai-field"><span>移动位置</span><select data-ai-md-position>' +
+      optionsHTML(DOC_ORDER_OPTIONS, draft.docOrderPosition, "请选择移到哪里").html + '</select></label>';
+    if(draft.docOrderPosition === "before" || draft.docOrderPosition === "after"){
+      if(draft.docOrderAnchorCandidates.length){
+        html += '<label class="ai-field"><span>参照文档</span><select data-ai-md-anchor>' +
+          optionsHTML(draft.docOrderAnchorCandidates, draft.docOrderAnchorId, "请选择同级参照文档").html + '</select></label>';
+      } else {
+        html += '<div class="ai-target"><div class="ai-target-meta">' +
+          (draft.docOrderAnchorQuery
+            ? "同级里没有匹配到参照文档：" + esc(draft.docOrderAnchorQuery) + "，换个标题再说一次。"
+            : "同级没有其他文档可作为参照。") + '</div></div>';
+      }
+    }
+    html += '<div class="foot-note">只调整同一层级（同项目、同父文档）内的顺序。</div>';
+  }
+  return html;
+}
+
+/* manage_doc_share：生成 / 撤销只读分享链接，或通知成员查看 */
+function manageDocShareBody(){
+  var html = docTargetHTML();
+  if(!draft.docId) return html;
+  html += '<label class="ai-field"><span>分享动作</span><select data-ai-ds-action>' +
+    optionsHTML(SHARE_ACTION_OPTIONS, draft.shareAction, "请选择分享动作").html + '</select></label>';
+  if(draft.shareActive === true) html += '<div class="foot-note">当前已有分享链接；再次生成会重置旧链接。</div>';
+  else if(draft.shareActive === false) html += '<div class="foot-note">当前没有分享链接。</div>';
+  var action = draft.shareAction || "";
+  if(action === "create"){
+    html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>有效天数 <em>选填</em></span>' +
+        '<input type="number" min="1" max="365" step="1" data-ai-ds-days value="' +
+        esc(draft.shareDays == null ? "" : draft.shareDays) + '" placeholder="留空则长期有效" /></label>' +
+      '<label class="ai-field"><span>访问上限 <em>选填</em></span>' +
+        '<input type="number" min="1" max="100000" step="1" data-ai-ds-max-visits value="' +
+        esc(draft.shareMaxVisits == null ? "" : draft.shareMaxVisits) + '" placeholder="不限" /></label></div>';
+    html += '<label class="ai-check"><input type="checkbox" data-ai-ds-allow-copy' +
+      (draft.shareAllowCopy === false ? "" : " checked") + ' /> 允许访客复制内容</label>';
+    html += '<label class="ai-field"><span>水印文字 <em>选填</em></span>' +
+      '<input maxlength="100" data-ai-ds-watermark value="' + esc(draft.shareWatermark || "") +
+      '" placeholder="例如：仅限内部评审" /></label>';
+    html += tpWarn("分享链接为只读且面向外部访客；密码需要登录后在文档里单独设置。");
+  } else if(action === "revoke"){
+    html += draft.shareActive === false
+      ? tpWarn("当前没有分享链接，撤销可能不会产生变化。")
+      : '<div class="foot-note">撤销后旧链接立即失效，文档本身与发布状态不受影响。</div>';
+  } else if(action === "notify"){
+    html += '<label class="ai-field"><span>通知范围</span><select data-ai-ds-scope>' +
+      optionsHTML(SHARE_NOTIFY_SCOPE_OPTIONS, draft.shareNotifyScope, "请选择通知范围").html + '</select></label>';
+    if(draft.shareNotifyScope === "users"){
+      html += aiPeopleMultiFieldHTML("doc-share-users", '指定成员 <em>可多选</em>',
+        draft.shareUserOptions, draft.shareUserIds, "未选择", "点击选择成员");
+    }
+    html += '<label class="ai-field"><span>通知说明 <em>选填</em></span>' +
+      '<input maxlength="100" data-ai-ds-note value="' + esc(draft.shareNote || "") +
+      '" placeholder="例如：本周评审新版接口文档" /></label>';
+  }
+  return html;
+}
+
+/* manage_doc_comments：发表 / 编辑 / 删除 / 解决 / 重新打开 / 表情 / 转工作项 */
+function manageDocCommentsBody(){
+  var html = docTargetHTML();
+  if(!draft.docId) return html;
+  html += '<label class="ai-field"><span>评论动作</span><select data-ai-dc-action>' +
+    optionsHTML(DOC_COMMENT_ACTION_OPTIONS, draft.docCommentAction, "请选择评论动作").html + '</select></label>';
+  var action = draft.docCommentAction || "";
+  if(!action) return html;
+  if(action === "create"){
+    html += '<label class="ai-field"><span>评论正文 <em class="req">必填</em></span>' +
+      '<textarea maxlength="1000" data-ai-dc-content placeholder="输入评论内容">' +
+      esc(draft.docCommentContent || "") + '</textarea></label>';
+    html += aiPeopleMultiFieldHTML("doc-mentions", '提醒成员 <em>选填，仅从可见成员选择</em>',
+      draft.docMentionOptions, draft.docMentionUserIds, "不提醒", "点击选择成员");
+    return html;
+  }
+  if(draft.docCommentId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标评论</div>' +
+      '<div class="ai-target-title">' + esc(ownerLabel(draft.docCommentCandidates, draft.docCommentId) || "评论") + '</div></div>';
+  } else if(draft.docCommentCandidates.length){
+    html += '<label class="ai-field"><span>目标评论</span><select data-ai-dc-comment>' +
+      optionsHTML(draft.docCommentCandidates, "", "请选择评论").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.docCommentQuery ? "没有匹配到评论：" + esc(draft.docCommentQuery) + "，换个评论内容里的关键词再说一次。"
+        : "请补充评论内容里的关键词，或直接从候选里选择。") + '</div></div>';
+  }
+  if(action === "edit"){
+    html += '<label class="ai-field"><span>新的评论内容 <em class="req">必填</em></span>' +
+      '<textarea maxlength="1000" data-ai-dc-content placeholder="修改后的评论内容">' +
+      esc(draft.docCommentContent || "") + '</textarea></label>';
+  } else if(action === "delete"){
+    html += tpWarn("删除后无法恢复；顶层评论会连同回复一起删除。");
+  } else if(action === "react"){
+    html += '<label class="ai-field"><span>表情 <em class="req">必填</em></span>' +
+      '<input maxlength="16" data-ai-dc-emoji value="' + esc(draft.docEmoji || "") +
+      '" placeholder="例如 👍 或 🎉" /></label>';
+  } else if(action === "to_task"){
+    html += '<div class="foot-note">按评论首句在当前项目新建一条工作项，并把评论标记为已转任务。</div>';
+  }
+  return html;
+}
+
+/* manage_doc_category：新建 / 重命名 / 调整默认可见范围 / 删除分类 */
+function manageDocCategoryBody(){
+  var html = "";
+  if(draft.reqId){
+    html += '<div class="ai-target"><div class="ai-target-meta">所属项目</div>' +
+      '<div class="ai-target-title">' + esc(draft.projectName || "当前项目") + '</div></div>';
+  } else {
+    var choices = tpMissingOptions("reqId");
+    html += choices.length
+      ? '<label class="ai-field"><span>所属项目</span><select data-ai-dcat-req>' +
+        optionsHTML(choices, "", "请选择项目").html + '</select></label>'
+      : '<div class="ai-target"><div class="ai-target-meta">没有可写项目。</div></div>';
+  }
+  html += '<label class="ai-field"><span>分类动作</span><select data-ai-dcat-action>' +
+    optionsHTML(DOC_CATEGORY_ACTION_OPTIONS, draft.docCategoryAction, "请选择分类动作").html + '</select></label>';
+  var action = draft.docCategoryAction || "";
+  if(!action) return html;
+  if(action === "create"){
+    html += '<label class="ai-field"><span>分类名称 <em class="req">必填</em></span>' +
+      '<input maxlength="50" data-ai-dcat-name value="' + esc(draft.docCategoryNameValue || "") +
+      '" placeholder="例如：接口设计" /></label>';
+    html += '<label class="ai-field"><span>上级分类 <em>选填</em></span><select data-ai-dcat-parent>' +
+      optionsHTML(draft.docCategoryParentOptions, draft.docCategoryParentId, "不指定上级").html + '</select></label>';
+    html += categoryVisibilityHTML();
+    return html;
+  }
+  if(draft.docCategoryTargetId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标分类</div>' +
+      '<div class="ai-target-title">' + esc(draft.docCategoryTargetName || "分类") + '</div></div>';
+  } else if(draft.docCategoryOptions.length){
+    html += '<label class="ai-field"><span>目标分类</span><select data-ai-dcat-target>' +
+      optionsHTML(draft.docCategoryOptions, "", "请选择分类").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.docCategoryQuery ? "没有唯一匹配到分类：" + esc(draft.docCategoryQuery) + "，换个名称再说一次。"
+        : "当前项目还没有分类，先选择「新建分类」。") + '</div></div>';
+  }
+  if(action === "rename"){
+    html += '<label class="ai-field"><span>分类新名称 <em class="req">必填</em></span>' +
+      '<input maxlength="50" data-ai-dcat-name value="' + esc(draft.docCategoryNameValue || "") +
+      '" placeholder="新的分类名称" /></label>';
+  } else if(action === "visibility"){
+    html += categoryVisibilityHTML();
+  } else if(action === "delete"){
+    html += tpWarn("只能删除空分类；分类下还有文档时会失败。");
+  }
+  return html;
+}
+
+function categoryVisibilityHTML(){
+  var html = '<label class="ai-field"><span>默认可见范围</span><select data-ai-dcat-visibility>' +
+    optionsHTML(VISIBILITY_OPTIONS, draft.docCategoryVisibility, "不修改").html + '</select></label>';
+  if(draft.docCategoryVisibility === "members"){
+    html += aiPeopleMultiFieldHTML("doc-category-members", '指定成员 <em>可多选</em>',
+      draft.docCategoryMemberOptions, draft.docCategoryMemberIds, "未选择", "点击选择成员");
+  }
+  return html;
+}
+
+/* manage_doc_template：新建 / 更新 / 删除自定义模板；内置模板只读 */
+function manageDocTemplateBody(){
+  var html = '<label class="ai-field"><span>模板动作</span><select data-ai-dtpl-action>' +
+    optionsHTML(DOC_TEMPLATE_ACTION_OPTIONS, draft.docTemplateAction, "请选择模板动作").html + '</select></label>';
+  var action = draft.docTemplateAction || "";
+  if(!action) return html;
+  if(action === "delete"){
+    if(draft.docTemplateCandidates.length){
+      html += '<label class="ai-field"><span>目标模板</span><select data-ai-dtpl-target>' +
+        optionsHTML(draft.docTemplateCandidates, draft.docTemplateId, "请选择自定义模板").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">没有自定义模板可删除；内置模板不能删除。</div></div>';
+    }
+    html += tpWarn("删除后无法恢复，已使用该模板创建的文档不受影响。");
+    return html;
+  }
+  if(draft.docTemplateId && draft.docTemplateName){
+    html += '<div class="ai-target"><div class="ai-target-meta">覆盖更新已有模板</div>' +
+      '<div class="ai-target-title">' + esc(draft.docTemplateName) + '</div></div>';
+  }
+  html += '<label class="ai-field"><span>模板名称 <em class="req">必填</em></span>' +
+    '<input maxlength="20" data-ai-dtpl-name value="' + esc(draft.docTemplateName || "") +
+    '" placeholder="例如：技术方案骨架" /></label>';
+  html += '<div class="ai-field-row">' +
+    '<label class="ai-field"><span>文档类型</span><select data-ai-dtpl-type>' +
+      optionsHTML(DOC_TYPE_OPTIONS, draft.docTemplateType, "默认需求文档").html + '</select></label>' +
+    '<label class="ai-field"><span>正文格式</span><select data-ai-dtpl-format>' +
+      optionsHTML(DOC_TEMPLATE_FORMAT_OPTIONS, draft.docTemplateFormat || "markdown", "Markdown").html + '</select></label>' +
+    '</div>';
+  html += '<label class="ai-field"><span>模板正文 <em class="req">必填</em></span>' +
+    '<textarea maxlength="20000" rows="8" data-ai-dtpl-content placeholder="Markdown 或 HTML 正文骨架">' +
+    esc(draft.docTemplateContent || "") + '</textarea></label>';
+  return html;
+}
+
+/* ---- 批次5：用例 / 测试计划 / 用例集 / 目录 / 评论 ---- */
+function manageProjectField(){
+  var choices = tpMissingOptions("reqId");
+  if(choices.length){
+    return '<label class="ai-field"><span>所属项目</span><select data-ai-mng-req>' +
+      optionsHTML(choices, draft.reqId, "请选择项目").html + '</select></label>';
+  }
+  return '<div class="ai-target"><div class="ai-target-meta">所属项目</div>' +
+    '<div class="ai-target-title">' + esc(draft.projectName || "当前页面所属项目") + '</div></div>';
+}
+
+function aiTargetBlock(ids, titles, verb, unit){
+  if(!(ids || []).length) return "";
+  titles = titles || [];
+  var names = titles.slice(0, 5).join("、") + (titles.length > 5 ? " 等" : "");
+  return '<div class="ai-target"><div class="ai-target-meta">' + esc(verb + " " + ids.length + " " + unit) + '</div>' +
+    '<div class="ai-target-title">' + esc(names) + '</div></div>';
+}
+
+function aiMultiPickField(attr, options, label, hint){
+  return '<label class="ai-field"><span>' + esc(label) + '</span><select multiple size="' +
+    Math.min(6, options.length) + '" data-ai-' + attr + '>' + optionsHTML(options, [], null).html + '</select>' +
+    (hint ? '<div class="ai-draft-note">' + esc(hint) + '</div>' : "") + '</label>';
+}
+
+function manageCaseBody(){
+  var html = manageProjectField();
+  html += '<label class="ai-field"><span>用例动作</span><select data-ai-mtc-action>' +
+    optionsHTML(CASE_MANAGE_ACTION_OPTIONS, draft.caseAction, "请选择用例动作").html + '</select></label>';
+  var action = draft.caseAction || "";
+  if(!action) return html;
+  var single = action === "copy" || action === "delete";
+  if(single){
+    if(draft.caseId){
+      html += '<div class="ai-target"><div class="ai-target-meta">目标用例' +
+        (draft.caseMoveModuleName ? " · " + esc(draft.caseMoveModuleName) : "") + '</div>' +
+        '<div class="ai-target-title">' + esc(draft.caseTitle || "测试用例") + '</div></div>';
+    } else if(draft.caseCandidates.length){
+      html += '<label class="ai-field"><span>目标用例</span><select data-ai-mtc-case>' +
+        optionsHTML(draft.caseCandidates, "", "请选择测试用例").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.caseQuery ? "没有唯一匹配到「" + esc(draft.caseQuery) + "」，换个标题关键词或从候选中选择。"
+          : "请补充用例标题关键词。") + '</div></div>';
+    }
+    if(action === "delete") html += tpWarn("删除会连带清理执行流水、计划圈选与证据，且无法撤销。");
+    return html;
+  }
+  html += aiTargetBlock(draft.caseTargetIds, draft.caseTargetTitles,
+    action === "batch_delete" ? "将删除" : (action === "batch_update" ? "将调整" : (action === "move" ? "将移动" : "将排序")), "条用例");
+  if(draft.caseModuleAll && draft.caseMoveModuleName){
+    html += '<div class="ai-chips">' + chip("目录「" + draft.caseMoveModuleName + "」下全部用例") + '</div>';
+  }
+  if((draft.caseUnmatchedQueries || []).length){
+    html += tpWarn("没有唯一匹配到：" + draft.caseUnmatchedQueries.join("、") + "。请换更精确的标题，或从候选中选择。");
+  }
+  if(!(draft.caseTargetIds || []).length && draft.caseCandidates.length){
+    html += aiMultiPickField("mtc-targets", draft.caseCandidates, "候选用例",
+      "从候选中多选，确认前仍按项目与权限复核");
+  }
+  if(action === "batch_update"){
+    var prios = optionsHTML([{ value:"", label:"不修改" }].concat(["P0", "P1", "P2", "P3"].map(function(p){
+      return { value:p, label:(PRIO_LABEL[p] || p) };
+    })), draft.priority, null);
+    var mods = optionsHTML([{ value:"", label:"不修改" }].concat(draft.caseModuleOptions), draft.caseMoveModuleId, null);
+    html += '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>优先级</span><select data-ai-mtc-priority>' + prios.html + '</select></label>' +
+        '<label class="ai-field"><span>目标目录</span><select data-ai-mtc-module>' + mods.html + '</select></label>' +
+      '</div>';
+    if(draft.caseMoveModuleQuery && !draft.caseMoveModuleId){
+      html += tpWarn("没有唯一匹配到目录：" + draft.caseMoveModuleQuery + "，请从列表选择。");
+    }
+  } else if(action === "move"){
+    html += '<label class="ai-field"><span>目标目录</span><select data-ai-mtc-module>' +
+      optionsHTML(draft.caseModuleOptions, draft.caseMoveModuleId, "请选择目标目录").html + '</select></label>';
+    if(draft.caseMoveModuleQuery && !draft.caseMoveModuleId){
+      html += tpWarn("没有唯一匹配到目录：" + draft.caseMoveModuleQuery + "，请从列表选择。");
+    }
+  } else if(action === "reorder"){
+    html += '<label class="ai-field"><span>排序位置</span><select data-ai-mtc-position>' +
+      optionsHTML([{ value:"first", label:"移到最前" }, { value:"last", label:"移到最后" }],
+        draft.caseOrderPosition, "请选择位置").html + '</select></label>' +
+      '<div class="ai-draft-desc">只调整同一目录内的顺序；跨目录请先用「移动」统一目录。</div>';
+  } else if(action === "batch_delete"){
+    html += tpWarn("删除会连带清理执行流水、计划圈选与证据，且无法撤销。");
+  }
+  return html;
+}
+
+function managePlanBody(){
+  var html = manageProjectField();
+  html += '<label class="ai-field"><span>计划动作</span><select data-ai-mtp-action>' +
+    optionsHTML(TEST_PLAN_MANAGE_ACTION_OPTIONS, draft.planAction, "请选择计划动作").html + '</select></label>';
+  var action = draft.planAction || "";
+  if(!action) return html;
+  var batch = action === "batch_status" || action === "batch_version" || action === "batch_delete";
+  if(batch){
+    html += aiTargetBlock(draft.planTargetIds, draft.planTargetTitles, "将处理", "个测试计划");
+    if((draft.planUnmatchedQueries || []).length){
+      html += tpWarn("没有唯一匹配到：" + draft.planUnmatchedQueries.join("、") + "。请换更精确的名称，或从候选中选择。");
+    }
+    if(!(draft.planTargetIds || []).length && draft.planCandidates.length){
+      html += aiMultiPickField("mtp-targets", draft.planCandidates, "候选测试计划",
+        "从候选中多选，确认前仍按项目与权限复核");
+    }
+    if(action === "batch_status"){
+      html += '<label class="ai-field"><span>目标状态</span><select data-ai-mtp-status>' +
+        optionsHTML(PLAN_STATUS, draft.planBatchStatus, "请选择状态").html + '</select></label>' +
+        '<label class="ai-field"><span>回退原因 <em>从已完成回退时填写</em></span>' +
+        '<input maxlength="500" data-ai-mtp-reason value="' + esc(draft.planBatchReason) + '" placeholder="说明为什么回退" /></label>';
+    } else if(action === "batch_version"){
+      html += '<label class="ai-field"><span>关联版本</span><select data-ai-mtp-version>' +
+        optionsHTML(draft.planBatchVersionOptions, draft.planBatchVersionId, "请选择版本").html + '</select></label>';
+      if(draft.planBatchVersionQuery && !draft.planBatchVersionId){
+        html += tpWarn("没有唯一匹配到版本：" + draft.planBatchVersionQuery + "，请从列表选择。");
+      }
+    } else {
+      html += tpWarn("删除计划会同时移除计划内的圈选用例与执行汇总，用例本体保留。");
+    }
+    return html;
+  }
+  if(draft.planId){
+    var meta = [];
+    if(draft.planCurrentStatusName) meta.push(draft.planCurrentStatusName);
+    if(draft.planCaseCount != null) meta.push(draft.planCaseCount + " 条用例");
+    if(draft.versionName) meta.push("版本 " + draft.versionName);
+    html += '<div class="ai-target"><div class="ai-target-meta">测试计划' +
+      (meta.length ? " · " + esc(meta.join(" · ")) : "") + '</div>' +
+      '<div class="ai-target-title">' + esc(draft.planTitle || draft.planId) + '</div></div>';
+  } else if(draft.planCandidates.length){
+    html += '<label class="ai-field"><span>目标测试计划</span><select data-ai-mtp-plan>' +
+      optionsHTML(draft.planCandidates, "", "请选择测试计划").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.planQuery ? "没有唯一匹配到「" + esc(draft.planQuery) + "」，换个名称关键词再说一次。"
+        : "请补充测试计划名称关键词。") + '</div></div>';
+  }
+  if(action === "delete"){
+    html += tpWarn("删除计划会同时移除计划内的圈选用例与执行汇总，用例本体保留。");
+    return html;
+  }
+  if(action === "update"){
+    html += '<label class="ai-field"><span>计划名称 <em>留空不修改</em></span>' +
+      '<input maxlength="100" data-ai-mtp-title value="' + esc(draft.title) + '" placeholder="不修改" /></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>计划开始 <em>选填</em></span>' +
+          '<input type="date" data-ai-mtp-start value="' + esc(draft.plannedStart || "") + '" /></label>' +
+        '<label class="ai-field"><span>计划结束 <em>选填</em></span>' +
+          '<input type="date" data-ai-mtp-end value="' + esc(draft.plannedEnd || "") + '" /></label>' +
+      '</div>' +
+      '<label class="ai-field"><span>执行人</span><select data-ai-mtp-owner>' +
+        optionsHTML(draft.ownerOptions, draft.ownerUserId, "不修改").html + '</select></label>' +
+      '<label class="ai-field"><span>说明 <em>选填</em></span>' +
+        '<input maxlength="500" data-ai-mtp-note value="' + esc(draft.note) + '" placeholder="计划目标或范围" /></label>';
+    return html;
+  }
+  if(action === "set_required" || action === "add_cases" || action === "add_regression"){
+    html += aiTargetBlock(draft.planCaseIds, draft.planCaseTitles,
+      action === "set_required" ? "涉及计划内" : "将加入", "条用例");
+    if((draft.planCaseUnmatched || []).length){
+      html += tpWarn("计划内没有匹配到：" + draft.planCaseUnmatched.join("、") + "。请换更精确的标题。");
+    }
+    if(!(draft.planCaseIds || []).length && draft.planCaseCandidates.length){
+      html += aiMultiPickField("mtp-cases", draft.planCaseCandidates, "计划内候选用例",
+        "从候选中多选后再确认");
+    }
+    if(action === "set_required"){
+      html += '<label class="ai-field"><span>发布必测</span><select data-ai-mtp-required>' +
+        optionsHTML([{ value:"true", label:"标记为发布必测" }, { value:"false", label:"取消发布必测" }],
+          draft.planRequired === true ? "true" : (draft.planRequired === false ? "false" : ""), "请选择").html +
+        '</select></label>';
+    } else {
+      html += '<label class="ai-check"><input type="checkbox" data-ai-mtp-required-check' +
+        (draft.planRequired === true ? " checked" : "") + ' /> 加入后标记为发布必测</label>';
+    }
+    return html;
+  }
+  return html;
+}
+
+function manageCaseSetBody(){
+  var html = manageProjectField();
+  html += '<label class="ai-field"><span>用例集动作</span><select data-ai-mcs-action>' +
+    optionsHTML(CASE_SET_ACTION_OPTIONS, draft.caseSetAction, "请选择用例集动作").html + '</select></label>';
+  var action = draft.caseSetAction || "";
+  if(!action) return html;
+  if(action !== "create"){
+    if(draft.caseSetId){
+      html += '<div class="ai-target"><div class="ai-target-meta">目标用例集' +
+        (draft.caseSetCaseCount != null ? " · " + draft.caseSetCaseCount + " 条用例" : "") + '</div>' +
+        '<div class="ai-target-title">' + esc(draft.caseSetCurrentName || draft.caseSetName || "用例集") + '</div></div>';
+    } else if(draft.caseSetCandidates.length){
+      html += '<label class="ai-field"><span>目标用例集</span><select data-ai-mcs-set>' +
+        optionsHTML(draft.caseSetCandidates, "", "请选择用例集").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.caseSetQuery ? "没有唯一匹配到「" + esc(draft.caseSetQuery) + "」，换个名称关键词再说一次。"
+          : "请补充用例集名称关键词。") + '</div></div>';
+    }
+  }
+  if(action === "create" || action === "update"){
+    html += '<label class="ai-field"><span>用例集名称 <em class="req">必填</em></span>' +
+      '<input maxlength="50" data-ai-mcs-name value="' + esc(draft.caseSetName) + '" placeholder="例如：支付冒烟集" /></label>' +
+      '<label class="ai-field"><span>可见范围</span><select data-ai-mcs-visibility>' +
+        optionsHTML(VISIBILITY_OPTIONS, draft.caseSetVisibility, "默认团队共享").html + '</select></label>';
+    if(draft.caseSetVisibility === "members"){
+      html += aiPeopleMultiFieldHTML("case-set-members", '指定成员 <em>可多选</em>',
+        draft.caseSetMemberOptions, draft.caseSetMemberIds, "未选择", "点击选择成员");
+    }
+    html += '<label class="ai-field"><span>父用例集 <em>选填</em></span><select data-ai-mcs-parent>' +
+      optionsHTML(draft.caseSetParentOptions, draft.caseSetParentId, "不指定上级").html + '</select></label>' +
+      '<label class="ai-field"><span>说明 <em>选填</em></span>' +
+        '<input maxlength="500" data-ai-mcs-note value="' + esc(draft.caseSetNote) + '" placeholder="用途或范围" /></label>';
+    if(draft.caseSetKind === "dynamic"){
+      html += tpWarn("动态分组规则请在用例页设置，助手只支持手工分组。");
+    } else {
+      html += '<div class="ai-chips">' + chip("手工分组") + '</div>';
+    }
+    return html;
+  }
+  if(action === "delete"){
+    return html + tpWarn("删除用例集会保留组内用例本体；整包删除才会连同用例一起删除。");
+  }
+  if(action === "delete_pack"){
+    return html + tpWarn("整包删除会连同组内" +
+      (draft.caseSetCaseCount != null ? " " + draft.caseSetCaseCount + " 条" : "") + "用例一起删除，无法撤销。");
+  }
+  if(action === "order"){
+    return html + '<label class="ai-field"><span>排序位置</span><select data-ai-mcs-position>' +
+      optionsHTML([{ value:"first", label:"移到最前" }, { value:"last", label:"移到最后" }],
+        draft.caseModuleOrderPosition, "请选择位置").html + '</select></label>' +
+      '<div class="ai-draft-desc">只调整同一上级下的顺序。</div>';
+  }
+  html += aiTargetBlock(draft.caseTargetIds, draft.caseTargetTitles,
+    action === "add_members" ? "将加入" : "将移出", "条用例");
+  if((draft.caseUnmatchedQueries || []).length){
+    html += tpWarn("没有唯一匹配到：" + draft.caseUnmatchedQueries.join("、") + "。请换更精确的标题。");
+  }
+  if(!(draft.caseTargetIds || []).length && draft.caseCandidates.length){
+    html += aiMultiPickField("mcs-cases", draft.caseCandidates, "候选用例",
+      "从候选中多选后再确认");
+  }
+  return html;
+}
+
+function manageModuleBody(){
+  var html = manageProjectField();
+  html += '<label class="ai-field"><span>目录动作</span><select data-ai-mtm-action>' +
+    optionsHTML(CASE_MODULE_ACTION_OPTIONS, draft.caseModuleAction, "请选择目录动作").html + '</select></label>';
+  var action = draft.caseModuleAction || "";
+  if(!action) return html;
+  var create = action === "create";
+  if(!create){
+    if(draft.caseModuleNodeId){
+      html += '<div class="ai-target"><div class="ai-target-meta">目标目录</div>' +
+        '<div class="ai-target-title">' + esc(draft.caseModuleNodeName || draft.caseModuleNodeId) + '</div></div>';
+    } else if(draft.caseModuleCandidates.length){
+      html += '<label class="ai-field"><span>目标目录</span><select data-ai-mtm-node>' +
+        optionsHTML(draft.caseModuleCandidates, "", "请选择目录").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.caseModuleNodeQuery ? "没有唯一匹配到「" + esc(draft.caseModuleNodeQuery) + "」，换个名称关键词再说一次。"
+          : "请补充目录名称关键词。") + '</div></div>';
+    }
+  }
+  if(create || action === "rename"){
+    html += '<label class="ai-field"><span>目录名称 <em class="req">必填</em></span>' +
+      '<input maxlength="50" data-ai-mtm-name value="' + esc(draft.title) + '" placeholder="例如：支付渠道" /></label>';
+  }
+  if(create || action === "move"){
+    html += '<label class="ai-field"><span>' + (create ? "上级目录" : "新上级目录") + ' <em>选填</em></span>' +
+      '<select data-ai-mtm-parent>' + optionsHTML(draft.caseModuleOptions, draft.caseModuleParentId,
+        create ? "不指定上级" : "移到顶级").html + '</select></label>';
+    if(draft.caseModuleParentQuery && !draft.caseModuleParentId){
+      html += tpWarn("没有唯一匹配到上级目录：" + draft.caseModuleParentQuery + "，请从列表选择。");
+    }
+  }
+  if(action === "delete"){
+    html += '<label class="ai-field"><span>用例迁移到 <em>选填</em></span><select data-ai-mtm-target>' +
+      optionsHTML(draft.caseModuleOptions, draft.caseModuleTargetId, "自动迁移").html + '</select></label>';
+    if(draft.caseModuleTargetQuery && !draft.caseModuleTargetId){
+      html += tpWarn("没有唯一匹配到迁移目标：" + draft.caseModuleTargetQuery + "，请从列表选择。");
+    }
+    html += tpWarn("仍有子目录时会被拒绝；请先移走或删除子目录。");
+  }
+  if(action === "order"){
+    html += '<label class="ai-field"><span>排序位置</span><select data-ai-mtm-position>' +
+      optionsHTML([{ value:"first", label:"移到最前" }, { value:"last", label:"移到最后" }],
+        draft.caseModuleOrderPosition, "请选择位置").html + '</select></label>' +
+      '<div class="ai-draft-desc">只调整同一上级下的顺序。</div>';
+  }
+  return html;
+}
+
+function manageCaseCommentBody(){
+  var html = manageProjectField();
+  if(draft.caseId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标用例</div>' +
+      '<div class="ai-target-title">' + esc(draft.caseTitle || "测试用例") + '</div></div>';
+  } else if(draft.caseCandidates.length){
+    html += '<label class="ai-field"><span>目标用例</span><select data-ai-mcc-case>' +
+      optionsHTML(draft.caseCandidates, "", "请选择测试用例").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.caseQuery ? "没有唯一匹配到「" + esc(draft.caseQuery) + "」，换个标题关键词再说一次。"
+        : "请补充用例标题关键词。") + '</div></div>';
+  }
+  html += '<label class="ai-field"><span>评论动作</span><select data-ai-mcc-action>' +
+    optionsHTML(CASE_COMMENT_ACTION_OPTIONS, draft.caseCommentAction, "请选择评论动作").html + '</select></label>';
+  var action = draft.caseCommentAction || "";
+  if(!action) return html;
+  if(action === "create"){
+    html += '<label class="ai-field"><span>评论正文 <em class="req">必填</em></span>' +
+      '<textarea maxlength="2000" data-ai-mcc-content placeholder="输入评论内容">' + esc(draft.content) + '</textarea></label>' +
+      aiPeopleMultiFieldHTML("case-comment-mentions", '提醒成员 <em>选填</em>',
+        draft.mentionOptions, draft.mentionUserIds, "不提醒", "点击选择成员");
+    if((draft.mentionUserIds || []).length){
+      html += '<div class="ai-chips">' + draft.mentionUserIds.map(function(id){
+        return chip("@ " + ownerLabel(draft.mentionOptions, id));
+      }).join("") + '</div>';
+    }
+    if((draft.mentionNames || []).length){
+      html += tpWarn("没有唯一匹配的 @ 成员：" + draft.mentionNames.join("、") + "，请从成员中选择。");
+    }
+    return html;
+  }
+  if(draft.caseCommentId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标评论</div>' +
+      '<div class="ai-target-title">' + esc(draft.caseCommentPreview || draft.caseCommentId) + '</div></div>';
+  } else if(draft.caseCommentCandidates.length){
+    html += '<label class="ai-field"><span>目标评论</span><select data-ai-mcc-comment>' +
+      optionsHTML(draft.caseCommentCandidates, "", "请选择评论").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.caseCommentQuery ? "没有唯一匹配到评论：「" + esc(draft.caseCommentQuery) + "」"
+        : "该用例下还没有评论可删除。") + '</div></div>';
+  }
+  html += tpWarn("删除评论后无法恢复。");
+  return html;
+}
+
+/* ==================== 批次6：版本人员 / 评论 / 文档挂载 / 提测 / 交付说明 / 计划分享 ==================== */
+
+var VERSION_MEMBER_ACTION_OPTIONS = [{ value:"add", label:"添加相关人员" }, { value:"remove", label:"移出相关人员" },
+  { value:"remind", label:"提醒当前相关人员" }];
+var VERSION_COMMENT_ACTION_OPTIONS = [{ value:"create", label:"发表评论" }, { value:"edit", label:"编辑评论" },
+  { value:"delete", label:"删除评论" }, { value:"resolve", label:"标记解决" }, { value:"unresolve", label:"重新打开" }];
+var VERSION_DOC_ACTION_OPTIONS = [{ value:"link", label:"挂载文档" }, { value:"unlink", label:"解除挂载" }];
+var DELIVERY_NOTE_ACTION_OPTIONS = [{ value:"save", label:"编辑人工层" }, { value:"snapshot", label:"冻结快照" },
+  { value:"share", label:"生成分享链接" }, { value:"revoke", label:"撤销分享" }];
+var DELIVERY_TONE_OPTIONS = [{ value:"customer", label:"客户版" }, { value:"management", label:"管理版" },
+  { value:"internal", label:"内部版" }];
+var PLAN_SHARE_ACTION_OPTIONS = [{ value:"create", label:"生成分享链接" }, { value:"revoke", label:"停止分享" }];
+
+function aiVersionPickBlock(){
+  if(draft.versionId){
+    return '<div class="ai-target"><div class="ai-target-meta">目标版本' +
+      (draft.versionCurrentStatus ? " · " + esc(versionStatusName(draft.versionCurrentStatus)) : "") + '</div>' +
+      '<div class="ai-target-title">' + esc(draft.versionTitle || draft.versionId) + '</div></div>';
+  }
+  if((draft.versionCandidates || []).length){
+    return '<label class="ai-field"><span>目标版本</span><select data-ai-vc-version>' +
+      optionsHTML(draft.versionCandidates, "", "请选择版本").html + '</select></label>';
+  }
+  return '<div class="ai-target"><div class="ai-target-meta">' +
+    (draft.versionQuery ? "没有唯一匹配到版本「" + esc(draft.versionQuery) + "」，换个名称关键词再说一次。"
+      : "请补充版本名称关键词。") + '</div></div>';
+}
+
+function manageVersionMemberBody(){
+  var html = manageProjectField();
+  html += aiVersionPickBlock();
+  html += '<label class="ai-field"><span>人员动作</span><select data-ai-vmm-action>' +
+    optionsHTML(VERSION_MEMBER_ACTION_OPTIONS, draft.versionMemberAction, "请选择人员动作").html + '</select></label>';
+  var action = draft.versionMemberAction || "";
+  if(!action) return html;
+  if(action === "add"){
+    html += aiPeopleMultiFieldHTML("version-member-add", '加入成员 <em>可多选</em>',
+      draft.versionMemberAddOptions, draft.versionMemberIds, "未选择", "点击选择成员");
+    if((draft.versionMemberIds || []).length){
+      html += '<div class="ai-chips">' + draft.versionMemberIds.map(function(id){
+        return chip(ownerLabel(draft.versionMemberAddOptions, id));
+      }).join("") + '</div>';
+    }
+    if((draft.versionMemberNames || []).length){
+      html += tpWarn("没有唯一匹配的成员：" + draft.versionMemberNames.join("、") + "，请从成员中选择。");
+    }
+    return html;
+  }
+  if(action === "remove"){
+    if(draft.versionMemberId){
+      html += '<div class="ai-target"><div class="ai-target-meta">移出相关人员</div>' +
+        '<div class="ai-target-title">' + esc(draft.versionMemberName || draft.versionMemberId) + '</div></div>';
+    } else if((draft.versionMemberOptions || []).length){
+      html += '<label class="ai-field"><span>移出成员</span><select data-ai-vmm-member>' +
+        optionsHTML(draft.versionMemberOptions, "", "请选择成员").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.versionMemberQuery ? "手动名单里没有匹配到「" + esc(draft.versionMemberQuery) + "」"
+          : "该版本还没有手动添加的相关人员。") + '</div></div>';
+    }
+    return html + tpWarn("负责人与测试收件人由版本与提测自动派生，不在手动名单内。");
+  }
+  html += '<div class="ai-target"><div class="ai-target-meta">提醒对象</div>' +
+    '<div class="ai-target-title">当前相关人员（' + (draft.versionMemberCurrentCount || 0) + ' 人，不含自己）</div></div>';
+  return html + tpWarn("只发站内与已配置的提醒渠道；相关人没有可提醒对象时会被拒绝。");
+}
+
+function manageVersionCommentBody(){
+  var html = manageProjectField();
+  html += aiVersionPickBlock();
+  html += '<label class="ai-field"><span>评论动作</span><select data-ai-vcc-action>' +
+    optionsHTML(VERSION_COMMENT_ACTION_OPTIONS, draft.versionCommentAction, "请选择评论动作").html + '</select></label>';
+  var action = draft.versionCommentAction || "";
+  if(!action) return html;
+  if(action === "create" || action === "edit"){
+    html += '<label class="ai-field"><span>评论正文 <em class="req">必填</em></span>' +
+      '<textarea maxlength="1000" data-ai-vcc-content placeholder="输入评论内容">' + esc(draft.content) + '</textarea></label>' +
+      aiPeopleMultiFieldHTML("version-comment-mentions", '提醒成员 <em>选填</em>',
+        draft.mentionOptions, draft.mentionUserIds, "不提醒", "点击选择成员");
+    if((draft.mentionNames || []).length){
+      html += tpWarn("没有唯一匹配的 @ 成员：" + draft.mentionNames.join("、") + "，请从成员中选择。");
+    }
+    return html;
+  }
+  if(draft.versionCommentId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标评论</div>' +
+      '<div class="ai-target-title">' + esc(draft.versionCommentPreview || draft.versionCommentId) + '</div></div>';
+  } else if((draft.versionCommentCandidates || []).length){
+    html += '<label class="ai-field"><span>目标评论</span><select data-ai-vcc-comment>' +
+      optionsHTML(draft.versionCommentCandidates, "", "请选择评论").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.versionCommentQuery ? "没有唯一匹配到评论：「" + esc(draft.versionCommentQuery) + "」"
+        : "该版本下还没有匹配到评论。") + '</div></div>';
+  }
+  if(action === "delete") html += tpWarn("删除后无法恢复；顶层评论会连同回复一起删除。");
+  return html;
+}
+
+function manageVersionDocsBody(){
+  var html = manageProjectField();
+  html += aiVersionPickBlock();
+  html += '<label class="ai-field"><span>文档动作</span><select data-ai-vdc-action>' +
+    optionsHTML(VERSION_DOC_ACTION_OPTIONS, draft.versionDocAction, "请选择文档动作").html + '</select></label>';
+  if(!draft.versionDocAction) return html;
+  if(draft.versionDocId){
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.versionDocAction === "unlink" ? "解除挂载" : "挂载文档") + '</div>' +
+      '<div class="ai-target-title">' + esc(draft.versionDocTitle || draft.versionDocId) + '</div></div>';
+  } else if((draft.versionDocCandidates || []).length){
+    html += '<label class="ai-field"><span>目标文档</span><select data-ai-vdc-doc>' +
+      optionsHTML(draft.versionDocCandidates, "", "请选择文档").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.versionDocQuery ? "没有匹配到文档「" + esc(draft.versionDocQuery) + "」"
+        : "请补充文档标题关键词。") + ' 挂载只支持版本覆盖项目内可见的交付文档。</div></div>';
+  }
+  return html;
+}
+
+function receiveTestSubmissionBody(){
+  var html = manageProjectField();
+  html += aiVersionPickBlock();
+  if(draft.versionSubmissionId){
+    html += '<div class="ai-target"><div class="ai-target-meta">提测单' +
+      (draft.versionSubmissionRound != null ? " · 第 " + draft.versionSubmissionRound + " 轮" : "") +
+      (draft.versionSubmissionRecipientCount ? " · 已接收 " + draft.versionSubmissionReceivedCount
+        + "/" + draft.versionSubmissionRecipientCount + " 人" : "") + '</div>' +
+      '<div class="ai-target-title">接收后将把自己标记为本轮已接收</div></div>';
+  } else if((draft.versionSubmissionOptions || []).length){
+    html += '<label class="ai-field"><span>提测单</span><select data-ai-vts-submission>' +
+      optionsHTML(draft.versionSubmissionOptions, "", "请选择提测单").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">该版本还没有可接收的提测记录，先在工作项页发起提测。</div></div>';
+  }
+  return html;
+}
+
+function manageDeliveryNoteBody(){
+  var html = manageProjectField();
+  html += aiVersionPickBlock();
+  html += '<label class="ai-field"><span>交付说明动作</span><select data-ai-dln-action>' +
+    optionsHTML(DELIVERY_NOTE_ACTION_OPTIONS, draft.deliveryNoteAction, "请选择动作").html + '</select></label>';
+  var action = draft.deliveryNoteAction || "";
+  if(!action) return html;
+  if(action === "save"){
+    html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>面向对象 <em>选填</em></span>' +
+        '<input maxlength="120" data-ai-dln-audience value="' + esc(draft.deliveryNoteAudience) + '" placeholder="例如：业务方与客服" /></label>' +
+      '<label class="ai-field"><span>支持联系方式 <em>选填</em></span>' +
+        '<input maxlength="200" data-ai-dln-support value="' + esc(draft.deliveryNoteSupportContact) + '" placeholder="值班群或联系人" /></label></div>' +
+      '<label class="ai-field"><span>语气</span><select data-ai-dln-tone>' +
+        optionsHTML([{ value:"", label:"不修改" }].concat(DELIVERY_TONE_OPTIONS), draft.deliveryNoteTone, null).html + '</select></label>' +
+      '<label class="ai-field"><span>交付摘要 <em>选填，不超过 2000 字</em></span>' +
+        '<textarea maxlength="2000" data-ai-dln-summary placeholder="本次交付内容概述">' + esc(draft.deliveryNoteSummary) + '</textarea></label>' +
+      '<label class="ai-field"><span>验收说明 <em>选填</em></span>' +
+        '<textarea maxlength="1000" data-ai-dln-acceptance placeholder="验收方式与注意事项">' + esc(draft.deliveryNoteAcceptance) + '</textarea></label>' +
+      '<label class="ai-field"><span>补充说明 <em>选填</em></span>' +
+        '<textarea maxlength="2000" data-ai-dln-note placeholder="其他需要说明的内容">' + esc(draft.deliveryNoteNote) + '</textarea></label>' +
+      '<div class="ai-draft-desc">数字与清单仍由系统实时派生，只保存你填写的文字层。</div>';
+    return html;
+  }
+  if(action === "snapshot"){
+    html += '<label class="ai-field"><span>快照语气</span><select data-ai-dln-tone>' +
+      optionsHTML(DELIVERY_TONE_OPTIONS, draft.deliveryNoteTone || "customer", null).html + '</select></label>' +
+      tpWarn("快照内容不可再改；客户版要求本版本已有确认成功的生产发布。");
+    return html;
+  }
+  if((draft.deliveryNoteSnapshotOptions || []).length){
+    html += '<label class="ai-field"><span>' + (action === "revoke" ? "要撤销分享的快照" : "分享哪份快照") +
+      ' <em>' + (action === "revoke" ? "必选" : "不选则先冻结最新一份") + '</em></span><select data-ai-dln-snapshot>' +
+      optionsHTML([{ value:"", label:action === "revoke" ? "请选择快照" : "自动冻结最新快照" }]
+        .concat(draft.deliveryNoteSnapshotOptions), draft.deliveryNoteSnapshotId, null).html + '</select></label>';
+  } else if(action === "revoke"){
+    html += '<div class="ai-target"><div class="ai-target-meta">该版本还没有冻结过快照，没有可撤销的分享。</div></div>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">该版本还没有快照，生成链接时会先冻结一份最新快照。</div></div>';
+  }
+  if(action === "share"){
+    html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>有效期（天）</span>' +
+        '<input type="number" min="1" max="365" data-ai-dln-days value="' +
+        (draft.deliveryShareDays == null ? "" : draft.deliveryShareDays) + '" placeholder="默认按系统设置" /></label>' +
+      '<label class="ai-field"><span>水印文字 <em>选填</em></span>' +
+        '<input maxlength="60" data-ai-dln-watermark value="' + esc(draft.deliveryShareWatermark) + '" /></label></div>' +
+      '<label class="ai-check"><input type="checkbox" data-ai-dln-download' +
+        (draft.deliveryShareAllowDownload === false ? "" : " checked") + ' /> 允许下载</label>' +
+      tpWarn("访问密码与域名白名单需在交付说明页人工设置，助手不代设；内部版永不分享。");
+  }
+  return html;
+}
+
+function manageReleasePlanShareBody(){
+  var html = manageProjectField();
+  html += aiVersionPickBlock();
+  if(!draft.versionId) return html;
+  if(draft.planId){
+    html += '<div class="ai-target"><div class="ai-target-meta">发布计划</div>' +
+      '<div class="ai-target-title">' + esc(draft.planQuery || draft.planId) + '</div></div>';
+    if(draft.planShareUrl){
+      html += '<div class="foot-note">当前链接：' + esc(draft.planShareUrl) + '</div>';
+    }
+  } else if((draft.releasePlanCandidates || []).length){
+    html += '<label class="ai-field"><span>发布计划</span><select data-ai-rps-plan>' +
+      optionsHTML(draft.releasePlanCandidates, "", "请选择发布计划").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.planQuery ? "没有唯一匹配到发布计划「" + esc(draft.planQuery) + "」"
+        : "请补充发布计划名称关键词。") + '</div></div>';
+  }
+  html += '<label class="ai-field"><span>分享动作</span><select data-ai-rps-action>' +
+    optionsHTML(PLAN_SHARE_ACTION_OPTIONS, draft.planShareAction, "请选择分享动作").html + '</select></label>';
+  if(draft.planShareAction === "revoke"){
+    html += tpWarn("停止后旧链接立即失效；重新生成会得到新链接。");
+  }
+  return html;
+}
+
+
+var RELEASE_ENV_OPTIONS = [{ value:"production", label:"生产" }, { value:"staging", label:"预发" }, { value:"test", label:"测试" }];
+var RELEASE_OP_OPTIONS = [{ value:"deploy", label:"部署" }, { value:"redeploy", label:"重新部署" }, { value:"rollback", label:"回滚" }];
+var RPA_OPTIONS = [{ value:"complete", label:"按事实收口" }, { value:"reopen", label:"重开" }, { value:"delete", label:"删除" }];
+var DELIVERY_ACTION_OPTIONS = [{ value:"judge", label:"补录/替换判定" }, { value:"revoke", label:"撤销判定" }];
+var DELIVERY_STAGE_OPTIONS = [{ value:"donePending", label:"已完成待发布" }, { value:"delivered", label:"已交付" }];
+
+/* record_release：记录一次正式发布事实；实际工作项默认取版本全部候选，执行时再按预览复核 */
+function recordReleaseBody(){
+  var html = "";
+  html += '<div class="ai-target"><div class="ai-target-meta">' + esc(draft.projectName || "项目") +
+    (draft.versionTitle ? " · " + esc(draft.versionTitle) : "") + '</div>' +
+    (draft.releasePlanName ? '<div class="foot-note">发布计划：' + esc(draft.releasePlanName) + '</div>' : '') +
+    '<div class="ai-target-title">' + (draft.releaseTaskCount || 0) + ' 个工作项参与本次发布</div></div>';
+  if((draft.releaseTaskTitles || []).length){
+    html += '<div class="foot-note">' + esc(draft.releaseTaskTitles.slice(0, 8).join("、")) +
+      (draft.releaseTaskTitles.length > 8 ? " 等 " + draft.releaseTaskTitles.length + " 个" : "") + '</div>';
+  } else {
+    html += tpWarn("该版本下没有可记录发布的工作项，请确认版本范围。");
+  }
+  html += '<div class="ai-field-row">' +
+    '<label class="ai-field"><span>发布结果 <em class="req">必填</em></span><select data-ai-release-result>' +
+      optionsHTML(RELEASE_RESULT_OPTIONS, draft.releaseResult || "", "请选择成功或失败").html + '</select></label>' +
+    '<label class="ai-field"><span>环境</span><select data-ai-release-env>' +
+      optionsHTML(RELEASE_ENV_OPTIONS, draft.releaseEnvironment || "production", "请选择").html + '</select></label>' +
+    '</div>';
+  html += '<div class="ai-field-row">' +
+    '<label class="ai-field"><span>操作</span><select data-ai-release-op>' +
+      optionsHTML(RELEASE_OP_OPTIONS, draft.releaseOperation || "deploy", "请选择").html + '</select></label>' +
+    '<label class="ai-field"><span>发布时间</span><input value="确认时以当前时间记录" disabled /></label></div>';
+  if(draft.releaseResult === "failed"){
+    html += '<label class="ai-field"><span>失败原因 <em class="req">必填</em></span>' +
+      '<input maxlength="1000" data-ai-release-failure value="' + esc(draft.releaseFailureReason || "") +
+      '" placeholder="例如：发布后接口 5xx 升高，已回滚" /></label>';
+  }
+  html += '<label class="ai-field"><span>发布说明</span>' +
+    '<textarea maxlength="2000" data-ai-release-notes placeholder="例如：灰度 10% 观察 30 分钟后全量">' +
+    esc(draft.releaseNotes || "") + '</textarea></label>';
+  html += '<label class="ai-field"><span>未按计划发布的原因<em class="req">（有偏差时必填）</em></span>' +
+    '<textarea maxlength="1000" data-ai-release-deviation placeholder="本次与计划或覆盖范围有偏差时填写">' +
+    esc(draft.releaseDeviationReason || "") + '</textarea></label>';
+  if((draft.releaseWarnings || []).length){
+    html += tpWarn(draft.releaseWarnings.join("；"));
+  }
+  return html;
+}
+
+/* release_plan_action：收口 / 重开 / 删除发布计划 */
+function releasePlanActionBody(){
+  var html = "";
+  html += '<label class="ai-field"><span>动作 <em class="req">必填</em></span><select data-ai-rpa-action>' +
+    optionsHTML(RPA_OPTIONS, draft.releasePlanAction || "", "请选择收口/重开/删除").html + '</select></label>';
+  if(!draft.versionId && (draft.versionCandidates || []).length){
+    html += '<label class="ai-field"><span>版本</span><select data-ai-rpa-version>' +
+      optionsHTML(draft.versionCandidates, "", "请选择版本").html + '</select></label>';
+  }
+  html += '<div class="ai-target"><div class="ai-target-meta">' + esc(draft.projectName || "项目") +
+    (draft.versionTitle ? " · " + esc(draft.versionTitle) : "") + '</div>' +
+    '<div class="ai-target-title">' + esc(draft.releasePlanName || "发布计划") + '</div>' +
+    (draft.releasePlanCurrentStatus ? '<div class="foot-note">当前状态：' + esc(draft.releasePlanCurrentStatus) + '</div>' : '') +
+    '</div>';
+  if(!draft.releasePlanId && (draft.releasePlanCandidates || []).length){
+    html += '<label class="ai-field"><span>发布计划</span><select data-ai-rpa-plan>' +
+      optionsHTML(draft.releasePlanCandidates, "", "请选择发布计划").html + '</select></label>';
+  } else if(!draft.releasePlanId){
+    html += tpWarn("该版本下没有匹配到发布计划，请换更精确的计划名。");
+  }
+  html += '<label class="ai-field"><span>操作原因 <em class="req">必填</em></span>' +
+    '<textarea maxlength="500" data-ai-rpa-note placeholder="例如：发布已全部完成，按事实收口">' +
+    esc(draft.releasePlanActionNote || "") + '</textarea></label>';
+  return html;
+}
+
+/* demand_delivery_judge：已完成需求的人工交付判定补录 / 撤销 */
+function demandDeliveryBody(){
+  var html = "";
+  if(!draft.demandId && (draft.demandCandidates || []).length){
+    html += '<label class="ai-field"><span>需求</span><select data-ai-dd-demand>' +
+      optionsHTML(draft.demandCandidates, "", "请选择需求").html + '</select></label>';
+  }
+  if(draft.demandId){
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.projectName ? esc(draft.projectName) + " · " : "") + '已完成需求</div>' +
+      '<div class="ai-target-title">' + esc(draft.demandTitle || "") + '</div></div>';
+  } else {
+    html += tpWarn("还没有唯一匹配到需求，请换更精确的标题关键词。");
+  }
+  html += '<label class="ai-field"><span>动作</span><select data-ai-dd-action>' +
+    optionsHTML(DELIVERY_ACTION_OPTIONS, draft.deliveryAction || "judge", "请选择").html + '</select></label>';
+  if(draft.deliveryAction !== "revoke"){
+    html += '<label class="ai-field"><span>判定阶段 <em class="req">必填</em></span><select data-ai-dd-stage>' +
+      optionsHTML(DELIVERY_STAGE_OPTIONS, draft.deliveryStage || "", "请选择").html + '</select></label>';
+  }
+  html += '<label class="ai-field"><span>生效日期</span><input type="date" data-ai-dd-date max="' +
+    publicationToday() + '" value="' + esc(draft.deliveryEffectiveOn || publicationToday()) + '" /></label>';
+  html += '<label class="ai-field"><span>判定原因 <em class="req">必填</em></span>' +
+    '<textarea maxlength="500" data-ai-dd-note placeholder="例如：线下已验收，补录交付日期">' +
+    esc(draft.deliveryNote || "") + '</textarea></label>';
+  return html;
+}
+
 /* 卡片里按关键词搜对象：只取当前用户可见的；确认时服务端还会再校验一次 */
 function searchWatchObjects(){
   if(!draft || draft.action !== "watch_object" || !draft.reminderObjectType) return;
@@ -3543,6 +5790,1138 @@ function searchReminderObjects(){
     renderDraft();
     toast(ex.message || "搜索失败", "warn");
   });
+}
+
+/* ---- 批次7：分支管理 / 里程碑动作 / 风险删除 / 分类删除排序 / 依赖管理 ---- */
+function manageBranchBody(){
+  var html = '<label class="ai-field"><span>分支操作</span><select data-ai-mb-action>' +
+    optionsHTML(BRANCH_MANAGE_ACTION_OPTIONS, draft.branchAction, "请选择分支操作").html + '</select></label>';
+  var action = draft.branchAction || "";
+  if(!action) return html;
+  if(action === "create"){
+    var projects = writableProjects().map(function(p){ return { value:p.id, label:p.name }; });
+    html += '<label class="ai-field"><span>所属项目 <em>选填</em></span><select data-ai-mb-req>' +
+      optionsHTML(projects, draft.reqId, "空间级公共分支").html + '</select></label>' +
+      '<label class="ai-field"><span>分支名 <em class="req">必填</em></span>' +
+      '<input maxlength="80" data-ai-mb-name value="' + esc(draft.branchName) +
+      '" placeholder="如 feature/login" /></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>初始状态</span><select data-ai-mb-status>' +
+          optionsHTML(BRANCH_STATUS_OPTIONS, draft.branchStatus || "dev", null).html + '</select></label>' +
+        '<label class="ai-field"><span>目标分支 <em>选填</em></span>' +
+          '<input maxlength="80" data-ai-mb-target value="' + esc(draft.branchTargetBranch) +
+          '" placeholder="如 main" /></label>' +
+      '</div>' +
+      '<label class="ai-field"><span>负责人 <em>选填</em></span><select data-ai-owner>' +
+        optionsHTML(draft.ownerOptions, draft.ownerUserId, "暂不指定").html + '</select></label>' +
+      '<label class="ai-field"><span>备注 <em>选填</em></span>' +
+        '<textarea maxlength="200" data-ai-mb-note placeholder="分支用途">' + esc(draft.branchNote) + '</textarea></label>';
+    return html;
+  }
+  if(draft.branchId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标分支' +
+      (draft.projectName ? " · " + esc(draft.projectName) : "") + '</div>' +
+      '<div class="ai-target-title">' + esc(draft.branchTitle || draft.branchName || "分支") + '</div></div>';
+  } else if(draft.branchCandidates.length){
+    html += '<label class="ai-field"><span>目标分支</span><select data-ai-mb-branch>' +
+      optionsHTML(draft.branchCandidates, "", "请选择分支").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.branchQuery ? "没有匹配到分支：" + esc(draft.branchQuery) + "，换个名称再说一次。"
+        : "请说明要操作的分支名称。") + '</div></div>';
+    return html;
+  }
+  if(action === "delete"){
+    html += '<label class="ai-check"><input type="checkbox" data-ai-mb-remote' +
+      (draft.branchDeleteRemote ? " checked" : "") + ' /> 同时删除 GitLab 远程分支</label>' +
+      tpWarn("删除会清理分支时间线并解除关联工作项，不可恢复；仅分支负责人、空间主或平台管理员可删除。勾选远程删除还受 GitLab 连接与保护分支规则约束。");
+    return html;
+  }
+  if(!draft.branchId) return html;
+  html += '<div class="ai-chips">' + chip("同步分支的名称与归属项目以仓库为准") + '</div>' +
+    '<label class="ai-field"><span>分支名 <em>留空不改</em></span>' +
+      '<input maxlength="80" data-ai-mb-name value="' + esc(draft.branchName) + '" placeholder="不修改" /></label>' +
+    '<label class="ai-field"><span>目标分支 <em>留空不改</em></span>' +
+      '<input maxlength="80" data-ai-mb-target value="' + esc(draft.branchTargetBranch) + '" placeholder="不修改" /></label>' +
+    '<label class="ai-field"><span>负责人 <em>留空不改</em></span><select data-ai-owner>' +
+      optionsHTML(draft.ownerOptions, draft.ownerUserId, "不修改").html + '</select></label>' +
+    '<label class="ai-field"><span>备注 <em>留空不改</em></span>' +
+      '<textarea maxlength="200" data-ai-mb-note placeholder="不修改">' + esc(draft.branchNote) + '</textarea></label>';
+  return html;
+}
+
+function milestoneActionBody(){
+  var html = "";
+  var choices = tpMissingOptions("reqId");
+  if(!draft.reqId && choices.length){
+    html += '<label class="ai-field"><span>所属项目</span><select data-ai-ms-req>' +
+      optionsHTML(choices, "", "请选择项目").html + '</select></label>';
+  }else{
+    html += '<div class="ai-target"><div class="ai-target-meta">所属项目</div><div class="ai-target-title">' +
+      esc(draft.projectName || "当前页面所属项目") + '</div></div>';
+  }
+  if(!draft.milestoneId){
+    if(draft.milestoneCandidates.length){
+      html += '<label class="ai-field"><span>要操作的里程碑</span><select data-ai-mla-pick>' +
+        optionsHTML(draft.milestoneCandidates, "", "请选择里程碑").html + '</select></label>';
+    }else{
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.milestoneQuery ? "没有匹配到里程碑：" + esc(draft.milestoneQuery) + "，换个名称再说一次。"
+          : "请说明要操作的里程碑名称。") + '</div></div>';
+      return html;
+    }
+  }else{
+    html += '<div class="ai-target"><div class="ai-target-meta">目标里程碑' +
+      (draft.milestoneCurrentStatusName ? " · " + esc(draft.milestoneCurrentStatusName) : "") + '</div>' +
+      '<div class="ai-target-title">' + esc(draft.milestoneName || draft.milestoneQuery || "里程碑") + '</div>' +
+      (draft.milestoneTargetDate ? '<div class="foot-note">当前目标日期 ' + esc(draft.milestoneTargetDate) + '</div>' : "") +
+      '</div>';
+  }
+  var acts = optionsHTML(MILESTONE_ACTION_OPTIONS, draft.milestoneAction, "请选择动作");
+  if(!acts.found) draft.milestoneAction = "";
+  html += '<label class="ai-field"><span>动作</span><select data-ai-mla-action>' + acts.html + '</select></label>';
+  if(draft.milestoneAction === "reschedule"){
+    html += '<label class="ai-field"><span>新的目标日期 <em class="req">必填</em></span>' +
+      '<input type="date" data-ai-mla-date value="' + esc(draft.milestoneTargetDate) + '" /></label>';
+  }
+  if(draft.milestoneAction === "reschedule" || draft.milestoneAction === "cancel" || draft.milestoneAction === "revoke"){
+    html += '<label class="ai-field"><span>' +
+      (draft.milestoneAction === "reschedule" ? "改期" : (draft.milestoneAction === "cancel" ? "取消" : "撤销")) +
+      '原因 <em class="req">必填</em></span><textarea maxlength="500" data-ai-mla-reason placeholder="会写入里程碑记录">' +
+      esc(draft.milestoneReason) + '</textarea></label>';
+  }
+  if(draft.milestoneAction === "achieve"){
+    html += '<label class="ai-field"><span>达成备注 <em>选填</em></span>' +
+      '<input maxlength="500" data-ai-mla-note value="' + esc(draft.note) + '" placeholder="例如 需求全部验收通过" /></label>';
+  }
+  return html;
+}
+
+function deleteRiskBody(){
+  var html = "";
+  var choices = tpMissingOptions("reqId");
+  if(!draft.reqId && choices.length){
+    html += '<label class="ai-field"><span>所属项目</span><select data-ai-risk-req>' +
+      optionsHTML(choices, "", "请选择项目").html + '</select></label>';
+  }else{
+    html += '<div class="ai-target"><div class="ai-target-meta">所属项目</div><div class="ai-target-title">' +
+      esc(draft.projectName || "当前页面所属项目") + '</div></div>';
+  }
+  if(draft.riskId){
+    html += '<div class="ai-target"><div class="ai-target-meta">要删除的风险' +
+      (draft.riskCurrentStatus ? " · " + esc(riskStatusName(draft.riskCurrentStatus)) : "") + '</div>' +
+      '<div class="ai-target-title">' + esc(draft.riskTitle || "风险") + '</div></div>';
+  }else if(draft.riskCandidates.length){
+    html += '<label class="ai-field"><span>目标风险</span><select data-ai-risk-candidate>' +
+      optionsHTML(draft.riskCandidates, "", "请选择风险").html + '</select></label>';
+  }else{
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.riskQuery ? "没有匹配到风险：" + esc(draft.riskQuery) + "，换个关键词或改用「更新风险」。"
+        : "请说明要删除的风险标题。") + '</div></div>';
+  }
+  html += tpWarn("删除不可恢复，风险的跟进记录会一并清理；只想结束跟进请改用更新状态为「已关闭」。");
+  return html;
+}
+
+function manageCategoryBody(){
+  var html = "";
+  var choices = tpMissingOptions("reqId");
+  if(!draft.reqId && choices.length){
+    html += '<label class="ai-field"><span>所属项目</span><select data-ai-ms-req>' +
+      optionsHTML(choices, "", "请选择项目").html + '</select></label>';
+  }else{
+    html += '<div class="ai-target"><div class="ai-target-meta">所属项目</div><div class="ai-target-title">' +
+      esc(draft.projectName || "当前页面所属项目") + '</div></div>';
+  }
+  html += '<label class="ai-field"><span>分类操作</span><select data-ai-mcx-action>' +
+    optionsHTML(CATEGORY_MANAGE_ACTION_OPTIONS, draft.categoryAction, "请选择分类操作").html + '</select></label>';
+  if(!draft.categoryAction) return html;
+  if(draft.categoryTargetId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标分类</div>' +
+      '<div class="ai-target-title">' + esc(draft.categoryTargetName || "分类") + '</div></div>';
+  }else if(draft.categoryTargetOptions.length){
+    html += '<label class="ai-field"><span>目标分类</span><select data-ai-mcx-target>' +
+      optionsHTML(draft.categoryTargetOptions, "", "请选择分类").html + '</select></label>';
+  }else{
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.categoryQuery ? "没有匹配到分类：" + esc(draft.categoryQuery) + "，换个名称再说一次。"
+        : "请说明要操作的分类名称。") + '</div></div>';
+    return html;
+  }
+  if(draft.categoryAction === "delete"){
+    if(draft.categoryMoveTargetOptions.length){
+      html += '<label class="ai-field"><span>内容迁移到 <em>选填</em></span><select data-ai-mcx-move>' +
+        optionsHTML(draft.categoryMoveTargetOptions, draft.categoryMoveTargetId,
+          "由系统选同项目其他分类").html + '</select></label>';
+    }
+    html += tpWarn("删除会把该分类下的工作项、需求、用例迁到目标分类；有子分类或被动态规则引用时会被拒绝。");
+    return html;
+  }
+  html += '<label class="ai-field"><span>排序位置</span><select data-ai-mcx-position>' +
+    optionsHTML(CATEGORY_ORDER_POSITION_OPTIONS, draft.categoryOrderPosition, "请选择排序位置").html + '</select></label>';
+  if(draft.categoryOrderPosition === "before" || draft.categoryOrderPosition === "after"){
+    if(draft.categoryOrderAnchorId){
+      html += '<div class="ai-chips">' + chip("参照分类 " + (draft.categoryOrderAnchorName || draft.categoryOrderAnchorId)) + '</div>';
+    }else if(draft.categoryOrderAnchorOptions.length){
+      html += '<label class="ai-field"><span>同级参照分类</span><select data-ai-mcx-anchor>' +
+        optionsHTML(draft.categoryOrderAnchorOptions, "", "请选择参照分类").html + '</select></label>';
+    }else{
+      html += tpWarn("没有可用的同级参照分类，请改为「移到最前 / 最后」或补充参照名称。");
+    }
+  }
+  if(draft.categorySiblingCount){
+    html += '<div class="ai-draft-note">该分类同级共 ' + draft.categorySiblingCount + ' 个，只调整同一级顺序。</div>';
+  }
+  return html;
+}
+
+function dependencyTypeText(v){
+  if(v === "FS") return "FS · 完成后开始";
+  if(v === "SS") return "SS · 同时开始";
+  if(v === "FF") return "FF · 同时完成";
+  if(v === "SF") return "SF · 完成后完成";
+  return v || "";
+}
+function dependencyLagText(v){
+  var d = Number(v);
+  if(!isFinite(d) || d === 0) return "无滞后";
+  return d > 0 ? "滞后 " + d + " 天" : "提前 " + (-d) + " 天";
+}
+function manageDependencyBody(){
+  var html = relationTargetBody();
+  if(!draft.dependsOnTaskId){
+    if(!predecessorCandidates(draft).length){
+      return html + '<div class="ai-target"><div class="ai-target-meta">没有找到匹配的前驱工作项，请补充前驱标题关键词。</div></div>';
+    }
+    html += '<label class="ai-field"><span>前驱工作项</span><select data-ai-depends-on>' +
+      optionsHTML(predecessorCandidates(draft), "", "请选择前驱工作项").html + '</select></label>';
+  }else{
+    html += '<div class="ai-target"><div class="ai-target-meta">前驱工作项</div><div class="ai-target-title">' +
+      esc(draft.dependsOnTaskTitle || draft.dependsOnTaskId) + '</div></div>';
+  }
+  var acts = optionsHTML(DEPENDENCY_MANAGE_ACTION_OPTIONS, draft.dependencyAction, "请选择依赖操作");
+  if(!acts.found) draft.dependencyAction = "";
+  html += '<label class="ai-field"><span>依赖操作</span><select data-ai-mdep-action>' + acts.html + '</select></label>';
+  if(!draft.dependencyAction) return html;
+  if(draft.dependencyAction === "delete"){
+    return html + tpWarn("删除后甘特图上的这条连线与约束会消失，不影响两条工作项本身。");
+  }
+  if(!draft.dependencyId){
+    return html + tpWarn("这两条工作项之间还没有依赖；如需新增请改用「新增依赖」。");
+  }
+  var typeValue = draft.dependencyCurrentType || draft.dependencyType || "FS";
+  var lagValue = draft.dependencyCurrentLagDays != null ? draft.dependencyCurrentLagDays : draft.lagDays;
+  html += '<div class="ai-field-row"><label class="ai-field"><span>依赖类型</span><select data-ai-dependency-type>' +
+      optionsHTML(DEP_TYPES, typeValue, null).html + '</select></label>' +
+      '<label class="ai-field"><span>间隔天数</span><input type="number" step="1" data-ai-lag-days value="' +
+        esc(lagValue == null ? 0 : lagValue) + '" /></label></div>' +
+    (draft.dependencyCurrentType ? '<div class="ai-draft-note">当前依赖：' + esc(dependencyTypeText(draft.dependencyCurrentType)) +
+      '，' + esc(dependencyLagText(draft.dependencyCurrentLagDays)) + '</div>' : "");
+  return html;
+}
+
+/* ---- 批次8：项目 / 项目集 / 看板列 / 流转矩阵 ---- */
+/* 项目集下拉：create 默认未分组；pick 先选；keep 仅更新卡里用，未动时不提交 */
+function projectSetOptionsHTML(selected, mode){
+  var html = "";
+  var ungroupChosen = selected === "" && (draft.projectSetTouched || (mode === "create" && !draft.projectSetName)
+    || draft.projectSetName === "未分组");
+  if(mode === "pick" && !draft.projectSetTouched && !selected){
+    html += '<option value="" disabled selected>请选择项目集</option>';
+  }
+  if(mode === "keep"){
+    html += '<option value="__keep__"' + (!ungroupChosen && !selected ? " selected" : "") + '>不修改项目集</option>';
+  }
+  html += '<option value="__none__"' + (ungroupChosen || (mode === "create" && !selected) ? " selected" : "") +
+    '>未分组</option>';
+  (draft.projectSetOptions || []).forEach(function(o){
+    html += '<option value="' + esc(o.value) + '"' + (selected === o.value ? " selected" : "") + '>' +
+      esc(o.label) + '</option>';
+  });
+  return html;
+}
+
+function projectTargetHTML(){
+  if(draft.projectId){
+    return '<div class="ai-target"><div class="ai-target-meta">目标项目' +
+      (draft.projectArchived ? " · 已归档" : "") + '</div>' +
+      '<div class="ai-target-title">' + esc(draft.projectTitle || "项目") + '</div></div>';
+  }
+  if(draft.projectCandidates.length){
+    return '<label class="ai-field"><span>目标项目</span><select data-ai-pj-project>' +
+      optionsHTML(draft.projectCandidates, "", "请选择项目").html + '</select></label>';
+  }
+  return '<div class="ai-target"><div class="ai-target-meta">' +
+    (draft.projectQuery ? "没有匹配到项目：" + esc(draft.projectQuery) + "，换个名称再说一次。"
+      : "请说明要操作的项目名称。") + '</div></div>';
+}
+
+function manageProjectBody(){
+  var html = '<label class="ai-field"><span>项目操作</span><select data-ai-pj-action>' +
+    optionsHTML(PROJECT_MANAGE_ACTION_OPTIONS, draft.projectAction, "请选择项目操作").html + '</select></label>';
+  var action = draft.projectAction || "";
+  if(!action) return html;
+  if(action === "create"){
+    html += '<label class="ai-field"><span>项目名称 <em class="req">必填</em></span>' +
+      '<input maxlength="40" data-ai-pj-name value="' + esc(draft.projectNameValue) + '" placeholder="如 沙漏 2.0" /></label>' +
+      '<label class="ai-field"><span>项目描述 <em>选填</em></span>' +
+      '<textarea maxlength="1000" data-ai-pj-desc placeholder="一句话说明这个项目">' + esc(draft.projectDescription) + '</textarea></label>' +
+      '<label class="ai-field"><span>项目目标 <em>选填</em></span>' +
+      '<input maxlength="400" data-ai-pj-objective value="' + esc(draft.projectObjective) + '" placeholder="可衡量的结果" /></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>负责人 <em>选填</em></span><select data-ai-pj-owner>' +
+          optionsHTML(draft.ownerOptions, draft.projectOwnerUserId || draft.ownerUserId, "暂不指定").html + '</select></label>' +
+        '<label class="ai-field"><span>状态</span><select data-ai-pj-status>' +
+          optionsHTML(PROJECT_STATUS_OPTIONS, draft.projectStatus || "active", null).html + '</select></label>' +
+      '</div>' +
+      '<label class="ai-field"><span>所属项目集 <em>选填</em></span><select data-ai-pj-set>' +
+        projectSetOptionsHTML(draft.projectSetId, "create") + '</select></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>计划开始 <em>选填</em></span><input type="date" data-ai-pj-start value="' +
+          esc(draft.projectPlannedStart) + '" /></label>' +
+        '<label class="ai-field"><span>计划结束 <em>选填</em></span><input type="date" data-ai-pj-end value="' +
+          esc(draft.projectPlannedEnd) + '" /></label>' +
+      '</div>' +
+      '<label class="ai-field"><span>初始模板</span><select data-ai-pj-template>' +
+        optionsHTML(PROJECT_TEMPLATE_OPTIONS, draft.projectTemplate || "standard", null).html + '</select></label>';
+    return html;
+  }
+  html += projectTargetHTML();
+  if(!draft.projectId) return html;
+  if(action === "delete"){
+    html += tpWarn("删除项目会解绑其下工作项，并不可恢复地删除需求文档、版本、需求池与用例；仅空间主可执行。") +
+      '<label class="ai-field"><span>输入项目全名确认 <em class="req">必填</em></span>' +
+      '<input maxlength="40" data-ai-pj-confirm value="' + esc(draft.projectDeleteConfirm) +
+      '" placeholder="' + esc(draft.projectTitle || "") + '" /></label>';
+    return html;
+  }
+  if(action === "archive" || action === "restore"){
+    return html + tpWarn(action === "archive"
+      ? "归档只从默认视图隐藏，不删除任何数据。" : "取消归档后项目回到默认视图。");
+  }
+  if(action === "move_set"){
+    return html + '<label class="ai-field"><span>目标项目集 <em class="req">必填</em></span><select data-ai-pj-set>' +
+      projectSetOptionsHTML(draft.projectSetId, "pick") + '</select></label>' +
+      tpWarn("选择「未分组」表示移出当前项目集；项目内数据与权限不变。");
+  }
+  if(action === "first_release"){
+    return html + '<label class="ai-field"><span>首版上线日期 <em class="req">必填</em></span>' +
+      '<input type="date" data-ai-pj-first-release value="' +
+      esc(draft.projectFirstReleaseDate || publicationToday()) + '" /></label>' +
+      tpWarn("该日期是阶段归组的统计口径锚点；重复标记等于调整口径，不会重算历史数据。");
+  }
+  if(action === "reorder"){
+    html += '<label class="ai-field"><span>排序位置</span><select data-ai-pj-position>' +
+      optionsHTML(ORDER_POSITION_OPTIONS, draft.projectOrderPosition, "请选择排序位置").html + '</select></label>';
+    if(draft.projectOrderPosition === "before" || draft.projectOrderPosition === "after"){
+      if(draft.projectOrderAnchorId){
+        html += '<div class="ai-chips">' + chip("参照项目 " + (draft.projectOrderAnchorName || "")) + '</div>';
+      } else if(draft.projectOrderAnchorCandidates.length){
+        html += '<label class="ai-field"><span>参照项目</span><select data-ai-pj-anchor>' +
+          optionsHTML(draft.projectOrderAnchorCandidates, "", "请选择参照项目").html + '</select></label>';
+      } else {
+        html += tpWarn("没有可用的参照项目，请改为「移到最前 / 最后」。");
+      }
+    }
+    return html;
+  }
+  html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>新名称 <em>留空不改</em></span><input maxlength="40" data-ai-pj-name value="' +
+        esc(draft.projectNameValue) + '" /></label>' +
+      '<label class="ai-field"><span>状态 <em>留空不改</em></span><select data-ai-pj-status>' +
+        optionsHTML(PROJECT_STATUS_OPTIONS, draft.projectStatus, "不修改").html + '</select></label>' +
+    '</div>' +
+    '<label class="ai-field"><span>项目描述 <em>留空不改</em></span><textarea maxlength="1000" data-ai-pj-desc>' +
+      esc(draft.projectDescription) + '</textarea></label>' +
+    '<label class="ai-field"><span>项目目标 <em>留空不改</em></span><input maxlength="400" data-ai-pj-objective value="' +
+      esc(draft.projectObjective) + '" /></label>' +
+    '<label class="ai-field"><span>负责人 <em>留空不改</em></span><select data-ai-pj-owner>' +
+      optionsHTML(draft.ownerOptions, draft.projectOwnerUserId || draft.ownerUserId, "不修改").html + '</select></label>' +
+    '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>计划开始 <em>留空不改</em></span><input type="date" data-ai-pj-start value="' +
+        esc(draft.projectPlannedStart) + '" /></label>' +
+      '<label class="ai-field"><span>计划结束 <em>留空不改</em></span><input type="date" data-ai-pj-end value="' +
+        esc(draft.projectPlannedEnd) + '" /></label>' +
+    '</div>' +
+    '<div class="ai-draft-note">项目集请用「调整项目集」操作。</div>';
+  return html;
+}
+
+function manageProjectSetBody(){
+  var html = '<label class="ai-field"><span>项目集操作</span><select data-ai-pset-action>' +
+    optionsHTML(PROJECT_SET_ACTION_OPTIONS, draft.setAction, "请选择项目集操作").html + '</select></label>';
+  var action = draft.setAction || "";
+  if(!action) return html;
+  if(action === "create"){
+    html += '<label class="ai-field"><span>项目集名称 <em class="req">必填</em></span>' +
+      '<input maxlength="60" data-ai-pset-name value="' + esc(draft.setNameValue) + '" placeholder="如 2026 产品线" /></label>' +
+      '<label class="ai-field"><span>说明 <em>选填</em></span>' +
+      '<textarea maxlength="1000" data-ai-pset-desc>' + esc(draft.setDescription) + '</textarea></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>负责人 <em>选填</em></span><select data-ai-pset-owner>' +
+          optionsHTML(draft.ownerOptions, draft.setOwnerUserId || draft.ownerUserId, "暂不指定").html + '</select></label>' +
+        '<label class="ai-field"><span>状态</span><select data-ai-pset-status>' +
+          optionsHTML(PROJECT_STATUS_OPTIONS, draft.setStatus || "active", null).html + '</select></label>' +
+      '</div>' +
+      '<label class="ai-field"><span>标识色 <em>选填</em></span><input maxlength="7" data-ai-pset-color value="' +
+        esc(draft.setColor) + '" placeholder="#3b82f6" /></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>计划开始 <em>选填</em></span><input type="date" data-ai-pset-start value="' +
+          esc(draft.setPlannedStart) + '" /></label>' +
+        '<label class="ai-field"><span>计划结束 <em>选填</em></span><input type="date" data-ai-pset-end value="' +
+          esc(draft.setPlannedEnd) + '" /></label>' +
+      '</div>' +
+      tpWarn("项目集只做归组与集级授权，不会改变项目本身的数据。");
+    return html;
+  }
+  if(draft.setId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标项目集</div>' +
+      '<div class="ai-target-title">' + esc(draft.setName || "项目集") + '</div></div>';
+  } else if(draft.setCandidates.length){
+    html += '<label class="ai-field"><span>目标项目集</span><select data-ai-pset-target>' +
+      optionsHTML(draft.setCandidates, "", "请选择项目集").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.setQuery ? "没有匹配到项目集：" + esc(draft.setQuery) + "，换个名称再说一次。"
+        : "请说明要操作的项目集名称。") + '</div></div>';
+    return html;
+  }
+  if(action === "delete"){
+    return html + tpWarn("删除只解散归组：项目回到「未分组」，项目、工作项、需求与权限一律不动。");
+  }
+  if(action === "reorder"){
+    html += '<label class="ai-field"><span>排序位置</span><select data-ai-pset-position>' +
+      optionsHTML(ORDER_POSITION_OPTIONS, draft.setOrderPosition, "请选择排序位置").html + '</select></label>';
+    if(draft.setOrderPosition === "before" || draft.setOrderPosition === "after"){
+      if(draft.setOrderAnchorId){
+        html += '<div class="ai-chips">' + chip("参照项目集 " + (draft.setOrderAnchorName || "")) + '</div>';
+      } else if(draft.setOrderAnchorCandidates.length){
+        html += '<label class="ai-field"><span>参照项目集</span><select data-ai-pset-anchor>' +
+          optionsHTML(draft.setOrderAnchorCandidates, "", "请选择参照项目集").html + '</select></label>';
+      } else {
+        html += tpWarn("没有可用的参照项目集，请改为「移到最前 / 最后」。");
+      }
+    }
+    return html;
+  }
+  html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>新名称 <em>留空不改</em></span><input maxlength="60" data-ai-pset-name value="' +
+        esc(draft.setNameValue) + '" /></label>' +
+      '<label class="ai-field"><span>状态 <em>留空不改</em></span><select data-ai-pset-status>' +
+        optionsHTML(PROJECT_STATUS_OPTIONS, draft.setStatus, "不修改").html + '</select></label>' +
+    '</div>' +
+    '<label class="ai-field"><span>说明 <em>留空不改</em></span><textarea maxlength="1000" data-ai-pset-desc>' +
+      esc(draft.setDescription) + '</textarea></label>' +
+    '<label class="ai-field"><span>负责人 <em>留空不改</em></span><select data-ai-pset-owner>' +
+      optionsHTML(draft.ownerOptions, draft.setOwnerUserId || draft.ownerUserId, "不修改").html + '</select></label>' +
+    '<label class="ai-field"><span>标识色 <em>留空不改</em></span><input maxlength="7" data-ai-pset-color value="' +
+      esc(draft.setColor) + '" placeholder="#3b82f6" /></label>' +
+    '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>计划开始 <em>留空不改</em></span><input type="date" data-ai-pset-start value="' +
+        esc(draft.setPlannedStart) + '" /></label>' +
+      '<label class="ai-field"><span>计划结束 <em>留空不改</em></span><input type="date" data-ai-pset-end value="' +
+        esc(draft.setPlannedEnd) + '" /></label>' +
+    '</div>';
+  return html;
+}
+
+function manageColumnBody(){
+  var html = '<label class="ai-field"><span>看板列操作</span><select data-ai-col-action>' +
+    optionsHTML(COLUMN_ACTION_OPTIONS, draft.columnAction, "请选择看板列操作").html + '</select></label>';
+  var action = draft.columnAction || "";
+  if(!action) return html;
+  if(action === "create"){
+    return html + '<label class="ai-field"><span>列名 <em class="req">必填</em></span>' +
+      '<input maxlength="12" data-ai-col-name value="' + esc(draft.columnNameValue) +
+      '" placeholder="如 待验证" /></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>颜色 <em>选填</em></span><input maxlength="7" data-ai-col-color value="' +
+          esc(draft.columnColor) + '" placeholder="#3b82f6" /></label>' +
+        '<label class="ai-field"><span>计时规则</span><select data-ai-col-rule>' +
+          optionsHTML(COLUMN_RULE_OPTIONS, draft.columnRule || "normal", null).html + '</select></label>' +
+      '</div>' +
+      tpWarn("看板列是空间级共享配置，所有项目都会使用。");
+  }
+  if(draft.columnId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标看板列</div>' +
+      '<div class="ai-target-title">' + esc(draft.columnCurrentName || "看板列") + '</div></div>';
+  } else if(draft.columnCandidates.length){
+    html += '<label class="ai-field"><span>目标看板列</span><select data-ai-col-column>' +
+      optionsHTML(draft.columnCandidates, "", "请选择看板列").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.columnQuery ? "没有匹配到看板列：" + esc(draft.columnQuery) + "，换个名称再说一次。"
+        : "请说明要操作的看板列名称。") + '</div></div>';
+    return html;
+  }
+  if(action === "delete"){
+    return html + tpWarn("删除后该列下的工作项会移到最靠前的其他列；内置列与「已完成」不可删除；仅空间主可执行。");
+  }
+  if(action === "order"){
+    html += '<label class="ai-field"><span>排序位置</span><select data-ai-col-position>' +
+      optionsHTML(ORDER_POSITION_OPTIONS, draft.columnOrderPosition, "请选择排序位置").html + '</select></label>';
+    if(draft.columnOrderPosition === "before" || draft.columnOrderPosition === "after"){
+      if(draft.columnOrderAnchorId){
+        html += '<div class="ai-chips">' + chip("参照看板列 " + (draft.columnOrderAnchorName || "")) + '</div>';
+      } else if(draft.columnOrderAnchorCandidates.length){
+        html += '<label class="ai-field"><span>参照看板列</span><select data-ai-col-anchor>' +
+          optionsHTML(draft.columnOrderAnchorCandidates, "", "请选择参照列").html + '</select></label>';
+      } else {
+        html += tpWarn("没有可用的参照列，请改为「移到最前 / 最后」。");
+      }
+    }
+    return html;
+  }
+  html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>新列名 <em>留空不改</em></span><input maxlength="12" data-ai-col-name value="' +
+        esc(draft.columnNameValue) + '" /></label>' +
+      '<label class="ai-field"><span>颜色 <em>留空不改</em></span><input maxlength="7" data-ai-col-color value="' +
+        esc(draft.columnColor) + '" placeholder="#3b82f6" /></label>' +
+    '</div>' +
+    '<label class="ai-field"><span>计时规则 <em>留空不改</em></span><select data-ai-col-rule>' +
+      optionsHTML(COLUMN_RULE_OPTIONS, draft.columnRule, "不修改").html + '</select></label>' +
+    tpWarn("看板列是空间级共享配置，修改后所有项目同步生效。");
+  return html;
+}
+
+function manageTransitionBody(){
+  var html = '<label class="ai-field"><span>流转操作</span><select data-ai-tr-action>' +
+    optionsHTML(TRANSITION_ACTION_OPTIONS, draft.transitionAction, "请选择流转操作").html + '</select></label>';
+  var action = draft.transitionAction || "";
+  if(!action) return html;
+  if(action === "reset"){
+    return html + tpWarn("清除全部显式流转配置，回到默认规则；已有工作项不会移动。");
+  }
+  html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>来源列 <em class="req">必填</em></span><select data-ai-tr-from>' +
+        optionsHTML(draft.transitionFromOptions, draft.transitionFromId, "请选择来源列").html + '</select></label>' +
+      '<label class="ai-field"><span>目标列 <em class="req">必填</em></span><select data-ai-tr-to>' +
+        optionsHTML(draft.transitionToOptions, draft.transitionToId, "请选择目标列").html + '</select></label>' +
+    '</div>';
+  if(draft.transitionFromId && draft.transitionToId){
+    html += '<div class="ai-target"><div class="ai-flow">' +
+      '<span class="ai-flow-from">' + esc(draft.transitionFromName || "来源列") + '</span>' +
+      icon("right", 12) +
+      '<span class="ai-flow-to">' + esc(draft.transitionToName || "目标列") + '</span></div></div>';
+  }
+  html += '<label class="ai-field"><span>流转规则 <em class="req">必填</em></span><select data-ai-tr-rule>' +
+    optionsHTML(TRANSITION_RULE_OPTIONS, draft.transitionRule, "请选择规则").html + '</select></label>';
+  if(draft.transitionFromId && draft.transitionFromId === draft.transitionToId){
+    html += tpWarn("同列内是排序，不需要配置流转规则，请换一个目标列。");
+  }
+  return html;
+}
+
+function manageMemberBody(){
+  var html = '<label class="ai-field"><span>成员操作</span><select data-ai-mem-action>' +
+    optionsHTML(MEMBER_ACTION_OPTIONS, draft.memberAction, "请选择成员操作").html + '</select></label>';
+  var action = draft.memberAction || "";
+  if(!action) return html;
+  var batch = (draft.memberUserIds || []).length > 0;
+  if(batch){
+    html += '<div class="ai-target"><div class="ai-target-meta">批量成员 · ' +
+      (draft.memberUserIds || []).length + ' 位</div><div class="ai-chips">';
+    (draft.memberNames || []).forEach(function(n){ html += chip(n); });
+    html += '</div></div>';
+    if((draft.memberUnresolvedQueries || []).length){
+      html += tpWarn("没有唯一匹配到：" + esc(draft.memberUnresolvedQueries.join("、"))
+        + "，请补一句完整姓名再说一次。");
+    }
+    if(action !== "role" && action !== "department"){
+      html += tpWarn("批量操作只支持调整空间角色与部门；其他操作请一位一位来。");
+      return html;
+    }
+  } else if(draft.memberUserId){
+    html += '<div class="ai-target"><div class="ai-target-meta">目标成员</div>' +
+      '<div class="ai-target-title">' + esc(draft.memberName || "成员") +
+      (draft.memberUsername ? ' · ' + esc(draft.memberUsername) : '') +
+      '</div></div>';
+  } else if((draft.memberCandidates || []).length){
+    html += '<label class="ai-field"><span>目标成员</span><select data-ai-mem-user>' +
+      optionsHTML(draft.memberCandidates, "", "请选择成员").html + '</select></label>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.memberQuery ? "没有匹配到成员：" + esc(draft.memberQuery) + "，换个姓名或登录名再说一次。"
+        : "请说明要操作的成员姓名或登录名。") + '</div></div>';
+    return html;
+  }
+  if(action === "role"){
+    html += '<label class="ai-field"><span>空间角色 <em class="req">必填</em></span><select data-ai-mem-role>' +
+      optionsHTML(MEMBER_ROLE_OPTIONS, draft.memberRole, "请选择空间角色").html + '</select></label>' +
+      tpWarn("仅空间主可授予空间主或管理员；最后一位空间主不能降级。");
+    return html;
+  }
+  if(action === "remove"){
+    html += '<label class="ai-field"><span>输入成员姓名确认 <em class="req">必填</em></span>' +
+      '<input maxlength="40" data-ai-mem-confirm placeholder="' + esc(draft.memberName || "成员姓名") + '" /></label>' +
+      tpWarn(draft.memberSelf
+        ? "退出后你在本空间的项目权限、关注与提醒会被清除；唯一空间主不能退出。"
+        : "移出后该成员在本空间的项目权限、关注与提醒会被清除；重新加入需再次邀请。");
+    return html;
+  }
+  var label = action === "department" ? "部门" : (action === "company" ? "公司" : "岗位");
+  var max = action === "company" ? 64 : 32;
+  var current = action === "department" ? draft.memberDepartment
+    : (action === "company" ? draft.memberCompany : draft.memberJobTitle);
+  html += '<label class="ai-field"><span>' + label + ' <em>留空表示清除</em></span>' +
+    '<input maxlength="' + max + '" data-ai-mem-value value="' + esc(current || "") +
+    '" placeholder="新的' + label + '" /></label>';
+  return html;
+}
+
+/* manage_invite：生成 / 撤销邀请链接；邀请码不在对话中回显 */
+function manageInviteBody(){
+  var html = '<label class="ai-field"><span>邀请操作</span><select data-ai-invite-action>' +
+    optionsHTML(INVITE_ACTION_OPTIONS, draft.inviteAction, "请选择邀请操作").html + '</select></label>';
+  var action = draft.inviteAction || "";
+  if(!action) return html;
+  if(action === "revoke"){
+    if(draft.inviteTargetId){
+      html += '<div class="ai-target"><div class="ai-target-meta">要撤销的邀请</div>' +
+        '<div class="ai-target-title">' + esc(draft.inviteTargetName || "邀请链接") + '</div></div>';
+    } else if((draft.inviteCandidates || []).length){
+      html += '<label class="ai-field"><span>要撤销的邀请</span><select data-ai-invite-target>' +
+        optionsHTML(draft.inviteCandidates, "", "请选择邀请").html + '</select></label>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">' +
+        (draft.inviteQuery ? "没有匹配到邀请：" + esc(draft.inviteQuery) + "，换个受邀邮箱或邀请码再说一次。"
+          : "当前没有可撤销的邀请链接。") + '</div></div>';
+      return html;
+    }
+    html += tpWarn("撤销后该链接立即失效；已凭链接加入的成员不受影响。邀请码不会显示在对话里。");
+    return html;
+  }
+  html += '<label class="ai-field"><span>受邀邮箱 <em>留空生成通用链接</em></span>' +
+    '<input maxlength="254" data-ai-invite-email value="' + esc(draft.inviteEmail || "") +
+    '" placeholder="可选：定向邀请到某个邮箱" /></label>';
+  var ids = draft.inviteGrantProjectIds || [];
+  var names = draft.inviteGrantProjectNames || [];
+  var accs = draft.inviteGrantAccesses || [];
+  if(ids.length){
+    html += '<div class="ai-target"><div class="ai-target-meta">预分配 ' + ids.length + ' 个项目</div>' +
+      '<div class="ai-chips">';
+    ids.forEach(function(id, i){ html += chip(names[i] || id); });
+    html += '</div></div>';
+    ids.forEach(function(id, i){
+      html += '<label class="ai-field"><span>' + esc(names[i] || id) + '</span>' +
+        '<select data-ai-invite-access data-idx="' + i + '">' +
+        optionsHTML(INVITE_ACCESS_OPTIONS, accs[i] || "write", "").html + '</select></label>';
+    });
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">不预分配项目：加入后默认不参与任何项目，可在成员管理中再授权。</div></div>';
+  }
+  if((draft.inviteUnresolvedGrants || []).length){
+    html += tpWarn("没有唯一匹配到项目：" + esc(draft.inviteUnresolvedGrants.join("、"))
+      + "，请补充完整项目名，或去掉预分配。");
+  }
+  html += tpWarn("邀请链接 7 天内有效；邀请码只在空间设置的邀请列表显示，助手不回显。");
+  return html;
+}
+
+/* manage_space：修改共享空间名称或删除空间 */
+function manageSpaceBody(){
+  var html = '<label class="ai-field"><span>空间操作</span><select data-ai-space-action>' +
+    optionsHTML(SPACE_ACTION_OPTIONS, draft.spaceAction, "请选择空间操作").html + '</select></label>';
+  var action = draft.spaceAction || "";
+  if(!action) return html;
+  html += '<div class="ai-target"><div class="ai-target-meta">当前共享空间</div>' +
+    '<div class="ai-target-title">' + esc(draft.spaceCurrentName || "共享空间") + '</div></div>';
+  if(draft.spacePersonal){
+    html += tpWarn("当前是个人空间，不支持改名或删除。");
+    return html;
+  }
+  if(action === "rename"){
+    html += '<label class="ai-field"><span>新的空间名称 <em class="req">必填</em></span>' +
+      '<input maxlength="20" data-ai-space-name value="' + esc(draft.spaceName || "") +
+      '" placeholder="最多 20 字" /></label>';
+    return html;
+  }
+  html += '<label class="ai-field"><span>输入空间名称确认 <em class="req">必填</em></span>' +
+    '<input maxlength="40" data-ai-space-confirm value="' + esc(draft.spaceDeleteConfirm || "") +
+    '" placeholder="' + esc(draft.spaceCurrentName || "当前空间名称") + '" /></label>' +
+    tpWarn("删除后空间内项目、需求、工作项、测试与文档等将全部不可访问且不能恢复；仅空间主可删除。");
+  return html;
+}
+
+/* manage_policy：空间权限策略与成员标签字典；仅空间主 / 管理员可执行 */
+function managePolicyBody(){
+  var html = '<label class="ai-field"><span>权限策略</span><select data-ai-policy-action>' +
+    optionsHTML(POLICY_ACTION_OPTIONS, draft.policyAction, "请选择权限策略").html + '</select></label>';
+  var action = draft.policyAction || "";
+  if(!action) return html;
+  if(action === "access_policy"){
+    var tier = draft.policyTier || "write";
+    draft.policyTier = tier;
+    html += '<label class="ai-field"><span>档位</span><select data-ai-policy-tier>' +
+      optionsHTML(draft.policyTierOptions || [], tier, "请选择档位").html + '</select></label>';
+    var caps = tier === "test" ? (draft.policyTestCaps || []) : (draft.policyWriteCaps || []);
+    html += '<div class="ai-field"><span>能力 <em>勾选后保存为该档位的最终能力</em></span>' +
+      '<div class="ai-checks" data-ai-policy-caps-tier="' + esc(tier) + '">';
+    (draft.policyCapOptions || []).forEach(function(o){
+      var locked = o.value === "edit_workitem" && tier === "write";
+      var checked = caps.indexOf(o.value) >= 0;
+      html += '<label class="ai-check"><input type="checkbox" data-ai-policy-cap data-tier="' + esc(tier) +
+        '" value="' + esc(o.value) + '"' + (checked || locked ? " checked" : "") + (locked ? " disabled" : "") +
+        ' /><span>' + esc(o.label) + '</span></label>';
+    });
+    html += '</div></div>';
+    if((draft.policyUnresolvedCaps || []).length){
+      html += tpWarn("没有识别到能力：" + esc(draft.policyUnresolvedCaps.join("、")) + "，请重新描述或直接勾选。");
+    }
+    html += tpWarn("「可参与」必须保留「编辑工作项」；保存后对之后的权限判定生效，已打开页面重新进入时刷新。");
+    return html;
+  }
+  if(action === "member_labels"){
+    html += '<label class="ai-field"><span>标签类别</span><select data-ai-policy-label-kind>' +
+      optionsHTML(draft.policyLabelKindOptions || POLICY_LABEL_KIND_OPTIONS, draft.policyLabelKind,
+        "请选择类别").html + '</select></label>';
+    if(!draft.policyLabelKind) return html;
+    html += '<label class="ai-field"><span>动作</span><select data-ai-policy-label-action>' +
+      optionsHTML(POLICY_LABEL_ACTION_OPTIONS, draft.policyLabelAction || "add", "请选择动作").html +
+      '</select></label>';
+    var current = draft.policyLabelCurrentValues || [];
+    html += '<div class="ai-target"><div class="ai-target-meta">当前自定义字典</div><div class="ai-chips">' +
+      (current.length ? current.map(function(v){ return chip(v); }).join("")
+        : '<span class="ai-target-meta">（空）</span>') + '</div></div>';
+    html += '<label class="ai-field"><span>标签值 <em>多个用顿号或逗号分隔</em></span>' +
+      '<input maxlength="500" data-ai-policy-label-values value="' +
+      esc((draft.policyLabelValues || []).join("、")) + '" placeholder="如：架构师、技术总监" /></label>';
+    html += tpWarn("内置候选与成员资料里已有的标签仍会出现在候选列表；这里维护的是空间自定义字典。");
+    return html;
+  }
+  var selected = draft.policyScopes || [];
+  html += '<div class="ai-field"><span>可操作身份 <em>至少保留一项</em></span><div class="ai-checks">';
+  (draft.policyScopeOptions || []).forEach(function(o){
+    html += '<label class="ai-check"><input type="checkbox" data-ai-policy-scope value="' + esc(o.value) + '"' +
+      (selected.indexOf(o.value) >= 0 ? " checked" : "") + ' /><span>' + esc(o.label) + '</span></label>';
+  });
+  html += '</div></div>';
+  if((draft.policyUnresolvedScopes || []).length){
+    html += tpWarn("没有识别到身份：" + esc(draft.policyUnresolvedScopes.join("、")) + "，请直接勾选。");
+  }
+  return html;
+}
+
+/* 批次8：个人资料 / 通知偏好 / 计时设置 / 自动化 / 催办 / 空间推送 / 甘特分享 */
+function manageProfileBody(){
+  var html = '<div class="ai-target"><div class="ai-target-meta">当前资料</div>' +
+    '<div class="ai-target-title">' + esc(draft.profileCurrentDisplayName || "未设置显示名") + '</div>' +
+    '<div class="ai-target-meta">' + esc(draft.profileCurrentEmail || "未绑定邮箱") + '</div></div>';
+  html += '<label class="ai-field"><span>显示名 <em class="req">必填</em></span>' +
+    '<input maxlength="32" data-ai-profile-name value="' + esc(draft.profileDisplayName || "") +
+    '" placeholder="最多 32 字" /></label>';
+  html += '<label class="ai-field"><span>邮箱 <em>留空表示清除</em></span>' +
+    '<input maxlength="254" data-ai-profile-email value="' + esc(draft.profileEmail == null ? "" : draft.profileEmail) +
+    '" placeholder="' + esc(draft.profileCurrentEmail || "例如 name@example.com") + '" /></label>';
+  html += tpWarn("只改你自己的显示名与邮箱；头像、密码与访问令牌仍需到个人设置里手工修改。");
+  return html;
+}
+
+function manageNotificationPrefsBody(){
+  var html = '<label class="ai-field"><span>通知事件</span><select data-ai-np-event>' +
+    optionsHTML(draft.notifyPrefEventOptions || [], draft.notifyPrefEventType, "请选择通知事件").html +
+    '</select></label>';
+  if(!draft.notifyPrefEventType) return html;
+  var forced = draft.notifyPrefEventType === "scheduled_reminder";
+  html += '<div class="ai-field"><span>接收渠道</span><div class="ai-checks">' +
+    '<label class="ai-check"><input type="checkbox" data-ai-np-inapp' +
+      (forced || draft.notifyPrefInApp ? " checked" : "") + (forced ? " disabled" : "") +
+      ' /><span>站内' + (forced ? "（必收）" : "") + '</span></label>' +
+    '<label class="ai-check"><input type="checkbox" data-ai-np-email' +
+      (draft.notifyPrefEmail ? " checked" : "") + ' /><span>邮件</span></label>';
+  if(draft.notifyPrefWecom != null){
+    html += '<label class="ai-check"><input type="checkbox" data-ai-np-wecom' +
+      (draft.notifyPrefWecom ? " checked" : "") + ' /><span>企业微信</span></label>';
+  }
+  html += '</div></div>';
+  if(draft.notifyPrefWecom == null) html += '<div class="foot-note">该事件暂不支持企业微信推送。</div>';
+  html += tpWarn("只影响你自己的提醒偏好；定时提醒的站内消息由调度直投，不能关闭。");
+  return html;
+}
+
+function manageWorkHoursBody(){
+  var current = two(draft.workCurrentStartHour) + ":00 – " + two(draft.workCurrentEndHour) + ":00";
+  var html = '<div class="ai-target"><div class="ai-target-meta">当前设置</div>' +
+    '<div class="ai-target-title">' + esc(current) + '，每天最多 ' + esc(draft.workCurrentMaxHours) +
+    ' 小时</div></div>';
+  html += '<div class="ai-field-row">' +
+    '<label class="ai-field"><span>上班时间</span><select data-ai-work-start>' +
+      optionsHTML(WORK_START_OPTIONS, draft.workStartHour, "").html + '</select></label>' +
+    '<label class="ai-field"><span>下班时间</span><select data-ai-work-end>' +
+      optionsHTML(WORK_END_OPTIONS, draft.workEndHour, "").html + '</select></label></div>';
+  html += '<label class="ai-field"><span>每天最多计入</span><select data-ai-work-max>' +
+    optionsHTML(WORK_MAX_OPTIONS, draft.workMaxHours, "").html + '</select></label>';
+  html += tpWarn("只影响之后的计时折算，不改已记录的工时；下班时间必须晚于上班时间。");
+  return html;
+}
+
+function manageAutomationBody(){
+  var html = '<label class="ai-field"><span>自动化操作</span><select data-ai-auto-action>' +
+    optionsHTML(AUTOMATION_ACTION_OPTIONS, draft.automationAction, "请选择自动化操作").html + '</select></label>';
+  var action = draft.automationAction || "";
+  if(!action) return html;
+  if(action === "rules"){
+    var options = draft.automationRuleOptions || [];
+    if(!options.length){
+      html += tpWarn("当前空间没有可调整的自动化规则，或你没有管理权限（仅空间主 / 管理员可改）。");
+      return html;
+    }
+    html += '<div class="ai-field"><span>规则开关</span><div class="ai-checks">';
+    options.forEach(function(o){
+      var on = !draft.automationRules || draft.automationRules[o.value] !== false;
+      html += '<label class="ai-check"><input type="checkbox" data-ai-auto-rule value="' + esc(o.value) + '"' +
+        (on ? " checked" : "") + ' /><span>' + esc(o.label) + '</span></label>';
+    });
+    html += '</div></div>';
+    html += '<label class="ai-field"><span>逾期提醒天数 <em>1–30 天</em></span>' +
+      '<input type="number" min="1" max="30" step="1" data-ai-auto-days value="' +
+      esc(draft.automationOverdueDays == null ? "" : draft.automationOverdueDays) + '" placeholder="1–30 天" /></label>';
+    html += tpWarn("只保存与当前不同的规则；下一轮定时任务按新规则执行。逾期天数只在「逾期提醒」规则开启时生效。");
+    return html;
+  }
+  html += '<label class="ai-field"><span>报告类型</span><select data-ai-report-type>' +
+    optionsHTML(draft.reportTypeOptions || REPORT_TYPE_OPTIONS, draft.reportType, "请选择报告类型").html +
+    '</select></label>';
+  if(!draft.reportType) return html;
+  if(action === "report_send"){
+    if(draft.reportType === "version"){
+      if(draft.reportVersionId){
+        html += '<div class="ai-target"><div class="ai-target-meta">要发送的版本</div>' +
+          '<div class="ai-target-title">' + esc(draft.reportVersionTitle || "") + '</div></div>';
+      } else if((draft.reportVersionCandidates || []).length){
+        html += '<label class="ai-field"><span>要发送的版本</span><select data-ai-report-version>' +
+          optionsHTML(draft.reportVersionCandidates, "", "请选择版本").html + '</select></label>';
+      } else {
+        html += tpWarn("没有匹配到可发送的版本，请换个版本名或项目名，或改用周报。");
+      }
+    }
+    html += tpWarn("立即按当前订阅配置发送给你自己；发送渠道与邮件配置沿用个人设置。");
+    return html;
+  }
+  html += '<label class="ai-check"><input type="checkbox" data-ai-report-enabled' +
+    (draft.reportEnabled ? " checked" : "") + ' /><span>开启该报告订阅</span></label>';
+  html += '<label class="ai-field"><span>发送渠道</span><select data-ai-report-channels>' +
+    optionsHTML(REPORT_CHANNEL_OPTIONS, draft.reportChannels || "inapp", "").html + '</select></label>';
+  if(draft.reportType === "weekly"){
+    html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>发送星期</span><select data-ai-report-weekday>' +
+        optionsHTML(WEEKDAY_OPTIONS, draft.reportWeekday == null ? 5 : draft.reportWeekday, "").html +
+        '</select></label>' +
+      '<label class="ai-field"><span>发送时间</span><select data-ai-report-hour>' +
+        optionsHTML(SEND_HOUR_OPTIONS, draft.reportSendHour == null ? 17 : draft.reportSendHour, "").html +
+        '</select></label></div>';
+  }
+  if(draft.reportMailEnabled === false){
+    html += tpWarn("SMTP 邮件未启用：选邮件渠道只会收到站内通知。");
+  }
+  html += tpWarn("报告只发给你自己；保存后按设定时间自动发送。");
+  return html;
+}
+
+function managerNudgeBody(){
+  if(draft.nudgeOverdueCount === 0){
+    return tpWarn("当前没有逾期工作项可催办。");
+  }
+  var ids = draft.nudgeTaskIds || [], titles = draft.nudgeTaskTitles || [];
+  var html = '<div class="ai-target"><div class="ai-target-meta">逾期工作项 · 已选 ' + ids.length + ' / ' +
+    esc(draft.nudgeOverdueCount) + ' 个</div>';
+  if(ids.length){
+    html += '<div class="ai-chips">';
+    ids.forEach(function(id, i){ html += chip(titles[i] || id); });
+    html += '</div>';
+  }
+  html += '</div>';
+  if((draft.nudgeUnresolvedQueries || []).length){
+    html += tpWarn("没有唯一匹配到逾期工作项：" + esc(draft.nudgeUnresolvedQueries.join("、")) + "。");
+    if((draft.nudgeCandidates || []).length){
+      html += '<label class="ai-field"><span>补选工作项</span><select data-ai-nudge-task>' +
+        optionsHTML(draft.nudgeCandidates, "", "选择后加入催办").html + '</select></label>';
+    }
+  } else if(draft.nudgeAll){
+    html += tpWarn("你没有点名工作项，默认催办全部逾期项；只想催一部分时请直接说标题或负责人。");
+  }
+  html += tpWarn("催办会给负责人发提醒；6 小时内重复催办自动去重，一次最多 100 个。");
+  return html;
+}
+
+function manageNotifyBody(){
+  var html = '<div class="ai-target"><div class="ai-target-meta">当前推送设置</div>' +
+    '<div class="ai-target-title">外部推送' + (draft.notifyCurrentEnabled ? "开启" : "关闭") +
+    ' · 站内' + (draft.notifyCurrentInAppEnabled ? "开启" : "关闭") + ' · 渠道「' +
+    esc(optionLabelOf(draft.notifyChannelOptions || NOTIFY_CHANNEL_OPTIONS, draft.notifyCurrentChannel, "")) +
+    '」</div></div>';
+  html += '<div class="ai-checks">' +
+    '<label class="ai-check"><input type="checkbox" data-ai-notify-enabled' +
+      (draft.notifyEnabled ? " checked" : "") + ' /><span>外部推送</span></label>' +
+    '<label class="ai-check"><input type="checkbox" data-ai-notify-inapp' +
+      (draft.notifyInAppEnabled ? " checked" : "") + ' /><span>站内推送</span></label></div>';
+  html += '<label class="ai-field"><span>推送渠道</span><select data-ai-notify-channel>' +
+    optionsHTML(draft.notifyChannelOptions || NOTIFY_CHANNEL_OPTIONS, draft.notifyChannel || "webhook", "").html +
+    '</select></label>';
+  if(!draft.notifyConfigured){
+    html += tpWarn("推送地址与令牌尚未配置，只改开关不会真正发出；需到「空间设置 → 通知与集成」手工补齐后再开启。");
+  }
+  html += tpWarn("仅空间主可修改；只影响空间的外部推送与站内广播。");
+  return html;
+}
+
+function manageGanttShareBody(){
+  var html = '<label class="ai-field"><span>分享操作</span><select data-ai-gshare-action>' +
+    optionsHTML(GANTT_SHARE_ACTION_OPTIONS, draft.ganttShareAction, "请选择分享操作").html + '</select></label>';
+  if(draft.ganttShareActive){
+    html += '<div class="ai-target"><div class="ai-target-meta">当前分享链接</div>' +
+      '<div class="ai-target-title">' + esc(draft.ganttShareUrl || "已开启分享") + '</div>' +
+      (draft.ganttShareExpiresAt ? '<div class="ai-target-meta">有效期至 ' + esc(draft.ganttShareExpiresAt) +
+        '</div>' : "") + '</div>';
+  } else {
+    html += '<div class="ai-target"><div class="ai-target-meta">当前没有开启甘特分享。</div></div>';
+  }
+  if(draft.ganttShareAction === "revoke"){
+    html += tpWarn("停止后旧链接立即失效；甘特数据与工作项不受影响。");
+  } else if(draft.ganttShareAction === "create"){
+    html += tpWarn("生成的是只读链接；重新生成会使旧链接失效，仅空间主可操作。");
+  }
+  return html;
+}
+
+/* 批次9：工作项转风险 / 甘特基线 / 分支人工判定 / 发布准备 */
+function riskFromTaskKindLabel(v){
+  for(var i = 0; i < RISK_FROM_TASK_KIND_OPTIONS.length; i++){
+    if(RISK_FROM_TASK_KIND_OPTIONS[i].value === v) return RISK_FROM_TASK_KIND_OPTIONS[i].label;
+  }
+  return "逾期";
+}
+function riskFromTaskBody(){
+  var kind = optionsHTML(RISK_FROM_TASK_KIND_OPTIONS, draft.riskKind, "请选择风险来源");
+  if(!kind.found) draft.riskKind = "";
+  var html = '<label class="ai-field"><span>风险来源</span><select data-ai-rft-kind>' + kind.html + '</select></label>';
+  if(draft.taskId){
+    html += '<div class="ai-target"><div class="ai-target-meta">工作项</div><div class="ai-target-title">' +
+      esc(draft.taskTitle || draft.taskId) + '</div>' +
+      (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
+  } else if((draft.taskCandidates || []).length){
+    html += '<label class="ai-field"><span>要转为风险的工作项</span><select data-ai-rft-task>' +
+      optionsHTML(draft.taskCandidates, "", "请选择工作项").html + '</select></label>';
+  } else {
+    html += tpWarn("没有找到匹配的工作项「" + (draft.taskQuery || "") + "」，换个标题关键词再说一次。");
+  }
+  html += tpWarn("风险台账会登记一条「" + riskFromTaskKindLabel(draft.riskKind) +
+    "」风险；同一工作项已有未关闭风险时直接复用，不改工作项状态。");
+  return html;
+}
+
+function ganttBaselineBody(){
+  var act = optionsHTML(GANTT_BASELINE_ACTION_OPTIONS, draft.baselineAction, "请选择基线操作");
+  if(!act.found) draft.baselineAction = "";
+  var html = '<label class="ai-field"><span>基线操作</span><select data-ai-gb-action>' + act.html + '</select></label>';
+  html += draft.baselineCount > 0
+    ? '<div class="ai-target"><div class="ai-target-meta">当前基线</div><div class="ai-target-title">覆盖 ' +
+        draft.baselineCount + ' 个工作项' + (draft.baselineAt ? ' · ' + esc(draft.baselineAt) : '') + '</div></div>'
+    : '<div class="ai-target"><div class="ai-target-meta">当前还没有拍摄基线。</div></div>';
+  if(draft.baselineAction === "clear"){
+    html += tpWarn("清除后全空间共用的对照基线消失，工作项日期不受影响；仅空间主可操作。");
+  } else if(draft.baselineAction === "capture"){
+    html += tpWarn("按当前计划起止重拍，会整份覆盖旧基线；不改任何工作项日期，仅空间主/管理员可操作。");
+  }
+  return html;
+}
+
+function branchOutcomeBody(){
+  var out = optionsHTML(BRANCH_OUTCOME_OPTIONS, draft.branchOutcome, "请选择判定结果");
+  if(!out.found) draft.branchOutcome = "";
+  var html = '<label class="ai-field"><span>人工判定</span><select data-ai-bo-outcome>' + out.html + '</select></label>';
+  if((draft.branchOutcomeTitles || []).length){
+    html += '<div class="ai-target"><div class="ai-target-meta">已定位分支（' + draft.branchOutcomeTitles.length + '）</div>';
+    for(var i = 0; i < draft.branchOutcomeTitles.length; i++){
+      html += '<div class="ai-target-title">' + esc(draft.branchOutcomeTitles[i]) + '</div>';
+    }
+    html += '</div>';
+  }
+  if((draft.branchUnmatchedQueries || []).length){
+    html += tpWarn("没有唯一匹配到：" + draft.branchUnmatchedQueries.join("、") + "。");
+  }
+  if(!(draft.branchOutcomeIds || []).length && (draft.branchOutcomeCandidates || []).length){
+    html += '<label class="ai-field"><span>匹配到多条分支，选一条</span><select data-ai-bo-candidate>' +
+      optionsHTML(draft.branchOutcomeCandidates, "", "请选择分支").html + '</select></label>';
+  } else if(!(draft.branchOutcomeIds || []).length && !(draft.branchOutcomeCandidates || []).length){
+    html += tpWarn("还没有定位到分支「" + ((draft.branchQueries || []).join("、") || "") + "」，换个名称关键词或从分支页面再让我判定。");
+  }
+  if(draft.branchOutcome){
+    var required = draft.branchOutcome === "canceled" || draft.branchOutcome === "ignored";
+    html += '<label class="ai-field"><span>理由 ' + (required ? '<em class="req">必填</em>' : '<em>选填</em>') +
+      '</span><input maxlength="32" data-ai-bo-reason value="' + esc(draft.branchOutcomeReason) +
+      '" placeholder="' + (required ? "说明取消或忽略的原因" : "如：已合并到主线") + '" /></label>' +
+      '<label class="ai-field"><span>备注 <em>选填</em></span><textarea maxlength="200" data-ai-bo-note placeholder="可选">' +
+      esc(draft.branchOutcomeNote) + '</textarea></label>';
+  }
+  if(draft.branchOutcome === "clear"){
+    html += tpWarn("撤销人工判定后，这些分支会立即按远程合并事实重算状态。");
+  }
+  return html;
+}
+
+function prepChannelChecked(v){
+  return (draft.prepChannels || []).indexOf(v) >= 0;
+}
+function releasePrepBody(){
+  if(!draft.releasePlanId){
+    if((draft.releasePlanCandidates || []).length){
+      return '<label class="ai-field"><span>发布计划</span><select data-ai-prep-plan>' +
+        optionsHTML(draft.releasePlanCandidates, "", "请选择发布计划").html + '</select></label>';
+    }
+    return tpWarn("没有找到唯一的发布计划，请说明计划名称，或从发布计划页面再让我提醒 / 确认。");
+  }
+  var html = '<div class="ai-target"><div class="ai-target-title">' + esc(draft.releasePlanName || "发布计划") + '</div>' +
+    (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
+  var act = optionsHTML(PREP_ACTION_OPTIONS, draft.prepAction, "请选择操作");
+  if(!act.found) draft.prepAction = "";
+  html += '<label class="ai-field"><span>操作</span><select data-ai-prep-action>' + act.html + '</select></label>';
+  if(draft.prepAction === "notify"){
+    var scope = optionsHTML(PREP_SCOPE_OPTIONS, draft.prepScope || "all", "请选择范围");
+    if(!scope.found) draft.prepScope = "all";
+    html += '<label class="ai-field"><span>提醒范围</span><select data-ai-prep-scope>' + scope.html + '</select></label>';
+    html += '<div class="ai-field"><span>提醒渠道</span><div class="ai-checks">';
+    for(var i = 0; i < PREP_CHANNEL_OPTIONS.length; i++){
+      var ch = PREP_CHANNEL_OPTIONS[i];
+      html += '<label class="ai-check"><input type="checkbox" data-ai-prep-channel value="' + ch.value + '"' +
+        (prepChannelChecked(ch.value) ? ' checked' : '') + ' /> ' + ch.label + '</label>';
+    }
+    html += '</div></div>';
+    html += '<label class="ai-check"><input type="checkbox" data-ai-prep-only-unconfirmed' +
+      (draft.prepOnlyUnconfirmed ? ' checked' : '') + ' /> 只提醒还没确认的成员</label>';
+    html += '<label class="ai-field"><span>补充说明 <em>选填</em></span><textarea maxlength="200" data-ai-prep-note placeholder="会附在固定事实句之后，不替换模板">' +
+      esc(draft.prepNote || "") + '</textarea></label>';
+    if(draft.prepRecipientCount != null){
+      html += tpWarn("当前范围匹配 " + draft.prepRecipientCount + " 人" +
+        (draft.prepUnconfirmedCount ? "，其中待确认事项 " + draft.prepUnconfirmedCount + " 项" : "") +
+        (draft.prepEmailAvailable === false ? "；部分成员没有邮箱，邮件渠道会跳过他们" : "") + "。");
+    }
+  } else if(draft.prepAction === "receipt"){
+    html += tpWarn(draft.prepReceiptState === "acked"
+      ? "你已经回执过最近一次提醒，重复登记不会重复推送。"
+      : "登记后推送记录中会显示你已读这条提醒。");
+  } else if(draft.prepAction === "check" || draft.prepAction === "uncheck"){
+    if(draft.prepTaskId){
+      html += '<div class="ai-target"><div class="ai-target-meta">工作项</div><div class="ai-target-title">' +
+        esc(draft.prepTaskTitle || draft.prepTaskId) + '</div></div>';
+    } else if((draft.prepTaskCandidates || []).length){
+      html += '<label class="ai-field"><span>我负责的工作项</span><select data-ai-prep-task>' +
+        optionsHTML(draft.prepTaskCandidates, "", "请选择工作项").html + '</select></label>';
+    } else {
+      html += tpWarn("这个发布计划里没有你负责的工作项，无法逐项确认。");
+    }
+    if(draft.prepAction === "check"){
+      var state = optionsHTML(PREP_STATE_OPTIONS, draft.prepState, "请选择确认结果");
+      if(!state.found) draft.prepState = "";
+      html += '<label class="ai-field"><span>确认结果</span><select data-ai-prep-state>' + state.html + '</select></label>';
+    }
+    if(draft.prepMineTotal || draft.prepMinePending){
+      html += tpWarn("我的确认进度：待确认 " + (draft.prepMinePending || 0) + " / 共 " + (draft.prepMineTotal || 0) + " 项。");
+    }
+  }
+  return html;
+}
+
+function managePrioritiesBody(){
+  var act = optionsHTML(PRIORITY_ACTION_OPTIONS, draft.priorityAction, "请选择操作");
+  if(!act.found) draft.priorityAction = "";
+  var html = '<label class="ai-field"><span>操作</span><select data-ai-pri-action>' + act.html + '</select></label>';
+  if(draft.priorityAction === "reset"){
+    html += tpWarn("恢复后 P0–P3 的显示名与颜色全部回到内置默认；自定义配置会被删除。");
+    return html;
+  }
+  if(draft.priorityAction !== "update") return html;
+  if(!draft.priorityCode){
+    if((draft.priorityRows || []).length){
+      html += '<label class="ai-field"><span>优先级</span><select data-ai-pri-code>' +
+        optionsHTML(draft.priorityRows, "", "请选择优先级").html + '</select></label>';
+    } else {
+      html += tpWarn("没有读取到优先级配置，稍后再试或到设置页调整。");
+    }
+    return html;
+  }
+  html += '<div class="ai-target"><div class="ai-target-meta">当前显示</div>' +
+    '<div class="ai-target-title">' + esc(draft.priorityCode + " " + (draft.priorityCurrentName || "")) +
+    ' · ' + esc(draft.priorityCurrentColor || "") + '</div></div>';
+  html += '<label class="ai-field"><span>显示名 <em class="req">必填</em></span><input maxlength="12" data-ai-pri-name value="' +
+    esc(draft.priorityName || draft.priorityCurrentName || "") + '" placeholder="最多 12 个字" /></label>';
+  html += '<label class="ai-field"><span>颜色 <em>#RRGGBB</em></span><input maxlength="7" data-ai-pri-color value="' +
+    esc(draft.priorityColor || draft.priorityCurrentColor || "") + '" placeholder="#RRGGBB" /></label>';
+  html += tpWarn("仅影响显示，筛选、排序与导出口径不变；仅空间主/管理员可修改。");
+  return html;
+}
+
+function catchupKindLabel(kind){
+  return kind === "risk" ? "风险" : "工作项";
+}
+function manageCatchupBody(){
+  var html = "";
+  if(draft.catchupWeekStart){
+    html += '<div class="ai-target"><div class="ai-target-meta">本周 ' + esc(draft.catchupWeekStart) +
+      ' ~ ' + esc(draft.catchupWeekEnd || "") + ' · ' + esc(draft.catchupStatusLabel || "") + '</div>' +
+      (draft.catchupTotalCount ? '<div class="ai-target-title">待处理 ' + draft.catchupPendingCount +
+        ' / 共 ' + draft.catchupTotalCount + ' 条</div>' : "") + '</div>';
+  }
+  if((draft.catchupUnmatchedQueries || []).length){
+    html += tpWarn("没有唯一匹配到：" + draft.catchupUnmatchedQueries.join("、") + "。");
+  }
+  var act = optionsHTML(CATCHUP_ACTION_OPTIONS, draft.catchupAction, "请选择操作");
+  if(!act.found) draft.catchupAction = "";
+  html += '<label class="ai-field"><span>操作</span><select data-ai-cu-action>' + act.html + '</select></label>';
+  if(draft.catchupAction === "decision"){
+    if(draft.catchupDraftKey){
+      html += '<div class="ai-target"><div class="ai-target-meta">' + catchupKindLabel(draft.catchupKind) + '</div>' +
+        '<div class="ai-target-title">' + esc(draft.catchupDraftTitle || draft.catchupDraftKey) + '</div></div>';
+    } else if((draft.catchupDraftOptions || []).length){
+      html += '<label class="ai-field"><span>要处理的条目</span><select data-ai-cu-target>' +
+        optionsHTML(draft.catchupDraftOptions, "", "请选择工作项或风险").html + '</select></label>';
+    } else {
+      return html + tpWarn("本周没有可处理的工作项或风险。");
+    }
+    var decOpts = draft.catchupKind === "risk" ? CATCHUP_RISK_DECISION_OPTIONS : CATCHUP_WORK_DECISION_OPTIONS;
+    var dec = optionsHTML(decOpts, draft.catchupDecision, "请选择处理方式");
+    if(!dec.found) draft.catchupDecision = "";
+    html += '<label class="ai-field"><span>处理方式</span><select data-ai-cu-decision>' + dec.html + '</select></label>';
+    if(draft.catchupDecision === "answer"){
+      var ans = optionsHTML(CATCHUP_ANSWER_OPTIONS, draft.catchupAnswer, "请选择状态");
+      if(!ans.found) draft.catchupAnswer = "";
+      html += '<label class="ai-field"><span>状态回答</span><select data-ai-cu-answer>' + ans.html + '</select></label>';
+    }
+    if(draft.catchupDecision === "edit"){
+      html += '<label class="ai-field"><span>新标题 <em>选填</em></span><input maxlength="120" data-ai-cu-title value="' +
+        esc(draft.catchupTitle || "") + '" placeholder="不填则保留原标题" /></label>' +
+        '<label class="ai-field"><span>备注 <em>选填</em></span><textarea maxlength="500" data-ai-cu-note placeholder="会写入补记备注">' +
+        esc(draft.catchupNote || "") + '</textarea></label>';
+    }
+    if(draft.catchupDecision === "clear"){
+      html += tpWarn("撤销后这条回到待处理，需要重新确认。");
+    }
+  } else if(draft.catchupAction === "time"){
+    if((draft.catchupTimeLabels || []).length){
+      html += '<div class="ai-target"><div class="ai-target-meta">要登记的工时（' +
+        draft.catchupTimeLabels.length + '）</div>';
+      for(var i = 0; i < draft.catchupTimeLabels.length; i++){
+        html += '<div class="ai-target-title">' + esc(draft.catchupTimeLabels[i]) + '</div>';
+      }
+      html += '</div>';
+    } else {
+      html += tpWarn("还没有给出要登记的工时，请说明项目、星期与分钟数。");
+    }
+    html += tpWarn("保存时会保留本周其他已有工时，只覆盖上面这几格。");
+  } else if(draft.catchupAction === "no_other_risk"){
+    html += '<label class="ai-field"><span>本周是否还有风险</span><select data-ai-cu-no-other-risk>' +
+      '<option value=""' + (draft.catchupNoOtherRiskValue == null ? " selected" : "") + '>请选择</option>' +
+      '<option value="true"' + (draft.catchupNoOtherRiskValue === true ? " selected" : "") + '>没有其他风险</option>' +
+      '<option value="false"' + (draft.catchupNoOtherRiskValue === false ? " selected" : "") + '>还有风险</option>' +
+      '</select></label>';
+  } else if(draft.catchupAction === "submit"){
+    html += tpWarn("提交后本周补记写入工时、解除阻塞并结转未处理项；5 分钟内可撤销。");
+  } else if(draft.catchupAction === "undo"){
+    html += tpWarn("只能撤销 5 分钟内的提交；超时后需要重新补记。");
+  } else if(draft.catchupAction === "skip"){
+    html += tpWarn("跳过后本周视为不补记，之后可以重新开始。");
+  }
+  return html;
 }
 
 /* version_action：版本状态流转；开始无需原因，关闭/取消必须填原因 */
@@ -3638,9 +7017,14 @@ function demandActionBody(){
       '<div class="ai-target-title">' + esc(draft.demandTitle || "需求") + '</div>' +
       (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") +
       '<div class="ai-flow"><span class="ai-flow-from">' + esc(draft.demandStatusName || "") + '</span>' +
-        (draft.demandAction ? icon("right", 12) + '<span class="ai-flow-to">' +
-          esc(STATUS_NAME[previewTargetStatus(draft)] || "") + '</span>' : "") +
+        (draft.demandAction && STATUS_NAME[previewTargetStatus(draft)]
+          ? icon("right", 12) + '<span class="ai-flow-to">' +
+            esc(STATUS_NAME[previewTargetStatus(draft)]) + '</span>' : "") +
       '</div>' +
+      (draft.demandHeld ? '<div class="foot-note">当前已冻结' +
+        (draft.demandReviewerName ? " · 评审人 " + esc(draft.demandReviewerName) : "") + '</div>'
+        : (draft.demandCandidateVersionName ? '<div class="foot-note">当前候选版本：' +
+          esc(draft.demandCandidateVersionName) + '</div>' : "")) +
     '</div>';
   if(!draft.allowedActions.length){
     return html + '<div class="ai-draft-note">你在当前状态下没有可执行的流转。</div>';
@@ -3648,12 +7032,32 @@ function demandActionBody(){
   var acts = optionsHTML(draft.allowedActions, draft.demandAction, "请选择动作");
   if(!acts.found) draft.demandAction = "";
   html += '<label class="ai-field"><span>流转动作</span><select data-ai-action>' + acts.html + '</select></label>';
-  if(draft.demandAction === "plan" || draft.demandAction === "replan"){
-    /* 当前版本已预选时不再额外放「保持当前」，否则同一版本会出现两次；当前版本已发布时才保留占位 */
-    var keep = draft.versionId ? null : (draft.versionName ? "保持当前：" + draft.versionName : "不指定版本");
+  if(draft.demandAction === "plan" || draft.demandAction === "replan" || draft.demandAction === "candidate"){
+    var keep = draft.demandAction === "candidate"
+      ? "请选择版本"
+      : (draft.versionId ? null : (draft.versionName ? "保持当前：" + draft.versionName : "不指定版本"));
     var vers = optionsHTML(draft.versions, draft.versionId, keep);
     if(!vers.found) draft.versionId = "";
-    html += '<label class="ai-field"><span>目标版本</span><select data-ai-version>' + vers.html + '</select></label>';
+    html += '<label class="ai-field"><span>' +
+      (draft.demandAction === "candidate" ? "候选版本" : "目标版本") + '</span>' +
+      '<select data-ai-version>' + vers.html + '</select></label>';
+  }
+  if(draft.demandAction === "hold"){
+    html += '<label class="ai-field"><span>预计恢复日期 <em>选填</em></span>' +
+      '<input type="date" data-ai-hold-until value="' + esc(draft.demandHoldUntil || "") + '" /></label>';
+  }
+  if(draft.demandAction === "defer"){
+    html += '<label class="ai-field"><span>复核日期 <em class="req">必填</em></span>' +
+      '<input type="date" data-ai-decision-due value="' + esc(draft.demandDecisionDueDate || "") + '" /></label>';
+  }
+  if(draft.demandAction === "unhold"){
+    html += '<div class="foot-note">解冻后回到冻结前状态，排期与自动流转恢复。</div>';
+  }
+  if(draft.demandAction === "uncandidate"){
+    html += '<div class="foot-note">只清空意向版本，不影响需求主状态。</div>';
+  }
+  if(draft.demandAction === "claim_review"){
+    html += '<div class="foot-note">认领后由你评审；确认时由服务端复核项目写权限与待评审状态。</div>';
   }
   if(draft.demandAction){
     var need = !!NOTE_REQUIRED[draft.demandAction];
@@ -3750,6 +7154,14 @@ function updateTaskBody(){
     '<div class="ai-field-row">' +
       '<label class="ai-field"><span>开始日期</span><input type="date" data-ai-update-start value="' + esc(draft.startDate) + '" /></label>' +
       '<label class="ai-field"><span>截止日期</span><input type="date" data-ai-update-due value="' + esc(draft.dueDate) + '" /></label>' +
+    '</div>' +
+    '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>预估耗时 <em>小时，0 清空</em></span>' +
+        '<input type="number" min="0" step="0.5" data-ai-update-estimate value="' + esc(minutesToHoursText(draft.taskEstimateMinutes)) +
+        '" placeholder="不修改" /></label>' +
+      '<label class="ai-field"><span>测试预估 <em>小时，0 清空</em></span>' +
+        '<input type="number" min="0" step="0.5" data-ai-update-test-estimate value="' + esc(minutesToHoursText(draft.taskTestEstimateMinutes)) +
+        '" placeholder="不修改" /></label>' +
     '</div>' +
     '<label class="ai-field"><span>描述 <em>编辑后留空则清空</em></span><textarea maxlength="2000" data-ai-update-desc placeholder="编辑后留空则清空">' + esc(draft.description) + '</textarea></label>';
 }
@@ -3991,6 +7403,68 @@ function openAiPeopleMulti(btn){
         draft.mentionNames = [];
         missing = (missing || []).filter(function(m){ return m.field !== "mentionUserIds"; });
       }
+    },
+    "doc-share-users": {
+      options: draft.shareUserOptions, ids: draft.shareUserIds || [], title: "通知成员",
+      emptyText: "暂无可选成员",
+      apply: function(ids){
+        draft.shareUserIds = ids;
+        missing = (missing || []).filter(function(m){ return m.field !== "shareUserIds"; });
+      }
+    },
+    "doc-category-members": {
+      options: draft.docCategoryMemberOptions, ids: draft.docCategoryMemberIds || [], title: "指定成员",
+      emptyText: "暂无可选成员",
+      apply: function(ids){
+        draft.docCategoryMemberIds = ids;
+        missing = (missing || []).filter(function(m){ return m.field !== "docCategoryMemberIds"; });
+      }
+    },
+    "doc-mentions": {
+      options: draft.docMentionOptions, ids: draft.docMentionUserIds || [], title: "提醒成员",
+      emptyText: "暂无可选成员",
+      apply: function(ids){
+        draft.docMentionUserIds = ids;
+        draft.docMentionNames = [];
+        missing = (missing || []).filter(function(m){ return m.field !== "docMentionUserIds"; });
+      }
+    },
+    "case-set-members": {
+      options: draft.caseSetMemberOptions, ids: draft.caseSetMemberIds || [], title: "指定成员",
+      emptyText: "暂无可选成员",
+      apply: function(ids){
+        draft.caseSetMemberIds = ids;
+        missing = (missing || []).filter(function(m){ return m.field !== "caseSetMemberIds"; });
+      }
+    },
+    "case-comment-mentions": {
+      options: draft.mentionOptions, ids: draft.mentionUserIds || [], title: "提醒成员",
+      emptyText: "暂无可选成员",
+      apply: function(ids){
+        draft.mentionUserIds = ids;
+        draft.mentionNames = [];
+        missing = (missing || []).filter(function(m){ return m.field !== "mentionUserIds"; });
+      }
+    },
+    "version-member-add": {
+      options: draft.versionMemberAddOptions, ids: draft.versionMemberIds || [], title: "加入成员",
+      emptyText: "暂无可加入成员",
+      apply: function(ids){
+        draft.versionMemberIds = ids;
+        draft.versionMemberNames = [];
+        missing = (missing || []).filter(function(m){
+          return m.field !== "versionMemberIds" && m.field !== "versionMemberNames";
+        });
+      }
+    },
+    "version-comment-mentions": {
+      options: draft.mentionOptions, ids: draft.mentionUserIds || [], title: "提醒成员",
+      emptyText: "暂无可选成员",
+      apply: function(ids){
+        draft.mentionUserIds = ids;
+        draft.mentionNames = [];
+        missing = (missing || []).filter(function(m){ return m.field !== "mentionUserIds"; });
+      }
     }
   }[attr];
   if(!conf) return;
@@ -4050,6 +7524,14 @@ function confirmLabel(){
   if(draft.action === "set_reminder") return "确认设置提醒";
   if(draft.action === "watch_object") return draft.watchAction === "unfollow" ? "确认取消关注" : "确认关注";
   if(draft.action === "publication_judge") return draft.publicationAction === "revoke" ? "确认撤销标记" : "确认标记";
+  if(draft.action === "record_release") return "确认记录发布";
+  if(draft.action === "release_plan_action"){
+    if(draft.releasePlanAction === "complete") return "确认收口";
+    if(draft.releasePlanAction === "reopen") return "确认重开";
+    if(draft.releasePlanAction === "delete") return "确认删除";
+    return "确认执行";
+  }
+  if(draft.action === "demand_delivery_judge") return draft.deliveryAction === "revoke" ? "确认撤销判定" : "确认判定";
   if(draft.action === "version_action"){
     if(draft.lifecycleAction === "start") return "确认开始";
     if(draft.lifecycleAction === "close") return "确认关闭";
@@ -4057,6 +7539,235 @@ function confirmLabel(){
     return "确认执行";
   }
   if(draft.action === "set_branch_status") return "确认流转";
+  if(draft.action === "task_lifecycle"){
+    if(draft.taskLifecycleAction === "cancel") return "确认取消";
+    if(draft.taskLifecycleAction === "uncancel") return "确认恢复";
+    if(draft.taskLifecycleAction === "reopen") return "确认取消完成";
+    if(draft.taskLifecycleAction === "delete") return "确认移入回收站";
+    if(draft.taskLifecycleAction === "restore") return "确认恢复";
+    if(draft.taskLifecycleAction === "purge") return "确认彻底删除";
+    return "确认执行";
+  }
+  if(draft.action === "copy_task") return "确认复制";
+  if(draft.action === "move_task_project") return "确认换项目";
+  if(draft.action === "subtask_action") return draft.subtaskAction === "delete" ? "确认删除检查项" : "确认执行";
+  if(draft.action === "claim_test") return draft.testClaimAction === "clear" ? "确认清空" : "确认";
+  if(draft.action === "timer_control") return draft.timerAction === "stop" ? "确认停止计时" : "确认开始计时";
+  if(draft.action === "manage_watchers") return draft.watcherAction === "remove" ? "确认移出关注人" : "确认添加关注人";
+  if(draft.action === "demand_trash"){
+    if(draft.demandTrashAction === "undelete") return "确认恢复";
+    if(draft.demandTrashAction === "purge") return "确认彻底删除";
+    return "确认移入回收站";
+  }
+  if(draft.action === "manage_demand_docs") return draft.demandDocAction === "detach" ? "确认解除关联" : "确认关联文档";
+  if(draft.action === "reorder_demand") return "确认调整顺序";
+  if(draft.action === "manage_comment"){
+    if(draft.commentAction === "delete") return "确认删除评论";
+    if(draft.commentAction === "resolve") return "确认标记解决";
+    if(draft.commentAction === "unresolve") return "确认重新打开";
+    if(draft.commentAction === "to_task") return "确认转为工作项";
+    return "确认更新评论";
+  }
+  if(draft.action === "update_doc_body"){
+    if(draft.docBodyMode === "append") return "确认追加正文";
+    if(draft.docBodyMode === "prepend") return "确认插入正文";
+    return "确认覆盖正文";
+  }
+  if(draft.action === "manage_doc"){
+    if(draft.docAction === "publish") return "确认发布";
+    if(draft.docAction === "unpublish") return "确认撤回发布";
+    if(draft.docAction === "favorite") return "确认收藏";
+    if(draft.docAction === "unfavorite") return "确认取消收藏";
+    if(draft.docAction === "duplicate") return "确认复制文档";
+    if(draft.docAction === "trash") return "确认移入回收站";
+    if(draft.docAction === "restore") return "确认恢复";
+    if(draft.docAction === "purge") return "确认彻底删除";
+    if(draft.docAction === "move_project") return "确认更换项目";
+    if(draft.docAction === "restore_version") return "确认恢复版本";
+    if(draft.docAction === "reorder") return "确认调整顺序";
+    return "确认执行";
+  }
+  if(draft.action === "manage_doc_share"){
+    if(draft.shareAction === "revoke") return "确认撤销分享";
+    if(draft.shareAction === "notify") return "确认通知成员";
+    return "确认生成分享";
+  }
+  if(draft.action === "manage_doc_comments"){
+    if(draft.docCommentAction === "delete") return "确认删除评论";
+    if(draft.docCommentAction === "resolve") return "确认标记解决";
+    if(draft.docCommentAction === "unresolve") return "确认重新打开";
+    if(draft.docCommentAction === "to_task") return "确认转为工作项";
+    if(draft.docCommentAction === "edit") return "确认更新评论";
+    if(draft.docCommentAction === "react") return "确认添加表情";
+    return "确认发表评论";
+  }
+  if(draft.action === "manage_doc_category"){
+    if(draft.docCategoryAction === "delete") return "确认删除分类";
+    if(draft.docCategoryAction === "rename") return "确认重命名";
+    if(draft.docCategoryAction === "visibility") return "确认调整范围";
+    return "确认新建分类";
+  }
+  if(draft.action === "manage_doc_template"){
+    if(draft.docTemplateAction === "delete") return "确认删除模板";
+    return draft.docTemplateId ? "确认更新模板" : "确认新建模板";
+  }
+  if(draft.action === "manage_test_case"){
+    if(draft.caseAction === "copy") return "确认复制用例";
+    if(draft.caseAction === "delete") return "确认删除用例";
+    if(draft.caseAction === "batch_delete") return "确认批量删除";
+    if(draft.caseAction === "batch_update") return "确认批量调整";
+    if(draft.caseAction === "move") return "确认移动用例";
+    if(draft.caseAction === "reorder") return "确认调整顺序";
+  }
+  if(draft.action === "manage_test_plan"){
+    if(draft.planAction === "update") return "确认更新计划";
+    if(draft.planAction === "delete") return "确认删除计划";
+    if(draft.planAction === "batch_delete") return "确认批量删除";
+    if(draft.planAction === "batch_status") return "确认流转";
+    if(draft.planAction === "batch_version") return "确认关联版本";
+    if(draft.planAction === "set_required") return "确认设置必测";
+    if(draft.planAction === "add_cases" || draft.planAction === "add_regression") return "确认加入用例";
+  }
+  if(draft.action === "manage_case_set"){
+    if(draft.caseSetAction === "create") return "确认新建用例集";
+    if(draft.caseSetAction === "update") return "确认更新用例集";
+    if(draft.caseSetAction === "delete") return "确认删除用例集";
+    if(draft.caseSetAction === "delete_pack") return "确认整包删除";
+    if(draft.caseSetAction === "order") return "确认调整顺序";
+    if(draft.caseSetAction === "add_members") return "确认加入用例";
+    if(draft.caseSetAction === "remove_members") return "确认移出用例";
+  }
+  if(draft.action === "manage_test_module"){
+    if(draft.caseModuleAction === "create") return "确认新建目录";
+    if(draft.caseModuleAction === "rename") return "确认重命名";
+    if(draft.caseModuleAction === "move") return "确认移动目录";
+    if(draft.caseModuleAction === "delete") return "确认删除目录";
+    if(draft.caseModuleAction === "order") return "确认调整顺序";
+  }
+  if(draft.action === "manage_case_comment"){
+    return draft.caseCommentAction === "delete" ? "确认删除评论" : "确认发表评论";
+  }
+  if(draft.action === "manage_version_member"){
+    if(draft.versionMemberAction === "remove") return "确认移出相关人员";
+    if(draft.versionMemberAction === "remind") return "确认发送提醒";
+    return "确认添加相关人员";
+  }
+  if(draft.action === "manage_version_comment"){
+    if(draft.versionCommentAction === "edit") return "确认更新评论";
+    if(draft.versionCommentAction === "delete") return "确认删除评论";
+    if(draft.versionCommentAction === "resolve") return "确认标记解决";
+    if(draft.versionCommentAction === "unresolve") return "确认重新打开";
+    return "确认发表评论";
+  }
+  if(draft.action === "manage_version_docs"){
+    return draft.versionDocAction === "unlink" ? "确认解除挂载" : "确认挂载文档";
+  }
+  if(draft.action === "receive_test_submission") return "确认接收提测";
+  if(draft.action === "manage_delivery_note"){
+    if(draft.deliveryNoteAction === "snapshot") return "确认冻结快照";
+    if(draft.deliveryNoteAction === "share") return "确认生成分享";
+    if(draft.deliveryNoteAction === "revoke") return "确认撤销分享";
+    return "确认保存交付说明";
+  }
+  if(draft.action === "manage_release_plan_share"){
+    return draft.planShareAction === "revoke" ? "确认停止分享" : "确认生成分享";
+  }
+  if(draft.action === "manage_branch"){
+    if(draft.branchAction === "create") return "确认新建分支";
+    if(draft.branchAction === "delete") return "确认删除分支";
+    return "确认更新分支";
+  }
+  if(draft.action === "milestone_action"){
+    if(draft.milestoneAction === "reschedule") return "确认改期";
+    if(draft.milestoneAction === "cancel") return "确认取消里程碑";
+    if(draft.milestoneAction === "achieve") return "确认达成";
+    if(draft.milestoneAction === "revoke") return "确认撤销达成";
+    return "确认执行";
+  }
+  if(draft.action === "delete_risk") return "确认删除风险";
+  if(draft.action === "manage_category") return draft.categoryAction === "delete" ? "确认删除分类" : "确认调整顺序";
+  if(draft.action === "manage_dependency") return draft.dependencyAction === "delete" ? "确认删除依赖" : "确认更新依赖";
+  if(draft.action === "manage_project"){
+    if(draft.projectAction === "create") return "确认新建项目";
+    if(draft.projectAction === "delete") return "确认删除项目";
+    if(draft.projectAction === "archive") return "确认归档";
+    if(draft.projectAction === "restore") return "确认取消归档";
+    if(draft.projectAction === "move_set") return "确认调整项目集";
+    if(draft.projectAction === "reorder") return "确认调整顺序";
+    if(draft.projectAction === "first_release") return "确认标记首版上线";
+    return "确认更新项目";
+  }
+  if(draft.action === "manage_project_set"){
+    if(draft.setAction === "create") return "确认新建项目集";
+    if(draft.setAction === "delete") return "确认删除项目集";
+    if(draft.setAction === "reorder") return "确认调整顺序";
+    return "确认更新项目集";
+  }
+  if(draft.action === "manage_column"){
+    if(draft.columnAction === "create") return "确认新建看板列";
+    if(draft.columnAction === "delete") return "确认删除看板列";
+    if(draft.columnAction === "order") return "确认调整顺序";
+    return "确认更新看板列";
+  }
+  if(draft.action === "manage_transition"){
+    return draft.transitionAction === "reset" ? "确认恢复默认流转" : "确认保存流转规则";
+  }
+  if(draft.action === "manage_member"){
+    if(draft.memberAction === "remove") return draft.memberSelf ? "确认退出空间" : "确认移出空间";
+    if(draft.memberAction === "role") return "确认调整角色";
+    if(draft.memberAction === "department") return "确认设置部门";
+    if(draft.memberAction === "company") return "确认设置公司";
+    if(draft.memberAction === "job_title") return "确认设置岗位";
+    return "确认执行";
+  }
+  if(draft.action === "manage_invite"){
+    return draft.inviteAction === "revoke" ? "确认撤销邀请" : "确认生成邀请";
+  }
+  if(draft.action === "manage_space"){
+    if(draft.spaceAction === "delete") return "确认删除空间";
+    return draft.spaceAction === "rename" ? "确认改名" : "确认执行";
+  }
+  if(draft.action === "manage_policy"){
+    if(draft.policyAction === "access_policy") return "确认保存能力";
+    if(draft.policyAction === "member_labels") return "确认保存字典";
+    return draft.policyAction ? "确认保存权限" : "确认执行";
+  }
+  if(draft.action === "manage_profile") return "确认保存资料";
+  if(draft.action === "manage_notification_prefs") return "确认保存偏好";
+  if(draft.action === "manage_work_hours") return "确认保存计时";
+  if(draft.action === "manage_automation"){
+    if(draft.automationAction === "rules") return "确认保存规则";
+    if(draft.automationAction === "report_send") return "确认立即发送";
+    return "确认保存订阅";
+  }
+  if(draft.action === "manager_nudge") return "确认发起催办";
+  if(draft.action === "manage_notify") return "确认保存推送";
+  if(draft.action === "manage_gantt_share"){
+    return draft.ganttShareAction === "revoke" ? "确认停止分享" : "确认生成分享";
+  }
+  if(draft.action === "manage_gantt_baseline"){
+    return draft.baselineAction === "clear" ? "确认清除基线" : "确认重拍基线";
+  }
+  if(draft.action === "branch_outcome") return "确认人工判定";
+  if(draft.action === "risk_from_task") return "确认登记风险";
+  if(draft.action === "manage_release_prep"){
+    if(draft.prepAction === "notify") return "确认发起提醒";
+    if(draft.prepAction === "receipt") return "确认登记回执";
+    if(draft.prepAction === "uncheck") return "确认撤销";
+    return "确认标记";
+  }
+  if(draft.action === "manage_priorities"){
+    return draft.priorityAction === "reset" ? "确认恢复默认" : "确认保存优先级";
+  }
+  if(draft.action === "manage_catchup"){
+    if(draft.catchupAction === "start") return "确认开始补记";
+    if(draft.catchupAction === "submit") return "确认提交补记";
+    if(draft.catchupAction === "undo") return "确认撤销提交";
+    if(draft.catchupAction === "skip") return "确认跳过本周";
+    if(draft.catchupAction === "no_other_risk") return "确认风险状态";
+    if(draft.catchupAction === "time") return "确认保存工时";
+    return "确认记录补记";
+  }
   return "确认创建";
 }
 
@@ -4098,8 +7809,65 @@ function renderDraft(){
     : draft.action === "set_reminder" ? reminderBody()
     : draft.action === "watch_object" ? watchBody()
     : draft.action === "publication_judge" ? publicationBody()
+    : draft.action === "record_release" ? recordReleaseBody()
+    : draft.action === "release_plan_action" ? releasePlanActionBody()
+    : draft.action === "demand_delivery_judge" ? demandDeliveryBody()
     : draft.action === "version_action" ? versionActionBody()
     : draft.action === "set_branch_status" ? branchStatusBody()
+    : draft.action === "task_lifecycle" ? taskLifecycleBody()
+    : draft.action === "copy_task" ? copyTaskBody()
+    : draft.action === "move_task_project" ? moveTaskProjectBody()
+    : draft.action === "subtask_action" ? subtaskActionBody()
+    : draft.action === "claim_test" ? claimTestBody()
+    : draft.action === "timer_control" ? timerControlBody()
+    : draft.action === "manage_watchers" ? manageWatchersBody()
+    : draft.action === "demand_trash" ? demandTrashBody()
+    : draft.action === "manage_demand_docs" ? manageDemandDocsBody()
+    : draft.action === "reorder_demand" ? reorderDemandBody()
+    : draft.action === "manage_comment" ? manageCommentBody()
+    : draft.action === "update_doc_body" ? updateDocBodyBody()
+    : draft.action === "manage_doc" ? manageDocBody()
+    : draft.action === "manage_doc_share" ? manageDocShareBody()
+    : draft.action === "manage_doc_comments" ? manageDocCommentsBody()
+    : draft.action === "manage_doc_category" ? manageDocCategoryBody()
+    : draft.action === "manage_doc_template" ? manageDocTemplateBody()
+    : draft.action === "manage_test_case" ? manageCaseBody()
+    : draft.action === "manage_test_plan" ? managePlanBody()
+    : draft.action === "manage_case_set" ? manageCaseSetBody()
+    : draft.action === "manage_test_module" ? manageModuleBody()
+    : draft.action === "manage_case_comment" ? manageCaseCommentBody()
+    : draft.action === "manage_version_member" ? manageVersionMemberBody()
+    : draft.action === "manage_version_comment" ? manageVersionCommentBody()
+    : draft.action === "manage_version_docs" ? manageVersionDocsBody()
+    : draft.action === "receive_test_submission" ? receiveTestSubmissionBody()
+    : draft.action === "manage_delivery_note" ? manageDeliveryNoteBody()
+    : draft.action === "manage_release_plan_share" ? manageReleasePlanShareBody()
+    : draft.action === "manage_branch" ? manageBranchBody()
+    : draft.action === "milestone_action" ? milestoneActionBody()
+    : draft.action === "delete_risk" ? deleteRiskBody()
+    : draft.action === "manage_category" ? manageCategoryBody()
+    : draft.action === "manage_dependency" ? manageDependencyBody()
+    : draft.action === "manage_project" ? manageProjectBody()
+    : draft.action === "manage_project_set" ? manageProjectSetBody()
+    : draft.action === "manage_column" ? manageColumnBody()
+    : draft.action === "manage_transition" ? manageTransitionBody()
+    : draft.action === "manage_member" ? manageMemberBody()
+    : draft.action === "manage_invite" ? manageInviteBody()
+    : draft.action === "manage_space" ? manageSpaceBody()
+    : draft.action === "manage_policy" ? managePolicyBody()
+    : draft.action === "manage_profile" ? manageProfileBody()
+    : draft.action === "manage_notification_prefs" ? manageNotificationPrefsBody()
+    : draft.action === "manage_work_hours" ? manageWorkHoursBody()
+    : draft.action === "manage_automation" ? manageAutomationBody()
+    : draft.action === "manager_nudge" ? managerNudgeBody()
+    : draft.action === "manage_notify" ? manageNotifyBody()
+    : draft.action === "manage_gantt_share" ? manageGanttShareBody()
+    : draft.action === "manage_gantt_baseline" ? ganttBaselineBody()
+    : draft.action === "branch_outcome" ? branchOutcomeBody()
+    : draft.action === "risk_from_task" ? riskFromTaskBody()
+    : draft.action === "manage_release_prep" ? releasePrepBody()
+    : draft.action === "manage_priorities" ? managePrioritiesBody()
+    : draft.action === "manage_catchup" ? manageCatchupBody()
     : createTaskBody();
   var slot = els.draftSlot;
   slot.hidden = false;
@@ -4120,12 +7888,47 @@ function renderDraft(){
       '</div>' +
     '</div>';
   syncDraftState();
+  autoLoadDraftOptions();
+}
+
+/* 批次7：卡片首次渲染时补拉下拉候选，避免只有「请说明…」一句话而没有出口 */
+function autoLoadDraftOptions(){
+  if(!draft) return;
+  var reqId = draft.reqId || "";
+  if(draft.action === "milestone_action"){
+    if(!reqId || draft.milestoneId || (draft.milestoneCandidates || []).length) return;
+    if(draft.milestoneOptionsReq === reqId) return;
+    draft.milestoneOptionsReq = reqId;
+    loadMilestoneOptions();
+  } else if(draft.action === "delete_risk"){
+    if(!reqId || draft.riskId || (draft.riskCandidates || []).length) return;
+    if(draft.riskOptionsReq === reqId) return;
+    draft.riskOptionsReq = reqId;
+    loadRiskOptions();
+  } else if(draft.action === "manage_category"){
+    if(!reqId || !draft.categoryAction) return;
+    if(draft.categoryOptionsReq === reqId) return;
+    draft.categoryOptionsReq = reqId;
+    loadManageCategoryOptions();
+  } else if(draft.action === "manage_branch"){
+    if(draft.branchAction === "create" || draft.branchId || (draft.branchCandidates || []).length) return;
+    var key = reqId || "__all__";
+    if(draft.branchOptionsReq === key) return;
+    draft.branchOptionsReq = key;
+    loadManageBranchOptions();
+  }
 }
 
 function field(sel){ return els.draftSlot.querySelector(sel); }
+function selectedValues(sel){
+  return Array.prototype.slice.call(sel.selectedOptions || []).map(function(o){ return o.value; }).filter(Boolean);
+}
 
 function noteDraftUpdateInput(e){
   if(!draft) return;
+  /* 邮箱留空是「清除」，只有用户亲手改过才提交，避免改显示名时把邮箱一并清掉 */
+  var profEmailInput = e.target.closest("[data-ai-profile-email]");
+  if(profEmailInput) profEmailInput.setAttribute("data-profile-touched", "1");
   var el = e.target.closest("[data-ai-demand-update-field], [data-ai-update-owner], [data-ai-update-priority], " +
     "[data-ai-update-start], [data-ai-update-due], [data-ai-update-desc], [data-ai-update-title], " +
     "[data-ai-update-type], [data-ai-update-sev], [data-ai-update-category], [data-ai-doc-title], " +
@@ -4417,6 +8220,627 @@ function readDraftInputs(){
   var pubPubEl = field("[data-ai-pub-pubstate]"); if(pubPubEl) draft.publicationScopePubState = pubPubEl.value;
   var pubDateEl = field("[data-ai-pub-date]"); if(pubDateEl) draft.publicationEffectiveOn = pubDateEl.value;
   var pubNoteEl = field("[data-ai-pub-note]"); if(pubNoteEl) draft.publicationNote = pubNoteEl.value;
+  /* 记录发布 */
+  var rrResultEl = field("[data-ai-release-result]"); if(rrResultEl) draft.releaseResult = rrResultEl.value;
+  var rrEnvEl = field("[data-ai-release-env]"); if(rrEnvEl) draft.releaseEnvironment = rrEnvEl.value;
+  var rrOpEl = field("[data-ai-release-op]"); if(rrOpEl) draft.releaseOperation = rrOpEl.value;
+  var rrFailEl = field("[data-ai-release-failure]"); if(rrFailEl) draft.releaseFailureReason = rrFailEl.value;
+  var rrNotesEl = field("[data-ai-release-notes]"); if(rrNotesEl) draft.releaseNotes = rrNotesEl.value;
+  var rrDevEl = field("[data-ai-release-deviation]"); if(rrDevEl) draft.releaseDeviationReason = rrDevEl.value;
+  /* 发布计划动作 */
+  var rpaActEl = field("[data-ai-rpa-action]"); if(rpaActEl) draft.releasePlanAction = rpaActEl.value;
+  var rpaVersionEl = field("[data-ai-rpa-version]");
+  if(rpaVersionEl){
+    draft.versionId = rpaVersionEl.value;
+    draft.versionTitle = rpaVersionEl.value ? ownerLabel(draft.versionCandidates, rpaVersionEl.value) : "";
+  }
+  var rpaPlanEl = field("[data-ai-rpa-plan]");
+  if(rpaPlanEl){
+    draft.releasePlanId = rpaPlanEl.value;
+    draft.releasePlanName = rpaPlanEl.value ? ownerLabel(draft.releasePlanCandidates, rpaPlanEl.value) : "";
+  }
+  var rpaNoteEl = field("[data-ai-rpa-note]"); if(rpaNoteEl) draft.releasePlanActionNote = rpaNoteEl.value;
+  /* 人工交付判定 */
+  var ddActEl = field("[data-ai-dd-action]"); if(ddActEl) draft.deliveryAction = ddActEl.value;
+  var ddDemandEl = field("[data-ai-dd-demand]");
+  if(ddDemandEl){
+    draft.demandId = ddDemandEl.value;
+    draft.demandTitle = ddDemandEl.value ? ownerLabel(draft.demandCandidates, ddDemandEl.value) : "";
+  }
+  var ddStageEl = field("[data-ai-dd-stage]"); if(ddStageEl) draft.deliveryStage = ddStageEl.value;
+  var ddDateEl = field("[data-ai-dd-date]"); if(ddDateEl) draft.deliveryEffectiveOn = ddDateEl.value;
+  var ddNoteEl = field("[data-ai-dd-note]"); if(ddNoteEl) draft.deliveryNote = ddNoteEl.value;
+  /* 工作项生命周期 / 复制 / 换项目 */
+  var lcActEl = field("[data-ai-task-lifecycle]"); if(lcActEl) draft.taskLifecycleAction = lcActEl.value;
+  var lcReasonEl = field("[data-ai-lifecycle-reason]"); if(lcReasonEl) draft.taskLifecycleReason = lcReasonEl.value;
+  var lcNoteEl = field("[data-ai-lifecycle-note]"); if(lcNoteEl) draft.taskLifecycleNote = lcNoteEl.value;
+  var lcForceEl = field("[data-ai-lifecycle-force]"); if(lcForceEl) draft.taskLifecycleForce = !!lcForceEl.checked;
+  var copyTitleEl = field("[data-ai-copy-title]"); if(copyTitleEl) draft.taskCopyTitle = copyTitleEl.value;
+  var moveProjEl = field("[data-ai-move-project]");
+  if(moveProjEl){
+    draft.taskMoveProjectId = moveProjEl.value;
+    draft.taskMoveProjectName = moveProjEl.value ? ownerLabel(draft.taskMoveProjectOptions, moveProjEl.value) : "";
+  }
+  /* 检查项 / 测试负责人 / 计时 */
+  var subActEl = field("[data-ai-subtask-action]"); if(subActEl) draft.subtaskAction = subActEl.value;
+  var subSelEl = field("[data-ai-subtask]");
+  if(subSelEl) draft.subtaskId = subSelEl.value;
+  var subTitleEl = field("[data-ai-subtask-title]"); if(subTitleEl) draft.subtaskTitle = subTitleEl.value;
+  var claimActEl = field("[data-ai-claim-action]"); if(claimActEl) draft.testClaimAction = claimActEl.value;
+  var testerEl = field("[data-ai-tester]");
+  if(testerEl){
+    draft.testerUserId = testerEl.value;
+    draft.testerName = testerEl.value ? ownerLabel(draft.testerOptions, testerEl.value) : "";
+  }
+  var timerActEl = field("[data-ai-timer-action]"); if(timerActEl) draft.timerAction = timerActEl.value;
+  /* 关注人变更 */
+  var watcherTypeEl = field("[data-ai-watcher-type]"); if(watcherTypeEl) draft.watcherTargetType = watcherTypeEl.value;
+  var watcherTargetEl = field("[data-ai-watcher-target]");
+  if(watcherTargetEl){
+    draft.watcherTargetId = watcherTargetEl.value;
+    draft.watcherTargetName = watcherTargetEl.value ? ownerLabel(draft.watcherTargetCandidates, watcherTargetEl.value) : "";
+  }
+  var watcherMemberEl = field("[data-ai-watcher-member]");
+  if(watcherMemberEl){
+    draft.watcherUserId = watcherMemberEl.value;
+    draft.watcherUserName = watcherMemberEl.value ? ownerLabel(draft.watcherUserOptions, watcherMemberEl.value) : "";
+  }
+  var watcherActEl2 = field("[data-ai-watcher-action]"); if(watcherActEl2) draft.watcherAction = watcherActEl2.value;
+  /* 需求回收站 / 文档关联 / 排序 / 评论管理 */
+  var dtActEl = field("[data-ai-dt-action]"); if(dtActEl) draft.demandTrashAction = dtActEl.value;
+  var dtDemandEl = field("[data-ai-dt-demand]");
+  if(dtDemandEl){
+    draft.demandId = dtDemandEl.value;
+    draft.demandTitle = dtDemandEl.value ? ownerLabel(draft.demandCandidates, dtDemandEl.value) : "";
+  }
+  var mddActEl = field("[data-ai-mdd-action]"); if(mddActEl) draft.demandDocAction = mddActEl.value;
+  var mddDemandEl = field("[data-ai-mdd-demand]");
+  if(mddDemandEl){
+    draft.demandId = mddDemandEl.value;
+    draft.demandTitle = mddDemandEl.value ? ownerLabel(draft.demandCandidates, mddDemandEl.value) : "";
+  }
+  var mddDocEl = field("[data-ai-mdd-doc]");
+  if(mddDocEl){
+    draft.docId = mddDocEl.value;
+    draft.docTitle = mddDocEl.value ? ownerLabel(draft.docCandidates, mddDocEl.value) : "";
+  }
+  var rdPosEl = field("[data-ai-rd-position]"); if(rdPosEl) draft.demandOrderPosition = rdPosEl.value;
+  var rdDemandEl = field("[data-ai-rd-demand]");
+  if(rdDemandEl){
+    draft.demandId = rdDemandEl.value;
+    draft.demandTitle = rdDemandEl.value ? ownerLabel(draft.demandCandidates, rdDemandEl.value) : "";
+  }
+  var rdAnchorEl = field("[data-ai-rd-anchor]");
+  if(rdAnchorEl){
+    draft.demandOrderAnchorId = rdAnchorEl.value;
+    draft.demandOrderAnchorTitle = rdAnchorEl.value
+      ? ownerLabel(draft.demandOrderAnchorCandidates, rdAnchorEl.value) : "";
+  }
+  var cmActEl = field("[data-ai-cm-action]"); if(cmActEl) draft.commentAction = cmActEl.value;
+  var cmCommentEl = field("[data-ai-cm-comment]"); if(cmCommentEl) draft.commentId = cmCommentEl.value;
+  var cmContentEl = field("[data-ai-cm-content]"); if(cmContentEl) draft.commentContent = cmContentEl.value;
+  /* 文档正文 / 管理 / 分享 / 评论 / 分类 / 模板 */
+  var dbModeEl = field("[data-ai-doc-body-mode]"); if(dbModeEl) draft.docBodyMode = dbModeEl.value;
+  var dbEl = field("[data-ai-doc-body]"); if(dbEl) draft.content = dbEl.value;
+  var mdActEl = field("[data-ai-md-action]"); if(mdActEl) draft.docAction = mdActEl.value;
+  var mdStatusEl = field("[data-ai-md-status]"); if(mdStatusEl) draft.docStatus = mdStatusEl.value;
+  var mdCopyEl = field("[data-ai-md-copy-title]"); if(mdCopyEl) draft.docCopyTitle = mdCopyEl.value;
+  var mdProjEl = field("[data-ai-md-project]");
+  if(mdProjEl){
+    draft.docMoveProjectId = mdProjEl.value;
+    draft.docMoveProjectName = mdProjEl.value ? ownerLabel(draft.docMoveProjectOptions, mdProjEl.value) : "";
+  }
+  var mdHistEl = field("[data-ai-md-history]");
+  if(mdHistEl){
+    draft.docHistoryId = mdHistEl.value;
+    draft.docHistoryTitle = mdHistEl.value ? ownerLabel(draft.docHistoryCandidates, mdHistEl.value) : "";
+  }
+  var mdPosEl = field("[data-ai-md-position]"); if(mdPosEl) draft.docOrderPosition = mdPosEl.value;
+  var mdAnchorEl = field("[data-ai-md-anchor]");
+  if(mdAnchorEl){
+    draft.docOrderAnchorId = mdAnchorEl.value;
+    draft.docOrderAnchorTitle = mdAnchorEl.value ? ownerLabel(draft.docOrderAnchorCandidates, mdAnchorEl.value) : "";
+  }
+  var dsActEl = field("[data-ai-ds-action]"); if(dsActEl) draft.shareAction = dsActEl.value;
+  var dsDaysEl = field("[data-ai-ds-days]");
+  if(dsDaysEl) draft.shareDays = dsDaysEl.value === "" ? null : Number(dsDaysEl.value);
+  var dsCopyEl = field("[data-ai-ds-allow-copy]"); if(dsCopyEl) draft.shareAllowCopy = !!dsCopyEl.checked;
+  var dsWmEl = field("[data-ai-ds-watermark]"); if(dsWmEl) draft.shareWatermark = dsWmEl.value;
+  var dsMaxEl = field("[data-ai-ds-max-visits]");
+  if(dsMaxEl) draft.shareMaxVisits = dsMaxEl.value === "" ? null : Number(dsMaxEl.value);
+  var dsScopeEl = field("[data-ai-ds-scope]"); if(dsScopeEl) draft.shareNotifyScope = dsScopeEl.value;
+  var dsNoteEl = field("[data-ai-ds-note]"); if(dsNoteEl) draft.shareNote = dsNoteEl.value;
+  var dcActEl = field("[data-ai-dc-action]"); if(dcActEl) draft.docCommentAction = dcActEl.value;
+  var dcSelEl = field("[data-ai-dc-comment]"); if(dcSelEl) draft.docCommentId = dcSelEl.value;
+  var dcContentEl = field("[data-ai-dc-content]"); if(dcContentEl) draft.docCommentContent = dcContentEl.value;
+  var dcEmojiEl = field("[data-ai-dc-emoji]"); if(dcEmojiEl) draft.docEmoji = dcEmojiEl.value;
+  var dcatActEl = field("[data-ai-dcat-action]"); if(dcatActEl) draft.docCategoryAction = dcatActEl.value;
+  var dcatTargetEl = field("[data-ai-dcat-target]");
+  if(dcatTargetEl){
+    draft.docCategoryTargetId = dcatTargetEl.value;
+    draft.docCategoryTargetName = dcatTargetEl.value ? ownerLabel(draft.docCategoryOptions, dcatTargetEl.value) : "";
+  }
+  var dcatNameEl = field("[data-ai-dcat-name]"); if(dcatNameEl) draft.docCategoryNameValue = dcatNameEl.value;
+  var dcatParentEl = field("[data-ai-dcat-parent]"); if(dcatParentEl) draft.docCategoryParentId = dcatParentEl.value;
+  var dcatVisEl = field("[data-ai-dcat-visibility]"); if(dcatVisEl) draft.docCategoryVisibility = dcatVisEl.value;
+  var dtplActEl = field("[data-ai-dtpl-action]"); if(dtplActEl) draft.docTemplateAction = dtplActEl.value;
+  var dtplTargetEl = field("[data-ai-dtpl-target]");
+  if(dtplTargetEl){
+    draft.docTemplateId = dtplTargetEl.value;
+    draft.docTemplateName = dtplTargetEl.value ? ownerLabel(draft.docTemplateCandidates, dtplTargetEl.value) : "";
+  }
+  var dtplNameEl = field("[data-ai-dtpl-name]"); if(dtplNameEl) draft.docTemplateName = dtplNameEl.value;
+  var dtplTypeEl = field("[data-ai-dtpl-type]"); if(dtplTypeEl) draft.docTemplateType = dtplTypeEl.value;
+  var dtplFormatEl = field("[data-ai-dtpl-format]"); if(dtplFormatEl) draft.docTemplateFormat = dtplFormatEl.value;
+  var dtplContentEl = field("[data-ai-dtpl-content]"); if(dtplContentEl) draft.docTemplateContent = dtplContentEl.value;
+  /* 批次5：用例 / 测试计划 / 用例集 / 目录 / 评论 */
+  var mngReqEl = field("[data-ai-mng-req]"); if(mngReqEl) draft.reqId = mngReqEl.value;
+  var mtcActEl = field("[data-ai-mtc-action]"); if(mtcActEl) draft.caseAction = mtcActEl.value;
+  var mtcCaseEl = field("[data-ai-mtc-case]");
+  if(mtcCaseEl){
+    draft.caseId = mtcCaseEl.value;
+    draft.caseTitle = mtcCaseEl.value ? ownerLabel(draft.caseCandidates, mtcCaseEl.value) : "";
+  }
+  var mtcTargetsEl = field("[data-ai-mtc-targets]");
+  if(mtcTargetsEl){
+    draft.caseTargetIds = selectedValues(mtcTargetsEl);
+    draft.caseTargetTitles = draft.caseTargetIds.map(function(id){ return ownerLabel(draft.caseCandidates, id); });
+  }
+  var mtcPrioEl = field("[data-ai-mtc-priority]"); if(mtcPrioEl) draft.priority = mtcPrioEl.value;
+  var mtcModuleEl = field("[data-ai-mtc-module]");
+  if(mtcModuleEl){
+    draft.caseMoveModuleId = mtcModuleEl.value;
+    draft.caseMoveModuleName = mtcModuleEl.value ? ownerLabel(draft.caseModuleOptions, mtcModuleEl.value) : "";
+  }
+  var mtcPosEl = field("[data-ai-mtc-position]"); if(mtcPosEl) draft.caseOrderPosition = mtcPosEl.value;
+  var mtpActEl = field("[data-ai-mtp-action]"); if(mtpActEl) draft.planAction = mtpActEl.value;
+  var mtpPlanEl = field("[data-ai-mtp-plan]");
+  if(mtpPlanEl){
+    draft.planId = mtpPlanEl.value;
+    draft.planTitle = mtpPlanEl.value ? ownerLabel(draft.planCandidates, mtpPlanEl.value) : "";
+  }
+  var mtpTargetsEl = field("[data-ai-mtp-targets]");
+  if(mtpTargetsEl){
+    draft.planTargetIds = selectedValues(mtpTargetsEl);
+    draft.planTargetTitles = draft.planTargetIds.map(function(id){ return ownerLabel(draft.planCandidates, id); });
+  }
+  var mtpStatusEl = field("[data-ai-mtp-status]"); if(mtpStatusEl) draft.planBatchStatus = mtpStatusEl.value;
+  var mtpReasonEl = field("[data-ai-mtp-reason]"); if(mtpReasonEl) draft.planBatchReason = mtpReasonEl.value;
+  var mtpVersionEl = field("[data-ai-mtp-version]");
+  if(mtpVersionEl){
+    draft.planBatchVersionId = mtpVersionEl.value;
+    draft.planBatchVersionName = mtpVersionEl.value ? ownerLabel(draft.planBatchVersionOptions, mtpVersionEl.value) : "";
+  }
+  var mtpTitleEl = field("[data-ai-mtp-title]"); if(mtpTitleEl) draft.title = mtpTitleEl.value;
+  var mtpStartEl = field("[data-ai-mtp-start]"); if(mtpStartEl) draft.plannedStart = mtpStartEl.value || null;
+  var mtpEndEl = field("[data-ai-mtp-end]"); if(mtpEndEl) draft.plannedEnd = mtpEndEl.value || null;
+  var mtpOwnerEl = field("[data-ai-mtp-owner]");
+  if(mtpOwnerEl){
+    draft.ownerUserId = mtpOwnerEl.value;
+    draft.ownerName = mtpOwnerEl.value ? ownerLabel(draft.ownerOptions, mtpOwnerEl.value) : "";
+  }
+  var mtpNoteEl = field("[data-ai-mtp-note]"); if(mtpNoteEl) draft.note = mtpNoteEl.value;
+  var mtpRequiredEl = field("[data-ai-mtp-required]");
+  if(mtpRequiredEl) draft.planRequired = mtpRequiredEl.value === "" ? null : mtpRequiredEl.value === "true";
+  var mtpRequiredChk = field("[data-ai-mtp-required-check]");
+  if(mtpRequiredChk) draft.planRequired = !!mtpRequiredChk.checked;
+  var mtpCasesEl = field("[data-ai-mtp-cases]");
+  if(mtpCasesEl){
+    draft.planCaseIds = selectedValues(mtpCasesEl);
+    draft.planCaseTitles = draft.planCaseIds.map(function(id){ return ownerLabel(draft.planCaseCandidates, id); });
+  }
+  var mcsActEl = field("[data-ai-mcs-action]"); if(mcsActEl) draft.caseSetAction = mcsActEl.value;
+  var mcsSetEl = field("[data-ai-mcs-set]");
+  if(mcsSetEl){
+    draft.caseSetId = mcsSetEl.value;
+    draft.caseSetCurrentName = mcsSetEl.value ? ownerLabel(draft.caseSetCandidates, mcsSetEl.value) : "";
+  }
+  var mcsNameEl = field("[data-ai-mcs-name]"); if(mcsNameEl) draft.caseSetName = mcsNameEl.value;
+  var mcsVisEl = field("[data-ai-mcs-visibility]"); if(mcsVisEl) draft.caseSetVisibility = mcsVisEl.value;
+  var mcsParentEl = field("[data-ai-mcs-parent]");
+  if(mcsParentEl){
+    draft.caseSetParentId = mcsParentEl.value;
+    draft.caseSetParentName = mcsParentEl.value ? ownerLabel(draft.caseSetParentOptions, mcsParentEl.value) : "";
+  }
+  var mcsNoteEl = field("[data-ai-mcs-note]"); if(mcsNoteEl) draft.caseSetNote = mcsNoteEl.value;
+  var mcsPosEl = field("[data-ai-mcs-position]"); if(mcsPosEl) draft.caseModuleOrderPosition = mcsPosEl.value;
+  var mcsCasesEl = field("[data-ai-mcs-cases]");
+  if(mcsCasesEl){
+    draft.caseTargetIds = selectedValues(mcsCasesEl);
+    draft.caseTargetTitles = draft.caseTargetIds.map(function(id){ return ownerLabel(draft.caseCandidates, id); });
+  }
+  var mtmActEl = field("[data-ai-mtm-action]"); if(mtmActEl) draft.caseModuleAction = mtmActEl.value;
+  var mtmNodeEl = field("[data-ai-mtm-node]");
+  if(mtmNodeEl){
+    draft.caseModuleNodeId = mtmNodeEl.value;
+    draft.caseModuleNodeName = mtmNodeEl.value ? ownerLabel(draft.caseModuleCandidates, mtmNodeEl.value) : "";
+  }
+  var mtmNameEl = field("[data-ai-mtm-name]"); if(mtmNameEl) draft.title = mtmNameEl.value;
+  var mtmParentEl = field("[data-ai-mtm-parent]");
+  if(mtmParentEl){
+    draft.caseModuleParentId = mtmParentEl.value;
+    draft.caseModuleParentName = mtmParentEl.value ? ownerLabel(draft.caseModuleOptions, mtmParentEl.value) : "";
+  }
+  var mtmTargetEl = field("[data-ai-mtm-target]");
+  if(mtmTargetEl){
+    draft.caseModuleTargetId = mtmTargetEl.value;
+    draft.caseModuleTargetName = mtmTargetEl.value ? ownerLabel(draft.caseModuleOptions, mtmTargetEl.value) : "";
+  }
+  var mtmPosEl = field("[data-ai-mtm-position]"); if(mtmPosEl) draft.caseModuleOrderPosition = mtmPosEl.value;
+  var mccCaseEl = field("[data-ai-mcc-case]");
+  if(mccCaseEl){
+    draft.caseId = mccCaseEl.value;
+    draft.caseTitle = mccCaseEl.value ? ownerLabel(draft.caseCandidates, mccCaseEl.value) : "";
+  }
+  var mccActEl = field("[data-ai-mcc-action]"); if(mccActEl) draft.caseCommentAction = mccActEl.value;
+  var mccContentEl = field("[data-ai-mcc-content]"); if(mccContentEl) draft.content = mccContentEl.value;
+  var mccCommentEl = field("[data-ai-mcc-comment]");
+  if(mccCommentEl){
+    draft.caseCommentId = mccCommentEl.value;
+    draft.caseCommentPreview = mccCommentEl.value ? ownerLabel(draft.caseCommentCandidates, mccCommentEl.value) : "";
+  }
+  /* 批次6：版本人员 / 评论 / 文档挂载 / 提测 / 交付说明 / 计划分享 */
+  var vcVersionEl = field("[data-ai-vc-version]");
+  if(vcVersionEl){
+    draft.versionId = vcVersionEl.value;
+    draft.versionTitle = vcVersionEl.value ? ownerLabel(draft.versionCandidates, vcVersionEl.value) : "";
+  }
+  var vmmActEl = field("[data-ai-vmm-action]"); if(vmmActEl) draft.versionMemberAction = vmmActEl.value;
+  var vmmMemberEl = field("[data-ai-vmm-member]");
+  if(vmmMemberEl){
+    draft.versionMemberId = vmmMemberEl.value;
+    draft.versionMemberName = vmmMemberEl.value ? ownerLabel(draft.versionMemberOptions, vmmMemberEl.value) : "";
+  }
+  var vccActEl = field("[data-ai-vcc-action]"); if(vccActEl) draft.versionCommentAction = vccActEl.value;
+  var vccContentEl = field("[data-ai-vcc-content]"); if(vccContentEl) draft.content = vccContentEl.value;
+  var vccCommentEl = field("[data-ai-vcc-comment]");
+  if(vccCommentEl){
+    draft.versionCommentId = vccCommentEl.value;
+    draft.versionCommentPreview = vccCommentEl.value
+      ? ownerLabel(draft.versionCommentCandidates, vccCommentEl.value) : "";
+  }
+  var vdcActEl = field("[data-ai-vdc-action]"); if(vdcActEl) draft.versionDocAction = vdcActEl.value;
+  var vdcDocEl = field("[data-ai-vdc-doc]");
+  if(vdcDocEl){
+    draft.versionDocId = vdcDocEl.value;
+    draft.versionDocTitle = vdcDocEl.value ? ownerLabel(draft.versionDocCandidates, vdcDocEl.value) : "";
+  }
+  var vtsEl = field("[data-ai-vts-submission]");
+  if(vtsEl){
+    draft.versionSubmissionId = vtsEl.value;
+    var sub = (draft.versionSubmissionOptions || []).filter(function(o){ return o.value === vtsEl.value; })[0];
+    draft.versionSubmissionRound = sub && sub.round != null ? sub.round : null;
+    draft.versionSubmissionRecipientCount = sub ? sub.recipientCount : null;
+    draft.versionSubmissionReceivedCount = sub ? sub.receivedCount : null;
+  }
+  var dlnActEl = field("[data-ai-dln-action]"); if(dlnActEl) draft.deliveryNoteAction = dlnActEl.value;
+  var dlnToneEl = field("[data-ai-dln-tone]");
+  if(dlnToneEl && (dlnToneEl.value || draft.deliveryNoteAction === "save")) draft.deliveryNoteTone = dlnToneEl.value;
+  var dlnAudEl = field("[data-ai-dln-audience]"); if(dlnAudEl) draft.deliveryNoteAudience = dlnAudEl.value;
+  var dlnSupEl = field("[data-ai-dln-support]"); if(dlnSupEl) draft.deliveryNoteSupportContact = dlnSupEl.value;
+  var dlnSumEl = field("[data-ai-dln-summary]"); if(dlnSumEl) draft.deliveryNoteSummary = dlnSumEl.value;
+  var dlnAccEl = field("[data-ai-dln-acceptance]"); if(dlnAccEl) draft.deliveryNoteAcceptance = dlnAccEl.value;
+  var dlnNoteEl = field("[data-ai-dln-note]"); if(dlnNoteEl) draft.deliveryNoteNote = dlnNoteEl.value;
+  var dlnSnapEl = field("[data-ai-dln-snapshot]");
+  if(dlnSnapEl){
+    draft.deliveryNoteSnapshotId = dlnSnapEl.value;
+    var snap = (draft.deliveryNoteSnapshotOptions || []).filter(function(o){ return o.value === dlnSnapEl.value; })[0];
+    draft.deliveryNoteDocNo = snap ? snap.docNo : "";
+  }
+  var dlnDaysEl = field("[data-ai-dln-days]");
+  if(dlnDaysEl) draft.deliveryShareDays = dlnDaysEl.value === "" ? null : Number(dlnDaysEl.value);
+  var dlnWmEl = field("[data-ai-dln-watermark]"); if(dlnWmEl) draft.deliveryShareWatermark = dlnWmEl.value;
+  var dlnDlEl = field("[data-ai-dln-download]"); if(dlnDlEl) draft.deliveryShareAllowDownload = !!dlnDlEl.checked;
+  var rpsPlanEl = field("[data-ai-rps-plan]");
+  if(rpsPlanEl){ draft.planId = rpsPlanEl.value; }
+  var rpsActEl = field("[data-ai-rps-action]"); if(rpsActEl) draft.planShareAction = rpsActEl.value;
+  /* demand_action：冻结的预计恢复日期 / 暂缓的复核日期 */
+  var holdUntilEl = field("[data-ai-hold-until]"); if(holdUntilEl) draft.demandHoldUntil = holdUntilEl.value;
+  var decisionDueEl = field("[data-ai-decision-due]"); if(decisionDueEl) draft.demandDecisionDueDate = decisionDueEl.value;
+  /* update_task：预估工时按小时输入，转换为分钟回传 */
+  var estEl = field("[data-ai-update-estimate]");
+  if(estEl) draft.taskEstimateMinutes = estEl.value === "" ? null : Math.max(0, Math.round(Number(estEl.value) * 60));
+  var testEstEl = field("[data-ai-update-test-estimate]");
+  if(testEstEl) draft.taskTestEstimateMinutes = testEstEl.value === "" ? null : Math.max(0, Math.round(Number(testEstEl.value) * 60));
+  /* 批次7：分支管理 / 里程碑动作 / 分类删除排序 / 依赖管理 */
+  var mbActEl = field("[data-ai-mb-action]"); if(mbActEl) draft.branchAction = mbActEl.value;
+  var mbReqEl = field("[data-ai-mb-req]"); if(mbReqEl) draft.reqId = mbReqEl.value;
+  var mbNameEl = field("[data-ai-mb-name]"); if(mbNameEl) draft.branchName = mbNameEl.value;
+  var mbStatusEl = field("[data-ai-mb-status]"); if(mbStatusEl) draft.branchStatus = mbStatusEl.value;
+  var mbTargetEl = field("[data-ai-mb-target]"); if(mbTargetEl) draft.branchTargetBranch = mbTargetEl.value;
+  var mbNoteEl = field("[data-ai-mb-note]"); if(mbNoteEl) draft.branchNote = mbNoteEl.value;
+  var mbRemoteEl = field("[data-ai-mb-remote]"); if(mbRemoteEl) draft.branchDeleteRemote = !!mbRemoteEl.checked;
+  var mbBranchEl = field("[data-ai-mb-branch]");
+  if(mbBranchEl){
+    draft.branchId = mbBranchEl.value;
+    draft.branchTitle = mbBranchEl.value ? ownerLabel(draft.branchCandidates, mbBranchEl.value) : "";
+  }
+  var mlaPickEl = field("[data-ai-mla-pick]");
+  if(mlaPickEl){
+    draft.milestoneId = mlaPickEl.value;
+    if(mlaPickEl.value && !draft.milestoneName) draft.milestoneName = ownerLabel(draft.milestoneCandidates, mlaPickEl.value);
+  }
+  var mlaActEl = field("[data-ai-mla-action]"); if(mlaActEl) draft.milestoneAction = mlaActEl.value;
+  var mlaDateEl = field("[data-ai-mla-date]"); if(mlaDateEl) draft.milestoneTargetDate = mlaDateEl.value;
+  var mlaReasonEl = field("[data-ai-mla-reason]"); if(mlaReasonEl) draft.milestoneReason = mlaReasonEl.value;
+  var mlaNoteEl = field("[data-ai-mla-note]"); if(mlaNoteEl) draft.note = mlaNoteEl.value;
+  var mcxActEl = field("[data-ai-mcx-action]"); if(mcxActEl) draft.categoryAction = mcxActEl.value;
+  var mcxTargetEl = field("[data-ai-mcx-target]");
+  if(mcxTargetEl){
+    draft.categoryTargetId = mcxTargetEl.value;
+    draft.categoryTargetName = mcxTargetEl.value ? ownerLabel(draft.categoryTargetOptions, mcxTargetEl.value) : "";
+  }
+  var mcxMoveEl = field("[data-ai-mcx-move]");
+  if(mcxMoveEl){
+    draft.categoryMoveTargetId = mcxMoveEl.value;
+    draft.categoryMoveTargetName = mcxMoveEl.value ? ownerLabel(draft.categoryMoveTargetOptions, mcxMoveEl.value) : "";
+  }
+  var mcxPositionEl = field("[data-ai-mcx-position]"); if(mcxPositionEl) draft.categoryOrderPosition = mcxPositionEl.value;
+  var mcxAnchorEl = field("[data-ai-mcx-anchor]");
+  if(mcxAnchorEl){
+    draft.categoryOrderAnchorId = mcxAnchorEl.value;
+    draft.categoryOrderAnchorName = mcxAnchorEl.value ? ownerLabel(draft.categoryOrderAnchorOptions, mcxAnchorEl.value) : "";
+  }
+  var mdepActEl = field("[data-ai-mdep-action]"); if(mdepActEl) draft.dependencyAction = mdepActEl.value;
+  /* 批次8：项目 / 项目集 / 看板列 / 流转矩阵 */
+  var pjActEl = field("[data-ai-pj-action]"); if(pjActEl) draft.projectAction = pjActEl.value;
+  var pjProjectEl = field("[data-ai-pj-project]");
+  if(pjProjectEl){
+    draft.projectId = pjProjectEl.value;
+    draft.projectTitle = pjProjectEl.value ? ownerLabel(draft.projectCandidates, pjProjectEl.value) : "";
+    draft.projectArchived = null;
+  }
+  var pjNameEl = field("[data-ai-pj-name]"); if(pjNameEl) draft.projectNameValue = pjNameEl.value;
+  var pjDescEl = field("[data-ai-pj-desc]"); if(pjDescEl) draft.projectDescription = pjDescEl.value;
+  var pjObjEl = field("[data-ai-pj-objective]"); if(pjObjEl) draft.projectObjective = pjObjEl.value;
+  var pjOwnerEl = field("[data-ai-pj-owner]");
+  if(pjOwnerEl){ draft.projectOwnerUserId = pjOwnerEl.value; draft.ownerUserId = pjOwnerEl.value; }
+  var pjStatusEl = field("[data-ai-pj-status]"); if(pjStatusEl) draft.projectStatus = pjStatusEl.value;
+  var pjTemplateEl = field("[data-ai-pj-template]"); if(pjTemplateEl) draft.projectTemplate = pjTemplateEl.value;
+  var pjStartEl = field("[data-ai-pj-start]"); if(pjStartEl) draft.projectPlannedStart = pjStartEl.value;
+  var pjEndEl = field("[data-ai-pj-end]"); if(pjEndEl) draft.projectPlannedEnd = pjEndEl.value;
+  var pjConfirmEl = field("[data-ai-pj-confirm]"); if(pjConfirmEl) draft.projectDeleteConfirm = pjConfirmEl.value;
+  var pjFirstEl = field("[data-ai-pj-first-release]");
+  if(pjFirstEl) draft.projectFirstReleaseDate = pjFirstEl.value;
+  var pjSetEl = field("[data-ai-pj-set]");
+  if(pjSetEl){
+    if(pjSetEl.value === "__keep__"){
+      draft.projectSetTouched = false; draft.projectSetId = ""; draft.projectSetName = "";
+    } else if(pjSetEl.value === "__none__"){
+      draft.projectSetTouched = true; draft.projectSetId = ""; draft.projectSetName = "未分组";
+    } else if(pjSetEl.value){
+      draft.projectSetTouched = true; draft.projectSetId = pjSetEl.value;
+      draft.projectSetName = ownerLabel(draft.projectSetOptions, pjSetEl.value);
+    }
+  }
+  var pjPosEl = field("[data-ai-pj-position]"); if(pjPosEl) draft.projectOrderPosition = pjPosEl.value;
+  var pjAnchorEl = field("[data-ai-pj-anchor]");
+  if(pjAnchorEl){
+    draft.projectOrderAnchorId = pjAnchorEl.value;
+    draft.projectOrderAnchorName = pjAnchorEl.value
+      ? ownerLabel(draft.projectOrderAnchorCandidates, pjAnchorEl.value) : "";
+  }
+  var psetActEl = field("[data-ai-pset-action]"); if(psetActEl) draft.setAction = psetActEl.value;
+  var psetTargetEl = field("[data-ai-pset-target]");
+  if(psetTargetEl){
+    draft.setId = psetTargetEl.value;
+    draft.setName = psetTargetEl.value ? ownerLabel(draft.setCandidates, psetTargetEl.value) : "";
+  }
+  var psetNameEl = field("[data-ai-pset-name]"); if(psetNameEl) draft.setNameValue = psetNameEl.value;
+  var psetDescEl = field("[data-ai-pset-desc]"); if(psetDescEl) draft.setDescription = psetDescEl.value;
+  var psetOwnerEl = field("[data-ai-pset-owner]");
+  if(psetOwnerEl){ draft.setOwnerUserId = psetOwnerEl.value; draft.ownerUserId = psetOwnerEl.value; }
+  var psetStatusEl = field("[data-ai-pset-status]"); if(psetStatusEl) draft.setStatus = psetStatusEl.value;
+  var psetColorEl = field("[data-ai-pset-color]"); if(psetColorEl) draft.setColor = psetColorEl.value;
+  var psetStartEl = field("[data-ai-pset-start]"); if(psetStartEl) draft.setPlannedStart = psetStartEl.value;
+  var psetEndEl = field("[data-ai-pset-end]"); if(psetEndEl) draft.setPlannedEnd = psetEndEl.value;
+  var psetPosEl = field("[data-ai-pset-position]"); if(psetPosEl) draft.setOrderPosition = psetPosEl.value;
+  var psetAnchorEl = field("[data-ai-pset-anchor]");
+  if(psetAnchorEl){
+    draft.setOrderAnchorId = psetAnchorEl.value;
+    draft.setOrderAnchorName = psetAnchorEl.value
+      ? ownerLabel(draft.setOrderAnchorCandidates, psetAnchorEl.value) : "";
+  }
+  var colActEl = field("[data-ai-col-action]"); if(colActEl) draft.columnAction = colActEl.value;
+  var colColumnEl = field("[data-ai-col-column]");
+  if(colColumnEl){
+    draft.columnId = colColumnEl.value;
+    draft.columnCurrentName = colColumnEl.value ? ownerLabel(draft.columnCandidates, colColumnEl.value) : "";
+  }
+  var colNameEl = field("[data-ai-col-name]"); if(colNameEl) draft.columnNameValue = colNameEl.value;
+  var colColorEl = field("[data-ai-col-color]"); if(colColorEl) draft.columnColor = colColorEl.value;
+  var colRuleEl = field("[data-ai-col-rule]"); if(colRuleEl) draft.columnRule = colRuleEl.value;
+  var colPosEl = field("[data-ai-col-position]"); if(colPosEl) draft.columnOrderPosition = colPosEl.value;
+  var colAnchorEl = field("[data-ai-col-anchor]");
+  if(colAnchorEl){
+    draft.columnOrderAnchorId = colAnchorEl.value;
+    draft.columnOrderAnchorName = colAnchorEl.value
+      ? ownerLabel(draft.columnOrderAnchorCandidates, colAnchorEl.value) : "";
+  }
+  var trActEl = field("[data-ai-tr-action]"); if(trActEl) draft.transitionAction = trActEl.value;
+  var trFromEl = field("[data-ai-tr-from]");
+  if(trFromEl){
+    draft.transitionFromId = trFromEl.value;
+    draft.transitionFromName = trFromEl.value ? ownerLabel(draft.transitionFromOptions, trFromEl.value) : "";
+  }
+  var trToEl = field("[data-ai-tr-to]");
+  if(trToEl){
+    draft.transitionToId = trToEl.value;
+    draft.transitionToName = trToEl.value ? ownerLabel(draft.transitionToOptions, trToEl.value) : "";
+  }
+  var trRuleEl = field("[data-ai-tr-rule]"); if(trRuleEl) draft.transitionRule = trRuleEl.value;
+  var memActEl = field("[data-ai-mem-action]"); if(memActEl) draft.memberAction = memActEl.value;
+  var memUserEl = field("[data-ai-mem-user]");
+  if(memUserEl){
+    draft.memberUserId = memUserEl.value;
+    draft.memberName = memUserEl.value
+      ? ownerLabel(draft.memberCandidates, memUserEl.value).replace(/（.*$/, "") : "";
+  }
+  var memRoleEl = field("[data-ai-mem-role]"); if(memRoleEl) draft.memberRole = memRoleEl.value;
+  var memValueEl = field("[data-ai-mem-value]");
+  if(memValueEl){
+    var mv = memValueEl.value;
+    if(draft.memberAction === "department") draft.memberDepartment = mv;
+    else if(draft.memberAction === "company") draft.memberCompany = mv;
+    else if(draft.memberAction === "job_title") draft.memberJobTitle = mv;
+  }
+  var memConfirmEl = field("[data-ai-mem-confirm]"); if(memConfirmEl) draft.memberDeleteConfirm = memConfirmEl.value;
+  var invActEl = field("[data-ai-invite-action]"); if(invActEl) draft.inviteAction = invActEl.value;
+  var invEmailEl = field("[data-ai-invite-email]"); if(invEmailEl) draft.inviteEmail = invEmailEl.value;
+  var invTargetEl = field("[data-ai-invite-target]");
+  if(invTargetEl){
+    draft.inviteTargetId = invTargetEl.value;
+    draft.inviteTargetName = invTargetEl.value
+      ? ownerLabel(draft.inviteCandidates, invTargetEl.value) : "";
+  }
+  Array.prototype.slice.call(els.draftSlot.querySelectorAll("[data-ai-invite-access]")).forEach(function(el){
+    var idx = parseInt(el.getAttribute("data-idx"), 10);
+    if(idx >= 0){
+      if(!draft.inviteGrantAccesses) draft.inviteGrantAccesses = [];
+      draft.inviteGrantAccesses[idx] = el.value;
+    }
+  });
+  var spActEl = field("[data-ai-space-action]"); if(spActEl) draft.spaceAction = spActEl.value;
+  var spNameEl = field("[data-ai-space-name]"); if(spNameEl) draft.spaceName = spNameEl.value;
+  var spConfirmEl = field("[data-ai-space-confirm]"); if(spConfirmEl) draft.spaceDeleteConfirm = spConfirmEl.value;
+  var polActEl = field("[data-ai-policy-action]"); if(polActEl) draft.policyAction = polActEl.value;
+  var polTierEl = field("[data-ai-policy-tier]");
+  if(polTierEl) draft.policyTier = polTierEl.value;
+  var scopeEls = els.draftSlot.querySelectorAll("[data-ai-policy-scope]");
+  if(scopeEls.length){
+    draft.policyScopes = Array.prototype.slice.call(scopeEls).filter(function(el){
+      return el.checked;
+    }).map(function(el){ return el.value; });
+  }
+  /* 勾选框属于哪个档位由渲染时打标，避免 change 前 input 先到、按新档位值误读旧勾选 */
+  var capsBox = field("[data-ai-policy-caps-tier]");
+  var capEls = els.draftSlot.querySelectorAll("[data-ai-policy-cap]");
+  if(capsBox && capEls.length){
+    var capTier = capsBox.getAttribute("data-ai-policy-caps-tier") || "write";
+    var picked = Array.prototype.slice.call(capEls).filter(function(el){
+      return el.checked;
+    }).map(function(el){ return el.value; });
+    /* 写入档必须保留「编辑工作项」，与后端校验保持一致 */
+    if(capTier === "write" && picked.indexOf("edit_workitem") < 0) picked.push("edit_workitem");
+    if(capTier === "test") draft.policyTestCaps = picked;
+    else draft.policyWriteCaps = picked;
+  }
+  var polKindEl = field("[data-ai-policy-label-kind]"); if(polKindEl) draft.policyLabelKind = polKindEl.value;
+  var polLabelActEl = field("[data-ai-policy-label-action]");
+  if(polLabelActEl) draft.policyLabelAction = polLabelActEl.value;
+  var polValuesEl = field("[data-ai-policy-label-values]");
+  if(polValuesEl){
+    draft.policyLabelValues = polValuesEl.value.split(/[,，、;；\n]/).map(function(s){
+      return s.trim();
+    }).filter(function(s){ return !!s; });
+  }
+  /* 批次8：个人资料 / 通知偏好 / 计时 / 自动化 / 催办 / 推送 / 甘特分享 */
+  var profNameEl = field("[data-ai-profile-name]");
+  if(profNameEl) draft.profileDisplayName = profNameEl.value;
+  var profEmailEl = field("[data-ai-profile-email]");
+  if(profEmailEl && profEmailEl.getAttribute("data-profile-touched") === "1"){
+    draft.profileEmail = profEmailEl.value;
+  }
+  var npEventEl = field("[data-ai-np-event]"); if(npEventEl) draft.notifyPrefEventType = npEventEl.value;
+  var npInAppEl = field("[data-ai-np-inapp]"); if(npInAppEl) draft.notifyPrefInApp = !!npInAppEl.checked;
+  var npEmailEl = field("[data-ai-np-email]"); if(npEmailEl) draft.notifyPrefEmail = !!npEmailEl.checked;
+  var npWecomEl = field("[data-ai-np-wecom]"); if(npWecomEl) draft.notifyPrefWecom = !!npWecomEl.checked;
+  if(draft.action === "manage_notification_prefs" && draft.notifyPrefEventType === "scheduled_reminder"){
+    draft.notifyPrefInApp = true;
+  }
+  var workStartEl = field("[data-ai-work-start]");
+  if(workStartEl) draft.workStartHour = workStartEl.value === "" ? null : Number(workStartEl.value);
+  var workEndEl = field("[data-ai-work-end]");
+  if(workEndEl) draft.workEndHour = workEndEl.value === "" ? null : Number(workEndEl.value);
+  var workMaxEl = field("[data-ai-work-max]");
+  if(workMaxEl) draft.workMaxHours = workMaxEl.value === "" ? null : Number(workMaxEl.value);
+  var autoActionEl = field("[data-ai-auto-action]"); if(autoActionEl) draft.automationAction = autoActionEl.value;
+  var autoRuleEls = els.draftSlot.querySelectorAll("[data-ai-auto-rule]");
+  if(autoRuleEls.length){
+    var autoMap = {};
+    Array.prototype.slice.call(autoRuleEls).forEach(function(el){ autoMap[el.value] = !!el.checked; });
+    draft.automationRules = autoMap;
+  }
+  var autoDaysEl = field("[data-ai-auto-days]");
+  if(autoDaysEl) draft.automationOverdueDays = autoDaysEl.value === "" ? null : Number(autoDaysEl.value);
+  var reportTypeEl = field("[data-ai-report-type]"); if(reportTypeEl) draft.reportType = reportTypeEl.value;
+  var reportEnabledEl = field("[data-ai-report-enabled]");
+  if(reportEnabledEl) draft.reportEnabled = !!reportEnabledEl.checked;
+  var reportChannelsEl = field("[data-ai-report-channels]");
+  if(reportChannelsEl) draft.reportChannels = reportChannelsEl.value;
+  var reportWeekdayEl = field("[data-ai-report-weekday]");
+  if(reportWeekdayEl) draft.reportWeekday = reportWeekdayEl.value === "" ? null : Number(reportWeekdayEl.value);
+  var reportHourEl = field("[data-ai-report-hour]");
+  if(reportHourEl) draft.reportSendHour = reportHourEl.value === "" ? null : Number(reportHourEl.value);
+  var reportVersionEl = field("[data-ai-report-version]");
+  if(reportVersionEl){
+    draft.reportVersionId = reportVersionEl.value;
+    draft.reportVersionTitle = reportVersionEl.value
+      ? ownerLabel(draft.reportVersionCandidates, reportVersionEl.value) : "";
+  }
+  var notifyEnabledEl = field("[data-ai-notify-enabled]");
+  if(notifyEnabledEl) draft.notifyEnabled = !!notifyEnabledEl.checked;
+  var notifyInAppEl = field("[data-ai-notify-inapp]");
+  if(notifyInAppEl) draft.notifyInAppEnabled = !!notifyInAppEl.checked;
+  var notifyChannelEl = field("[data-ai-notify-channel]");
+  if(notifyChannelEl) draft.notifyChannel = notifyChannelEl.value;
+  var gshareActionEl = field("[data-ai-gshare-action]");
+  if(gshareActionEl) draft.ganttShareAction = gshareActionEl.value;
+  /* 批次9：工作项转风险 / 甘特基线 / 分支人工判定 / 发布准备 */
+  var rftKindEl = field("[data-ai-rft-kind]"); if(rftKindEl) draft.riskKind = rftKindEl.value;
+  var rftTaskEl = field("[data-ai-rft-task]");
+  if(rftTaskEl){ draft.taskId = rftTaskEl.value; draft.taskTitle = ownerLabel(draft.taskCandidates, rftTaskEl.value); }
+  var gbActionEl = field("[data-ai-gb-action]"); if(gbActionEl) draft.baselineAction = gbActionEl.value;
+  var boOutcomeEl = field("[data-ai-bo-outcome]"); if(boOutcomeEl) draft.branchOutcome = boOutcomeEl.value;
+  var boCandEl = field("[data-ai-bo-candidate]");
+  if(boCandEl){
+    draft.branchOutcomeIds = boCandEl.value ? [boCandEl.value] : [];
+    draft.branchOutcomeTitles = boCandEl.value
+      ? [ownerLabel(draft.branchOutcomeCandidates, boCandEl.value)] : [];
+  }
+  var boReasonEl = field("[data-ai-bo-reason]"); if(boReasonEl) draft.branchOutcomeReason = boReasonEl.value;
+  var boNoteEl = field("[data-ai-bo-note]"); if(boNoteEl) draft.branchOutcomeNote = boNoteEl.value;
+  var prepPlanEl = field("[data-ai-prep-plan]");
+  if(prepPlanEl && prepPlanEl.value){
+    draft.releasePlanId = prepPlanEl.value;
+    draft.releasePlanName = ownerLabel(draft.releasePlanCandidates, prepPlanEl.value);
+  }
+  var prepActEl = field("[data-ai-prep-action]"); if(prepActEl) draft.prepAction = prepActEl.value;
+  var prepScopeEl = field("[data-ai-prep-scope]"); if(prepScopeEl) draft.prepScope = prepScopeEl.value;
+  var prepTaskEl = field("[data-ai-prep-task]");
+  if(prepTaskEl){ draft.prepTaskId = prepTaskEl.value; draft.prepTaskTitle = ownerLabel(draft.prepTaskCandidates, prepTaskEl.value); }
+  var prepStateEl = field("[data-ai-prep-state]"); if(prepStateEl) draft.prepState = prepStateEl.value;
+  var prepNoteEl = field("[data-ai-prep-note]"); if(prepNoteEl) draft.prepNote = prepNoteEl.value;
+  var prepOnlyEl = field("[data-ai-prep-only-unconfirmed]");
+  if(prepOnlyEl) draft.prepOnlyUnconfirmed = !!prepOnlyEl.checked;
+  var prepChEls = els.draftSlot.querySelectorAll("[data-ai-prep-channel]");
+  if(prepChEls.length){
+    var prepChs = [];
+    Array.prototype.slice.call(prepChEls).forEach(function(el){ if(el.checked) prepChs.push(el.value); });
+    draft.prepChannels = prepChs;
+  }
+  /* 批次10：优先级显示配置 / 周补记 */
+  var priActEl = field("[data-ai-pri-action]"); if(priActEl) draft.priorityAction = priActEl.value;
+  var priCodeEl = field("[data-ai-pri-code]"); if(priCodeEl) draft.priorityCode = priCodeEl.value;
+  var priNameEl = field("[data-ai-pri-name]"); if(priNameEl) draft.priorityName = priNameEl.value;
+  var priColorEl = field("[data-ai-pri-color]"); if(priColorEl) draft.priorityColor = priColorEl.value;
+  var cuActEl = field("[data-ai-cu-action]"); if(cuActEl) draft.catchupAction = cuActEl.value;
+  var cuTargetEl = field("[data-ai-cu-target]");
+  if(cuTargetEl){
+    draft.catchupDraftKey = cuTargetEl.value;
+    draft.catchupDraftTitle = cuTargetEl.value ? ownerLabel(draft.catchupDraftOptions, cuTargetEl.value) : "";
+    if(cuTargetEl.value && cuTargetEl.value.indexOf("risk:") === 0) draft.catchupKind = "risk";
+    else if(cuTargetEl.value) draft.catchupKind = "work";
+  }
+  var cuDecisionEl = field("[data-ai-cu-decision]"); if(cuDecisionEl) draft.catchupDecision = cuDecisionEl.value;
+  var cuAnswerEl = field("[data-ai-cu-answer]"); if(cuAnswerEl) draft.catchupAnswer = cuAnswerEl.value;
+  var cuTitleEl = field("[data-ai-cu-title]"); if(cuTitleEl) draft.catchupTitle = cuTitleEl.value;
+  var cuNoteEl = field("[data-ai-cu-note]"); if(cuNoteEl) draft.catchupNote = cuNoteEl.value;
+  var cuNoRiskEl = field("[data-ai-cu-no-other-risk]");
+  if(cuNoRiskEl){
+    draft.catchupNoOtherRiskValue = cuNoRiskEl.value === "true" ? true
+      : (cuNoRiskEl.value === "false" ? false : null);
+  }
   if(t) draft.title = t.value;
   if(r) draft.reqId = r.value;
   if(s) draft.severity = s.value;
@@ -4535,6 +8959,19 @@ function onDraftChange(e){
       draft.categoryTargetId = ""; draft.categoryTargetName = "";
       draft.categoryParentId = ""; draft.categoryTargetOptions = [];
     }
+    if(draft.action === "milestone_action"){
+      draft.milestoneId = ""; draft.milestoneName = ""; draft.milestoneCurrentStatusName = "";
+      draft.milestoneTargetDate = ""; draft.milestoneRevision = null; draft.milestoneCandidates = [];
+      if(draft.reqId) loadMilestoneOptions();
+    }
+    if(draft.action === "manage_category"){
+      draft.categoryTargetId = ""; draft.categoryTargetName = "";
+      draft.categoryMoveTargetId = ""; draft.categoryMoveTargetName = "";
+      draft.categoryOrderAnchorId = ""; draft.categoryOrderAnchorName = "";
+      draft.categoryTargetOptions = []; draft.categoryMoveTargetOptions = [];
+      draft.categoryOrderAnchorOptions = []; draft.categorySiblingCount = null;
+      if(draft.reqId) loadManageCategoryOptions();
+    }
     missing = (missing || []).filter(function(m){ return m.field !== "reqId"; });
     renderDraft(); return;
   }
@@ -4573,6 +9010,7 @@ function onDraftChange(e){
     draft.reqId = riskReqSel.value;
     draft.projectName = riskReqSel.value ? ownerLabel(tpMissingOptions("reqId"), riskReqSel.value) : "";
     draft.riskId = ""; draft.riskCurrentStatus = ""; draft.riskCandidates = []; draft.riskRevision = null;
+    if(draft.action === "delete_risk" && draft.reqId) loadRiskOptions();
     missing = (missing || []).filter(function(m){ return m.field !== "reqId" && m.field !== "riskId"; });
     renderDraft(); return;
   }
@@ -4651,6 +9089,447 @@ function onDraftChange(e){
     missing = (missing || []).filter(function(m){ return m.field !== "branchStatus"; });
     renderDraft(); return;
   }
+  /* 批次7：分支管理 / 里程碑动作 / 分类删除排序 / 依赖管理 */
+  var mbActSel = e.target.closest("[data-ai-mb-action]");
+  if(mbActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "branchAction" && m.field !== "branchId" && m.field !== "branchQuery" && m.field !== "name";
+    });
+    if(draft.branchAction !== "create") loadManageBranchOptions();
+    renderDraft(); return;
+  }
+  var mbReqSel = e.target.closest("[data-ai-mb-req]");
+  if(mbReqSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "reqId"; });
+    renderDraft(); return;
+  }
+  var mbBranchSel = e.target.closest("[data-ai-mb-branch]");
+  if(mbBranchSel){ pickManageBranch(mbBranchSel.value); return; }
+  var mbRemoteChk = e.target.closest("[data-ai-mb-remote]");
+  if(mbRemoteChk){ readDraftInputs(); syncDraftState(); return; }
+  var mlaPickSel = e.target.closest("[data-ai-mla-pick]");
+  if(mlaPickSel){ pickMilestoneAction(mlaPickSel.value); return; }
+  var mlaActSel = e.target.closest("[data-ai-mla-action]");
+  if(mlaActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "milestoneAction" && m.field !== "targetDate" && m.field !== "reason";
+    });
+    renderDraft(); return;
+  }
+  var mcxActSel = e.target.closest("[data-ai-mcx-action]");
+  if(mcxActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "categoryAction" && m.field !== "categoryOrderPosition" && m.field !== "categoryOrderAnchorId";
+    });
+    if(draft.reqId) loadManageCategoryOptions();
+    renderDraft(); return;
+  }
+  var mcxTargetSel = e.target.closest("[data-ai-mcx-target]");
+  if(mcxTargetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "categoryId"; });
+    if(draft.reqId) loadManageCategoryOptions();
+    renderDraft(); return;
+  }
+  var mcxMoveSel = e.target.closest("[data-ai-mcx-move]");
+  if(mcxMoveSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "categoryMoveTargetId"; });
+    renderDraft(); return;
+  }
+  var mcxPosSel = e.target.closest("[data-ai-mcx-position]");
+  if(mcxPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "categoryOrderPosition" && m.field !== "categoryOrderAnchorId";
+    });
+    renderDraft(); return;
+  }
+  var mcxAnchorSel = e.target.closest("[data-ai-mcx-anchor]");
+  if(mcxAnchorSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "categoryOrderAnchorId"; });
+    renderDraft(); return;
+  }
+  var mdepActSel = e.target.closest("[data-ai-mdep-action]");
+  if(mdepActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "dependencyAction" && m.field !== "dependencyId"; });
+    renderDraft(); return;
+  }
+  /* 批次8：项目 / 项目集 / 看板列 / 流转矩阵 */
+  var pjActSel = e.target.closest("[data-ai-pj-action]");
+  if(pjActSel){
+    readDraftInputs();
+    draft.projectSetTouched = false;
+    missing = (missing || []).filter(function(m){
+      return m.field !== "projectAction" && m.field !== "projectId" && m.field !== "name"
+        && m.field !== "confirmName" && m.field !== "position" && m.field !== "anchorQuery"
+        && m.field !== "setName" && m.field !== "firstReleaseDate";
+    });
+    renderDraft(); return;
+  }
+  var pjProjectSel = e.target.closest("[data-ai-pj-project]");
+  if(pjProjectSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "projectId"; });
+    renderDraft(); return;
+  }
+  var pjPosSel = e.target.closest("[data-ai-pj-position]");
+  if(pjPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "position" && m.field !== "anchorQuery"; });
+    renderDraft(); return;
+  }
+  var pjAnchorSel = e.target.closest("[data-ai-pj-anchor]");
+  if(pjAnchorSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "anchorQuery"; });
+    renderDraft(); return;
+  }
+  var pjSetSel = e.target.closest("[data-ai-pj-set]");
+  if(pjSetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "setName"; });
+    renderDraft(); return;
+  }
+  var pjPickedSel = e.target.closest("[data-ai-pj-owner], [data-ai-pj-status], [data-ai-pj-template]");
+  if(pjPickedSel){ readDraftInputs(); renderDraft(); return; }
+  var psetActSel = e.target.closest("[data-ai-pset-action]");
+  if(psetActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "setAction" && m.field !== "setId" && m.field !== "name"
+        && m.field !== "position" && m.field !== "anchorQuery";
+    });
+    renderDraft(); return;
+  }
+  var psetTargetSel = e.target.closest("[data-ai-pset-target]");
+  if(psetTargetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "setId"; });
+    renderDraft(); return;
+  }
+  var psetPosSel = e.target.closest("[data-ai-pset-position]");
+  if(psetPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "position" && m.field !== "anchorQuery"; });
+    renderDraft(); return;
+  }
+  var psetAnchorSel = e.target.closest("[data-ai-pset-anchor]");
+  if(psetAnchorSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "anchorQuery"; });
+    renderDraft(); return;
+  }
+  var psetPickedSel = e.target.closest("[data-ai-pset-owner], [data-ai-pset-status]");
+  if(psetPickedSel){ readDraftInputs(); renderDraft(); return; }
+  var colActSel = e.target.closest("[data-ai-col-action]");
+  if(colActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "columnAction" && m.field !== "columnId" && m.field !== "name"
+        && m.field !== "position" && m.field !== "anchorQuery";
+    });
+    renderDraft(); return;
+  }
+  var colColumnSel = e.target.closest("[data-ai-col-column]");
+  if(colColumnSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "columnId"; });
+    renderDraft(); return;
+  }
+  var colPosSel = e.target.closest("[data-ai-col-position]");
+  if(colPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "position" && m.field !== "anchorQuery"; });
+    renderDraft(); return;
+  }
+  var colAnchorSel = e.target.closest("[data-ai-col-anchor]");
+  if(colAnchorSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "anchorQuery"; });
+    renderDraft(); return;
+  }
+  var colRuleSel = e.target.closest("[data-ai-col-rule]");
+  if(colRuleSel){ readDraftInputs(); renderDraft(); return; }
+  var trActSel = e.target.closest("[data-ai-tr-action]");
+  if(trActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "transitionAction" && m.field !== "fromColumn" && m.field !== "toColumn" && m.field !== "rule";
+    });
+    renderDraft(); return;
+  }
+  var trFromSel = e.target.closest("[data-ai-tr-from], [data-ai-tr-to], [data-ai-tr-rule]");
+  if(trFromSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "fromColumn" && m.field !== "toColumn" && m.field !== "rule";
+    });
+    renderDraft(); return;
+  }
+  var memActSel = e.target.closest("[data-ai-mem-action]");
+  if(memActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "memberAction" && m.field !== "action" && m.field !== "role"
+        && m.field !== "memberUserId" && m.field !== "memberQuery" && m.field !== "confirmName";
+    });
+    renderDraft(); return;
+  }
+  var memPickSel = e.target.closest("[data-ai-mem-user]");
+  if(memPickSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "memberUserId"; });
+    renderDraft(); return;
+  }
+  var memRoleSel = e.target.closest("[data-ai-mem-role]");
+  if(memRoleSel){ readDraftInputs(); renderDraft(); return; }
+  var invActSel = e.target.closest("[data-ai-invite-action]");
+  if(invActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "inviteAction" && m.field !== "inviteQuery" && m.field !== "inviteGrants"
+        && m.field !== "inviteEmail";
+    });
+    renderDraft(); return;
+  }
+  var invPickSel = e.target.closest("[data-ai-invite-target]");
+  if(invPickSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "inviteQuery"; });
+    renderDraft(); return;
+  }
+  var spActSel = e.target.closest("[data-ai-space-action]");
+  if(spActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "spaceAction" && m.field !== "spaceName" && m.field !== "confirmName";
+    });
+    renderDraft(); return;
+  }
+  /* manage_policy：切策略 / 档位 / 标签类别会改变勾选项与表单结构 */
+  var polActSel = e.target.closest("[data-ai-policy-action]");
+  if(polActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "policyAction" && m.field !== "scopes" && m.field !== "capabilities"
+        && m.field !== "writeCapabilities" && m.field !== "tier"
+        && m.field !== "labelKind" && m.field !== "labelValues";
+    });
+    renderDraft(); return;
+  }
+  var polTierSel = e.target.closest("[data-ai-policy-tier]");
+  if(polTierSel){
+    /* 只切档位：此时勾选框仍是上一个档位的渲染结，不能拿来覆盖新档位的能力 */
+    draft.policyTier = polTierSel.value;
+    missing = (missing || []).filter(function(m){ return m.field !== "tier"; });
+    renderDraft(); return;
+  }
+  var polScopeChk = e.target.closest("[data-ai-policy-scope]");
+  if(polScopeChk){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "scopes"; });
+    syncDraftState(); return;
+  }
+  var polCapChk = e.target.closest("[data-ai-policy-cap]");
+  if(polCapChk){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "capabilities" && m.field !== "writeCapabilities";
+    });
+    syncDraftState(); return;
+  }
+  var polKindSel = e.target.closest("[data-ai-policy-label-kind]");
+  if(polKindSel){
+    readDraftInputs();
+    draft.policyLabelValues = [];
+    draft.policyLabelCurrentValues = [];
+    missing = (missing || []).filter(function(m){
+      return m.field !== "labelKind" && m.field !== "labelValues";
+    });
+    renderDraft(); return;
+  }
+  var polLabelActSel = e.target.closest("[data-ai-policy-label-action]");
+  if(polLabelActSel){ readDraftInputs(); renderDraft(); return; }
+  /* 批次8：个人资料邮箱改过才清除；通知事件 / 自动化动作 / 报告类型变化时补取当前值 */
+  var profEmailEdit = e.target.closest("[data-ai-profile-email]");
+  if(profEmailEdit){
+    profEmailEdit.setAttribute("data-profile-touched", "1");
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "profileChange"; });
+    syncDraftState(); return;
+  }
+  var npEventSel = e.target.closest("[data-ai-np-event]");
+  if(npEventSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "eventType" && m.field !== "notifyPrefChange";
+    });
+    hydrateNotifyPrefEvent(); return;
+  }
+  var autoActSel = e.target.closest("[data-ai-auto-action]");
+  if(autoActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "automationAction" && m.field !== "overdueDays" && m.field !== "reportType"
+        && m.field !== "reportChange" && m.field !== "reportVersionId";
+    });
+    renderDraft(); return;
+  }
+  var reportTypeSel = e.target.closest("[data-ai-report-type]");
+  if(reportTypeSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "reportType" && m.field !== "reportVersionId" && m.field !== "reportChange";
+    });
+    renderDraft();
+    hydrateReportSubscription(); return;
+  }
+  var reportVersionSel = e.target.closest("[data-ai-report-version]");
+  if(reportVersionSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "reportVersionId"; });
+    renderDraft(); return;
+  }
+  var gshareActSel = e.target.closest("[data-ai-gshare-action]");
+  if(gshareActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "shareAction"; });
+    renderDraft(); return;
+  }
+  /* 批次9：工作项转风险 / 甘特基线 / 分支人工判定 / 发布准备 */
+  var rftKindSel = e.target.closest("[data-ai-rft-kind]");
+  if(rftKindSel){ readDraftInputs(); renderDraft(); return; }
+  var rftTaskSel = e.target.closest("[data-ai-rft-task]");
+  if(rftTaskSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "taskId"; });
+    renderDraft(); return;
+  }
+  var gbActionSel = e.target.closest("[data-ai-gb-action]");
+  if(gbActionSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "baselineAction"; });
+    renderDraft(); return;
+  }
+  var boOutcomeSel = e.target.closest("[data-ai-bo-outcome]");
+  if(boOutcomeSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "branchOutcome" && m.field !== "branchOutcomeReason"; });
+    renderDraft(); return;
+  }
+  var boCandSel = e.target.closest("[data-ai-bo-candidate]");
+  if(boCandSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "branchOutcomeIds"; });
+    renderDraft(); return;
+  }
+  var prepPlanSel = e.target.closest("[data-ai-prep-plan]");
+  if(prepPlanSel){ pickPrepPlan(prepPlanSel.value); return; }
+  var prepActSel = e.target.closest("[data-ai-prep-action]");
+  if(prepActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "prepAction" && m.field !== "prepState" && m.field !== "prepTaskId";
+    });
+    renderDraft(); return;
+  }
+  var prepScopeSel = e.target.closest("[data-ai-prep-scope]");
+  if(prepScopeSel){ readDraftInputs(); renderDraft(); return; }
+  var prepTaskSel = e.target.closest("[data-ai-prep-task]");
+  if(prepTaskSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "prepTaskId"; });
+    renderDraft(); return;
+  }
+  var prepStateSel = e.target.closest("[data-ai-prep-state]");
+  if(prepStateSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "prepState"; });
+    renderDraft(); return;
+  }
+  var prepToggleEl = e.target.closest("[data-ai-prep-channel], [data-ai-prep-only-unconfirmed]");
+  if(prepToggleEl){
+    /* 勾选变化不改变卡片结构，只同步本地草稿；重新预检时再算人数 */
+    readDraftInputs(); syncDraftState(); return;
+  }
+  /* 批次10：优先级显示配置 / 周补记 */
+  var priActSel = e.target.closest("[data-ai-pri-action]");
+  if(priActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "priorityAction" && m.field !== "priorityCode"
+        && m.field !== "priorityName" && m.field !== "priorityColor";
+    });
+    renderDraft(); return;
+  }
+  var priCodeSel = e.target.closest("[data-ai-pri-code]");
+  if(priCodeSel){
+    readDraftInputs();
+    var priRow = null;
+    for(var pi = 0; pi < (draft.priorityRows || []).length; pi++){
+      if(draft.priorityRows[pi].value === draft.priorityCode){ priRow = draft.priorityRows[pi]; break; }
+    }
+    if(priRow){
+      var priLabel = String(priRow.label || "").replace(/^P[0-3]\s*/, "");
+      draft.priorityCurrentName = priLabel;
+      draft.priorityName = priLabel;
+    }
+    missing = (missing || []).filter(function(m){
+      return m.field !== "priorityCode" && m.field !== "priorityName";
+    });
+    renderDraft(); return;
+  }
+  var cuActSel = e.target.closest("[data-ai-cu-action]");
+  if(cuActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "catchupAction" && m.field !== "catchupDecision"
+        && m.field !== "catchupAnswer" && m.field !== "noOtherRiskValue";
+    });
+    renderDraft(); return;
+  }
+  var cuTargetSel = e.target.closest("[data-ai-cu-target]");
+  if(cuTargetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "draftKey" && m.field !== "decision" && m.field !== "answer";
+    });
+    renderDraft(); return;
+  }
+  var cuDecisionSel = e.target.closest("[data-ai-cu-decision]");
+  if(cuDecisionSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "decision" && m.field !== "answer";
+    });
+    renderDraft(); return;
+  }
+  var cuAnswerSel = e.target.closest("[data-ai-cu-answer]");
+  if(cuAnswerSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "answer"; });
+    renderDraft(); return;
+  }
+  var cuNoRiskSel = e.target.closest("[data-ai-cu-no-other-risk]");
+  if(cuNoRiskSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "noOtherRiskValue"; });
+    renderDraft(); return;
+  }
+  var nudgePickSel = e.target.closest("[data-ai-nudge-task]");
+  if(nudgePickSel){ pickNudgeTask(nudgePickSel.value); return; }
+  var draftToggleEl = e.target.closest("[data-ai-auto-rule], [data-ai-report-enabled], " +
+    "[data-ai-report-channels], [data-ai-report-weekday], [data-ai-report-hour], " +
+    "[data-ai-notify-enabled], [data-ai-notify-inapp], [data-ai-notify-channel], " +
+    "[data-ai-np-inapp], [data-ai-np-email], [data-ai-np-wecom]");
+  if(draftToggleEl){ readDraftInputs(); syncDraftState(); return; }
   /* 人工发布标记：切换动作时，未被用户改过的发布态范围跟着切到对应默认值 */
   var pubActSel = e.target.closest("[data-ai-pub-action]");
   if(pubActSel){
@@ -4661,6 +9540,697 @@ function onDraftChange(e){
       draft.publicationScopePubState = pubActSel.value === "revoke" ? "published" : "unpublished";
     }
     missing = (missing || []).filter(function(m){ return m.field !== "publicationAction"; });
+    renderDraft(); return;
+  }
+  /* record_release：切结果后决定是否露出失败原因 */
+  var rrResultSel = e.target.closest("[data-ai-release-result]");
+  if(rrResultSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "releaseResult" && m.field !== "releaseFailureReason"; });
+    renderDraft(); return;
+  }
+  /* release_plan_action：切动作 / 选版本 / 选计划 */
+  var rpaActSel = e.target.closest("[data-ai-rpa-action]");
+  if(rpaActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "releasePlanAction"; });
+    renderDraft(); return;
+  }
+  var rpaVersionSel = e.target.closest("[data-ai-rpa-version]");
+  if(rpaVersionSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "versionId"; });
+    renderDraft(); return;
+  }
+  var rpaPlanSel = e.target.closest("[data-ai-rpa-plan]");
+  if(rpaPlanSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "releasePlanId"; });
+    renderDraft(); return;
+  }
+  /* demand_delivery_judge：切动作 / 选需求 */
+  var ddActSel = e.target.closest("[data-ai-dd-action]");
+  if(ddActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "deliveryAction"; });
+    renderDraft(); return;
+  }
+  var ddDemandSel = e.target.closest("[data-ai-dd-demand]");
+  if(ddDemandSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "demandId"; });
+    renderDraft(); return;
+  }
+  /* 工作项生命周期 / 检查项 / 测试负责人 / 计时 / 关注人：切换动作会改变卡片结构 */
+  var taskLcSel = e.target.closest("[data-ai-task-lifecycle]");
+  if(taskLcSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "taskLifecycleAction" && m.field !== "taskLifecycleReason" && m.field !== "taskLifecycleNote";
+    });
+    renderDraft(); return;
+  }
+  var moveProjectSel = e.target.closest("[data-ai-move-project]");
+  if(moveProjectSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "targetProjectId"; });
+    renderDraft(); return;
+  }
+  var subtaskActionSel = e.target.closest("[data-ai-subtask-action]");
+  if(subtaskActionSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "subtaskAction" && m.field !== "subtaskTitle"; });
+    renderDraft(); return;
+  }
+  var subtaskSel = e.target.closest("[data-ai-subtask]");
+  if(subtaskSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "subtaskId"; });
+    renderDraft(); return;
+  }
+  var claimActionSel = e.target.closest("[data-ai-claim-action]");
+  if(claimActionSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "testClaimAction" && m.field !== "testerUserId"; });
+    renderDraft(); return;
+  }
+  var timerActionSel = e.target.closest("[data-ai-timer-action]");
+  if(timerActionSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "timerAction"; });
+    renderDraft(); return;
+  }
+  /* 关注人：换对象类型后旧候选不再可用，需要重新描述对象 */
+  var watcherTypeSel = e.target.closest("[data-ai-watcher-type]");
+  if(watcherTypeSel){
+    readDraftInputs();
+    draft.watcherTargetId = ""; draft.watcherTargetName = ""; draft.watcherTargetQuery = "";
+    draft.watcherTargetCandidates = [];
+    missing = (missing || []).filter(function(m){ return m.field !== "watcherTargetType" && m.field !== "watcherTargetId"; });
+    renderDraft(); return;
+  }
+  var watcherTargetSel = e.target.closest("[data-ai-watcher-target]");
+  if(watcherTargetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "watcherTargetId"; });
+    renderDraft(); return;
+  }
+  var watcherMemberSel = e.target.closest("[data-ai-watcher-member]");
+  if(watcherMemberSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "watcherUserId"; });
+    renderDraft(); return;
+  }
+  var watcherActSel = e.target.closest("[data-ai-watcher-action]");
+  if(watcherActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "watcherAction"; });
+    renderDraft(); return;
+  }
+  /* demand_trash：切换删除 / 恢复 / 彻底删除；跨「回收站」模式时旧候选不再成立 */
+  var dtActSel = e.target.closest("[data-ai-dt-action]");
+  if(dtActSel){
+    var prevTrashAct = draft.demandTrashAction;
+    readDraftInputs();
+    var recycleNow = draft.demandTrashAction === "undelete" || draft.demandTrashAction === "purge";
+    var recyclePrev = prevTrashAct === "undelete" || prevTrashAct === "purge";
+    if(recycleNow !== recyclePrev){
+      draft.demandId = ""; draft.demandTitle = ""; draft.demandCandidates = [];
+    }
+    missing = (missing || []).filter(function(m){ return m.field !== "demandTrashAction"; });
+    renderDraft(); return;
+  }
+  var dtDemandSel = e.target.closest("[data-ai-dt-demand]");
+  if(dtDemandSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "demandId"; });
+    renderDraft(); return;
+  }
+  /* manage_demand_docs：换动作 / 换需求 / 选文档 */
+  var mddActSel = e.target.closest("[data-ai-mdd-action]");
+  if(mddActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "demandDocAction"; });
+    renderDraft(); return;
+  }
+  var mddDemandSel = e.target.closest("[data-ai-mdd-demand]");
+  if(mddDemandSel){
+    readDraftInputs();
+    draft.docId = ""; draft.docTitle = ""; draft.docCandidates = [];
+    missing = (missing || []).filter(function(m){ return m.field !== "demandId" && m.field !== "docId"; });
+    renderDraft(); return;
+  }
+  var mddDocSel = e.target.closest("[data-ai-mdd-doc]");
+  if(mddDocSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docId"; });
+    renderDraft(); return;
+  }
+  /* reorder_demand：换位置 / 换需求 / 选参照 */
+  var rdPosSel = e.target.closest("[data-ai-rd-position]");
+  if(rdPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "demandOrderPosition" && m.field !== "demandOrderAnchorId"; });
+    renderDraft(); return;
+  }
+  var rdDemandSel = e.target.closest("[data-ai-rd-demand]");
+  if(rdDemandSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "demandId"; });
+    renderDraft(); return;
+  }
+  var rdAnchorSel = e.target.closest("[data-ai-rd-anchor]");
+  if(rdAnchorSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "demandOrderAnchorId"; });
+    renderDraft(); return;
+  }
+  /* manage_comment：换动作 / 选评论 */
+  var cmActSel = e.target.closest("[data-ai-cm-action]");
+  if(cmActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "commentAction" && m.field !== "commentContent"; });
+    renderDraft(); return;
+  }
+  var cmCommentSel = e.target.closest("[data-ai-cm-comment]");
+  if(cmCommentSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "commentId"; });
+    renderDraft(); return;
+  }
+  /* update_doc_body：切换写入方式 */
+  var dbModeSel = e.target.closest("[data-ai-doc-body-mode]");
+  if(dbModeSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docBodyMode"; });
+    renderDraft(); return;
+  }
+  /* manage_doc：切换动作 / 状态 / 目标项目 / 历史版本 / 位置 / 参照 */
+  var mdActSel = e.target.closest("[data-ai-md-action]");
+  if(mdActSel){
+    var prevDocAct = draft.docAction;
+    readDraftInputs();
+    var recycleNow = draft.docAction === "restore" || draft.docAction === "purge";
+    var recyclePrev = prevDocAct === "restore" || prevDocAct === "purge";
+    if(recycleNow !== recyclePrev){
+      draft.docId = ""; draft.docTitle = ""; draft.docCandidates = []; draft.docTrashed = recycleNow;
+    }
+    missing = (missing || []).filter(function(m){
+      return m.field !== "docAction" && m.field !== "docStatus" && m.field !== "docCopyTitle"
+        && m.field !== "docMoveProjectId" && m.field !== "docHistoryId"
+        && m.field !== "docOrderPosition" && m.field !== "docOrderAnchorId";
+    });
+    renderDraft();
+    if(draft.docId) loadManageDocActionCandidates();
+    return;
+  }
+  var mdStatusSel = e.target.closest("[data-ai-md-status]");
+  if(mdStatusSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docStatus"; });
+    renderDraft(); return;
+  }
+  var mdProjSel = e.target.closest("[data-ai-md-project]");
+  if(mdProjSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docMoveProjectId"; });
+    renderDraft(); return;
+  }
+  var mdHistSel = e.target.closest("[data-ai-md-history]");
+  if(mdHistSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docHistoryId"; });
+    renderDraft(); return;
+  }
+  var mdPosSel = e.target.closest("[data-ai-md-position]");
+  if(mdPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docOrderPosition" && m.field !== "docOrderAnchorId"; });
+    renderDraft(); return;
+  }
+  var mdAnchorSel = e.target.closest("[data-ai-md-anchor]");
+  if(mdAnchorSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docOrderAnchorId"; });
+    renderDraft(); return;
+  }
+  /* manage_doc_share：切换动作 / 通知范围 */
+  var dsActSel = e.target.closest("[data-ai-ds-action]");
+  if(dsActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "shareAction" && m.field !== "shareNotifyScope" && m.field !== "shareUserIds";
+    });
+    renderDraft(); return;
+  }
+  var dsScopeSel = e.target.closest("[data-ai-ds-scope]");
+  if(dsScopeSel){
+    readDraftInputs();
+    if(draft.shareNotifyScope !== "users"){
+      draft.shareUserIds = [];
+      missing = (missing || []).filter(function(m){ return m.field !== "shareUserIds"; });
+    }
+    missing = (missing || []).filter(function(m){ return m.field !== "shareNotifyScope"; });
+    renderDraft(); return;
+  }
+  /* manage_doc_comments：切换动作 / 选评论 */
+  var dcActSel = e.target.closest("[data-ai-dc-action]");
+  if(dcActSel){
+    readDraftInputs();
+    if(draft.docCommentAction === "create"){
+      draft.docCommentId = "";
+    } else if(draft.docId && !(draft.docCommentCandidates || []).length){
+      var dcId = draft.docId;
+      loadDocComments(dcId).then(function(out){
+        if(!draft || draft.docId !== dcId || draft.action !== "manage_doc_comments") return;
+        draft.docCommentCandidates = out;
+        renderDraft();
+      });
+    }
+    missing = (missing || []).filter(function(m){
+      return m.field !== "docCommentAction" && m.field !== "docCommentContent" && m.field !== "docEmoji"
+        && m.field !== "docCommentId";
+    });
+    renderDraft(); return;
+  }
+  var dcCommentSel = e.target.closest("[data-ai-dc-comment]");
+  if(dcCommentSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docCommentId"; });
+    renderDraft(); return;
+  }
+  /* manage_doc_category：切项目 / 切动作 / 选分类 / 选上级 / 切可见范围 */
+  var dcatReqSel = e.target.closest("[data-ai-dcat-req]");
+  if(dcatReqSel){
+    readDraftInputs();
+    draft.reqId = dcatReqSel.value;
+    draft.projectName = dcatReqSel.value ? ownerLabel(tpMissingOptions("reqId"), dcatReqSel.value) : "";
+    draft.docCategoryTargetId = ""; draft.docCategoryTargetName = "";
+    draft.docCategoryParentId = ""; draft.docCategoryParentOptions = []; draft.docCategoryOptions = [];
+    missing = (missing || []).filter(function(m){
+      return m.field !== "reqId" && m.field !== "docCategoryTargetId" && m.field !== "docCategoryParentId";
+    });
+    renderDraft();
+    if(draft.reqId) loadDocCategoryOptions(draft.reqId);
+    return;
+  }
+  var dcatActSel = e.target.closest("[data-ai-dcat-action]");
+  if(dcatActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "docCategoryAction" && m.field !== "docCategoryNameValue"
+        && m.field !== "docCategoryVisibility" && m.field !== "docCategoryMemberIds";
+    });
+    renderDraft(); return;
+  }
+  var dcatTargetSel = e.target.closest("[data-ai-dcat-target]");
+  if(dcatTargetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docCategoryTargetId"; });
+    renderDraft(); return;
+  }
+  var dcatParentSel = e.target.closest("[data-ai-dcat-parent]");
+  if(dcatParentSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docCategoryParentId"; });
+    renderDraft(); return;
+  }
+  var dcatVisSel = e.target.closest("[data-ai-dcat-visibility]");
+  if(dcatVisSel){
+    readDraftInputs();
+    if(draft.docCategoryVisibility !== "members"){
+      draft.docCategoryMemberIds = [];
+      missing = (missing || []).filter(function(m){ return m.field !== "docCategoryMemberIds"; });
+    }
+    missing = (missing || []).filter(function(m){ return m.field !== "docCategoryVisibility"; });
+    renderDraft(); return;
+  }
+  /* manage_doc_template：切动作 / 选模板 / 切格式 */
+  var dtplActSel = e.target.closest("[data-ai-dtpl-action]");
+  if(dtplActSel){
+    readDraftInputs();
+    if(draft.docTemplateAction === "delete") draft.docTemplateId = "";
+    missing = (missing || []).filter(function(m){
+      return m.field !== "docTemplateAction" && m.field !== "docTemplateId" && m.field !== "docTemplateName"
+        && m.field !== "docTemplateContent";
+    });
+    renderDraft(); return;
+  }
+  var dtplTargetSel = e.target.closest("[data-ai-dtpl-target]");
+  if(dtplTargetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "docTemplateId"; });
+    renderDraft(); return;
+  }
+  var dtplFormatSel = e.target.closest("[data-ai-dtpl-format], [data-ai-dtpl-type]");
+  if(dtplFormatSel){ readDraftInputs(); renderDraft(); return; }
+  /* 批次5：用例 / 计划 / 用例集 / 目录 / 评论 */
+  var mngReqSel = e.target.closest("[data-ai-mng-req]");
+  if(mngReqSel){
+    readDraftInputs();
+    draft.projectName = mngReqSel.value ? ownerLabel(tpMissingOptions("reqId"), mngReqSel.value) : "";
+    draft.caseId = ""; draft.caseTitle = ""; draft.caseCandidates = [];
+    draft.caseTargetIds = []; draft.caseTargetTitles = [];
+    draft.caseMoveModuleId = ""; draft.caseMoveModuleName = ""; draft.caseModuleOptions = [];
+    draft.planId = ""; draft.planTitle = ""; draft.planCurrentStatus = ""; draft.planCurrentStatusName = "";
+    draft.planCaseCount = null; draft.planTargetIds = []; draft.planTargetTitles = [];
+    draft.planBatchVersionId = ""; draft.planBatchVersionName = ""; draft.planBatchVersionOptions = [];
+    draft.planCaseIds = []; draft.planCaseTitles = []; draft.planCaseCandidates = [];
+    draft.caseSetId = ""; draft.caseSetCurrentName = ""; draft.caseSetCandidates = [];
+    draft.caseSetParentId = ""; draft.caseSetParentName = ""; draft.caseSetParentOptions = [];
+    draft.caseModuleNodeId = ""; draft.caseModuleNodeName = ""; draft.caseModuleCandidates = [];
+    draft.caseModuleParentId = ""; draft.caseModuleParentName = "";
+    draft.caseModuleTargetId = ""; draft.caseModuleTargetName = "";
+    draft.caseCommentId = ""; draft.caseCommentPreview = ""; draft.caseCommentCandidates = [];
+    missing = (missing || []).filter(function(m){ return m.field !== "reqId"; });
+    renderDraft();
+    if(draft.reqId){
+      if(draft.action === "manage_test_case" || draft.action === "manage_test_module") loadManageCaseModules(draft.reqId);
+      if(draft.action === "manage_case_set") loadManageCaseSets(draft.reqId);
+      if(draft.action === "manage_test_plan" && draft.planAction === "batch_version") loadPlanBatchVersions(draft.reqId);
+    }
+    return;
+  }
+  var mtcActSel = e.target.closest("[data-ai-mtc-action]");
+  if(mtcActSel){
+    readDraftInputs();
+    draft.caseId = ""; draft.caseTitle = "";
+    draft.caseTargetIds = []; draft.caseTargetTitles = [];
+    draft.caseMoveModuleId = ""; draft.caseMoveModuleName = "";
+    draft.caseOrderPosition = ""; draft.priority = "";
+    missing = (missing || []).filter(function(m){
+      return m.field !== "caseAction" && m.field !== "caseId" && m.field !== "caseTargetIds"
+        && m.field !== "caseMoveModuleId" && m.field !== "caseOrderPosition";
+    });
+    renderDraft(); return;
+  }
+  var mtcCaseSel = e.target.closest("[data-ai-mtc-case], [data-ai-mcc-case]");
+  if(mtcCaseSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseId"; });
+    renderDraft();
+    if(draft.action === "manage_case_comment" && mtcCaseSel.value
+      && draft.caseCommentAction === "delete" && !(draft.caseCommentCandidates || []).length){
+      loadCaseComments(mtcCaseSel.value);
+    }
+    return;
+  }
+  var mtcTargetsSel = e.target.closest("[data-ai-mtc-targets], [data-ai-mcs-cases]");
+  if(mtcTargetsSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "caseTargetIds" && m.field !== "caseUnmatchedQueries";
+    });
+    renderDraft(); return;
+  }
+  var mtcPrioSel = e.target.closest("[data-ai-mtc-priority]");
+  if(mtcPrioSel){ readDraftInputs(); renderDraft(); return; }
+  var mtcModuleSel = e.target.closest("[data-ai-mtc-module]");
+  if(mtcModuleSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseMoveModuleId"; });
+    renderDraft(); return;
+  }
+  var mtcPosSel = e.target.closest("[data-ai-mtc-position]");
+  if(mtcPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseOrderPosition"; });
+    renderDraft(); return;
+  }
+  var mtpActSel = e.target.closest("[data-ai-mtp-action]");
+  if(mtpActSel){
+    readDraftInputs();
+    draft.planTargetIds = []; draft.planTargetTitles = [];
+    draft.planCaseIds = []; draft.planCaseTitles = [];
+    draft.planBatchStatus = ""; draft.planBatchVersionId = ""; draft.planRequired = null;
+    missing = (missing || []).filter(function(m){
+      return m.field !== "planAction" && m.field !== "planTargetIds" && m.field !== "planCaseIds"
+        && m.field !== "planBatchStatus" && m.field !== "planBatchVersionId" && m.field !== "planRequired";
+    });
+    renderDraft();
+    if(draft.reqId && draft.planAction === "batch_version") loadPlanBatchVersions(draft.reqId);
+    return;
+  }
+  var mtpPlanSel = e.target.closest("[data-ai-mtp-plan]");
+  if(mtpPlanSel){ pickTestPlan(mtpPlanSel.value); return; }
+  var mtpTargetsSel = e.target.closest("[data-ai-mtp-targets]");
+  if(mtpTargetsSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "planTargetIds" && m.field !== "planUnmatchedQueries";
+    });
+    renderDraft(); return;
+  }
+  var mtpStatusSel = e.target.closest("[data-ai-mtp-status]");
+  if(mtpStatusSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "planBatchStatus"; });
+    renderDraft(); return;
+  }
+  var mtpReasonEl = e.target.closest("[data-ai-mtp-reason]");
+  if(mtpReasonEl){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "planBatchReason"; });
+    renderDraft(); return;
+  }
+  var mtpVersionSel = e.target.closest("[data-ai-mtp-version]");
+  if(mtpVersionSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "planBatchVersionId"; });
+    renderDraft(); return;
+  }
+  var mtpRequiredSel = e.target.closest("[data-ai-mtp-required]");
+  if(mtpRequiredSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "planRequired"; });
+    renderDraft(); return;
+  }
+  var mtpRequiredChk = e.target.closest("[data-ai-mtp-required-check]");
+  if(mtpRequiredChk){ readDraftInputs(); syncDraftState(); return; }
+  var mtpCasesSel = e.target.closest("[data-ai-mtp-cases]");
+  if(mtpCasesSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "planCaseIds" && m.field !== "planCaseUnmatched";
+    });
+    renderDraft(); return;
+  }
+  var mcsActSel = e.target.closest("[data-ai-mcs-action]");
+  if(mcsActSel){
+    readDraftInputs();
+    draft.caseSetId = ""; draft.caseSetCurrentName = "";
+    draft.caseSetParentId = ""; draft.caseSetParentName = "";
+    draft.caseTargetIds = []; draft.caseTargetTitles = [];
+    draft.caseModuleOrderPosition = "";
+    missing = (missing || []).filter(function(m){
+      return m.field !== "caseSetAction" && m.field !== "caseSetId" && m.field !== "caseSetName"
+        && m.field !== "caseSetParentId" && m.field !== "caseTargetIds" && m.field !== "caseModuleOrderPosition";
+    });
+    renderDraft(); return;
+  }
+  var mcsSetSel = e.target.closest("[data-ai-mcs-set]");
+  if(mcsSetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseSetId"; });
+    renderDraft(); return;
+  }
+  var mcsVisSel = e.target.closest("[data-ai-mcs-visibility]");
+  if(mcsVisSel){
+    readDraftInputs();
+    if(draft.caseSetVisibility !== "members"){
+      draft.caseSetMemberIds = [];
+      missing = (missing || []).filter(function(m){ return m.field !== "caseSetMemberIds"; });
+    }
+    renderDraft(); return;
+  }
+  var mcsParentSel = e.target.closest("[data-ai-mcs-parent]");
+  if(mcsParentSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseSetParentId"; });
+    renderDraft(); return;
+  }
+  var mcsPosSel = e.target.closest("[data-ai-mcs-position]");
+  if(mcsPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseModuleOrderPosition"; });
+    renderDraft(); return;
+  }
+  var mtmActSel = e.target.closest("[data-ai-mtm-action]");
+  if(mtmActSel){
+    readDraftInputs();
+    draft.caseModuleNodeId = ""; draft.caseModuleNodeName = "";
+    draft.caseModuleParentId = ""; draft.caseModuleParentName = "";
+    draft.caseModuleTargetId = ""; draft.caseModuleTargetName = "";
+    draft.caseModuleOrderPosition = "";
+    missing = (missing || []).filter(function(m){
+      return m.field !== "caseModuleAction" && m.field !== "caseModuleNodeId" && m.field !== "caseModuleParentId"
+        && m.field !== "caseModuleTargetId" && m.field !== "caseModuleOrderPosition";
+    });
+    renderDraft(); return;
+  }
+  var mtmNodeSel = e.target.closest("[data-ai-mtm-node]");
+  if(mtmNodeSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseModuleNodeId"; });
+    renderDraft(); return;
+  }
+  var mtmParentSel = e.target.closest("[data-ai-mtm-parent]");
+  if(mtmParentSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseModuleParentId"; });
+    renderDraft(); return;
+  }
+  var mtmTargetSel = e.target.closest("[data-ai-mtm-target]");
+  if(mtmTargetSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseModuleTargetId"; });
+    renderDraft(); return;
+  }
+  var mtmPosSel = e.target.closest("[data-ai-mtm-position]");
+  if(mtmPosSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseModuleOrderPosition"; });
+    renderDraft(); return;
+  }
+  var mccActSel = e.target.closest("[data-ai-mcc-action]");
+  if(mccActSel){
+    readDraftInputs();
+    if(draft.caseCommentAction === "create"){
+      draft.caseCommentId = ""; draft.caseCommentPreview = "";
+    } else if(draft.caseId && !(draft.caseCommentCandidates || []).length){
+      loadCaseComments(draft.caseId);
+    }
+    missing = (missing || []).filter(function(m){
+      return m.field !== "caseCommentAction" && m.field !== "content" && m.field !== "caseCommentId";
+    });
+    renderDraft(); return;
+  }
+  var mccContentEl = e.target.closest("[data-ai-mcc-content]");
+  if(mccContentEl){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "content"; });
+    renderDraft(); return;
+  }
+  var mccCommentSel = e.target.closest("[data-ai-mcc-comment]");
+  if(mccCommentSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "caseCommentId"; });
+    renderDraft(); return;
+  }
+  /* 批次6：换版本后旧候选（人员 / 评论 / 文档 / 提测 / 快照 / 计划）不再成立 */
+  var vcVersionSel = e.target.closest("[data-ai-vc-version]");
+  if(vcVersionSel){
+    readDraftInputs();
+    draft.versionMemberId = ""; draft.versionMemberName = ""; draft.versionMemberOptions = [];
+    draft.versionCommentId = ""; draft.versionCommentPreview = ""; draft.versionCommentCandidates = [];
+    draft.versionDocId = ""; draft.versionDocTitle = ""; draft.versionDocCandidates = [];
+    draft.versionSubmissionId = ""; draft.versionSubmissionRound = null; draft.versionSubmissionOptions = [];
+    draft.deliveryNoteSnapshotId = ""; draft.deliveryNoteDocNo = ""; draft.deliveryNoteSnapshotOptions = [];
+    draft.planId = ""; draft.planShareUrl = ""; draft.releasePlanCandidates = [];
+    missing = (missing || []).filter(function(m){
+      return m.field !== "versionId" && m.field !== "versionMemberId" && m.field !== "versionCommentId"
+        && m.field !== "versionDocId" && m.field !== "versionSubmissionId" && m.field !== "deliveryNoteSnapshotId"
+        && m.field !== "planId";
+    });
+    renderDraft();
+    reloadVersionDependents();
+    return;
+  }
+  var vmmActSel = e.target.closest("[data-ai-vmm-action]");
+  if(vmmActSel){
+    readDraftInputs();
+    draft.versionMemberId = ""; draft.versionMemberName = "";
+    missing = (missing || []).filter(function(m){
+      return m.field !== "versionMemberAction" && m.field !== "versionMemberId" && m.field !== "versionMemberIds";
+    });
+    renderDraft();
+    reloadVersionDependents();
+    return;
+  }
+  var vmmMemberSel = e.target.closest("[data-ai-vmm-member]");
+  if(vmmMemberSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "versionMemberId"; });
+    renderDraft(); return;
+  }
+  var vccActSel = e.target.closest("[data-ai-vcc-action]");
+  if(vccActSel){
+    readDraftInputs();
+    if(draft.versionCommentAction === "create"){
+      draft.versionCommentId = ""; draft.versionCommentPreview = "";
+    }
+    missing = (missing || []).filter(function(m){
+      return m.field !== "versionCommentAction" && m.field !== "versionCommentId" && m.field !== "content";
+    });
+    renderDraft();
+    reloadVersionDependents();
+    return;
+  }
+  var vccCommentSel = e.target.closest("[data-ai-vcc-comment]");
+  if(vccCommentSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "versionCommentId"; });
+    renderDraft(); return;
+  }
+  var vccContentEl = e.target.closest("[data-ai-vcc-content]");
+  if(vccContentEl){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "content"; });
+    renderDraft(); return;
+  }
+  var vdcActSel = e.target.closest("[data-ai-vdc-action]");
+  if(vdcActSel){
+    readDraftInputs();
+    draft.versionDocId = ""; draft.versionDocTitle = ""; draft.versionDocCandidates = [];
+    missing = (missing || []).filter(function(m){
+      return m.field !== "versionDocAction" && m.field !== "versionDocId";
+    });
+    renderDraft();
+    reloadVersionDependents();
+    return;
+  }
+  var vdcDocSel = e.target.closest("[data-ai-vdc-doc]");
+  if(vdcDocSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "versionDocId"; });
+    renderDraft(); return;
+  }
+  var vtsSel = e.target.closest("[data-ai-vts-submission]");
+  if(vtsSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "versionSubmissionId"; });
+    renderDraft(); return;
+  }
+  var dlnActSel = e.target.closest("[data-ai-dln-action]");
+  if(dlnActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){
+      return m.field !== "deliveryNoteAction" && m.field !== "deliveryNoteSummary" && m.field !== "deliveryNoteNote";
+    });
+    renderDraft();
+    if(draft.deliveryNoteAction === "revoke" || draft.deliveryNoteAction === "share") reloadVersionDependents();
+    return;
+  }
+  var dlnSnapSel = e.target.closest("[data-ai-dln-snapshot]");
+  if(dlnSnapSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "deliveryNoteSnapshotId"; });
+    renderDraft(); return;
+  }
+  var dlnToneSel = e.target.closest("[data-ai-dln-tone]");
+  if(dlnToneSel){ readDraftInputs(); renderDraft(); return; }
+  var dlnFieldEl = e.target.closest("[data-ai-dln-audience], [data-ai-dln-support], [data-ai-dln-summary], [data-ai-dln-acceptance], [data-ai-dln-note], [data-ai-dln-days], [data-ai-dln-watermark], [data-ai-dln-download]");
+  if(dlnFieldEl){ readDraftInputs(); syncDraftState(); return; }
+  var rpsPlanSel = e.target.closest("[data-ai-rps-plan]");
+  if(rpsPlanSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "planId"; });
+    renderDraft(); return;
+  }
+  var rpsActSel = e.target.closest("[data-ai-rps-action]");
+  if(rpsActSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "planShareAction"; });
     renderDraft(); return;
   }
   /* create_test_case：改项目后清空目录候选，避免提交到上一项目的目录 */
@@ -4681,6 +10251,11 @@ function onDraftChange(e){
     var taskId = relationTask.value;
     draft.taskId = taskId; draft.taskTitle = ownerLabel(taskCandidates(draft), taskId);
     missing = (missing || []).filter(function(m){ return m.field !== "taskId"; });
+    /* manage_comment：换工作项后旧评论候选不再成立 */
+    if(draft.action === "manage_comment"){
+      draft.commentId = ""; draft.commentCandidates = []; draft.commentContent = "";
+      missing = (missing || []).filter(function(m){ return m.field !== "commentId" && m.field !== "commentContent"; });
+    }
     renderDraft(); return;
   }
   var depends = e.target.closest("[data-ai-depends-on]");
@@ -4695,12 +10270,23 @@ function onDraftChange(e){
     readDraftInputs(); draft.demandId = commentDemand.value;
     draft.demandTitle = ownerLabel(draft.demandCandidates, commentDemand.value);
     missing = (missing || []).filter(function(m){ return m.field !== "demandId"; });
+    if(draft.action === "manage_comment"){
+      draft.commentId = ""; draft.commentCandidates = []; draft.commentContent = "";
+      missing = (missing || []).filter(function(m){ return m.field !== "commentId" && m.field !== "commentContent"; });
+    }
     renderDraft(); return;
   }
   var commentType = e.target.closest("[data-ai-comment-target-type]");
   if(commentType){
     readDraftInputs(); draft.commentTargetType = commentType.value;
-    draft.demandId = ""; draft.taskId = ""; renderDraft(); return;
+    draft.demandId = ""; draft.taskId = "";
+    if(draft.action === "manage_comment"){
+      draft.commentId = ""; draft.commentCandidates = []; draft.commentAction = ""; draft.commentContent = "";
+      missing = (missing || []).filter(function(m){
+        return m.field !== "commentAction" && m.field !== "commentId" && m.field !== "commentContent";
+      });
+    }
+    renderDraft(); return;
   }
   var bt = e.target.closest("[data-ai-bind]");
   if(bt){ pickBindTask(bt.value); return; }
@@ -4733,12 +10319,14 @@ function pickDemand(id){
     if(!draft || draft.action !== "demand_action") return;
     var canWrite = writableProjects().some(function(p){ return p.id === d.reqId; });
     var canManage = !!d.canSchedule;
-    var acts = previewDemandActions(d.status, d.closeReason, canWrite, canManage);
+    var acts = previewDemandActions(d, canWrite, canManage);
     draft.demandId = d.id;
     draft.demandTitle = d.title || (cand && cand.label) || "";
     draft.demandStatus = d.status;
     draft.demandStatusName = STATUS_NAME[d.status] || d.status || "";
     draft.demandCloseStage = d.closeStage || "";
+    draft.demandHeld = !!d.held;
+    draft.demandReviewerName = d.reviewerName || "";
     draft.projectName = "";
     draft.allowedActions = acts.map(function(a){ return { value: a, label: ACTION_NAME[a] }; });
     if(acts.indexOf(draft.demandAction) < 0) draft.demandAction = "";
@@ -4748,7 +10336,9 @@ function pickDemand(id){
     draft.versionName = d.versionName || "";
     missing = (missing || []).filter(function(m){ return m.field !== "demandId"; });
     renderDraft();
-    if(acts.indexOf("plan") >= 0 || acts.indexOf("replan") >= 0) loadDemandVersions(d);
+    if(acts.indexOf("plan") >= 0 || acts.indexOf("replan") >= 0 || acts.indexOf("candidate") >= 0){
+      loadDemandVersions(d);
+    }
   }).catch(function(ex){
     appendError((ex && ex.message) || "需求不存在或无权查看");
   });
@@ -4763,6 +10353,10 @@ function loadDemandVersions(d){
       .map(function(v){ return { value: v.id, label: v.name }; });
     var cur = draft.versions.some(function(v){ return v.value === d.versionId; });
     if(cur && !draft.versionId) draft.versionId = d.versionId;
+    else if(draft.demandAction === "candidate" && !draft.versionId && d.candidateVersionId
+      && draft.versions.some(function(v){ return v.value === d.candidateVersionId; })){
+      draft.versionId = d.candidateVersionId;
+    }
     renderDraft();
   }).catch(function(){ /* 版本取不到时仍可「保持当前」确认 */ });
 }
@@ -4792,6 +10386,59 @@ function loadProjectPlans(reqId){
   }).catch(function(){ /* 取不到候选时仍可确认已选计划 */ });
 }
 
+/* 批次5：改项目后按新项目重取目录 / 用例集 / 版本候选；只为补展示，确认时服务端仍复核 */
+function loadManageCaseModules(reqId){
+  API.get("/api/test-modules", { reqId: reqId }).then(function(nodes){
+    if(!draft || draft.reqId !== reqId
+      || (draft.action !== "manage_test_case" && draft.action !== "manage_test_module")) return;
+    readDraftInputs();
+    var opts = (nodes || []).map(function(n){ return { value: n.id, label: n.name }; });
+    draft.caseModuleOptions = opts;
+    draft.caseModuleCandidates = opts;
+    missing = (missing || []).filter(function(m){ return m.field !== "caseModuleId"; });
+    renderDraft();
+  }).catch(function(){ /* 取不到目录时仍可按已选值确认 */ });
+}
+function loadManageCaseSets(reqId){
+  API.get("/api/case-sets", { reqId: reqId }).then(function(list){
+    if(!draft || draft.reqId !== reqId || draft.action !== "manage_case_set") return;
+    readDraftInputs();
+    var opts = (list || []).map(function(s){ return { value: s.id, label: s.name }; });
+    draft.caseSetCandidates = opts;
+    draft.caseSetParentOptions = opts;
+    missing = (missing || []).filter(function(m){ return m.field !== "caseSetId"; });
+    renderDraft();
+  }).catch(function(){ /* 取不到用例集时仍可新建 */ });
+}
+function loadPlanBatchVersions(reqId){
+  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
+    if(!draft || draft.reqId !== reqId || draft.action !== "manage_test_plan") return;
+    readDraftInputs();
+    draft.planBatchVersionOptions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
+      .map(function(v){ return { value: v.id, label: v.name }; });
+    if(!draft.planBatchVersionOptions.some(function(v){ return v.value === draft.planBatchVersionId; })){
+      draft.planBatchVersionId = ""; draft.planBatchVersionName = "";
+    }
+    missing = (missing || []).filter(function(m){ return m.field !== "planBatchVersionId"; });
+    renderDraft();
+  }).catch(function(){ /* 取不到版本时仍可先不关联 */ });
+}
+function loadCaseComments(caseId){
+  API.get("/api/test-cases/" + encodeURIComponent(caseId) + "/comments", { limit: 100 }).then(function(page){
+    if(!draft || draft.action !== "manage_case_comment" || draft.caseId !== caseId) return;
+    readDraftInputs();
+    var items = (page && page.items) || [];
+    draft.caseCommentCandidates = items.map(function(c){
+      return { value: String(c.id), label: String(c.content || "").slice(0, 60) };
+    });
+    if(!draft.caseCommentCandidates.some(function(c){ return c.value === String(draft.caseCommentId); })){
+      draft.caseCommentId = ""; draft.caseCommentPreview = "";
+    }
+    missing = (missing || []).filter(function(m){ return m.field !== "caseCommentId"; });
+    renderDraft();
+  }).catch(function(){ /* 取不到评论时仍可按关键词确认 */ });
+}
+
 /* 计划候选选中后补详情：状态/用例数/版本决定回退原因与带入提示 */
 function pickTestPlan(id){
   if(!id) return;
@@ -4812,6 +10459,32 @@ function pickTestPlan(id){
     draft.planCaseCount = typeof p.caseCount === "number" ? p.caseCount : null;
     draft.versionId = p.versionId || "";
     draft.versionName = p.versionName || "";
+    renderDraft();
+  }).catch(function(){ /* 详情取不到时仍可确认，服务端会复核 */ });
+}
+
+/* 发布计划候选：选中后补齐计划名、版本与我的确认进度，确认时服务端再复核权限 */
+function pickPrepPlan(id){
+  if(!id) return;
+  readDraftInputs();
+  var cand = (draft.releasePlanCandidates || []).filter(function(c){ return c.value === id; })[0];
+  draft.releasePlanId = id;
+  draft.releasePlanName = cand ? cand.label : "";
+  missing = (missing || []).filter(function(m){ return m.field !== "planId"; });
+  renderDraft();
+  API.get("/api/release-plans/" + encodeURIComponent(id) + "/prep/me").then(function(res){
+    if(!draft || draft.releasePlanId !== id) return;
+    res = res || {};
+    var plan = res.plan || {};
+    draft.releasePlanName = plan.versionNames || plan.planNo || draft.releasePlanName;
+    draft.versionId = plan.versionId || draft.versionId;
+    draft.reqId = plan.reqId || draft.reqId;
+    draft.prepMineTotal = typeof res.totalMine === "number" ? res.totalMine : 0;
+    draft.prepMinePending = typeof res.pendingMine === "number" ? res.pendingMine : 0;
+    draft.prepReceiptState = res.receipt && res.receipt.ackedAt ? "acked" : "pending";
+    draft.prepTaskCandidates = (res.items || []).map(function(it){
+      return { value: it.id, label: it.title || it.id };
+    });
     renderDraft();
   }).catch(function(){ /* 详情取不到时仍可确认，服务端会复核 */ });
 }
@@ -4837,9 +10510,20 @@ function pickSplitDemand(id){
 }
 
 /* 与服务端 allowedDemandActions 同口径：done 无流转动作；closed 按关闭原因给重开 / 恢复 */
-function previewDemandActions(status, closeReason, canWrite, canManage){
+function previewDemandActions(d, canWrite, canManage){
+  var status = d.status, closeReason = d.closeReason, held = !!d.held;
   var out = [];
-  if(status === "review"){ if(canWrite){ out.push("pass"); out.push("rej"); } }
+  if(status === "review"){
+    if(canWrite){
+      out.push("pass"); out.push("rej");
+      var me = rt.currentUser && rt.currentUser.id;
+      if(!d.reviewerUserId && d.createdBy !== me) out.push("claim_review");
+    }
+    if(canManage){
+      out.push("candidate");
+      if(d.candidateVersionId) out.push("uncandidate");
+    }
+  }
   else if(status === "pass"){ if(canWrite) out.push("unpass"); if(canManage) out.push("plan"); }
   else if(status === "plan"){ if(canManage){ out.push("replan"); out.push("unplan"); } }
   else if(status === "closed"){
@@ -4848,6 +10532,13 @@ function previewDemandActions(status, closeReason, canWrite, canManage){
   }
   else if(status === "rej"){ if(canWrite) out.push("reopen"); }
   else if(status === "canceled"){ if(canManage) out.push("restore"); }
+  if(canManage && status !== "done" && status !== "closed"){
+    if(held) out.push("unhold");
+    else {
+      out.push("hold");
+      if(status === "review" || status === "pass" || status === "plan") out.push("defer");
+    }
+  }
   if(canManage && (status === "review" || status === "pass" || status === "plan")) out.push("cancel");
   return out;
 }
@@ -4886,11 +10577,29 @@ function pickTask(id){
   draft.taskTitle = cand ? cand.label : "";
   draft.currentColumn = "";
   draft.currentColumnName = "";
-  missing = (missing || []).filter(function(m){ return m.field !== "taskId"; });
+  if(draft.action === "subtask_action"){
+    draft.subtaskId = ""; draft.subtaskCandidates = [];
+  }
+  missing = (missing || []).filter(function(m){ return m.field !== "taskId" && m.field !== "subtaskId"; });
   renderDraft();
+  if(draft.action === "subtask_action") loadSubtasks(id);
 }
 
-/* update_doc：候选跨项目检索，选中后按文档所属项目补分类与父文档候选 */
+/* 检查项动作：换工作项后按新工作项重取检查项候选；确认时服务端仍按最新状态复核 */
+function loadSubtasks(taskId){
+  API.get("/api/tasks/" + encodeURIComponent(taskId) + "/subtasks", { limit: 200 }).then(function(res){
+    if(!draft || draft.action !== "subtask_action" || draft.taskId !== taskId) return;
+    readDraftInputs();
+    var items = (res && res.items) || [];
+    draft.subtaskCandidates = items.map(function(s){
+      return { value: String(s.id), label: (s.done ? "✓ " : "") + (s.title || s.id) };
+    });
+    if(!draft.subtaskCandidates.some(function(c){ return c.value === draft.subtaskId; })) draft.subtaskId = "";
+    renderDraft();
+  }).catch(function(){ /* 取不到候选时仍可重说一次检查项名称 */ });
+}
+
+/* 文档：候选跨项目检索，选中后按所属项目补分类 / 父文档 / 历史 / 同级 / 评论等候选 */
 function flattenDocCats(nodes, out){
   list(nodes).forEach(function(n){
     if(!n) return;
@@ -4899,40 +10608,143 @@ function flattenDocCats(nodes, out){
   });
   return out;
 }
+function docCategoryChoices(nodes, out, depth){
+  list(nodes).forEach(function(n){
+    if(!n) return;
+    var label = (depth ? new Array(depth + 1).join("— ") : "") + (n.name || n.id);
+    out.push({ value: n.id, label: label });
+    docCategoryChoices(n.children, out, depth + 1);
+  });
+  return out;
+}
+function fetchDocCategories(scope){
+  return API.get("/api/doc-categories").then(function(all){
+    var out = [];
+    list(all).forEach(function(n){
+      if(!n || (n.reqId || "") !== scope) return;
+      docCategoryChoices([n], out, 0);
+    });
+    return out;
+  }).catch(function(){ return []; });
+}
+/* manage_doc_category：切项目后重取该项目的分类，上级候选排除目标自身 */
+function loadDocCategoryOptions(reqId){
+  if(!reqId) return;
+  fetchDocCategories(reqId).then(function(out){
+    if(!draft || draft.action !== "manage_doc_category" || draft.reqId !== reqId) return;
+    draft.docCategoryOptions = out;
+    var targetId = draft.docCategoryTargetId;
+    draft.docCategoryParentOptions = out.filter(function(o){ return o.value !== targetId; });
+    renderDraft();
+  });
+}
+function loadDocHistory(id){
+  return API.get("/api/req-docs/" + encodeURIComponent(id) + "/history", { offset: 0, limit: 20 })
+    .then(function(page){
+      return list(page && page.items).map(function(h){
+        var parts = ["v" + (h.versionNo == null ? "?" : h.versionNo)];
+        if(h.createdAt) parts.push(String(h.createdAt).replace("T", " ").slice(0, 16));
+        if(h.savedBy) parts.push(h.savedBy);
+        return { value: h.id, label: parts.join(" · ") };
+      });
+    }).catch(function(){ return []; });
+}
+function loadDocSiblings(doc, id){
+  return API.get("/api/req-docs", { limit: 500 }).then(function(page){
+    return list(page && page.items).filter(function(x){
+      return x && x.id !== id && (x.reqId || "") === (doc.reqId || "")
+        && (x.parentId || "") === (doc.parentId || "");
+    }).map(function(x){ return { value: x.id, label: x.title || x.id }; });
+  }).catch(function(){ return []; });
+}
+function loadDocComments(id){
+  return API.get("/api/req-docs/" + encodeURIComponent(id) + "/comments", { offset: 0, limit: 100 })
+    .then(function(page){
+      var out = [];
+      function walk(items, depth){
+        list(items).forEach(function(c){
+          if(!c) return;
+          var text = String(c.content || "").replace(/\s+/g, " ").trim();
+          var label = (depth ? "↳ 回复 · " : "") + (c.userName ? c.userName + "：" : "") + (text || "（评论）");
+          out.push({ value: c.id, label: label.length > 60 ? label.slice(0, 60) + "…" : label });
+          walk(c.replies, depth + 1);
+        });
+      }
+      walk(page && page.items, 0);
+      return out;
+    }).catch(function(){ return []; });
+}
+/* manage_doc：卡片内切换动作后按需补候选（换项目 / 历史版本 / 同级参照） */
+function loadManageDocActionCandidates(){
+  if(!draft || draft.action !== "manage_doc" || !draft.docId) return;
+  var id = draft.docId, act = draft.docAction;
+  function live(){ return !!draft && draft.docId === id && draft.docAction === act; }
+  if(act === "move_project"){
+    draft.docMoveProjectOptions = writableProjects()
+      .filter(function(x){ return x.id !== draft.reqId; })
+      .map(function(x){ return { value: x.id, label: x.name }; });
+    renderDraft();
+  } else if(act === "restore_version" && !(draft.docHistoryCandidates || []).length){
+    loadDocHistory(id).then(function(out){
+      if(live()){ draft.docHistoryCandidates = out; renderDraft(); }
+    });
+  } else if(act === "reorder" && !(draft.docOrderAnchorCandidates || []).length){
+    API.get("/api/req-docs/" + encodeURIComponent(id)).then(function(doc){
+      return loadDocSiblings(doc, id);
+    }).then(function(out){
+      if(live()){ draft.docOrderAnchorCandidates = out; renderDraft(); }
+    }).catch(function(){ /* 取不到同级时仍可移到最前 / 最后 */ });
+  }
+}
 function pickDoc(id){
   if(!id) return;
   readDraftInputs();
+  var action = draft.action;
+  if(["update_doc", "update_doc_body", "manage_doc", "manage_doc_share", "manage_doc_comments"].indexOf(action) < 0) return;
   draft.docId = id;
   draft.docQuery = "";
   missing = (missing || []).filter(function(m){ return m.field !== "docId"; });
   renderDraft();
+  function live(){ return !!draft && draft.docId === id && draft.action === action; }
   API.get("/api/req-docs/" + encodeURIComponent(id)).then(function(doc){
-    if(!draft || draft.action !== "update_doc" || draft.docId !== id) return;
+    if(!live()) return;
     var scope = doc.reqId || "";
     draft.docTitle = doc.title || "";
     draft.reqId = scope;
     var p = writableProjects().filter(function(x){ return x.id === scope; })[0];
     draft.projectName = p ? p.name : "";
-    var cats = API.get("/api/doc-categories").then(function(all){
-      var out = [];
-      list(all).forEach(function(n){
-        if(!n || (n.reqId || "") !== scope) return;
-        out.push({ value: n.id, label: n.name || n.id });
-        flattenDocCats(n.children, out);
-      });
-      return out;
-    }).catch(function(){ return []; });
-    var docs = API.get("/api/req-docs", { limit: 500 }).then(function(page){
-      return list(page && page.items).filter(function(x){
-        return x && x.id !== id && (x.reqId || "") === scope;
-      }).map(function(x){ return { value: x.id, label: x.title || x.id }; });
-    }).catch(function(){ return []; });
-    Promise.all([cats, docs]).then(function(res){
-      if(!draft || draft.action !== "update_doc" || draft.docId !== id) return;
-      draft.docCategoryOptions = res[0];
-      draft.docParentCandidates = res[1];
-      renderDraft();
-    });
+    if(!draft.docCurrentStatus) draft.docCurrentStatus = doc.status || "";
+    draft.docPublished = !!doc.publishedAt;
+    draft.docTrashed = !!doc.deletedAt;
+    var jobs = [];
+    if(action === "update_doc"){
+      jobs.push(fetchDocCategories(scope).then(function(out){ if(live()) draft.docCategoryOptions = out; }));
+      jobs.push(API.get("/api/req-docs", { limit: 500 }).then(function(page){
+        return list(page && page.items).filter(function(x){
+          return x && x.id !== id && (x.reqId || "") === scope;
+        }).map(function(x){ return { value: x.id, label: x.title || x.id }; });
+      }).catch(function(){ return []; }).then(function(out){ if(live()) draft.docParentCandidates = out; }));
+    }
+    if(action === "manage_doc"){
+      draft.docMoveProjectOptions = writableProjects()
+        .filter(function(x){ return x.id !== scope; })
+        .map(function(x){ return { value: x.id, label: x.name }; });
+      if(draft.docAction === "restore_version"){
+        jobs.push(loadDocHistory(id).then(function(out){ if(live()) draft.docHistoryCandidates = out; }));
+      } else if(draft.docAction === "reorder"){
+        jobs.push(loadDocSiblings(doc, id).then(function(out){ if(live()) draft.docOrderAnchorCandidates = out; }));
+      }
+    }
+    if(action === "manage_doc_share"){
+      jobs.push(API.get("/api/req-docs/" + encodeURIComponent(id) + "/share").then(function(s){
+        if(live()) draft.shareActive = !!s;
+      }).catch(function(){ /* 分享信息读取失败不影响生成 / 撤销 */ }));
+    }
+    if(action === "manage_doc_comments"){
+      jobs.push(loadDocComments(id).then(function(out){ if(live()) draft.docCommentCandidates = out; }));
+    }
+    renderDraft();
+    Promise.all(jobs).then(function(){ if(live()) renderDraft(); });
   }).catch(function(ex){
     appendError((ex && ex.message) || "文档不存在或无权查看");
   });
@@ -4957,6 +10769,11 @@ function pickRisk(id){
   draft.riskCurrentStatus = "";
   missing = (missing || []).filter(function(m){ return m.field !== "riskId"; });
   renderDraft();
+  if(draft.action === "delete_risk"){
+    draft.riskTitle = ownerLabel(draft.riskCandidates, id) || draft.riskTitle || "";
+    renderDraft();
+    return;
+  }
   API.get("/api/project-risks/" + encodeURIComponent(id)).then(function(v){
     if(!draft || draft.action !== "save_risk" || draft.riskId !== id) return;
     v = v || {};
@@ -5005,9 +10822,134 @@ function pickVersionAction(id){
   }).catch(function(){ /* 取不到状态时仍可确认，服务端会复核 */ });
 }
 
+/* 版本候选补齐后，按动作补取该版本的人员 / 评论 / 文档 / 提测 / 快照 / 计划 */
+function reloadVersionDependents(){
+  if(!draft || !draft.versionId) return;
+  var vid = draft.versionId, action = draft.action;
+  var base = "/api/versions/" + encodeURIComponent(vid);
+  function stale(){ return !draft || draft.action !== action || draft.versionId !== vid; }
+  if(action === "manage_version_member"){
+    if(draft.versionMemberAction === "remove" || draft.versionMemberAction === "remind"){
+      API.get(base + "/members").then(function(rs){
+        if(stale()) return;
+        rs = rs || {};
+        draft.versionMemberCurrentCount = rs.totalCount || 0;
+        draft.versionMemberOptions = list(rs.manual).map(function(r){
+          return { value: r.userId, label: r.userName || r.userId };
+        });
+        if(!draft.versionMemberId && draft.versionMemberQuery){
+          var hit = draft.versionMemberOptions.filter(function(o){
+            return o.label === draft.versionMemberQuery || o.label.indexOf(draft.versionMemberQuery) >= 0;
+          });
+          if(hit.length === 1) draft.versionMemberId = hit[0].value;
+        }
+        renderDraft();
+      }).catch(function(){ /* 取不到名单时确认仍由服务端复核 */ });
+    }
+    return;
+  }
+  if(action === "manage_version_comment"){
+    if(!draft.versionCommentAction || draft.versionCommentAction === "create") return;
+    API.get(base + "/comments", { offset: 0, limit: 100 }).then(function(page){
+      if(stale()) return;
+      var items = list(page && page.items);
+      draft.versionCommentCandidates = items.map(function(c){
+        return { value: c.id, label: String(c.content || "").slice(0, 60) };
+      });
+      if(!draft.versionCommentId && draft.versionCommentQuery){
+        var hit = items.filter(function(c){ return String(c.content || "").indexOf(draft.versionCommentQuery) >= 0; });
+        if(hit.length === 1){ draft.versionCommentId = hit[0].id; draft.versionCommentPreview = hit[0].content; }
+      }
+      renderDraft();
+    }).catch(function(){});
+    return;
+  }
+  if(action === "manage_version_docs"){
+    if(draft.versionDocAction === "unlink"){
+      API.get(base + "/docs").then(function(rows){
+        if(stale()) return;
+        draft.versionDocCandidates = list(rows).filter(function(d){ return d.source === "manual"; })
+          .map(function(d){ return { value: d.id, label: d.title || d.id }; });
+        if(!draft.versionDocId && draft.versionDocQuery){
+          var hit = draft.versionDocCandidates.filter(function(o){
+            return o.label === draft.versionDocQuery || o.label.indexOf(draft.versionDocQuery) >= 0;
+          });
+          if(hit.length === 1) draft.versionDocId = hit[0].value;
+        }
+        renderDraft();
+      }).catch(function(){});
+    } else if(draft.versionDocAction === "link" && draft.versionDocQuery){
+      API.get("/api/req-docs", { keyword: draft.versionDocQuery, limit: 100 }).then(function(page){
+        if(stale()) return;
+        draft.versionDocCandidates = list(page && page.items).map(function(d){
+          return { value: d.id, label: d.title || d.id };
+        });
+        if(draft.versionDocCandidates.length === 1) draft.versionDocId = draft.versionDocCandidates[0].value;
+        renderDraft();
+      }).catch(function(){});
+    }
+    return;
+  }
+  if(action === "receive_test_submission"){
+    API.get(base + "/test-overview").then(function(ov){
+      if(stale()) return;
+      var rows = list(ov && ov.submissions);
+      draft.versionSubmissionOptions = rows.map(function(r){
+        return { value: r.id, round: r.roundNo, recipientCount: r.recipientCount, receivedCount: r.receivedCount,
+          label: "第" + (r.roundNo == null ? "" : r.roundNo) + "轮 · " + (r.createdByName || "")
+            + " · " + ((r.recipientCount || 0) - (r.receivedCount || 0)) + " 人待接收" };
+      });
+      if(!draft.versionSubmissionId){
+        for(var i = 0; i < rows.length; i++){
+          if(!rows[i].currentUserReceived){ draft.versionSubmissionId = rows[i].id; break; }
+        }
+        if(!draft.versionSubmissionId && rows.length) draft.versionSubmissionId = rows[0].id;
+        var sub = rows.filter(function(r){ return r.id === draft.versionSubmissionId; })[0];
+        if(sub){
+          draft.versionSubmissionRound = sub.roundNo;
+          draft.versionSubmissionRecipientCount = sub.recipientCount;
+          draft.versionSubmissionReceivedCount = sub.receivedCount;
+        }
+      }
+      renderDraft();
+    }).catch(function(){});
+    return;
+  }
+  if(action === "manage_delivery_note"){
+    API.get(base + "/delivery-note").then(function(note){
+      if(stale()) return;
+      note = note || {};
+      draft.deliveryNoteRevision = note.revision;
+      draft.deliveryNoteSnapshotOptions = list(note.revisions).map(function(r){
+        return { value: r.id, docNo: r.docNo, label: (r.docNo || "") + " · " + (r.tone || "") };
+      });
+      if(!draft.deliveryNoteSnapshotId && draft.deliveryNoteSnapshotOptions.length){
+        draft.deliveryNoteSnapshotId = draft.deliveryNoteSnapshotOptions[0].value;
+        draft.deliveryNoteDocNo = draft.deliveryNoteSnapshotOptions[0].docNo;
+      }
+      renderDraft();
+    }).catch(function(){});
+    return;
+  }
+  if(action === "manage_release_plan_share"){
+    API.get(base + "/release-plans").then(function(rows){
+      if(stale()) return;
+      draft.releasePlanCandidates = list(rows).map(function(p){
+        return { value: p.id, label: p.name || p.id };
+      });
+      if(!draft.planId && draft.planQuery){
+        var hit = draft.releasePlanCandidates.filter(function(o){
+          return o.label === draft.planQuery || o.label.indexOf(draft.planQuery) >= 0;
+        });
+        if(hit.length === 1) draft.planId = hit[0].value;
+      }
+      renderDraft();
+    }).catch(function(){});
+  }
+}
+
 /* set_branch_status：选候选后补取分支当前状态 */
-function pickBranch(id){
-  if(!id) return;
+function pickBranch(id){  if(!id) return;
   var cand = draft.branchCandidates.filter(function(c){ return c.value === id; })[0];
   readDraftInputs();
   draft.branchId = id;
@@ -5020,6 +10962,130 @@ function pickBranch(id){
     if(b && b.status) draft.branchCurrentStatus = b.status;
     renderDraft();
   }).catch(function(){ /* 取不到状态时仍可确认，服务端会复核 */ });
+}
+
+/* manage_branch：选中分支后补齐当前名称 / 目标分支 / 备注 / 负责人，只改用户提到的字段 */
+function pickManageBranch(id){
+  if(!id) return;
+  readDraftInputs();
+  draft.branchId = id;
+  draft.branchTitle = ownerLabel(draft.branchCandidates, id);
+  missing = (missing || []).filter(function(m){ return m.field !== "branchId" && m.field !== "branchQuery"; });
+  renderDraft();
+  API.get("/api/branches/" + encodeURIComponent(id)).then(function(b){
+    if(!draft || draft.action !== "manage_branch" || draft.branchId !== id) return;
+    b = b || {};
+    if(b.name) draft.branchName = b.name;
+    draft.branchTargetBranch = b.targetBranch || "";
+    draft.branchNote = b.note || "";
+    if(b.ownerUserId){ draft.ownerUserId = b.ownerUserId; draft.ownerName = b.owner || ""; }
+    if(b.status) draft.branchCurrentStatus = b.status;
+    if(b.reqId && !draft.reqId) draft.reqId = b.reqId;
+    renderDraft();
+  }).catch(function(){ /* 取不到详情时仍可确认，服务端会复核 */ });
+}
+
+/* manage_branch：没有候选时按项目拉分支选项，方便直接下拉选择 */
+function loadManageBranchOptions(){
+  if(!draft || draft.action !== "manage_branch" || draft.branchAction === "create") return;
+  if((draft.branchCandidates || []).length) return;
+  var reqId = draft.reqId || "";
+  draft.branchOptionsReq = reqId || "__all__";
+  API.get("/api/branches/options", { project: reqId, limit: 100 }).then(function(page){
+    if(!draft || draft.action !== "manage_branch" || draft.branchAction === "create") return;
+    if((draft.branchCandidates || []).length) return;
+    draft.branchCandidates = list(page && page.items).map(function(b){
+      return { value: b.id, label: b.name || b.id };
+    });
+    renderDraft();
+  }).catch(function(){ /* 拉不到选项时仍可让用户重新描述分支名 */ });
+}
+
+function milestoneStatusLabel(status){
+  if(status === "canceled") return "已取消";
+  if(status === "achieved") return "已达成";
+  if(status === "achieved_rolled_back") return "达成后回滚";
+  if(status === "evidence_missing") return "缺少证据";
+  if(status === "overdue") return "已逾期";
+  if(status === "pending") return "进行中";
+  return status || "";
+}
+
+/* milestone_action：选中里程碑后补齐当前状态与目标日期 */
+function pickMilestoneAction(id){
+  if(!id) return;
+  readDraftInputs();
+  draft.milestoneId = id;
+  if(!draft.milestoneName) draft.milestoneName = ownerLabel(draft.milestoneCandidates, id);
+  missing = (missing || []).filter(function(m){ return m.field !== "milestoneId" && m.field !== "milestoneQuery"; });
+  renderDraft();
+  API.get("/api/milestones/" + encodeURIComponent(id)).then(function(m){
+    if(!draft || draft.action !== "milestone_action" || draft.milestoneId !== id) return;
+    m = m || {};
+    if(m.name) draft.milestoneName = m.name;
+    draft.milestoneTargetDate = m.targetDate || "";
+    draft.milestoneCurrentStatusName = milestoneStatusLabel(m.status);
+    draft.milestoneRevision = typeof m.revision === "number" ? m.revision : null;
+    if(m.reqId && !draft.reqId) draft.reqId = m.reqId;
+    renderDraft();
+  }).catch(function(){ /* 取不到时仍可确认，服务端会复核 */ });
+}
+
+/* milestone_action：选好项目后按项目拉里程碑选项 */
+function loadMilestoneOptions(){
+  if(!draft || draft.action !== "milestone_action" || !draft.reqId || draft.milestoneId) return;
+  var reqId = draft.reqId;
+  draft.milestoneOptionsReq = reqId;
+  API.get("/api/milestones", { reqId: reqId }).then(function(rows){
+    if(!draft || draft.action !== "milestone_action" || draft.reqId !== reqId || draft.milestoneId) return;
+    draft.milestoneCandidates = list(rows).map(function(m){
+      return { value: m.id, label: m.name || m.id };
+    });
+    renderDraft();
+  }).catch(function(){ /* 拉不到选项时仍可让用户重新描述里程碑名 */ });
+}
+
+/* delete_risk：选好项目后按项目拉风险选项 */
+function loadRiskOptions(){
+  if(!draft || draft.action !== "delete_risk" || !draft.reqId || draft.riskId) return;
+  var reqId = draft.reqId;
+  draft.riskOptionsReq = reqId;
+  API.get("/api/project-risks", { reqId: reqId }).then(function(data){
+    if(!draft || draft.action !== "delete_risk" || draft.reqId !== reqId || draft.riskId) return;
+    draft.riskCandidates = list(data && data.items).map(function(r){
+      return { value: r.id, label: r.title || r.id };
+    });
+    renderDraft();
+  }).catch(function(){ /* 拉不到选项时仍可让用户重新描述风险标题 */ });
+}
+
+/* manage_category：按项目重算目标 / 迁移目标 / 同级参照候选 */
+function loadManageCategoryOptions(){
+  if(!draft || draft.action !== "manage_category" || !draft.reqId) return;
+  var reqId = draft.reqId, action = draft.action;
+  draft.categoryOptionsReq = reqId;
+  API.get("/api/categories", { project: reqId }).then(function(rows){
+    if(!draft || draft.action !== action || draft.reqId !== reqId) return;
+    var cats = list(rows);
+    draft.categoryTargetOptions = cats.map(function(c){ return { value: c.id, label: c.name }; });
+    var target = null;
+    for(var i = 0; i < cats.length; i++){
+      if(cats[i].id === draft.categoryTargetId){ target = cats[i]; break; }
+    }
+    if(target){
+      var parentKey = target.parentId || "";
+      var siblings = cats.filter(function(c){ return (c.parentId || "") === parentKey; });
+      draft.categorySiblingCount = siblings.length;
+      draft.categoryOrderAnchorOptions = siblings.filter(function(c){ return c.id !== target.id; })
+        .map(function(c){ return { value: c.id, label: c.name }; });
+    } else {
+      draft.categorySiblingCount = null;
+      draft.categoryOrderAnchorOptions = [];
+    }
+    draft.categoryMoveTargetOptions = cats.filter(function(c){ return c.id !== draft.categoryTargetId; })
+      .map(function(c){ return { value: c.id, label: c.name }; });
+    renderDraft();
+  }).catch(function(){ /* 分类加载失败时仍可确认，服务端会校验 */ });
 }
 
 /* update_demand：候选选中后补状态、项目与分类候选；评审人候选仅服务端草稿已解析时提供 */
@@ -5042,6 +11108,72 @@ function hydrateDemandUpdate(id){
   });
 }
 
+/* 通知偏好：切事件后补取该事件的当前渠道，避免把上一事件的开关当成新事件的值 */
+function hydrateNotifyPrefEvent(){
+  if(!draft || draft.action !== "manage_notification_prefs" || !draft.notifyPrefEventType) return;
+  var type = draft.notifyPrefEventType;
+  API.get("/api/auth/notification-preferences").then(function(d){
+    if(!draft || draft.action !== "manage_notification_prefs" || draft.notifyPrefEventType !== type) return;
+    var items = (d && d.preferences) || [], hit = null;
+    for(var i = 0; i < items.length; i++){
+      if(items[i] && items[i].eventType === type){ hit = items[i]; break; }
+    }
+    if(!hit) hit = { inApp:true, email:false, wecom:null };
+    draft.notifyPrefCurrentInApp = !!hit.inApp;
+    draft.notifyPrefCurrentEmail = !!hit.email;
+    draft.notifyPrefCurrentWecom = hit.wecom == null ? null : !!hit.wecom;
+    draft.notifyPrefInApp = type === "scheduled_reminder" ? true : !!hit.inApp;
+    draft.notifyPrefEmail = !!hit.email;
+    draft.notifyPrefWecom = hit.wecom == null ? null : !!hit.wecom;
+    missing = (missing || []).filter(function(m){ return m.field !== "notifyPrefChange"; });
+    renderDraft();
+  }).catch(function(){ /* 取不到时沿用草稿值，保存时服务端会复核 */ renderDraft(); });
+}
+
+/* 报告订阅：切周报 / 版本报告后补取该类型的当前订阅，默认从当前值开始改 */
+function hydrateReportSubscription(){
+  if(!draft || draft.action !== "manage_automation" || draft.automationAction !== "report") return;
+  var type = draft.reportType;
+  if(!type) return;
+  API.get("/api/automation").then(function(d){
+    if(!draft || draft.action !== "manage_automation" || draft.automationAction !== "report"
+      || draft.reportType !== type) return;
+    var reports = (d && d.reports) || {};
+    var sub = reports[type] || {};
+    draft.reportMailEnabled = reports.mailEnabled !== false;
+    draft.reportCurrentEnabled = !!sub.enabled;
+    draft.reportCurrentChannels = sub.channels || "inapp";
+    if(type === "weekly"){
+      draft.reportCurrentWeekday = sub.weekday == null ? 5 : Number(sub.weekday);
+      draft.reportCurrentSendHour = sub.sendHour == null ? 17 : Number(sub.sendHour);
+    }
+    draft.reportEnabled = draft.reportCurrentEnabled;
+    draft.reportChannels = draft.reportCurrentChannels;
+    if(type === "weekly"){
+      draft.reportWeekday = draft.reportCurrentWeekday;
+      draft.reportSendHour = draft.reportCurrentSendHour;
+    }
+    missing = (missing || []).filter(function(m){ return m.field !== "reportChange"; });
+    renderDraft();
+  }).catch(function(){ /* 取不到时沿用草稿值，保存时服务端会复核 */ });
+}
+
+/* 催办：从候选补选一个逾期工作项，加入清单并清掉未匹配提示 */
+function pickNudgeTask(id){
+  if(!id || !draft || draft.action !== "manager_nudge") return;
+  readDraftInputs();
+  if((draft.nudgeTaskIds || []).indexOf(id) < 0){
+    draft.nudgeTaskIds = (draft.nudgeTaskIds || []).concat([id]);
+    draft.nudgeTaskTitles = (draft.nudgeTaskTitles || []).concat([ownerLabel(draft.nudgeCandidates, id)]);
+  }
+  draft.nudgeAll = false;
+  draft.nudgeUnresolvedQueries = [];
+  missing = (missing || []).filter(function(m){
+    return m.field !== "nudgeQueries" && m.field !== "nudgeTaskIds";
+  });
+  renderDraft();
+}
+
 function draftNeeds(){
   var need = [];
   if((draft.action === "create_task" || draft.action === "update_task") && draft.ownerName && !draft.ownerUserId) need.push("负责人");
@@ -5055,7 +11187,11 @@ function draftNeeds(){
   } else if(draft.action === "demand_action"){
     if(!draft.demandId) need.push("目标需求");
     else if(!draft.demandAction) need.push("流转动作");
-    else if(NOTE_REQUIRED[draft.demandAction] && !(draft.note || "").trim()) need.push((ACTION_NAME[draft.demandAction] || "") + "原因");
+    else {
+      if(draft.demandAction === "candidate" && !draft.versionId) need.push("候选版本");
+      if(draft.demandAction === "defer" && !draft.demandDecisionDueDate) need.push("复核日期");
+      if(NOTE_REQUIRED[draft.demandAction] && !(draft.note || "").trim()) need.push((ACTION_NAME[draft.demandAction] || "") + "原因");
+    }
   } else if(draft.action === "move_task"){
     if(!draft.taskId) need.push("目标工作项");
     if(!draft.targetColumn) need.push("目标列");
@@ -5215,9 +11351,482 @@ function draftNeeds(){
     }
     if((draft.publicationMissingQueries || []).length) need.push("可唯一匹配的工作项");
     if(!(draft.publicationNote || "").trim()) need.push("标记原因");
+  } else if(draft.action === "record_release"){
+    if(!draft.versionId) need.push("版本");
+    if(!draft.releaseResult) need.push("发布结果");
+    if(!(draft.releaseTaskCount || (draft.releaseTaskIds || []).length)) need.push("实际发布工作项");
+    if(draft.releaseResult === "failed" && !(draft.releaseFailureReason || "").trim()) need.push("失败原因");
+    if(draft.releaseNeedsDeviation && !(draft.releaseDeviationReason || "").trim()) need.push("未按计划发布的原因");
+  } else if(draft.action === "release_plan_action"){
+    if(!draft.releasePlanAction) need.push("发布计划动作");
+    if(!draft.versionId) need.push("版本");
+    if(!draft.releasePlanId) need.push("发布计划");
+    if(!(draft.releasePlanActionNote || "").trim()) need.push("操作原因");
+  } else if(draft.action === "demand_delivery_judge"){
+    if(!draft.demandId) need.push("需求");
+    if(draft.deliveryAction !== "revoke" && !draft.deliveryStage) need.push("人工判定阶段");
+    if(!(draft.deliveryNote || "").trim()) need.push("判定原因");
   } else if(draft.action === "set_branch_status"){
     if(!draft.branchId) need.push("目标分支");
     if(!draft.branchStatus) need.push("目标状态");
+  } else if(draft.action === "task_lifecycle"){
+    if(!draft.taskId) need.push("目标工作项");
+    else if(!draft.taskLifecycleAction) need.push("生命周期动作");
+    else if(draft.taskLifecycleAction === "cancel"){
+      if(!draft.taskLifecycleReason) need.push("取消原因");
+      if(!(draft.taskLifecycleNote || "").trim()) need.push("取消说明");
+    } else if(draft.taskLifecycleAction === "uncancel" && !(draft.taskLifecycleNote || "").trim()){
+      need.push("恢复说明");
+    }
+  } else if(draft.action === "copy_task"){
+    if(!draft.taskId) need.push("要复制的工作项");
+  } else if(draft.action === "move_task_project"){
+    if(!draft.taskId) need.push("目标工作项");
+    if(!draft.taskMoveProjectId) need.push("目标项目");
+  } else if(draft.action === "subtask_action"){
+    if(!draft.taskId) need.push("工作项");
+    else if(!draft.subtaskAction) need.push("检查项动作");
+    else if(!draft.subtaskId) need.push("检查项");
+    else if(draft.subtaskAction === "rename" && !(draft.subtaskTitle || "").trim()) need.push("检查项新标题");
+  } else if(draft.action === "claim_test"){
+    if(!draft.taskId) need.push("目标工作项");
+    else if(!draft.testClaimAction) need.push("测试负责人动作");
+    else if(draft.testClaimAction === "assign" && !draft.testerUserId) need.push("测试负责人");
+  } else if(draft.action === "timer_control"){
+    if(!draft.taskId) need.push("目标工作项");
+    if(!draft.timerAction) need.push("计时动作");
+  } else if(draft.action === "manage_watchers"){
+    if(!draft.watcherTargetType) need.push("关注对象类型");
+    else if(!draft.watcherTargetId) need.push("关注对象");
+    if(!draft.watcherUserId) need.push("成员");
+    if(!draft.watcherAction) need.push("关注动作");
+  } else if(draft.action === "demand_trash"){
+    if(!draft.demandTrashAction) need.push("删除动作");
+    else if(!draft.demandId) need.push("目标需求");
+  } else if(draft.action === "manage_demand_docs"){
+    if(!draft.demandDocAction) need.push("文档关联动作");
+    else if(!draft.demandId) need.push("目标需求");
+    else if(!draft.docId) need.push("目标文档");
+  } else if(draft.action === "reorder_demand"){
+    if(!draft.demandOrderPosition) need.push("移动位置");
+    else if(!draft.demandId) need.push("要移动的需求");
+    else if((draft.demandOrderPosition === "before" || draft.demandOrderPosition === "after")
+      && !draft.demandOrderAnchorId) need.push("参照需求");
+  } else if(draft.action === "manage_comment"){
+    if(!draft.commentTargetType) need.push("评论所属对象");
+    else if(draft.commentTargetType === "demand" ? !draft.demandId : !draft.taskId) need.push("评论目标");
+    else if(!draft.commentAction) need.push("评论动作");
+    else if(!draft.commentId) need.push("目标评论");
+    else if(draft.commentAction === "edit" && !(draft.commentContent || "").trim()) need.push("新的评论内容");
+  } else if(draft.action === "update_doc_body"){
+    if(!draft.docId) need.push("目标文档");
+    else if(!(draft.content || "").trim()) need.push("要写入的正文");
+  } else if(draft.action === "manage_doc"){
+    if(!draft.docId) need.push("目标文档");
+    else if(!draft.docAction) need.push("文档动作");
+    else if(draft.docAction === "status" && !draft.docStatus) need.push("目标状态");
+    else if(draft.docAction === "move_project" && !draft.docMoveProjectId) need.push("目标项目");
+    else if(draft.docAction === "restore_version" && !draft.docHistoryId) need.push("历史版本");
+    else if(draft.docAction === "reorder"){
+      if(!draft.docOrderPosition) need.push("移动位置");
+      else if((draft.docOrderPosition === "before" || draft.docOrderPosition === "after")
+        && !draft.docOrderAnchorId) need.push("参照文档");
+    }
+  } else if(draft.action === "manage_doc_share"){
+    if(!draft.docId) need.push("目标文档");
+    else if(!draft.shareAction) need.push("分享动作");
+    else if(draft.shareAction === "notify"){
+      if(!draft.shareNotifyScope) need.push("通知范围");
+      else if(draft.shareNotifyScope === "users" && !(draft.shareUserIds || []).length) need.push("通知谁");
+    }
+  } else if(draft.action === "manage_doc_comments"){
+    if(!draft.docId) need.push("目标文档");
+    else if(!draft.docCommentAction) need.push("评论动作");
+    else if(draft.docCommentAction === "create"){
+      if(!(draft.docCommentContent || "").trim()) need.push("评论正文");
+      if((draft.docMentionNames || []).length && !(draft.docMentionUserIds || []).length) need.push("要 @ 的成员");
+    } else if(!draft.docCommentId){
+      need.push("目标评论");
+    } else if(draft.docCommentAction === "edit" && !(draft.docCommentContent || "").trim()){
+      need.push("新的评论内容");
+    } else if(draft.docCommentAction === "react" && !(draft.docEmoji || "").trim()){
+      need.push("表情");
+    }
+  } else if(draft.action === "manage_doc_category"){
+    if(!draft.docCategoryAction) need.push("分类动作");
+    else if(draft.docCategoryAction === "create"){
+      if(!draft.reqId) need.push("所属项目");
+      if(!(draft.docCategoryNameValue || "").trim()) need.push("分类名称");
+    } else {
+      if(!draft.reqId) need.push("所属项目");
+      if(!draft.docCategoryTargetId) need.push("目标分类");
+      else if(draft.docCategoryAction === "rename" && !(draft.docCategoryNameValue || "").trim()) need.push("分类新名称");
+      else if(draft.docCategoryAction === "visibility"){
+        if(!draft.docCategoryVisibility) need.push("可见范围");
+        else if(draft.docCategoryVisibility === "members"
+          && !(draft.docCategoryMemberIds || []).length) need.push("指定成员");
+      }
+    }
+  } else if(draft.action === "manage_doc_template"){
+    if(!draft.docTemplateAction) need.push("模板动作");
+    else if(draft.docTemplateAction === "delete"){
+      if(!draft.docTemplateId) need.push("目标模板");
+    } else {
+      if(!(draft.docTemplateName || "").trim()) need.push("模板名称");
+      if(!(draft.docTemplateContent || "").trim()) need.push("模板正文骨架");
+    }
+  } else if(draft.action === "manage_test_case"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.caseAction) need.push("用例动作");
+    else if(draft.caseAction === "copy" || draft.caseAction === "delete"){
+      if(!draft.caseId) need.push("目标用例");
+    } else {
+      if(!(draft.caseTargetIds || []).length && !draft.caseModuleAll) need.push("要处理的用例");
+      if((draft.caseUnmatchedQueries || []).length) need.push("可唯一匹配的用例");
+      if(draft.caseAction === "batch_update" && !draft.priority && !draft.caseMoveModuleId) need.push("至少一个要调整的字段");
+      if(draft.caseAction === "move" && !draft.caseMoveModuleId) need.push("目标目录");
+      if(draft.caseAction === "reorder" && !draft.caseOrderPosition) need.push("排序位置");
+    }
+  } else if(draft.action === "manage_test_plan"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.planAction) need.push("计划动作");
+    else if(draft.planAction === "batch_status" || draft.planAction === "batch_version" || draft.planAction === "batch_delete"){
+      if(!(draft.planTargetIds || []).length) need.push("目标测试计划");
+      if((draft.planUnmatchedQueries || []).length) need.push("可唯一匹配的测试计划");
+      if(draft.planAction === "batch_status" && !draft.planBatchStatus) need.push("目标状态");
+      if(draft.planAction === "batch_version" && !draft.planBatchVersionId) need.push("关联版本");
+    } else {
+      if(!draft.planId) need.push("目标测试计划");
+      else if(draft.planAction === "set_required"){
+        if(!(draft.planCaseIds || []).length) need.push("计划内要调整的用例");
+        if(draft.planRequired == null) need.push("是否发布必测");
+        if((draft.planCaseUnmatched || []).length) need.push("可唯一匹配的用例");
+      } else if(draft.planAction === "add_cases" || draft.planAction === "add_regression"){
+        if(!(draft.planCaseIds || []).length) need.push("要加入计划的用例");
+        if((draft.planCaseUnmatched || []).length) need.push("可唯一匹配的用例");
+      }
+    }
+  } else if(draft.action === "manage_case_set"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.caseSetAction) need.push("用例集动作");
+    else if(draft.caseSetAction === "create" || draft.caseSetAction === "update"){
+      if(!draft.caseSetId && draft.caseSetAction === "update") need.push("目标用例集");
+      if(!(draft.caseSetName || "").trim()) need.push("用例集名称");
+      if(draft.caseSetVisibility === "members" && !(draft.caseSetMemberIds || []).length) need.push("指定成员");
+    } else if(draft.caseSetAction === "order"){
+      if(!draft.caseSetId) need.push("目标用例集");
+      if(!draft.caseModuleOrderPosition) need.push("排序位置");
+    } else if(draft.caseSetAction === "add_members" || draft.caseSetAction === "remove_members"){
+      if(!draft.caseSetId) need.push("目标用例集");
+      if(!(draft.caseTargetIds || []).length) need.push(draft.caseSetAction === "add_members" ? "要加入的用例" : "要移出的用例");
+      if((draft.caseUnmatchedQueries || []).length) need.push("可唯一匹配的用例");
+    } else if(!draft.caseSetId){
+      need.push("目标用例集");
+    }
+  } else if(draft.action === "manage_test_module"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.caseModuleAction) need.push("目录动作");
+    else if(draft.caseModuleAction === "create"){
+      if(!(draft.title || "").trim()) need.push("目录名称");
+    } else {
+      if(!draft.caseModuleNodeId) need.push("目标目录");
+      else if(draft.caseModuleAction === "rename" && !(draft.title || "").trim()) need.push("目录新名称");
+      else if(draft.caseModuleAction === "order" && !draft.caseModuleOrderPosition) need.push("排序位置");
+    }
+  } else if(draft.action === "manage_case_comment"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.caseId) need.push("目标用例");
+    if(!draft.caseCommentAction) need.push("评论动作");
+    else if(draft.caseCommentAction === "create"){
+      if(!(draft.content || "").trim()) need.push("评论正文");
+      if((draft.mentionNames || []).length && !(draft.mentionUserIds || []).length) need.push("要 @ 的成员");
+    } else if(!draft.caseCommentId){
+      need.push("目标评论");
+    }
+  } else if(draft.action === "manage_version_member"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.versionId) need.push("目标版本");
+    if(!draft.versionMemberAction) need.push("人员动作");
+    else if(draft.versionMemberAction === "add"){
+      if(!(draft.versionMemberIds || []).length && !(draft.versionMemberNames || []).length) need.push("加入成员");
+      if((draft.versionMemberNames || []).length && !(draft.versionMemberIds || []).length) need.push("可唯一匹配的成员");
+    } else if(draft.versionMemberAction === "remove" && !draft.versionMemberId){
+      need.push("要移出的成员");
+    }
+  } else if(draft.action === "manage_version_comment"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.versionId) need.push("目标版本");
+    if(!draft.versionCommentAction) need.push("评论动作");
+    else if(draft.versionCommentAction === "create" || draft.versionCommentAction === "edit"){
+      if(!(draft.content || "").trim()) need.push("评论正文");
+      if((draft.mentionNames || []).length && !(draft.mentionUserIds || []).length) need.push("要 @ 的成员");
+      if(draft.versionCommentAction === "edit" && !draft.versionCommentId) need.push("目标评论");
+    } else if(!draft.versionCommentId){
+      need.push("目标评论");
+    }
+  } else if(draft.action === "manage_version_docs"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.versionId) need.push("目标版本");
+    if(!draft.versionDocAction) need.push("文档动作");
+    else if(!draft.versionDocId) need.push("目标文档");
+  } else if(draft.action === "receive_test_submission"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.versionId) need.push("目标版本");
+    if(!draft.versionSubmissionId) need.push("提测单");
+  } else if(draft.action === "manage_delivery_note"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.versionId) need.push("目标版本");
+    if(!draft.deliveryNoteAction) need.push("交付说明动作");
+    else if(draft.deliveryNoteAction === "revoke" && !draft.deliveryNoteSnapshotId) need.push("要撤销分享的快照");
+  } else if(draft.action === "manage_release_plan_share"){
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.versionId) need.push("目标版本");
+    if(!draft.planId) need.push("发布计划");
+    if(!draft.planShareAction) need.push("分享动作");
+  } else if(draft.action === "manage_branch"){
+    if(!draft.branchAction) need.push("分支操作");
+    else if(draft.branchAction === "create"){
+      if(!(draft.branchName || "").trim()) need.push("分支名");
+    } else if(!draft.branchId){
+      need.push("目标分支");
+    }
+  } else if(draft.action === "milestone_action"){
+    if(!draft.reqId) need.push("所属项目");
+    else if(!draft.milestoneId) need.push("目标里程碑");
+    else if(!draft.milestoneAction) need.push("里程碑动作");
+    else if(draft.milestoneAction === "reschedule" && !draft.milestoneTargetDate) need.push("新的目标日期");
+    else if((draft.milestoneAction === "reschedule" || draft.milestoneAction === "cancel"
+      || draft.milestoneAction === "revoke") && !String(draft.milestoneReason || "").trim()) need.push("原因");
+  } else if(draft.action === "delete_risk"){
+    if(!draft.reqId) need.push("所属项目");
+    else if(!draft.riskId) need.push("要删除的风险");
+  } else if(draft.action === "manage_category"){
+    if(!draft.reqId) need.push("所属项目");
+    else if(!draft.categoryAction) need.push("分类操作");
+    else if(!draft.categoryTargetId) need.push("目标分类");
+    else if(draft.categoryAction === "reorder"){
+      if(!draft.categoryOrderPosition) need.push("排序位置");
+      else if((draft.categoryOrderPosition === "before" || draft.categoryOrderPosition === "after")
+        && !draft.categoryOrderAnchorId) need.push("同级参照分类");
+    }
+  } else if(draft.action === "manage_dependency"){
+    if(!draft.taskId) need.push("后继工作项");
+    else if(!draft.dependsOnTaskId) need.push("前驱工作项");
+    else if(!draft.dependencyAction) need.push("依赖操作");
+    else if(!draft.dependencyId) need.push("已有依赖");
+  } else if(draft.action === "manage_project"){
+    if(!draft.projectAction) need.push("项目操作");
+    else if(draft.projectAction === "create"){
+      if(!String(draft.projectNameValue || "").trim()) need.push("项目名称");
+    } else if(!draft.projectId){
+      need.push("要操作的项目");
+    } else if(draft.projectAction === "delete"){
+      if(!String(draft.projectDeleteConfirm || "").trim()) need.push("项目全名确认");
+      else if(draft.projectDeleteConfirm.trim() !== String(draft.projectTitle || "")) need.push("与项目名一致的全名");
+    } else if(draft.projectAction === "reorder"){
+      if(!draft.projectOrderPosition) need.push("排序位置");
+      else if((draft.projectOrderPosition === "before" || draft.projectOrderPosition === "after")
+        && !draft.projectOrderAnchorId) need.push("参照项目");
+    } else if(draft.projectAction === "move_set"){
+      if(!draft.projectSetTouched && !draft.projectSetId && draft.projectSetName !== "未分组") need.push("目标项目集");
+    } else if(draft.projectAction === "first_release"){
+      if(!draft.projectFirstReleaseDate) need.push("首版上线日期");
+    } else if(draft.projectAction === "update"
+      && !String(draft.projectNameValue || "").trim()
+      && !String(draft.projectDescription || "").trim()
+      && !String(draft.projectObjective || "").trim()
+      && !draft.projectOwnerUserId && !draft.projectStatus
+      && !draft.projectPlannedStart && !draft.projectPlannedEnd){
+      need.push("至少一个要更新的字段");
+    }
+  } else if(draft.action === "manage_project_set"){
+    if(!draft.setAction) need.push("项目集操作");
+    else if(draft.setAction === "create"){
+      if(!String(draft.setNameValue || "").trim()) need.push("项目集名称");
+    } else if(!draft.setId){
+      need.push("要操作的项目集");
+    } else if(draft.setAction === "reorder"){
+      if(!draft.setOrderPosition) need.push("排序位置");
+      else if((draft.setOrderPosition === "before" || draft.setOrderPosition === "after")
+        && !draft.setOrderAnchorId) need.push("参照项目集");
+    } else if(draft.setAction === "update"
+      && !String(draft.setNameValue || "").trim()
+      && !String(draft.setDescription || "").trim()
+      && !draft.setOwnerUserId && !draft.setStatus && !draft.setColor
+      && !draft.setPlannedStart && !draft.setPlannedEnd){
+      need.push("至少一个要更新的字段");
+    }
+  } else if(draft.action === "manage_column"){
+    if(!draft.columnAction) need.push("看板列操作");
+    else if(draft.columnAction === "create"){
+      if(!String(draft.columnNameValue || "").trim()) need.push("列名");
+    } else if(!draft.columnId){
+      need.push("要操作的看板列");
+    } else if(draft.columnAction === "order"){
+      if(!draft.columnOrderPosition) need.push("排序位置");
+      else if((draft.columnOrderPosition === "before" || draft.columnOrderPosition === "after")
+        && !draft.columnOrderAnchorId) need.push("参照看板列");
+    } else if(draft.columnAction === "update"
+      && !String(draft.columnNameValue || "").trim() && !draft.columnColor && !draft.columnRule){
+      need.push("至少一个要更新的字段");
+    }
+  } else if(draft.action === "manage_transition"){
+    if(!draft.transitionAction) need.push("流转操作");
+    else if(draft.transitionAction === "save"){
+      if(!draft.transitionFromId) need.push("来源列");
+      else if(!draft.transitionToId) need.push("目标列");
+      else if(draft.transitionFromId === draft.transitionToId) need.push("不同的目标列");
+      else if(!draft.transitionRule) need.push("流转规则");
+    }
+  } else if(draft.action === "manage_member"){
+    if(!draft.memberAction) need.push("成员操作");
+    else if((draft.memberUserIds || []).length > 0){
+      if((draft.memberUnresolvedQueries || []).length) need.push("未匹配的成员");
+      else if(draft.memberAction !== "role" && draft.memberAction !== "department") need.push("批量仅支持角色或部门");
+      else if(draft.memberAction === "role" && !draft.memberRole) need.push("空间角色");
+    } else if(!draft.memberUserId){
+      need.push("要操作的成员");
+    } else if(draft.memberAction === "role" && !draft.memberRole){
+      need.push("空间角色");
+    } else if(draft.memberAction === "remove"
+      && String(draft.memberDeleteConfirm || "").trim() !== String(draft.memberName || "")){
+      need.push("输入成员姓名确认");
+    }
+  } else if(draft.action === "manage_invite"){
+    if(!draft.inviteAction) need.push("邀请操作");
+    else if(draft.inviteAction === "revoke" && !draft.inviteTargetId) need.push("要撤销的邀请");
+    else if(draft.inviteAction === "create" && (draft.inviteUnresolvedGrants || []).length){
+      need.push("未匹配的预分配项目");
+    }
+  } else if(draft.action === "manage_space"){
+    if(!draft.spaceAction) need.push("空间操作");
+    else if(draft.spaceAction === "rename" && !String(draft.spaceName || "").trim()){
+      need.push("新的空间名称");
+    } else if(draft.spaceAction === "delete"
+      && String(draft.spaceDeleteConfirm || "").trim() !== String(draft.spaceCurrentName || "")){
+      need.push("输入空间名称确认");
+    }
+  } else if(draft.action === "manage_policy"){
+    if(!draft.policyAction) need.push("权限策略");
+    else if(draft.policyAction === "access_policy"){
+      if((draft.policyUnresolvedCaps || []).length) need.push("可识别的能力");
+      else if((draft.policyWriteCaps || []).indexOf("edit_workitem") < 0) need.push("「可参与」保留编辑工作项");
+    } else if(draft.policyAction === "member_labels"){
+      if(!draft.policyLabelKind) need.push("标签类别");
+      else if(!(draft.policyLabelValues || []).length) need.push("标签值");
+    } else if((draft.policyUnresolvedScopes || []).length){
+      need.push("可识别的身份");
+    } else if(!(draft.policyScopes || []).length){
+      need.push("至少一个可操作身份");
+    }
+  } else if(draft.action === "manage_profile"){
+    var profName = String(draft.profileDisplayName || "").trim();
+    var profEmail = draft.profileEmail != null
+      ? String(draft.profileEmail).trim() : String(draft.profileCurrentEmail || "").trim();
+    var nameChanged = !!profName && profName !== String(draft.profileCurrentDisplayName || "").trim();
+    var emailChanged = profEmail !== String(draft.profileCurrentEmail || "").trim();
+    if(!profName) need.push("显示名");
+    else if(!nameChanged && !emailChanged) need.push("要修改的内容");
+  } else if(draft.action === "manage_notification_prefs"){
+    if(!draft.notifyPrefEventType) need.push("通知事件");
+    else {
+      var sameWecom = draft.notifyPrefWecom == null
+        ? draft.notifyPrefCurrentWecom == null
+        : draft.notifyPrefCurrentWecom != null && !!draft.notifyPrefWecom === !!draft.notifyPrefCurrentWecom;
+      var prefSame = !!draft.notifyPrefInApp === !!draft.notifyPrefCurrentInApp
+        && !!draft.notifyPrefEmail === !!draft.notifyPrefCurrentEmail && sameWecom;
+      if(prefSame) need.push("要调整的渠道");
+    }
+  } else if(draft.action === "manage_work_hours"){
+    if(draft.workStartHour == null || draft.workStartHour < 0 || draft.workStartHour > 23) need.push("上班时间");
+    else if(draft.workEndHour == null || draft.workEndHour < 1 || draft.workEndHour > 24) need.push("下班时间");
+    else if(draft.workEndHour <= draft.workStartHour) need.push("晚于上班时间的下班时间");
+    else if(draft.workMaxHours == null || draft.workMaxHours < 1 || draft.workMaxHours > 24) need.push("每天最多小时");
+    else if(draft.workStartHour === draft.workCurrentStartHour && draft.workEndHour === draft.workCurrentEndHour
+      && draft.workMaxHours === draft.workCurrentMaxHours) need.push("要调整的计时设置");
+  } else if(draft.action === "manage_automation"){
+    if(!draft.automationAction) need.push("自动化操作");
+    else if(draft.automationAction === "rules"){
+      if(draft.automationOverdueDays == null || draft.automationOverdueDays < 1
+        || draft.automationOverdueDays > 30) need.push("逾期提醒天数");
+      else {
+        var anyRuleDiff = false, rulesNow = draft.automationRules || {};
+        var rulesBefore = draft.automationCurrentRules || {};
+        for(var ruleKey in rulesNow){
+          if(!!rulesNow[ruleKey] !== !!rulesBefore[ruleKey]){ anyRuleDiff = true; break; }
+        }
+        var curDays = draft.automationCurrentOverdueDays == null ? 3 : draft.automationCurrentOverdueDays;
+        if(!anyRuleDiff && draft.automationOverdueDays === curDays) need.push("要调整的规则");
+      }
+    } else if(!draft.reportType) need.push("报告类型");
+    else if(draft.automationAction === "report_send"){
+      if(draft.reportType === "version" && !draft.reportVersionId) need.push("要发送的版本");
+    } else {
+      if(draft.reportEnabled == null) need.push("订阅开关");
+      if(!draft.reportChannels) need.push("发送渠道");
+      if(draft.reportType === "weekly"){
+        if(draft.reportWeekday == null) need.push("发送星期");
+        if(draft.reportSendHour == null) need.push("发送时间");
+      }
+      if(!!draft.reportEnabled === !!draft.reportCurrentEnabled
+        && String(draft.reportChannels || "") === String(draft.reportCurrentChannels || "")
+        && (draft.reportType !== "weekly"
+          || (draft.reportWeekday === draft.reportCurrentWeekday
+            && draft.reportSendHour === draft.reportCurrentSendHour))){
+        need.push("要调整的订阅内容");
+      }
+    }
+  } else if(draft.action === "manager_nudge"){
+    if(!(draft.nudgeTaskIds || []).length) need.push("逾期工作项");
+    else if((draft.nudgeTaskIds || []).length > 100) need.push("最多 100 个工作项");
+  } else if(draft.action === "manage_notify"){
+    if(draft.notifyEnabled == null || draft.notifyInAppEnabled == null) need.push("推送开关");
+    else if(!draft.notifyChannel) need.push("推送渠道");
+    else if(!!draft.notifyEnabled === !!draft.notifyCurrentEnabled
+      && !!draft.notifyInAppEnabled === !!draft.notifyCurrentInAppEnabled
+      && String(draft.notifyChannel) === String(draft.notifyCurrentChannel || "")) need.push("要调整的推送设置");
+  } else if(draft.action === "manage_gantt_share"){
+    if(!draft.ganttShareAction) need.push("分享操作");
+  } else if(draft.action === "manage_gantt_baseline"){
+    if(!draft.baselineAction) need.push("基线操作");
+  } else if(draft.action === "risk_from_task"){
+    if(!draft.taskId) need.push("要转为风险的工作项");
+    if(!draft.riskKind) need.push("风险来源");
+  } else if(draft.action === "branch_outcome"){
+    if(!draft.branchOutcome) need.push("人工判定结果");
+    else if(!(draft.branchOutcomeIds || []).length) need.push("要判定的分支");
+    else if((draft.branchOutcome === "canceled" || draft.branchOutcome === "ignored")
+      && !String(draft.branchOutcomeReason || "").trim()){
+      need.push("取消或忽略的理由");
+    }
+  } else if(draft.action === "manage_release_prep"){
+    if(!draft.releasePlanId) need.push("发布计划");
+    else if(!draft.prepAction) need.push("发布准备操作");
+    else if(draft.prepAction === "check" || draft.prepAction === "uncheck"){
+      if(!draft.prepTaskId) need.push("要确认的工作项");
+      else if(draft.prepAction === "check" && !draft.prepState) need.push("确认结果");
+    }
+  } else if(draft.action === "manage_priorities"){
+    if(!draft.priorityAction) need.push("优先级操作");
+    else if(draft.priorityAction === "update"){
+      if(!draft.priorityCode) need.push("优先级档位");
+      else if(!String(draft.priorityName || "").trim()) need.push("新的显示名");
+      else if(String(draft.priorityName || "").trim() === String(draft.priorityCurrentName || "").trim()
+        && String(draft.priorityColor || "").toUpperCase() === String(draft.priorityCurrentColor || "").toUpperCase()){
+        need.push("要调整的显示名或颜色");
+      }
+    }
+  } else if(draft.action === "manage_catchup"){
+    if(!draft.catchupAction) need.push("补记操作");
+    else if(draft.catchupAction === "decision"){
+      if(!draft.catchupDraftKey) need.push("补记对象");
+      else if(!draft.catchupDecision) need.push("处理方式");
+      else if(draft.catchupDecision === "answer" && !draft.catchupAnswer) need.push("当前状态");
+    } else if(draft.catchupAction === "time" && !(draft.catchupTimeCells || []).length){
+      need.push("工时归属");
+    } else if(draft.catchupAction === "no_other_risk" && draft.catchupNoOtherRiskValue == null){
+      need.push("是否确认无其他风险");
+    }
   }
   return need;
 }
@@ -5260,7 +11869,216 @@ function readyHint(){
   if(draft.action === "version_action") return "确认后按版本当前状态开始 / 关闭 / 取消；关闭与取消需写明原因，已发布或已结束的版本不可操作。";
   if(draft.action === "set_reminder") return "确认后按所选时间提醒：站内必收；提醒他人默认再加邮件，对方需能查看该对象。";
   if(draft.action === "publication_judge") return "确认后写入或撤销「已发布（人工）」标记：只影响徽标与「发布态」筛选，不写正式发布记录，也不改统计与交付阶段。";
+  if(draft.action === "record_release") return "确认后写入一条正式发布记录：成功且生产发布会计入发布事实；有检查阻断或范围偏差时必须写明原因。";
+  if(draft.action === "release_plan_action") return "确认后按发布事实收口、重开或删除计划；服务端会复核计划状态与当前用户的发布管理权。";
+  if(draft.action === "demand_delivery_judge") return "确认后写入或撤销人工交付判定：真实发布证据始终优先，撤销后回落到自动派生结果。";
   if(draft.action === "set_branch_status") return "确认后按分支流转规则切换状态并写入操作记录；说明选填（≤80 字）。";
+  if(draft.action === "task_lifecycle"){
+    if(draft.taskLifecycleAction === "cancel") return "确认后工作项进入「已取消」终态，退出完成率与逾期统计；恢复时凭说明判断是否捡回。";
+    if(draft.taskLifecycleAction === "reopen") return "确认后回到完成前所在列，完成时间清空，并写入操作记录。";
+    if(draft.taskLifecycleAction === "delete") return "确认后移入回收站，保留期内可在回收站恢复。";
+    if(draft.taskLifecycleAction === "purge") return "确认后彻底删除，无法恢复。";
+    return "确认后回到取消前所在列（列已删除则回第一个可执行列）。";
+  }
+  if(draft.action === "copy_task") return "确认后在同项目「待处理」复制一条新工作项，不带原工作项的流转状态、进度与评论。";
+  if(draft.action === "move_task_project") return "确认后按目标项目的写权限复核并换项目；原项目的需求、版本与分类关联会解除。";
+  if(draft.action === "subtask_action") return "确认后按检查项当前状态勾选 / 取消 / 重命名 / 删除，并复核工作项写权限。";
+  if(draft.action === "claim_test") return "确认后由服务端复核测试权限；认领要求工作项在「测试中」列。";
+  if(draft.action === "timer_control") return "确认后开始或停止你自己的工作项计时；已有计时在跑时会按服务端规则处理。";
+  if(draft.action === "manage_watchers") return "确认后代他人添加或移出关注者；发布计划需要发布管理权限。";
+  if(draft.action === "demand_trash"){
+    if(draft.demandTrashAction === "undelete") return "确认后把需求恢复到删除前的状态与项目。";
+    if(draft.demandTrashAction === "purge") return "确认后彻底删除，无法恢复。";
+    return "确认后把需求移入回收站，保留期内可恢复，并写入需求操作记录。";
+  }
+  if(draft.action === "manage_demand_docs") return draft.demandDocAction === "detach"
+    ? "确认后解除该文档与需求的关联，文档本身不会被删除。"
+    : "确认后把文档关联到需求；要求文档与需求在同一项目且你有写权限。";
+  if(draft.action === "reorder_demand") return "确认后按当前状态列内的完整顺序重排；只影响同一状态列。";
+  if(draft.action === "manage_comment") return "确认后按服务端权限复核评论归属与操作权限；删除后无法恢复。";
+  if(draft.action === "update_doc_body"){
+    if(draft.docBodyMode === "append") return "确认后把正文追加到文档末尾；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。";
+    if(draft.docBodyMode === "prepend") return "确认后把正文插入到文档开头；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。";
+    return "确认后覆盖整篇正文；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。";
+  }
+  if(draft.action === "manage_doc"){
+    if(draft.docAction === "trash") return "确认后把文档移入回收站，保留期内可在回收站恢复。";
+    if(draft.docAction === "purge") return "确认后彻底删除，无法恢复；评论、历史版本与分享链接一并清除。";
+    if(draft.docAction === "restore") return "确认后把文档恢复到删除前的分类与父级位置。";
+    if(draft.docAction === "move_project") return "确认后按目标项目的写权限复核并迁移；原项目的分类与关联按服务端规则解除。";
+    if(draft.docAction === "restore_version") return "确认前先给当前正文留一版快照，再把正文恢复为所选历史版本。";
+    if(draft.docAction === "duplicate") return "确认后在同一项目复制一份新文档，不复制评论、历史版本与分享链接。";
+    return "确认后按文档当前发布 / 收藏状态与写权限执行，并写入文档操作记录。";
+  }
+  if(draft.action === "manage_doc_share") return draft.shareAction === "notify"
+    ? "确认后按所选范围站内通知成员；仅能 @ 到能查看该文档的成员。"
+    : "确认后生成或撤销只读分享链接；链接密码需要登录后在文档里单独设置。";
+  if(draft.action === "manage_doc_comments") return "确认后按文档可见与评论归属复核权限；删除评论后无法恢复，转工作项会在当前项目新建一条工作项。";
+  if(draft.action === "manage_doc_category") return "确认后按项目文档管理权限保存分类；删除只允许空分类，默认可见范围只影响之后新建的文档。";
+  if(draft.action === "manage_doc_template") return draft.docTemplateAction === "delete"
+    ? "确认后删除自定义模板，无法恢复；已用该模板创建的文档不受影响。"
+    : "确认后新建或覆盖更新自定义模板；内置模板不能被修改。";
+  if(draft.action === "manage_test_case"){
+    if(draft.caseAction === "delete" || draft.caseAction === "batch_delete") return "确认后删除用例，执行流水、计划圈选与证据一并清理，无法撤销。";
+    if(draft.caseAction === "copy") return "确认后在同一项目复制一条用例，步骤与标签一并复制，执行结果不带。";
+    if(draft.caseAction === "reorder") return "确认后只调整同一目录内的顺序；跨目录请先用「移动」统一目录。";
+    return "确认后按项目写权限批量调整用例；不存在或无权限的条目会被跳过并回报。";
+  }
+  if(draft.action === "manage_test_plan"){
+    if(draft.planAction === "batch_delete" || draft.planAction === "delete") return "确认后删除测试计划，计划内的圈选用例与执行汇总一并移除，用例本体保留。";
+    if(draft.planAction === "batch_status") return "确认后按计划当前状态逐个流转；从已完成回退必须写明原因并留痕。";
+    if(draft.planAction === "batch_version") return "确认后把所选计划关联到目标版本；版本需在当前项目且未发布。";
+    if(draft.planAction === "set_required") return "确认后只调整计划内所选用例的发布必测标记。";
+    if(draft.planAction === "add_cases" || draft.planAction === "add_regression") return "确认后把所选用例加入计划，已在计划内的会自动跳过。";
+    return "确认后更新计划名称 / 排期 / 执行人 / 说明；留空字段保持原值。";
+  }
+  if(draft.action === "manage_case_set"){
+    if(draft.caseSetAction === "delete_pack") return "确认后整包删除用例集及组内用例，无法撤销。";
+    if(draft.caseSetAction === "delete") return "确认后删除用例集，组内用例本体保留。";
+    if(draft.caseSetAction === "order") return "确认后只调整同一上级下的顺序。";
+    if(draft.caseSetAction === "add_members" || draft.caseSetAction === "remove_members") return "确认后按服务端权限复核用例与用例集归属，再批量加入或移出。";
+    return "确认后保存用例集名称、可见范围与上级；动态分组规则仍需在用例页设置。";
+  }
+  if(draft.action === "manage_test_module"){
+    if(draft.caseModuleAction === "delete") return "确认后删除目录，目录下的用例会迁移到你指定或自动选择的目录；仍有子目录时会被拒绝。";
+    if(draft.caseModuleAction === "order") return "确认后只调整同一上级下的顺序。";
+    return "确认后按项目写权限新建 / 重命名 / 移动目录，并写入操作记录。";
+  }
+  if(draft.action === "manage_case_comment"){
+    if(draft.caseCommentAction === "delete") return "确认后删除该用例下的一条评论，无法恢复。";
+    return "确认后在用例下发表评论；仅提醒所选空间成员，不会自动解析或新增 @。";
+  }
+  if(draft.action === "manage_version_member"){
+    if(draft.versionMemberAction === "remove") return "确认后仅从版本手动名单移出该成员；负责人与测试收件人不受影响。";
+    if(draft.versionMemberAction === "remind") return "确认后向版本当前相关人员发送提醒；不在名单内或无权查看时会被拒绝。";
+    return "确认后把所选成员加入版本手动名单；负责人与测试收件人仍由版本与提测自动派生。";
+  }
+  if(draft.action === "manage_version_comment"){
+    if(draft.versionCommentAction === "delete") return "确认后删除该版本评论，无法恢复；顶层评论会连同回复一起删除。";
+    if(draft.versionCommentAction === "edit") return "确认后更新评论正文；只能修改自己可编辑的评论。";
+    if(draft.versionCommentAction === "resolve") return "确认后把该评论标记为已解决。";
+    if(draft.versionCommentAction === "unresolve") return "确认后重新打开该评论。";
+    return "确认后在版本下发表评论；仅提醒所选空间成员，不会自动解析或新增 @。";
+  }
+  if(draft.action === "manage_version_docs"){
+    return draft.versionDocAction === "unlink"
+      ? "确认后只解除该文档与版本的显式挂载；由需求排期或工作项引用派生的文档不受影响。"
+      : "确认后把文档显式挂载到版本；要求文档在版本覆盖项目内且你有写权限。";
+  }
+  if(draft.action === "receive_test_submission") return "确认后把自己标记为本轮提测已接收；不在收件范围内时会被拒绝。";
+  if(draft.action === "manage_delivery_note"){
+    if(draft.deliveryNoteAction === "snapshot") return "确认后冻结当前交付说明为不可修改的快照；客户版要求本版本已有确认成功的生产发布。";
+    if(draft.deliveryNoteAction === "share") return "确认后生成快照级只读分享链接；访问密码与域名白名单需人工设置，内部版永不分享。";
+    if(draft.deliveryNoteAction === "revoke") return "确认后撤销该快照的分享链接，旧链接立即失效；快照本身保留。";
+    return "确认后只保存你填写的文字层；数字与清单仍由系统实时派生。";
+  }
+  if(draft.action === "manage_release_plan_share"){
+    return draft.planShareAction === "revoke"
+      ? "确认后停止该发布计划的分享，旧链接立即失效；重新生成会得到新链接。"
+      : "确认后生成发布计划只读分享链接；已停止分享时可重新生成。";
+  }
+  if(draft.action === "manage_branch"){
+    if(draft.branchAction === "create") return "确认后在所选项目（留空为空间级公共分支）新建手工分支；同步分支的名称与归属项目以仓库为准。";
+    if(draft.branchAction === "delete") return "确认后删除分支并清理时间线与关联；勾选同步删除远程还要求 GitLab 已连接且分支不受保护。";
+    return "确认后更新分支名 / 目标分支 / 负责人 / 备注；同步分支不能改名或更换归属项目。";
+  }
+  if(draft.action === "milestone_action") return "确认后按里程碑当前状态改期 / 取消 / 达成 / 撤销达成；改期与取消需写明原因，达成类只适用于人工确认型里程碑。";
+  if(draft.action === "delete_risk") return "确认后删除该风险及其跟进记录，无法恢复；只想结束跟进请改用更新状态为「已关闭」。";
+  if(draft.action === "manage_category"){
+    if(draft.categoryAction === "delete") return "确认后删除分类，工作项 / 需求 / 用例迁到同项目其他分类；有子分类或被动态规则引用时会被拒绝。";
+    return "确认后只调整同一级分类的顺序；参照分类必须与目标同级。";
+  }
+  if(draft.action === "manage_dependency") return draft.dependencyAction === "delete"
+    ? "确认后删除甘特图上的这条依赖连线，不影响两条工作项本身。"
+    : "确认后更新依赖类型与间隔天数；两条工作项都需要有写权限。";
+  if(draft.action === "manage_project"){
+    if(draft.projectAction === "delete") return "确认后删除项目：工作项保留但解除关联，需求文档 / 版本 / 需求池 / 用例一并删除且不可恢复；仅空间主可执行。";
+    if(draft.projectAction === "archive") return "确认后只从默认视图隐藏，不删除任何数据，可随时取消归档。";
+    if(draft.projectAction === "restore") return "确认后项目回到默认视图，数据与权限不变。";
+    if(draft.projectAction === "move_set") return "确认后只调整项目所属项目集，项目内数据与成员权限不变。";
+    if(draft.projectAction === "first_release") return "确认后写入首版上线日期，作为阶段归组的统计口径；重复标记等于调整口径。";
+    if(draft.projectAction === "reorder") return "确认后调整项目在列表中的顺序；仅空间主或管理员可执行。";
+    return "确认后只更新填写的字段，留空字段保持不变；权限与名称唯一性由服务端复核。";
+  }
+  if(draft.action === "manage_project_set"){
+    if(draft.setAction === "delete") return "确认后只解散归组：项目回到「未分组」，项目、工作项、需求与权限一律不动。";
+    if(draft.setAction === "reorder") return "确认后调整项目集在列表中的顺序。";
+    return "确认后保存项目集名称、说明、负责人、状态、颜色与计划日期；不改动项目本身的数据。";
+  }
+  if(draft.action === "manage_column"){
+    if(draft.columnAction === "delete") return "确认后该列下的工作项会移到最靠前的其他列；内置列与「已完成」不可删除，仅空间主可执行。";
+    if(draft.columnAction === "order") return "确认后只调整看板列顺序，所有项目共用这套列配置。";
+    return "确认后保存看板列名称、颜色与计时规则，所有项目同步生效。";
+  }
+  if(draft.action === "manage_transition"){
+    return draft.transitionAction === "reset"
+      ? "确认后清除全部显式流转配置，回到默认规则；已有工作项不会移动。"
+      : "确认后保存来源列到目标列的流转规则；只影响之后移动工作项时的校验。";
+  }
+  if(draft.action === "manage_member"){
+    if(draft.memberAction === "remove") return "确认后该成员从本空间全部项目移除，项目权限、关注与提醒一并清除；仅空间主可移除空间主或管理员。";
+    if(draft.memberAction === "role") return "确认后只调整空间角色，按项目配置的权限会保留；仅空间主可授予空间主或管理员，最后一位空间主不能降级。";
+    return "确认后只修改该成员在本空间的公司 / 岗位 / 部门展示信息，不影响权限；留空表示清除。";
+  }
+  if(draft.action === "manage_invite"){
+    return draft.inviteAction === "revoke"
+      ? "确认后该邀请链接立即失效；已凭链接加入的成员不受影响。"
+      : "确认后生成 7 天有效的邀请链接；邀请码只在空间设置的邀请列表显示，助手不回显。";
+  }
+  if(draft.action === "manage_space"){
+    return draft.spaceAction === "delete"
+      ? "确认后空间内项目、需求、工作项、测试与文档等全部不可访问且不能恢复；仅空间主可删除。"
+      : "确认后修改共享空间名称，空间内数据与成员不受影响。";
+  }
+  if(draft.action === "manage_policy"){
+    if(draft.policyAction === "access_policy") return "确认后替换该档位的全部能力；「可参与」保留编辑工作项，仅空间主 / 管理员可改。";
+    if(draft.policyAction === "member_labels") return "确认后只维护空间自定义标签字典；内置职能与成员资料里已有的标签仍会出现在候选。";
+    return "确认后替换该权限的可操作身份；对之后的权限判定生效，已打开页面重新进入时刷新。";
+  }
+  if(draft.action === "manage_profile") return "确认后只更新你自己的显示名与邮箱；留空邮箱表示清除。头像、密码与访问令牌仍需在个人设置里手工修改。";
+  if(draft.action === "manage_notification_prefs") return "确认后只调整该事件对你的提醒渠道；定时提醒的站内消息不可关闭。";
+  if(draft.action === "manage_work_hours") return "确认后更新你的计时时段与每日上限；只影响之后的计时折算，不改已记录工时。";
+  if(draft.action === "manage_automation"){
+    if(draft.automationAction === "rules") return "确认后只保存与当前不同的规则开关与逾期天数；下一轮定时任务按新规则执行。";
+    if(draft.automationAction === "report_send") return "确认后立即按当前订阅配置发送报告给你自己；未启用邮件时只会收到站内通知。";
+    return "确认后保存该报告的订阅开关、渠道与发送时间；报告只发给你自己。";
+  }
+  if(draft.action === "manager_nudge") return "确认后给所选逾期工作项的负责人发催办；6 小时内重复催办自动去重，一次最多 100 个。";
+  if(draft.action === "manage_notify") return "确认后更新空间的外部推送与站内推送开关；推送地址与令牌仍需在设置页手工配置。";
+  if(draft.action === "manage_gantt_share"){
+    return draft.ganttShareAction === "revoke"
+      ? "确认后停止甘特分享，旧链接立即失效；甘特数据不受影响。"
+      : "确认后生成只读甘特分享链接，旧链接立即失效。";
+  }
+  if(draft.action === "manage_gantt_baseline"){
+    return draft.baselineAction === "clear"
+      ? "确认后清除全空间共用基线；工作项日期不受影响，之后可重新拍摄。"
+      : "确认后按当前计划起止重拍基线并覆盖旧基线；不改任何工作项日期。";
+  }
+  if(draft.action === "risk_from_task") return "确认后把该工作项登记到项目风险台账；已有未关闭风险会复用，不改工作项状态。";
+  if(draft.action === "branch_outcome"){
+    if(draft.branchOutcome === "clear") return "确认后撤销人工判定，分支状态立即按远程合并事实重算。";
+    return "确认后按人工判定覆盖分支状态；只处理点名的分支，并写入分支时间线。";
+  }
+  if(draft.action === "manage_release_prep"){
+    if(draft.prepAction === "notify") return "确认后按范围与渠道提醒成员确认发布准备；30 秒内相同提醒自动去重。";
+    if(draft.prepAction === "receipt") return "确认后只登记你自己的提醒回执，不会通知其他人。";
+    if(draft.prepAction === "uncheck") return "确认后撤销你对所选工作项的发布准备确认。";
+    return "确认后只更新你自己负责的工作项；计划范围变化时需要刷新后重试。";
+  }
+  if(draft.action === "manage_priorities"){
+    if(draft.priorityAction === "reset") return "确认后 P0–P3 回到内置默认显示名与颜色；只影响显示，不改工作项的优先级字段。";
+    return "确认后只调整该档位的显示名或颜色，筛选、排序与导出口径不变；仅空间主/管理员可修改。";
+  }
+  if(draft.action === "manage_catchup"){
+    if(draft.catchupAction === "start") return "确认后创建本周补记草稿，列出本周工作项与尚未解除的风险。";
+    if(draft.catchupAction === "time") return "确认后保存本周工时归属；保留其他已有工时，只覆盖点名的格子。";
+    if(draft.catchupAction === "no_other_risk") return "确认后记录本周的风险判断，提交补记时一并生效。";
+    if(draft.catchupAction === "submit") return "确认后写入工时、解除阻塞并结转未处理项；5 分钟内可撤销。";
+    if(draft.catchupAction === "undo") return "确认后撤销 5 分钟内的提交，回到补记草稿。";
+    if(draft.catchupAction === "skip") return "确认后本周标记为已跳过，之后可以重新开始。";
+    return "确认后只处理这一条补记；提交前可以随时改动。";
+  }
   if(draft.fromDemand) return "确认后在需求所在项目创建到「待处理」并关联该需求；已排期需求的版本会自动继承。";
   return "确认后创建到「待处理」列，并按所选负责人分配。";
 }
@@ -5323,6 +12141,8 @@ function confirmPayload(){
     p.demandAction = draft.demandAction;
     p.note = String(draft.note || "").trim();
     if(draft.versionId) p.versionId = draft.versionId;
+    if(draft.demandAction === "hold" && draft.demandHoldUntil) p.holdUntil = draft.demandHoldUntil;
+    if(draft.demandAction === "defer" && draft.demandDecisionDueDate) p.decisionDueDate = draft.demandDecisionDueDate;
   } else if(draft.action === "move_task"){
     p.taskId = draft.taskId;
     p.targetColumn = draft.targetColumn;
@@ -5340,6 +12160,8 @@ function confirmPayload(){
     if(draft.dueDate) p.dueDate = draft.dueDate;
     if(draft.description) p.description = draft.description;
     if(draft.linkDemandId) p.linkDemandId = draft.linkDemandId;
+    if(typeof draft.taskEstimateMinutes === "number") p.estimateMinutes = draft.taskEstimateMinutes;
+    if(typeof draft.taskTestEstimateMinutes === "number") p.testEstimateMinutes = draft.taskTestEstimateMinutes;
     p.clearFields = list(draft.clearFields);
   } else if(draft.action === "update_demand"){
     p.demandId = draft.demandId;
@@ -5559,11 +12381,543 @@ function confirmPayload(){
     p.publicationTaskIds = list(draft.publicationTaskIds);
     p.publicationEffectiveOn = draft.publicationEffectiveOn || null;
     p.publicationNote = String(draft.publicationNote || "").trim();
+  } else if(draft.action === "record_release"){
+    if(draft.versionId) p.versionId = draft.versionId;
+    if(draft.reqId) p.reqId = draft.reqId;
+    if(draft.releasePlanId) p.planId = draft.releasePlanId;
+    p.releaseResult = draft.releaseResult;
+    p.releaseEnvironment = draft.releaseEnvironment || "production";
+    p.releaseOperation = draft.releaseOperation || "deploy";
+    p.releaseTaskIds = list(draft.releaseTaskIds);
+    p.releaseNotes = String(draft.releaseNotes || "").trim();
+    p.releaseFailureReason = String(draft.releaseFailureReason || "").trim();
+    p.releaseDeviationReason = String(draft.releaseDeviationReason || "").trim();
+  } else if(draft.action === "release_plan_action"){
+    if(draft.versionId) p.versionId = draft.versionId;
+    if(draft.reqId) p.reqId = draft.reqId;
+    p.releasePlanId = draft.releasePlanId;
+    p.releasePlanAction = draft.releasePlanAction;
+    p.releasePlanActionNote = String(draft.releasePlanActionNote || "").trim();
+  } else if(draft.action === "demand_delivery_judge"){
+    p.demandId = draft.demandId;
+    p.deliveryAction = draft.deliveryAction || "judge";
+    p.deliveryStage = draft.deliveryStage || "";
+    p.deliveryEffectiveOn = draft.deliveryEffectiveOn || null;
+    p.deliveryNote = String(draft.deliveryNote || "").trim();
+    p.deliveryRevision = draft.deliveryRevision;
   } else if(draft.action === "set_branch_status"){
     if(draft.reqId) p.reqId = draft.reqId;
     p.branchId = draft.branchId;
     p.branchStatus = draft.branchStatus;
     if((draft.branchNote || "").trim()) p.branchNote = draft.branchNote.trim();
+  } else if(draft.action === "task_lifecycle"){
+    p.taskId = draft.taskId;
+    if(draft.taskLifecycleAction) p.taskLifecycleAction = draft.taskLifecycleAction;
+    if(draft.taskLifecycleReason) p.taskLifecycleReason = draft.taskLifecycleReason;
+    if((draft.taskLifecycleNote || "").trim()) p.taskLifecycleNote = String(draft.taskLifecycleNote).trim();
+    if(draft.taskLifecycleForce) p.taskForce = true;
+  } else if(draft.action === "copy_task"){
+    p.taskId = draft.taskId;
+    if((draft.taskCopyTitle || "").trim()) p.taskCopyTitle = String(draft.taskCopyTitle).trim();
+  } else if(draft.action === "move_task_project"){
+    p.taskId = draft.taskId;
+    p.targetProjectId = draft.taskMoveProjectId;
+  } else if(draft.action === "subtask_action"){
+    p.taskId = draft.taskId;
+    if(draft.subtaskAction) p.subtaskAction = draft.subtaskAction;
+    if(draft.subtaskId) p.subtaskId = isNaN(Number(draft.subtaskId)) ? draft.subtaskId : Number(draft.subtaskId);
+    if((draft.subtaskTitle || "").trim()) p.subtaskTitle = String(draft.subtaskTitle).trim();
+  } else if(draft.action === "claim_test"){
+    p.taskId = draft.taskId;
+    if(draft.testClaimAction) p.testClaimAction = draft.testClaimAction;
+    if(draft.testerUserId) p.testerUserId = draft.testerUserId;
+  } else if(draft.action === "timer_control"){
+    p.taskId = draft.taskId;
+    if(draft.timerAction) p.timerAction = draft.timerAction;
+  } else if(draft.action === "manage_watchers"){
+    if(draft.watcherAction) p.watcherAction = draft.watcherAction;
+    if(draft.watcherTargetType) p.watcherTargetType = draft.watcherTargetType;
+    if(draft.watcherTargetId) p.watcherTargetId = draft.watcherTargetId;
+    if(draft.watcherUserId) p.watcherUserId = draft.watcherUserId;
+  } else if(draft.action === "demand_trash"){
+    p.demandId = draft.demandId;
+    p.demandTrashAction = draft.demandTrashAction;
+    if((draft.note || "").trim()) p.note = draft.note.trim();
+  } else if(draft.action === "manage_demand_docs"){
+    p.demandId = draft.demandId;
+    p.docId = draft.docId;
+    p.demandDocAction = draft.demandDocAction;
+  } else if(draft.action === "reorder_demand"){
+    p.demandId = draft.demandId;
+    p.demandOrderPosition = draft.demandOrderPosition;
+    if((draft.demandOrderPosition === "before" || draft.demandOrderPosition === "after")
+      && draft.demandOrderAnchorId) p.demandOrderAnchorId = draft.demandOrderAnchorId;
+  } else if(draft.action === "manage_comment"){
+    p.commentTargetType = draft.commentTargetType;
+    if(draft.commentTargetType === "demand") p.demandId = draft.demandId; else p.taskId = draft.taskId;
+    p.commentAction = draft.commentAction;
+    p.commentId = draft.commentId;
+    if(draft.commentAction === "edit" && (draft.commentContent || "").trim()) p.commentContent = draft.commentContent.trim();
+  } else if(draft.action === "update_doc_body"){
+    p.docId = draft.docId;
+    p.docBodyMode = draft.docBodyMode || "replace";
+    p.content = String(draft.content || "").trim();
+  } else if(draft.action === "manage_doc"){
+    p.docId = draft.docId;
+    p.docAction = draft.docAction;
+    if(draft.docStatus) p.docStatus = draft.docStatus;
+    if((draft.docCopyTitle || "").trim()) p.docCopyTitle = draft.docCopyTitle.trim();
+    if(draft.docMoveProjectId) p.docMoveProjectId = draft.docMoveProjectId;
+    if(draft.docHistoryId) p.docHistoryId = draft.docHistoryId;
+    if(draft.docOrderPosition) p.docOrderPosition = draft.docOrderPosition;
+    if((draft.docOrderPosition === "before" || draft.docOrderPosition === "after") && draft.docOrderAnchorId){
+      p.docOrderAnchorId = draft.docOrderAnchorId;
+    }
+  } else if(draft.action === "manage_doc_share"){
+    p.docId = draft.docId;
+    p.shareAction = draft.shareAction;
+    if(draft.shareAction === "create"){
+      if(draft.shareDays != null) p.shareDays = draft.shareDays;
+      p.shareAllowCopy = draft.shareAllowCopy !== false;
+      if((draft.shareWatermark || "").trim()) p.shareWatermark = draft.shareWatermark.trim();
+      if(draft.shareMaxVisits != null) p.shareMaxVisits = draft.shareMaxVisits;
+    }
+    if(draft.shareAction === "notify"){
+      p.shareNotifyScope = draft.shareNotifyScope;
+      if(draft.shareNotifyScope === "users") p.shareUserIds = list(draft.shareUserIds);
+      if((draft.shareNote || "").trim()) p.shareNote = draft.shareNote.trim();
+    }
+  } else if(draft.action === "manage_doc_comments"){
+    p.docId = draft.docId;
+    p.docCommentAction = draft.docCommentAction;
+    if(draft.docCommentAction !== "create" && draft.docCommentId) p.docCommentId = draft.docCommentId;
+    if((draft.docCommentContent || "").trim()) p.docCommentContent = draft.docCommentContent.trim();
+    if(draft.docCommentAction === "react" && (draft.docEmoji || "").trim()) p.docEmoji = draft.docEmoji.trim();
+    if(draft.docCommentAction === "create" && (draft.docMentionUserIds || []).length){
+      p.docMentionUserIds = draft.docMentionUserIds.slice();
+    }
+  } else if(draft.action === "manage_doc_category"){
+    if(draft.reqId) p.reqId = draft.reqId;
+    p.docCategoryAction = draft.docCategoryAction;
+    if((draft.docCategoryNameValue || "").trim()) p.docCategoryNameValue = draft.docCategoryNameValue.trim();
+    if(draft.docCategoryAction && draft.docCategoryAction !== "create" && draft.docCategoryTargetId){
+      p.docCategoryTargetId = draft.docCategoryTargetId;
+    }
+    if(draft.docCategoryAction === "create" && draft.docCategoryParentId) p.docCategoryParentId = draft.docCategoryParentId;
+    if((draft.docCategoryAction === "create" || draft.docCategoryAction === "visibility")
+      && draft.docCategoryVisibility){
+      p.docCategoryVisibility = draft.docCategoryVisibility;
+      if(draft.docCategoryVisibility === "members") p.docCategoryMemberIds = list(draft.docCategoryMemberIds);
+    }
+  } else if(draft.action === "manage_doc_template"){
+    p.docTemplateAction = draft.docTemplateAction;
+    if(draft.docTemplateAction === "delete"){
+      if(draft.docTemplateId) p.docTemplateId = draft.docTemplateId;
+    } else {
+      if(draft.docTemplateId) p.docTemplateId = draft.docTemplateId;
+      p.docTemplateName = String(draft.docTemplateName || "").trim();
+      if(draft.docTemplateType) p.docTemplateType = draft.docTemplateType;
+      p.docTemplateFormat = draft.docTemplateFormat || "markdown";
+      p.docTemplateContent = String(draft.docTemplateContent || "").trim();
+    }
+  } else if(draft.action === "manage_test_case"){
+    p.reqId = draft.reqId;
+    p.caseAction = draft.caseAction;
+    if(draft.caseAction === "copy" || draft.caseAction === "delete"){
+      p.caseId = draft.caseId;
+    } else {
+      p.caseTargetIds = list(draft.caseTargetIds);
+      if(draft.caseAction === "batch_update" && draft.priority) p.priority = draft.priority;
+      if((draft.caseAction === "batch_update" || draft.caseAction === "move") && draft.caseMoveModuleId){
+        p.caseMoveModuleId = draft.caseMoveModuleId;
+      }
+      if(draft.caseAction === "reorder"){
+        p.caseOrderPosition = draft.caseOrderPosition;
+        p.caseOrderIds = list(draft.caseTargetIds);
+      }
+    }
+  } else if(draft.action === "manage_test_plan"){
+    p.reqId = draft.reqId;
+    p.planAction = draft.planAction;
+    if(draft.planAction === "batch_status" || draft.planAction === "batch_version" || draft.planAction === "batch_delete"){
+      p.planTargetIds = list(draft.planTargetIds);
+      if(draft.planAction === "batch_status"){
+        p.planBatchStatus = draft.planBatchStatus;
+        if((draft.planBatchReason || "").trim()) p.planBatchReason = draft.planBatchReason.trim();
+      }
+      if(draft.planAction === "batch_version" && draft.planBatchVersionId) p.planBatchVersionId = draft.planBatchVersionId;
+    } else {
+      p.planId = draft.planId;
+      if(draft.planAction === "update"){
+        if((draft.title || "").trim()) p.title = draft.title.trim();
+        if(draft.plannedStart) p.plannedStart = draft.plannedStart;
+        if(draft.plannedEnd) p.plannedEnd = draft.plannedEnd;
+        if(draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
+        if((draft.note || "").trim()) p.note = draft.note.trim();
+      } else if(draft.planAction === "set_required"){
+        p.planCaseIds = list(draft.planCaseIds);
+        if(draft.planRequired != null) p.planRequired = draft.planRequired;
+      } else if(draft.planAction === "add_cases" || draft.planAction === "add_regression"){
+        p.planCaseIds = list(draft.planCaseIds);
+        if(draft.planRequired != null) p.planRequired = draft.planRequired;
+      }
+    }
+  } else if(draft.action === "manage_case_set"){
+    p.reqId = draft.reqId;
+    p.caseSetAction = draft.caseSetAction;
+    if(draft.caseSetAction === "create" || draft.caseSetAction === "update"){
+      if(draft.caseSetAction === "update") p.caseSetId = draft.caseSetId;
+      p.caseSetName = String(draft.caseSetName || "").trim();
+      p.caseSetKind = "manual";
+      if(draft.caseSetVisibility){
+        p.caseSetVisibility = draft.caseSetVisibility;
+        if(draft.caseSetVisibility === "members") p.caseSetMemberIds = list(draft.caseSetMemberIds);
+      }
+      if(draft.caseSetParentId) p.caseSetParentId = draft.caseSetParentId;
+      if((draft.caseSetNote || "").trim()) p.caseSetNote = draft.caseSetNote.trim();
+    } else {
+      p.caseSetId = draft.caseSetId;
+      if(draft.caseSetAction === "order") p.caseModuleOrderPosition = draft.caseModuleOrderPosition;
+      if(draft.caseSetAction === "add_members" || draft.caseSetAction === "remove_members"){
+        p.caseTargetIds = list(draft.caseTargetIds);
+      }
+    }
+  } else if(draft.action === "manage_test_module"){
+    p.reqId = draft.reqId;
+    p.caseModuleAction = draft.caseModuleAction;
+    if(draft.caseModuleAction === "create"){
+      p.caseModuleNodeName = String(draft.title || "").trim();
+      if(draft.caseModuleParentId) p.caseModuleParentId = draft.caseModuleParentId;
+    } else if(draft.caseModuleAction === "rename"){
+      p.caseModuleNodeId = draft.caseModuleNodeId;
+      p.caseModuleNodeName = String(draft.title || "").trim();
+    } else if(draft.caseModuleAction === "move"){
+      p.caseModuleNodeId = draft.caseModuleNodeId;
+      p.caseModuleParentId = draft.caseModuleParentId || "";
+    } else if(draft.caseModuleAction === "delete"){
+      p.caseModuleNodeId = draft.caseModuleNodeId;
+      if(draft.caseModuleTargetId) p.caseModuleTargetId = draft.caseModuleTargetId;
+    } else if(draft.caseModuleAction === "order"){
+      p.caseModuleNodeId = draft.caseModuleNodeId;
+      p.caseModuleOrderPosition = draft.caseModuleOrderPosition;
+    }
+  } else if(draft.action === "manage_case_comment"){
+    p.reqId = draft.reqId;
+    p.caseId = draft.caseId;
+    p.caseCommentAction = draft.caseCommentAction;
+    if(draft.caseCommentAction === "create"){
+      p.content = String(draft.content || "").trim();
+      if((draft.mentionUserIds || []).length) p.mentionUserIds = list(draft.mentionUserIds);
+    } else if(draft.caseCommentId){
+      p.caseCommentId = Number(draft.caseCommentId);
+    }
+  } else if(draft.action === "manage_version_member"){
+    p.reqId = draft.reqId;
+    p.versionId = draft.versionId;
+    p.versionMemberAction = draft.versionMemberAction;
+    if(draft.versionMemberAction === "add") p.versionMemberIds = list(draft.versionMemberIds);
+    if(draft.versionMemberAction === "remove" && draft.versionMemberId) p.versionMemberId = draft.versionMemberId;
+  } else if(draft.action === "manage_version_comment"){
+    p.reqId = draft.reqId;
+    p.versionId = draft.versionId;
+    p.versionCommentAction = draft.versionCommentAction;
+    if(draft.versionCommentAction === "create" || draft.versionCommentAction === "edit"){
+      p.content = String(draft.content || "").trim();
+      if((draft.mentionUserIds || []).length) p.mentionUserIds = list(draft.mentionUserIds);
+      if(draft.versionCommentAction === "edit" && draft.versionCommentId){
+        p.versionCommentId = draft.versionCommentId;
+      }
+    } else if(draft.versionCommentId){
+      p.versionCommentId = draft.versionCommentId;
+    }
+  } else if(draft.action === "manage_version_docs"){
+    p.reqId = draft.reqId;
+    p.versionId = draft.versionId;
+    p.versionDocAction = draft.versionDocAction;
+    p.versionDocId = draft.versionDocId;
+  } else if(draft.action === "receive_test_submission"){
+    p.reqId = draft.reqId;
+    p.versionId = draft.versionId;
+    p.versionSubmissionId = draft.versionSubmissionId;
+    if(draft.versionSubmissionRound != null) p.versionSubmissionRound = draft.versionSubmissionRound;
+  } else if(draft.action === "manage_delivery_note"){
+    p.reqId = draft.reqId;
+    p.versionId = draft.versionId;
+    p.deliveryNoteAction = draft.deliveryNoteAction;
+    if(draft.deliveryNoteRevision != null) p.deliveryNoteRevision = draft.deliveryNoteRevision;
+    if(draft.deliveryNoteTone) p.deliveryNoteTone = draft.deliveryNoteTone;
+    if((draft.deliveryNoteAudience || "").trim()) p.deliveryNoteAudience = draft.deliveryNoteAudience.trim();
+    if((draft.deliveryNoteSupportContact || "").trim()) p.deliveryNoteSupportContact = draft.deliveryNoteSupportContact.trim();
+    if((draft.deliveryNoteSummary || "").trim()) p.deliveryNoteSummary = draft.deliveryNoteSummary.trim();
+    if((draft.deliveryNoteAcceptance || "").trim()) p.deliveryNoteAcceptance = draft.deliveryNoteAcceptance.trim();
+    if((draft.deliveryNoteNote || "").trim()) p.deliveryNoteNote = draft.deliveryNoteNote.trim();
+    if(draft.deliveryNoteSnapshotId) p.deliveryNoteSnapshotId = draft.deliveryNoteSnapshotId;
+    if(draft.deliveryNoteAction === "share"){
+      if(draft.deliveryShareDays != null) p.deliveryShareDays = draft.deliveryShareDays;
+      p.deliveryShareAllowDownload = draft.deliveryShareAllowDownload !== false;
+      if((draft.deliveryShareWatermark || "").trim()) p.deliveryShareWatermark = draft.deliveryShareWatermark.trim();
+    }
+  } else if(draft.action === "manage_release_plan_share"){
+    p.reqId = draft.reqId;
+    p.versionId = draft.versionId;
+    p.planId = draft.planId;
+    p.planShareAction = draft.planShareAction;
+  } else if(draft.action === "manage_branch"){
+    p.branchAction = draft.branchAction;
+    if(draft.branchAction === "create"){
+      if(draft.reqId) p.reqId = draft.reqId;
+      p.branchName = String(draft.branchName || "").trim();
+      if(draft.branchStatus) p.branchStatus = draft.branchStatus;
+      if(String(draft.branchTargetBranch || "").trim()) p.branchTargetBranch = draft.branchTargetBranch.trim();
+      if(draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
+      if(String(draft.branchNote || "").trim()) p.note = draft.branchNote.trim();
+    } else {
+      p.branchId = draft.branchId;
+      if(draft.branchAction === "delete"){
+        p.branchDeleteRemote = !!draft.branchDeleteRemote;
+      } else {
+        if(String(draft.branchName || "").trim()) p.branchName = draft.branchName.trim();
+        if(String(draft.branchTargetBranch || "").trim()) p.branchTargetBranch = draft.branchTargetBranch.trim();
+        if(draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
+        if(String(draft.branchNote || "").trim()) p.note = draft.branchNote.trim();
+      }
+    }
+  } else if(draft.action === "milestone_action"){
+    p.milestoneId = draft.milestoneId;
+    p.milestoneAction = draft.milestoneAction;
+    if(String(draft.milestoneReason || "").trim()) p.milestoneReason = draft.milestoneReason.trim();
+    if(draft.milestoneAction === "reschedule" && draft.milestoneTargetDate) p.targetDate = draft.milestoneTargetDate;
+    if(draft.milestoneAction === "achieve" && String(draft.note || "").trim()) p.note = draft.note.trim();
+  } else if(draft.action === "delete_risk"){
+    if(draft.reqId) p.reqId = draft.reqId;
+    p.riskId = draft.riskId;
+  } else if(draft.action === "manage_category"){
+    p.reqId = draft.reqId;
+    p.categoryAction = draft.categoryAction;
+    p.categoryId = draft.categoryTargetId;
+    if(draft.categoryAction === "delete"){
+      if(draft.categoryMoveTargetId) p.categoryMoveTargetId = draft.categoryMoveTargetId;
+    } else {
+      p.categoryOrderPosition = draft.categoryOrderPosition;
+      if(draft.categoryOrderAnchorId) p.categoryOrderAnchorId = draft.categoryOrderAnchorId;
+    }
+  } else if(draft.action === "manage_dependency"){
+    p.taskId = draft.taskId;
+    p.dependsOnTaskId = draft.dependsOnTaskId;
+    p.dependencyAction = draft.dependencyAction;
+    if(draft.dependencyId) p.dependencyId = draft.dependencyId;
+    if(draft.dependencyAction === "update"){
+      p.dependencyType = draft.dependencyType || draft.dependencyCurrentType || "FS";
+      var lagPick = draft.lagDays != null ? draft.lagDays : draft.dependencyCurrentLagDays;
+      p.lagDays = lagPick == null ? 0 : Number(lagPick);
+    }
+  } else if(draft.action === "manage_project"){
+    p.projectAction = draft.projectAction;
+    if(draft.projectAction === "create"){
+      p.projectName = String(draft.projectNameValue || "").trim();
+      if(String(draft.projectDescription || "").trim()) p.projectDescription = draft.projectDescription.trim();
+      if(String(draft.projectObjective || "").trim()) p.projectObjective = draft.projectObjective.trim();
+      if(draft.projectOwnerUserId) p.projectOwnerUserId = draft.projectOwnerUserId;
+      if(draft.projectStatus) p.projectStatus = draft.projectStatus;
+      if(draft.projectTemplate) p.projectTemplate = draft.projectTemplate;
+      if(draft.projectPlannedStart) p.plannedStart = draft.projectPlannedStart;
+      if(draft.projectPlannedEnd) p.plannedEnd = draft.projectPlannedEnd;
+      if(draft.projectSetTouched || draft.projectSetId) p.projectSetId = draft.projectSetId || "";
+      return p;
+    }
+    p.projectId = draft.projectId;
+    if(draft.projectAction === "delete"){
+      p.projectDeleteConfirm = String(draft.projectDeleteConfirm || "").trim();
+    } else if(draft.projectAction === "reorder"){
+      p.projectOrderPosition = draft.projectOrderPosition;
+      if(draft.projectOrderAnchorId) p.projectOrderAnchorId = draft.projectOrderAnchorId;
+    } else if(draft.projectAction === "move_set"){
+      if(draft.projectSetTouched || draft.projectSetId) p.projectSetId = draft.projectSetId || "";
+    } else if(draft.projectAction === "first_release"){
+      p.firstReleaseDate = draft.projectFirstReleaseDate;
+    } else if(draft.projectAction === "update"){
+      if(String(draft.projectNameValue || "").trim()) p.projectName = draft.projectNameValue.trim();
+      if(String(draft.projectDescription || "").trim()) p.projectDescription = draft.projectDescription.trim();
+      if(String(draft.projectObjective || "").trim()) p.projectObjective = draft.projectObjective.trim();
+      if(draft.projectOwnerUserId) p.projectOwnerUserId = draft.projectOwnerUserId;
+      if(draft.projectStatus) p.projectStatus = draft.projectStatus;
+      if(draft.projectPlannedStart) p.plannedStart = draft.projectPlannedStart;
+      if(draft.projectPlannedEnd) p.plannedEnd = draft.projectPlannedEnd;
+    }
+  } else if(draft.action === "manage_project_set"){
+    p.setAction = draft.setAction;
+    if(draft.setAction === "create"){
+      p.setName = String(draft.setNameValue || "").trim();
+      if(String(draft.setDescription || "").trim()) p.setDescription = draft.setDescription.trim();
+      if(draft.setOwnerUserId) p.setOwnerUserId = draft.setOwnerUserId;
+      if(draft.setStatus) p.setStatus = draft.setStatus;
+      if(String(draft.setColor || "").trim()) p.setColor = draft.setColor.trim();
+      if(draft.setPlannedStart) p.setPlannedStart = draft.setPlannedStart;
+      if(draft.setPlannedEnd) p.setPlannedEnd = draft.setPlannedEnd;
+      return p;
+    }
+    p.setId = draft.setId;
+    if(draft.setAction === "reorder"){
+      p.setOrderPosition = draft.setOrderPosition;
+      if(draft.setOrderAnchorId) p.setOrderAnchorId = draft.setOrderAnchorId;
+    } else if(draft.setAction === "update"){
+      if(String(draft.setNameValue || "").trim()) p.setName = draft.setNameValue.trim();
+      if(String(draft.setDescription || "").trim()) p.setDescription = draft.setDescription.trim();
+      if(draft.setOwnerUserId) p.setOwnerUserId = draft.setOwnerUserId;
+      if(draft.setStatus) p.setStatus = draft.setStatus;
+      if(String(draft.setColor || "").trim()) p.setColor = draft.setColor.trim();
+      if(draft.setPlannedStart) p.setPlannedStart = draft.setPlannedStart;
+      if(draft.setPlannedEnd) p.setPlannedEnd = draft.setPlannedEnd;
+    }
+  } else if(draft.action === "manage_column"){
+    p.columnAction = draft.columnAction;
+    if(draft.columnAction === "create"){
+      p.columnName = String(draft.columnNameValue || "").trim();
+      if(String(draft.columnColor || "").trim()) p.columnColor = draft.columnColor.trim();
+      if(draft.columnRule) p.columnRule = draft.columnRule;
+      return p;
+    }
+    p.columnId = draft.columnId;
+    if(draft.columnAction === "order"){
+      p.columnOrderPosition = draft.columnOrderPosition;
+      if(draft.columnOrderAnchorId) p.columnOrderAnchorId = draft.columnOrderAnchorId;
+    } else if(draft.columnAction === "update"){
+      if(String(draft.columnNameValue || "").trim()) p.columnName = draft.columnNameValue.trim();
+      if(String(draft.columnColor || "").trim()) p.columnColor = draft.columnColor.trim();
+      if(draft.columnRule) p.columnRule = draft.columnRule;
+    }
+  } else if(draft.action === "manage_transition"){
+    p.transitionAction = draft.transitionAction;
+    if(draft.transitionAction === "save"){
+      p.transitionFrom = draft.transitionFromId;
+      p.transitionTo = draft.transitionToId;
+      if(draft.transitionRule) p.transitionRule = draft.transitionRule;
+    }
+  } else if(draft.action === "manage_member"){
+    p.memberAction = draft.memberAction;
+    if((draft.memberUserIds || []).length){
+      p.memberUserIds = draft.memberUserIds.slice();
+    } else if(draft.memberUserId){
+      p.memberUserId = draft.memberUserId;
+    }
+    if(draft.memberAction === "role" && draft.memberRole) p.memberRole = draft.memberRole;
+    if(draft.memberAction === "department") p.memberDepartment = draft.memberDepartment || "";
+    if(draft.memberAction === "company") p.memberCompany = draft.memberCompany || "";
+    if(draft.memberAction === "job_title") p.memberJobTitle = draft.memberJobTitle || "";
+    if(draft.memberAction === "remove") p.memberDeleteConfirm = draft.memberDeleteConfirm || "";
+  } else if(draft.action === "manage_invite"){
+    p.inviteAction = draft.inviteAction;
+    if(draft.inviteAction === "revoke"){
+      p.inviteQuery = draft.inviteTargetId || draft.inviteQuery || "";
+    } else {
+      if(String(draft.inviteEmail || "").trim()) p.inviteEmail = draft.inviteEmail.trim();
+      if((draft.inviteGrantProjectIds || []).length){
+        p.inviteGrantProjectIds = draft.inviteGrantProjectIds.slice();
+        p.inviteGrantAccesses = (draft.inviteGrantAccesses || []).slice();
+      }
+    }
+  } else if(draft.action === "manage_space"){
+    p.spaceAction = draft.spaceAction;
+    if(draft.spaceAction === "rename") p.spaceName = String(draft.spaceName || "").trim();
+    if(draft.spaceAction === "delete") p.spaceDeleteConfirm = String(draft.spaceDeleteConfirm || "").trim();
+  } else if(draft.action === "manage_policy"){
+    p.policyAction = draft.policyAction;
+    if(draft.policyAction === "access_policy"){
+      /* 两档都发完整结果，避免只改一档时另一档被当成清空 */
+      var writeCaps = (draft.policyWriteCaps || []).slice();
+      if(writeCaps.indexOf("edit_workitem") < 0) writeCaps.push("edit_workitem");
+      p.policyWriteCaps = writeCaps;
+      p.policyTestCaps = (draft.policyTestCaps || []).slice();
+    } else if(draft.policyAction === "member_labels"){
+      p.policyLabelKind = draft.policyLabelKind;
+      p.policyLabelAction = draft.policyLabelAction || "add";
+      p.policyLabelValues = (draft.policyLabelValues || []).slice();
+    } else {
+      p.policyScopes = (draft.policyScopes || []).slice();
+    }
+  } else if(draft.action === "manage_profile"){
+    p.profileDisplayName = String(draft.profileDisplayName || "").trim();
+    if(draft.profileEmail != null) p.profileEmail = String(draft.profileEmail).trim();
+  } else if(draft.action === "manage_notification_prefs"){
+    p.notifyPrefEventType = draft.notifyPrefEventType;
+    p.notifyPrefInApp = !!draft.notifyPrefInApp;
+    p.notifyPrefEmail = !!draft.notifyPrefEmail;
+    if(draft.notifyPrefWecom != null) p.notifyPrefWecom = !!draft.notifyPrefWecom;
+  } else if(draft.action === "manage_work_hours"){
+    p.workStartHour = draft.workStartHour;
+    p.workEndHour = draft.workEndHour;
+    p.workMaxHours = draft.workMaxHours;
+  } else if(draft.action === "manage_automation"){
+    p.automationAction = draft.automationAction;
+    if(draft.automationAction === "rules"){
+      p.automationRules = Object.assign({}, draft.automationRules || {});
+      if(draft.automationOverdueDays != null) p.automationOverdueDays = draft.automationOverdueDays;
+    } else {
+      p.reportType = draft.reportType;
+      if(draft.automationAction === "report_send"){
+        if(draft.reportType === "version" && draft.reportVersionId) p.reportVersionId = draft.reportVersionId;
+      } else {
+        p.reportEnabled = !!draft.reportEnabled;
+        p.reportChannels = draft.reportChannels;
+        if(draft.reportType === "weekly"){
+          p.reportWeekday = draft.reportWeekday;
+          p.reportSendHour = draft.reportSendHour;
+        }
+      }
+    }
+  } else if(draft.action === "manager_nudge"){
+    p.nudgeTaskIds = (draft.nudgeTaskIds || []).slice();
+  } else if(draft.action === "manage_notify"){
+    p.notifyEnabled = !!draft.notifyEnabled;
+    p.notifyInAppEnabled = !!draft.notifyInAppEnabled;
+    p.notifyChannel = draft.notifyChannel;
+  } else if(draft.action === "manage_gantt_share"){
+    p.ganttShareAction = draft.ganttShareAction;
+  } else if(draft.action === "manage_gantt_baseline"){
+    p.baselineAction = draft.baselineAction;
+  } else if(draft.action === "risk_from_task"){
+    p.taskId = draft.taskId;
+    p.riskFromTaskKind = draft.riskKind;
+  } else if(draft.action === "branch_outcome"){
+    p.branchOutcome = draft.branchOutcome;
+    p.branchOutcomeIds = (draft.branchOutcomeIds || []).slice();
+    p.branchOutcomeReason = String(draft.branchOutcomeReason || "").trim();
+    p.branchOutcomeNote = String(draft.branchOutcomeNote || "").trim();
+  } else if(draft.action === "manage_release_prep"){
+    if(draft.releasePlanId) p.planId = draft.releasePlanId;
+    p.prepAction = draft.prepAction;
+    if(draft.prepAction === "notify"){
+      p.prepScope = draft.prepScope || "all";
+      p.prepOnlyUnconfirmed = !!draft.prepOnlyUnconfirmed;
+      p.prepChannels = (draft.prepChannels || []).slice();
+      if(String(draft.prepNote || "").trim()) p.prepNote = String(draft.prepNote).trim();
+    } else if(draft.prepAction === "check" || draft.prepAction === "uncheck"){
+      if(draft.prepTaskId) p.prepTaskId = draft.prepTaskId;
+      if(draft.prepAction === "check" && draft.prepState) p.prepState = draft.prepState;
+      if(String(draft.prepNote || "").trim()) p.prepNote = String(draft.prepNote).trim();
+    }
+  } else if(draft.action === "manage_priorities"){
+    p.priorityAction = draft.priorityAction;
+    if(draft.priorityAction === "update"){
+      p.priorityCode = draft.priorityCode;
+      p.priorityName = String(draft.priorityName || "").trim();
+      p.priorityColor = draft.priorityColor;
+    }
+  } else if(draft.action === "manage_catchup"){
+    p.catchupAction = draft.catchupAction;
+    if(draft.catchupWeek) p.catchupWeek = draft.catchupWeek;
+    if(draft.catchupAction === "decision"){
+      p.catchupDraftKey = draft.catchupDraftKey;
+      p.catchupKind = draft.catchupKind;
+      p.catchupDecision = draft.catchupDecision;
+      if(draft.catchupDecision === "answer") p.catchupAnswer = draft.catchupAnswer;
+      if(String(draft.catchupTitle || "").trim()) p.catchupTitle = String(draft.catchupTitle).trim();
+      if(String(draft.catchupNote || "").trim()) p.catchupNote = String(draft.catchupNote).trim();
+    } else if(draft.catchupAction === "time"){
+      p.catchupTimeCells = (draft.catchupTimeCells || []).slice();
+    } else if(draft.catchupAction === "no_other_risk" && draft.catchupNoOtherRiskValue != null){
+      p.noOtherRiskValue = draft.catchupNoOtherRiskValue;
+    }
   }
   return p;
 }
@@ -5579,6 +12933,7 @@ function confirmDraft(){
   var label = confirmLabel();
   var action = draft.action;
   var splitFrom = action === "create_task" && draft.fromDemand ? draft.demandId : "";
+  var policyAction = action === "manage_policy" ? draft.policyAction : "";
   /* 确认可能跨重置/新对话/新草稿：只有同一代响应才能改当前卡片与消息。 */
   var seq = chatSeq, rid = requestId, draftSeq = planSeq, sid = sessionId;
   function current(){
@@ -5590,7 +12945,7 @@ function confirmDraft(){
     if(!current()) return;
     res = res || {};
     clearDraft();
-    afterConfirm(action, res);
+    afterConfirm(action, res, policyAction);
     if(splitFrom) refreshDemands(splitFrom);
   }).catch(function(ex){
     if(!current()) return;
@@ -5660,7 +13015,7 @@ function clearPreview(){
   if(slot){ slot.hidden = true; slot.innerHTML = ""; }
 }
 
-function afterConfirm(action, res){
+function afterConfirm(action, res, policyAction){
   var msg = res.message || "已完成。";
   var links = [];
   if(res.href){
@@ -5671,7 +13026,14 @@ function afterConfirm(action, res){
       : res.href.indexOf("#/demands") === 0 ? "查看需求"
       : res.href.indexOf("#/version") === 0 ? "打开版本"
       : res.href.indexOf("#/requirements") === 0 ? "打开文档"
-      : res.href.indexOf("#/testcases") === 0 ? (action === "update_case" ? "打开用例" : "打开测试计划")
+      : res.href.indexOf("#/projects") === 0 ? "打开项目"
+      : res.href.indexOf("#/project?id=") === 0 ? "打开项目"
+      : res.href.indexOf("#/settings") === 0 ? "打开设置"
+      : res.href.indexOf("#/catchup") === 0 ? "打开补记"
+      : res.href.indexOf("#/testcases") === 0
+        ? (action === "update_case" || action === "manage_test_case" || action === "manage_case_set"
+          || action === "manage_test_module" || action === "manage_case_comment" ? "打开用例" : "打开测试计划")
+      : res.href.indexOf("#/testplans") === 0 ? "打开测试计划"
       : res.href.indexOf("#/gantt") === 0 ? "打开甘特图" : "查看结果";
     links.push({ label: hrefLabel, href: res.href });
   }
@@ -5694,18 +13056,140 @@ function afterConfirm(action, res){
     update_version_scope: "版本范围已调整", backfill_version_demands: "需求已补齐",
     attach_version_demands: "需求已关联到版本", attach_demand_tasks: "工作项已补进版本",
     attach_version_cases: "用例已带入测试计划",
-    set_reminder: "提醒已设置", watch_object: "关注状态已更新"
+    set_reminder: "提醒已设置", watch_object: "关注状态已更新",
+    task_lifecycle: "工作项状态已更新", copy_task: "工作项已复制",
+    move_task_project: "工作项已换项目", subtask_action: "检查项已更新",
+    claim_test: "测试负责人已更新", timer_control: "计时状态已更新", manage_watchers: "关注人已更新",
+    demand_trash: "需求回收站操作已完成", manage_demand_docs: "需求文档关联已更新",
+    reorder_demand: "需求顺序已调整", manage_comment: "评论已更新",
+    update_doc_body: "文档正文已更新", manage_doc: "文档操作已完成",
+    manage_doc_share: "文档分享已更新", manage_doc_comments: "文档评论已更新",
+    manage_doc_category: "文档分类已更新", manage_doc_template: "文档模板已更新",
+    manage_test_case: "用例操作已完成", manage_test_plan: "测试计划操作已完成",
+    manage_case_set: "用例集操作已完成", manage_test_module: "用例目录操作已完成",
+    manage_case_comment: "用例评论操作已完成",
+    manage_version_member: "版本相关人员已更新", manage_version_comment: "版本评论操作已完成",
+    manage_version_docs: "版本文档挂载已更新", receive_test_submission: "提测已接收",
+    manage_delivery_note: "交付说明操作已完成", manage_release_plan_share: "发布计划分享已更新",
+    manage_branch: "分支操作已完成", milestone_action: "里程碑动作已执行",
+    delete_risk: "风险已删除", manage_category: "分类操作已完成",
+    manage_dependency: "工作项依赖已更新",
+    manage_project: "项目操作已完成", manage_project_set: "项目集操作已完成",
+    manage_column: "看板列操作已完成", manage_transition: "流转规则已更新",
+    manage_member: "成员操作已完成", manage_invite: "邀请操作已完成",
+    manage_space: "空间设置已更新", manage_policy: "权限策略已更新",
+    manage_profile: "个人资料已更新", manage_notification_prefs: "通知偏好已更新",
+    manage_work_hours: "计时设置已更新", manage_automation: "自动化设置已更新",
+    manager_nudge: "催办已发起", manage_notify: "空间推送设置已更新",
+    manage_gantt_share: "甘特分享已更新",
+    manage_gantt_baseline: "甘特基线已更新",
+    branch_outcome: "分支判定已更新",
+    risk_from_task: "风险已登记",
+    manage_release_prep: "发布准备已更新",
+    manage_priorities: "优先级设置已更新", manage_catchup: "补记操作已完成"
   };
   toast(successText[action] || "已完成", "fs");
   if(res.demandId) refreshDemands(res.demandId);
   if(res.taskId || action === "create_task") loadBoard({ silent: true });
   if(action === "create_task") loadReqs();
   if(action === "add_dependency") refreshGanttIfOpen();
+  if(action === "manage_dependency") refreshGanttIfOpen();
+  if(action === "manage_branch" || action === "branch_outcome"){
+    var bmv = viewModule("branches");
+    if(bmv && typeof bmv.loadBranches === "function") bmv.loadBranches(true);
+  }
+  if(action === "manage_gantt_baseline") refreshGanttIfOpen();
+  if(action === "manage_catchup" && activeView === "catchup"){
+    var cuv = viewModule("catchup");
+    if(cuv && typeof cuv.reloadCatchup === "function") cuv.reloadCatchup();
+  }
+  if(action === "risk_from_task" && activeView === "riskregister"){
+    var rkfv = viewModule("riskregister");
+    if(rkfv && typeof rkfv.loadRiskRegister === "function") rkfv.loadRiskRegister({ silent: true });
+  }
+  if(action === "delete_risk" && activeView === "riskregister"){
+    var rkv = viewModule("riskregister");
+    if(rkv && typeof rkv.loadRiskRegister === "function") rkv.loadRiskRegister({ silent: true });
+  }
+  if(action === "milestone_action" || action === "manage_category") loadBoard({ silent: true });
+  if(action === "manage_project" || action === "manage_project_set") loadReqs();
+  if((action === "manage_column" || action === "manage_transition") && activeView === "settings"){
+    loadView("settings").then(function(m){
+      if(m && typeof m.setSettingsTab === "function") m.setSettingsTab("workflow");
+    });
+  }
+  if(action === "manage_member" && activeView === "settings"){
+    loadView("settings").then(function(m){
+      if(m && typeof m.setSettingsTab === "function") m.setSettingsTab("members");
+    });
+  }
+  if((action === "manage_invite" || action === "manage_space") && activeView === "settings"){
+    loadView("settings").then(function(m){
+      if(m && typeof m.setSettingsTab === "function"){
+        m.setSettingsTab(action === "manage_invite" ? "members" : "space");
+      }
+    });
+  }
+  if(action === "manage_policy" && activeView === "settings"){
+    loadView("settings").then(function(m){
+      if(!m || typeof m.setSettingsTab !== "function") return;
+      if(policyAction === "access_policy"){ m.setSettingsTab("visibility"); return; }
+      if(policyAction === "member_labels"){
+        m.setSettingsTab("members");
+        try{ window.dispatchEvent(new CustomEvent("ds:member-label-options-changed")); }catch(e){ /* 非浏览器环境 */ }
+        return;
+      }
+      m.setSettingsTab("workflow");
+      var sub = document.querySelector('#set-workflow [data-wf-tab="'
+        + (policyAction === "bug_close_access" ? "bug-close" : "release") + '"]');
+      if(sub) sub.click();
+    });
+  }
+  /* 个人资料/计时改动会落在 rt.currentUser 上：先取一份最新的 me 再重绘个人设置页，
+     否则页面仍显示旧显示名/时段，用户会以为没保存成功 */
+  if(action === "manage_profile" || action === "manage_work_hours"){
+    API.get("/api/auth/me").then(function(u){
+      if(u) rt.currentUser = u;
+      if(activeView === "profile"){
+        loadView("profile").then(function(m){
+          if(m && typeof m.enterProfileView === "function") m.enterProfileView();
+        });
+      }
+    }).catch(function(){
+      if(activeView !== "profile") return;
+      loadView("profile").then(function(m){
+        if(m && typeof m.enterProfileView === "function") m.enterProfileView();
+      });
+    });
+  }
+  if(action === "manage_notification_prefs" && activeView === "profile"){
+    loadView("profile").then(function(m){
+      if(m && typeof m.enterProfileView === "function") m.enterProfileView();
+    });
+  }
+  if(action === "manage_automation" && activeView === "settings"){
+    loadView("settings").then(function(m){
+      if(m && typeof m.setSettingsTab === "function") m.setSettingsTab("integration");
+    });
+  }
+  if(action === "manage_notify" && activeView === "settings"){
+    loadView("settings").then(function(m){
+      if(m && typeof m.setSettingsTab === "function") m.setSettingsTab("space");
+    });
+  }
+  if(action === "manager_nudge" && activeView === "risks"){
+    var nv = viewModule("risks");
+    if(nv && typeof nv.loadRisks === "function") nv.loadRisks({ silent: true });
+  }
   /* 版本页操作完成后就地刷新，避免页签仍显示调整前的范围/需求/测试数据 */
   if(activeView === "version" && (
     action === "update_version_scope" || action === "backfill_version_demands"
     || action === "attach_version_demands" || action === "attach_demand_tasks"
-    || action === "attach_version_cases")){
+    || action === "attach_version_cases"
+    || action === "manage_version_member" || action === "manage_version_comment"
+    || action === "manage_version_docs" || action === "receive_test_submission"
+    || action === "manage_delivery_note" || action === "manage_release_plan_share"
+    || action === "manage_release_prep")){
     var vm = viewModule("version");
     if(vm && typeof vm.reload === "function") vm.reload();
   }

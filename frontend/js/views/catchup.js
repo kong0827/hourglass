@@ -1057,4 +1057,11 @@ function bindEvents() {
 
 bindEvents();
 
-export { enterCatchupView };
+/* AI 助手提交补记后，页面上的缓存视图要重新拉取 */
+function reloadCatchup() {
+  if (!bodyEl()) return;
+  cu.data = null;
+  enterCatchupView();
+}
+
+export { enterCatchupView, reloadCatchup };

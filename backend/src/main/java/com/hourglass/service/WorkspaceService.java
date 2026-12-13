@@ -47,6 +47,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -501,6 +502,11 @@ public class WorkspaceService {
         return name == null ? "" : name;
     }
 
+    /** 供助手预检复用：不写库，仅按当前权限校验成员标签编辑资格。 */
+    public void assertMemberLabelEditor(String operatorId, String workspaceId, String targetUserId) {
+        requireMemberLabelEditor(operatorId, workspaceId, targetUserId);
+    }
+
     /** 公司/岗位是展示属性：空间主/管理员可改任意成员，非查看者可改自己；个人空间不展示这两项。 */
     private void requireMemberLabelEditor(String operatorId, String workspaceId, String targetUserId) {
         if (operatorId != null && operatorId.equals(targetUserId)) {
@@ -697,6 +703,15 @@ public class WorkspaceService {
         result.setCompanyNames(new ArrayList<String>(companies));
         result.setDepartmentNames(new ArrayList<String>(departments));
         return result;
+    }
+
+    /** 只返回自定义字典，不含内置职能与成员现有标注；权限策略维护以此为基线。 */
+    public List<String> customMemberLabelTitles(String workspaceId, String kind) {
+        String normalized = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT);
+        if (!"role".equals(normalized) && !"company".equals(normalized) && !"department".equals(normalized)) {
+            throw AppException.badRequest("标签类别只能是 role / company / department");
+        }
+        return new ArrayList<String>(memberLabelOptions.selectTitles(workspaceId, normalized));
     }
 
     /** 先验证各类字典，再原子替换整个空间字典并强一致留痕；未提交 departmentNames 时保留现有部门候选。 */
