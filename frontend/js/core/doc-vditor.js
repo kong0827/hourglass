@@ -7,6 +7,7 @@ import { icon } from "./icons.js";
 import { UI } from "./ui.js";
 import { openImageElementPreview } from "./att-preview.js";
 import { htmlToMarkdownRich } from "../lib/doc-markdown.js";
+import { CODE_LANGS, normalizeCodeLang, codeLangName } from "./code-view.js";
 const VD_BASE = new URL("../../vendor/vditor", import.meta.url).href;
 const VD_CONTENT_THEME_PATH = VD_BASE + "/dist/css/content-theme";
 /* Vditor 把内联 HTML 显示成「标签芯片」：芯片里装的是标签源码，不是正文文字 */
@@ -378,6 +379,442 @@ function enterFreshCodeBlock(el, before, vd) {
   const code = block.querySelector("pre.vditor-wysiwyg__pre > code");
   if (!code || String(code.textContent || "").trim()) return false;
   return enterCodeBlock(block, vd);
+}
+
+/* ---------- 代码块标题栏（语雀口径）----------
+   代码块自带一条标题栏：折叠 + 「代码块」 + 语言下拉 + 复制 + 更多。
+   标题栏是外挂浮层：Vditor 会把正文元素序列化回 Markdown，往正文里塞节点会污染存储，
+   所以标题栏挂在 body 上，块顶用 CSS 预留一条标题栏的高度。
+   语言落在 <code class="language-xx"> 上：和 Vditor 自带的语言输入写的是同一处，
+   Markdown 往返、导出与阅读态拿到的都是同一个值。 */
+const VD_CODE_BAR_H = 34;
+const VD_CODE_STYLE_KEY = "hg.docCodeStyle.v1.";
+const VD_CODE_SIZES = [{ v: "sm", label: "小" }, { v: "md", label: "中" }, { v: "lg", label: "大" }];
+const VD_CODE_TABS = [{ v: "2", label: "2 空格" }, { v: "4", label: "4 空格" }, { v: "8", label: "8 空格" }];
+
+function vdCodeBlockOf(node, el) {
+  let n = node;
+  while (n && n !== el) {
+    if (n.nodeType === 1 && n.classList && n.classList.contains("vditor-wysiwyg__block")
+      && n.getAttribute("data-type") === "code-block") return n;
+    n = n.parentNode;
+  }
+  return null;
+}
+function vdCodeLangOf(block) {
+  if (!block) return "";
+  const code = block.querySelector("pre.vditor-wysiwyg__pre > code");
+  const m = String(code ? code.className : "").match(/(?:^|\s)language-([A-Za-z0-9_+#.-]+)/);
+  return m ? m[1].toLowerCase() : "";
+}
+/* 预览里存的是高亮后的旧副本：源码换了语言要跟着同步，否则切出代码块还是旧配色 */
+function vdCodePreviewSync(block) {
+  const src = block.querySelector("pre.vditor-wysiwyg__pre");
+  const preview = block.querySelector("pre.vditor-wysiwyg__preview");
+  if (!src || !preview) return;
+  preview.innerHTML = src.innerHTML;
+  const code = preview.querySelector("code");
+  if (code && window.hljs && typeof window.hljs.highlightElement === "function") {
+    try { window.hljs.highlightElement(code); } catch (e) { /* 高亮失败不影响语言本身 */ }
+  }
+}
+function vdCodeTextOf(block) {
+  const code = block ? block.querySelector("pre.vditor-wysiwyg__pre > code") : null;
+  return code ? String(code.textContent || "") : "";
+}
+/* 正文缩放：标题栏挂在 body 上，不跟着正文一起缩，按缩放系数自己放大 */
+function vdCodeZoomOf(el) {
+  try {
+    const cs = getComputedStyle(el);
+    let z = parseFloat(cs.zoom);
+    if (z > 0) return z;
+    z = parseFloat(cs.getPropertyValue("--doc-zoom"));
+    return z > 0 ? z : 1;
+  } catch (e) { return 1; }
+}
+/* 代码块样式：字号 / 缩进宽度 / 自动换行。Markdown 存不下块级样式，
+   做成文档级并落在本机（按文档 id），重开还在。 */
+function vdCodeStyleLoad(docId) {
+  const def = { size: "md", tab: "4", wrap: true };
+  if (!docId) return def;
+  try {
+    const raw = localStorage.getItem(VD_CODE_STYLE_KEY + docId);
+    if (!raw) return def;
+    const o = JSON.parse(raw) || {};
+    return {
+      size: VD_CODE_SIZES.some(function(s) { return s.v === o.size; }) ? o.size : def.size,
+      tab: VD_CODE_TABS.some(function(t) { return t.v === o.tab; }) ? o.tab : def.tab,
+      wrap: o.wrap !== false
+    };
+  } catch (e) { return def; }
+}
+function vdCodeStyleSave(docId, style) {
+  if (!docId) return;
+  try { localStorage.setItem(VD_CODE_STYLE_KEY + docId, JSON.stringify(style)); } catch (e) { /* 隐私模式忽略 */ }
+}
+
+/* 代码块标题栏：每个代码块一条，浮在块顶；语言下拉 / 复制 / 更多都在这条栏上 */
+function vdBindCodeBar(root, getEl, canEdit, onChange, opt) {
+  opt = opt || {};
+  const style = vdCodeStyleLoad(opt.docId);
+  const bars = new Map();
+  const collapsed = new WeakSet();
+  let langMenu = null, moreMenu = null, subMenu = null;
+  let rafId = 0, observer = null, resizeObserver = null;
+
+  function applyStyle() {
+    root.setAttribute("data-hg-code-size", style.size);
+    root.setAttribute("data-hg-code-tab", style.tab);
+    root.setAttribute("data-hg-code-wrap", style.wrap ? "1" : "0");
+  }
+  function saveStyle() { vdCodeStyleSave(opt.docId, style); }
+  applyStyle();
+
+  function closeLangMenu() {
+    if (langMenu && langMenu.parentNode) langMenu.parentNode.removeChild(langMenu);
+    langMenu = null;
+  }
+  function closeMore() {
+    if (subMenu && subMenu.parentNode) subMenu.parentNode.removeChild(subMenu);
+    subMenu = null;
+    if (moreMenu && moreMenu.parentNode) moreMenu.parentNode.removeChild(moreMenu);
+    moreMenu = null;
+  }
+
+  function applyLang(block, value) {
+    const code = block.querySelector("pre.vditor-wysiwyg__pre > code");
+    if (!code) return;
+    const v = normalizeCodeLang(value);
+    code.className = v ? "language-" + v : "";
+    vdCodePreviewSync(block);
+    if (onChange) onChange();
+    sync();
+    UI.toast(v ? ("代码块语言：" + codeLangName(v)) : "代码块已改为纯文本", "fs");
+  }
+
+  /* 语言表：沿用沙漏已有的一套（112 项全量、顶部搜索、当前语言打勾） */
+  function openLangMenu(anchor, block) {
+    closeLangMenu();
+    closeMore();
+    const cur = vdCodeLangOf(block);
+    const menu = document.createElement("div");
+    menu.className = "menu req-code-lang-menu hg-vd-code-menu";
+    menu.setAttribute("role", "menu");
+    menu.innerHTML = '<div class="menu-title">代码块语言</div>'
+      + '<label class="req-code-search"><span class="req-code-search-ic">' + icon("search", 13) + '</span>'
+      + '<input type="text" placeholder="搜索语言" aria-label="搜索语言" autocomplete="off"></label>'
+      + '<div class="req-code-list" role="presentation"></div>';
+    const listEl = menu.querySelector(".req-code-list");
+    const inputEl = menu.querySelector("input");
+    function render(filter) {
+      const f = String(filter || "").trim().toLowerCase();
+      const rows = CODE_LANGS.filter(function(l) {
+        return !f || l.name.toLowerCase().indexOf(f) >= 0 || l.v.indexOf(f) >= 0;
+      });
+      listEl.innerHTML = rows.length ? rows.map(function(l) {
+        const on = l.v === cur;
+        return '<button type="button" class="menu-item' + (on ? " on" : "") + '" role="menuitemradio"'
+          + ' aria-checked="' + (on ? "true" : "false") + '" data-vd-lang="' + l.v + '">'
+          + '<span>' + l.name + '</span>' + (on ? icon("check", 12) : "") + '</button>';
+      }).join("") : '<div class="req-code-empty">没有匹配的语言</div>';
+    }
+    render("");
+    document.body.appendChild(menu);
+    langMenu = menu;
+    menu.style.position = "fixed";
+    const w = menu.offsetWidth || 228, h = menu.offsetHeight || 320;
+    menu.style.left = Math.max(8, Math.min(anchor.left, window.innerWidth - w - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - h - 8)) + "px";
+    menu.style.zIndex = "150";
+    const onEl = listEl.querySelector(".menu-item.on");
+    if (onEl) {
+      const lr = listEl.getBoundingClientRect(), rr = onEl.getBoundingClientRect();
+      if (rr.top < lr.top || rr.bottom > lr.bottom) listEl.scrollTop += Math.round(rr.top - lr.top - 8);
+    }
+    inputEl.addEventListener("input", function() { render(inputEl.value); });
+    inputEl.addEventListener("keydown", function(e) {
+      if (e.key === "Escape") { e.preventDefault(); closeLangMenu(); }
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        const first = listEl.querySelector(".menu-item");
+        if (first) first.click();
+      }
+    });
+    menu.addEventListener("mousedown", function(e) { e.preventDefault(); });
+    menu.addEventListener("click", function(e) {
+      const b = e.target.closest("[data-vd-lang]");
+      if (!b) return;
+      applyLang(block, b.getAttribute("data-vd-lang"));
+      closeLangMenu();
+    });
+    setTimeout(function() { try { inputEl.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }, 0);
+  }
+
+  function sizeLabel() {
+    const s = VD_CODE_SIZES.filter(function(x) { return x.v === style.size; })[0];
+    return s ? s.label : "中";
+  }
+  function tabLabel() {
+    const t = VD_CODE_TABS.filter(function(x) { return x.v === style.tab; })[0];
+    return t ? t.label : "4 空格";
+  }
+  function moreRows() {
+    return '<button type="button" class="menu-item hg-vd-cbar-row" data-cb-sub="size"><span>字号</span>'
+      + '<span class="hg-vd-cbar-val">' + sizeLabel() + icon("caretDown", 12) + '</span></button>'
+      + '<button type="button" class="menu-item hg-vd-cbar-row" data-cb-sub="tab"><span>缩进宽度</span>'
+      + '<span class="hg-vd-cbar-val">' + tabLabel() + icon("caretDown", 12) + '</span></button>'
+      + '<div class="menu-sep"></div>'
+      + '<button type="button" class="menu-item hg-vd-cbar-row" data-cb-toggle="wrap"><span>自动换行</span>'
+      + '<span class="hg-vd-cbar-sw' + (style.wrap ? " on" : "") + '"></span></button>'
+      + '<div class="menu-sep"></div>'
+      + '<button type="button" class="menu-item hg-vd-cbar-row" data-cb-reset="1"><span>恢复默认</span></button>'
+      + '<div class="menu-note">作用于本文所有代码块</div>';
+  }
+  function openMoreMenu(anchor) {
+    closeMore();
+    closeLangMenu();
+    const menu = document.createElement("div");
+    menu.className = "menu hg-vd-cbar-more";
+    menu.setAttribute("role", "menu");
+    menu.innerHTML = '<div class="menu-title">代码块样式</div>' + moreRows();
+    document.body.appendChild(menu);
+    moreMenu = menu;
+    menu.style.position = "fixed";
+    const w = menu.offsetWidth || 210, h = menu.offsetHeight || 220;
+    menu.style.left = Math.max(8, Math.min(anchor.right - w, window.innerWidth - w - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - h - 8)) + "px";
+    menu.style.zIndex = "150";
+    menu.addEventListener("mousedown", function(e) { e.preventDefault(); });
+    menu.addEventListener("click", onMoreClick);
+  }
+  function onMoreClick(e) {
+    const sub = e.target.closest("[data-cb-sub]");
+    if (sub) { openSub(sub.getAttribute("data-cb-sub"), sub.getBoundingClientRect()); return; }
+    if (e.target.closest("[data-cb-toggle]")) {
+      style.wrap = !style.wrap;
+      applyStyle();
+      saveStyle();
+      refreshMore();
+      return;
+    }
+    if (e.target.closest("[data-cb-reset]")) {
+      style.size = "md"; style.tab = "4"; style.wrap = true;
+      applyStyle();
+      saveStyle();
+      refreshMore();
+      UI.toast("代码块样式已恢复默认", "fs");
+      closeMore();
+    }
+  }
+  function refreshMore() {
+    if (!moreMenu) return;
+    moreMenu.innerHTML = '<div class="menu-title">代码块样式</div>' + moreRows();
+  }
+  function openSub(kind, rowRect) {
+    if (subMenu && subMenu.parentNode) subMenu.parentNode.removeChild(subMenu);
+    subMenu = null;
+    const items = kind === "size" ? VD_CODE_SIZES : VD_CODE_TABS;
+    const cur = kind === "size" ? style.size : style.tab;
+    const sub = document.createElement("div");
+    sub.className = "menu hg-vd-cbar-sub";
+    sub.setAttribute("role", "menu");
+    sub.innerHTML = items.map(function(it) {
+      const on = it.v === cur;
+      return '<button type="button" class="menu-item' + (on ? " on" : "") + '" role="menuitemradio"'
+        + ' aria-checked="' + (on ? "true" : "false") + '" data-cb-val="' + it.v + '">'
+        + '<span>' + it.label + '</span>' + (on ? icon("check", 12) : "") + '</button>';
+    }).join("");
+    document.body.appendChild(sub);
+    subMenu = sub;
+    sub.style.position = "fixed";
+    const w = sub.offsetWidth || 150, h = sub.offsetHeight || 120;
+    let left = rowRect.left - w - 4;
+    if (left < 8) left = Math.min(rowRect.right + 4, window.innerWidth - w - 8);
+    sub.style.left = Math.max(8, left) + "px";
+    sub.style.top = Math.max(8, Math.min(rowRect.top - 4, window.innerHeight - h - 8)) + "px";
+    sub.style.zIndex = "151";
+    sub.addEventListener("mousedown", function(e) { e.preventDefault(); });
+    sub.addEventListener("click", function(e) {
+      const b = e.target.closest("[data-cb-val]");
+      if (!b) return;
+      const v = b.getAttribute("data-cb-val");
+      if (kind === "size") style.size = v; else style.tab = v;
+      applyStyle();
+      saveStyle();
+      closeMore();
+      UI.toast("代码块样式已更新", "fs");
+    });
+  }
+
+  /* 折叠：只影响当前显示，不落库 */
+  function caretOut(block) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    const range = sel.getRangeAt(0);
+    if (!block.contains(range.startContainer) && !block.contains(range.endContainer)) return;
+    const host = block.previousElementSibling || block.parentNode;
+    if (!host) return;
+    try {
+      const r = document.createRange();
+      r.selectNodeContents(host);
+      r.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    } catch (e) { /* 光标挪不动就算了，不影响折叠 */ }
+  }
+  function toggleCollapse(block) {
+    if (collapsed.has(block)) {
+      collapsed.delete(block);
+      block.classList.remove("hg-vd-code-collapsed");
+    } else {
+      collapsed.add(block);
+      block.classList.add("hg-vd-code-collapsed");
+      caretOut(block);
+    }
+    sync();
+  }
+  function copyCode(block) {
+    const text = vdCodeTextOf(block);
+    if (!text.trim()) { UI.toast("代码块是空的，没有可复制的内容", "warn"); return; }
+    UI.copyText(text, "代码已复制");
+  }
+
+  function barOf(block) {
+    let rec = bars.get(block);
+    if (rec) return rec;
+    const el = document.createElement("div");
+    el.className = "hg-vd-cbar";
+    el.innerHTML =
+      '<button type="button" class="hg-vd-cbar-fold" aria-label="折叠代码块" title="折叠代码块">' + icon("down", 12) + '</button>'
+      + '<span class="hg-vd-cbar-name">代码块</span>'
+      + '<button type="button" class="hg-vd-cbar-lang" aria-haspopup="menu" aria-expanded="false">'
+      + '<span class="hg-vd-cbar-lang-name"></span>' + icon("caretDown", 12) + '</button>'
+      + '<span class="hg-vd-cbar-tools"><span class="hg-vd-cbar-sep"></span>'
+      + '<button type="button" class="hg-vd-cbar-btn" data-cb-act="copy" aria-label="复制代码" title="复制代码">' + icon("copy", 14) + '</button>'
+      + '<button type="button" class="hg-vd-cbar-btn" data-cb-act="more" aria-label="更多" title="更多">' + icon("more", 14) + '</button>'
+      + '</span>';
+    document.body.appendChild(el);
+    rec = {
+      el: el,
+      langBtn: el.querySelector(".hg-vd-cbar-lang"),
+      langName: el.querySelector(".hg-vd-cbar-lang-name"),
+      moreBtn: el.querySelector('[data-cb-act="more"]')
+    };
+    bars.set(block, rec);
+    /* 按下不让编辑器失焦：光标留在块里，关掉语言表还能接着写 */
+    el.addEventListener("mousedown", function(e) { e.preventDefault(); });
+    el.addEventListener("click", function(e) {
+      if (e.target.closest(".hg-vd-cbar-fold")) { toggleCollapse(block); return; }
+      const langBtn = e.target.closest(".hg-vd-cbar-lang");
+      if (langBtn) {
+        if (!canEdit()) return;
+        const r = langBtn.getBoundingClientRect();
+        openLangMenu({ left: r.left, bottom: r.bottom }, block);
+        return;
+      }
+      const act = e.target.closest("[data-cb-act]");
+      if (!act) return;
+      if (act.getAttribute("data-cb-act") === "copy") { copyCode(block); return; }
+      if (!canEdit()) return;
+      const r = act.getBoundingClientRect();
+      openMoreMenu({ right: r.right, bottom: r.bottom });
+    });
+    return rec;
+  }
+
+  function sync() {
+    const el = getEl();
+    if (!el) {
+      bars.forEach(function(rec) { if (rec.el.parentNode) rec.el.parentNode.removeChild(rec.el); });
+      bars.clear();
+      return;
+    }
+    const zoom = vdCodeZoomOf(el);
+    const blocks = Array.prototype.slice.call(el.querySelectorAll('.vditor-wysiwyg__block[data-type="code-block"]'));
+    const seen = new Set();
+    blocks.forEach(function(block) {
+      seen.add(block);
+      const rec = barOf(block);
+      const rect = block.getBoundingClientRect();
+      const on = rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+      rec.el.hidden = !on;
+      if (!on) return;
+      rec.el.style.left = Math.round(rect.left) + "px";
+      rec.el.style.top = Math.round(rect.top) + "px";
+      rec.el.style.width = Math.round(rect.width / zoom) + "px";
+      rec.el.style.transform = zoom === 1 ? "" : "scale(" + zoom + ")";
+      const name = codeLangName(vdCodeLangOf(block));
+      if (rec.langName.textContent !== name) rec.langName.textContent = name;
+      const editable = canEdit();
+      rec.langBtn.disabled = !editable;
+      rec.langBtn.classList.toggle("is-static", !editable);
+      rec.moreBtn.hidden = !editable;
+      rec.el.classList.toggle("is-collapsed", collapsed.has(block));
+    });
+    /* Vditor 重绘后旧块已经不在正文里：把它的标题栏收掉 */
+    bars.forEach(function(rec, block) {
+      if (seen.has(block)) return;
+      if (rec.el.parentNode) rec.el.parentNode.removeChild(rec.el);
+      bars.delete(block);
+    });
+  }
+  function scheduleSync() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function() { rafId = 0; sync(); });
+  }
+  function onKey(e) {
+    if (e.key !== "Escape") return;
+    if (langMenu) closeLangMenu();
+    else if (moreMenu) closeMore();
+  }
+  function onDown(e) {
+    /* 点别处收起浮层：语言表与「更多」各管各的，标题栏上的按钮只关另一个 */
+    if (!langMenu || !langMenu.contains(e.target)) closeLangMenu();
+    if ((!moreMenu || !moreMenu.contains(e.target)) && (!subMenu || !subMenu.contains(e.target))) closeMore();
+  }
+
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("mousedown", onDown, true);
+  document.addEventListener("selectionchange", scheduleSync);
+  window.addEventListener("resize", scheduleSync);
+  window.addEventListener("scroll", scheduleSync, true);
+  if (window.MutationObserver) {
+    const cel = getEl();
+    if (cel) {
+      observer = new MutationObserver(scheduleSync);
+      observer.observe(cel, { childList: true, subtree: true });
+    }
+  }
+  /* 正文外的东西（标题、目录、提示条）晚一步渲染时会把代码块整体推下去，
+     只盯着正文收不到通知，标题栏就会停在旧位置：连祖先一起看尺寸。 */
+  if (window.ResizeObserver) {
+    resizeObserver = new ResizeObserver(scheduleSync);
+    const cel = getEl();
+    let node = cel, depth = 0;
+    while (node && depth < 10) {
+      resizeObserver.observe(node);
+      node = node.parentElement;
+      depth++;
+    }
+  }
+
+  return {
+    sync: sync,
+    dispose: function() {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown, true);
+      document.removeEventListener("selectionchange", scheduleSync);
+      window.removeEventListener("resize", scheduleSync);
+      window.removeEventListener("scroll", scheduleSync, true);
+      if (observer) { observer.disconnect(); observer = null; }
+      if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      closeLangMenu();
+      closeMore();
+      bars.forEach(function(rec) { if (rec.el.parentNode) rec.el.parentNode.removeChild(rec.el); });
+      bars.clear();
+    }
+  };
 }
 
 /* ---------- 导出：不打开编辑器的静态 Markdown→HTML ----------
@@ -2302,6 +2739,7 @@ export async function openVditorDocView(opts) {
   let toolbarListener = null;
   let imgResize = null;
   let tableTools = null;
+  let codeLang = null;
   const tableSeed = vdTableStripMeta(vdNormalizeInlineFormatting(repairStrongEmMd(String(opts.markdown == null ? "" : opts.markdown))));
   let readyResolve = null;
   const ready = new Promise(function(resolve) { readyResolve = resolve; });
@@ -2386,6 +2824,10 @@ export async function openVditorDocView(opts) {
   function contentEl() {
     return vd && vd.vditor && vd.vditor.wysiwyg ? vd.vditor.wysiwyg.element : null;
   }
+  /* 代码块标题栏：折叠 + 语言下拉 + 复制 + 更多（语雀口径） */
+  codeLang = vdBindCodeBar(root, contentEl, function() { return !readOnly; }, function() {
+    if (opts.onDirty) opts.onDirty();
+  }, { docId: opts.docId });
   function vdUploadOne(file) {
     if (!opts.onUpload || !file) return Promise.resolve(null);
     return Promise.resolve(opts.onUpload(file)).then(function(img) {
@@ -2638,6 +3080,8 @@ export async function openVditorDocView(opts) {
         }
         vdSyncLayers();
       }
+      /* 只读 / 可写切换后，标题栏上的语言下拉与「更多」也要跟着收放 */
+      if (codeLang) codeLang.sync();
     },
     focus: function() {
       const el = contentEl();
@@ -2964,6 +3408,7 @@ export async function openVditorDocView(opts) {
       const before = codeBlockSet(el);
       try { vd.insertMD("```\n\n```"); } catch (e) { return false; }
       enterFreshCodeBlock(el, before, vd);
+      if (codeLang) codeLang.sync();
       if (opts.onDirty) opts.onDirty();
       return true;
     },
@@ -3130,6 +3575,7 @@ export async function openVditorDocView(opts) {
       if (toolbarObserver) { toolbarObserver.disconnect(); toolbarObserver = null; }
       if (imgResize) { imgResize.dispose(); imgResize = null; }
       if (tableTools) { tableTools.dispose(); tableTools = null; }
+      if (codeLang) { codeLang.dispose(); codeLang = null; }
       try { if (vd && vd.destroy) vd.destroy(); } catch (e) { /* 已销毁 */ }
       if (root.parentNode) root.parentNode.removeChild(root);
     }

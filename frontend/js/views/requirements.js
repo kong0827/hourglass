@@ -5259,6 +5259,7 @@ function mountRrdVditorRead(doc, body, opts){
   return docVditorDep().then(function(v){
     return v.openVditorDocView({
     container: body,
+    docId: doc.id,
     markdown: reqDocMdPadImg(opts.markdown != null ? String(opts.markdown) : (doc.content || "")),
     readOnly: !live,
     minHeight: 0,
@@ -6018,6 +6019,7 @@ function rrdInlineOpenView(doc, snapshot, html, container, opts){
     return docVditorDep().then(function(v){
       return v.openVditorDocView({
       container: body,
+      docId: doc.id,
       markdown: reqDocMdPadImg(opts.markdown != null ? String(opts.markdown) : String(doc.content || "")),
       readOnly: !!opts.readOnly,
       minHeight: opts.minHeight || 420,
