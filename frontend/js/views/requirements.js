@@ -1241,7 +1241,7 @@ function reqDocRowHTML(r, depth, hasChild, collapsed){
   /* 标题优先：MD 为默认格式不标注，仅 HTML 例外才标；拖拽/重命名收进行尾悬停浮层，不再常驻占位 */
   var fmtTail = fmtChipHTML(r.format);
   var caret = hasChild
-    ? '<span class="rr-caret' + (collapsed ? " collapsed" : "") + '" data-toggle-doc="' + esc(r.id) + '" title="展开/收起子文档">' + icon("down", 12) + '</span>'
+    ? '<span class="rr-caret' + (collapsed ? " collapsed" : "") + '" data-toggle-doc="' + esc(r.id) + '" title="展开/收起子文档">' + icon("chevronDown", 12) + '</span>'
     : '<span class="rr-caret"></span>';
   /* 正文编辑按项目可写；删除/发布等结构操作另有负责人门控（行内只暴露重命名） */
   var acts = canEditReq(r.reqId)
@@ -1488,7 +1488,7 @@ function reqDocEmptyBodyHTML(g){
 function reqDocCatRowHTML(n, g, collapsed){
   var hasKids = n.children.length > 0;
   var caret = hasKids
-    ? '<span class="rr-caret' + (collapsed ? " collapsed" : "") + '" data-cat-toggle="' + esc(n.id) + '" title="展开/收起分类">' + icon("down", 12) + '</span>'
+    ? '<span class="rr-caret' + (collapsed ? " collapsed" : "") + '" data-cat-toggle="' + esc(n.id) + '" title="展开/收起分类">' + icon("chevronDown", 12) + '</span>'
     : '<span class="rr-caret"></span>';
   var acts = g.manageCat
     ? '<span class="rr-acts"><span class="rr-rename" role="button" data-cat-rename="' + esc(n.id) + '" title="重命名分类" aria-label="重命名分类">' + icon("edit", 12) + '</span></span>'
@@ -1543,7 +1543,7 @@ function renderReqDocTree(){
       '<button class="reqdoc-proj-head" type="button" data-toggle-proj="' + esc(g.key) + '"' +
         ' data-proj-reqid="' + esc(g.reqId || "") + '" data-proj-kind="' + g.kind + '"' +
         ' aria-expanded="' + (collapsed ? "false" : "true") + '">' +
-        '<span class="rp-caret">' + (g.kind === "space" ? icon("globe", 13) : icon("down", 12)) + '</span>' +
+        '<span class="rp-caret">' + (g.kind === "space" ? icon("globe", 13) : icon("chevronDown", 12)) + '</span>' +
         '<span class="rp-name">' + esc(g.name) + '</span>' +
         reqDocGroupTagsHTML(g) +
         '<span class="rp-count">' + g.docCount + '</span>' +
@@ -3257,7 +3257,7 @@ function rspSpaceRowHTML(model, totalRows){
   meta.push(totalRows + " 篇");
   return '<div class="rsp-space' + (rspRootOpen ? "" : " closed") + '">'
     + '<button class="rsp-space-head" type="button" data-rsp-space aria-expanded="' + (rspRootOpen ? "true" : "false") + '" title="展开/收起全部项目集">'
-    + '<span class="rsp-space-caret">' + icon("down", 12) + '</span>'
+    + '<span class="rsp-space-caret">' + icon("chevronDown", 12) + '</span>'
     + '<span class="rsp-space-ico">' + icon("globe", 13) + '</span>'
     + '<span class="rsp-space-name">' + esc(name) + '</span>'
     + '<span class="rsp-space-tag">空间</span>'
@@ -3272,7 +3272,7 @@ function rspSetHTML(s, q){
   return '<div class="rsp-set' + (open ? "" : " closed") + '"' + (s.color ? ' style="--set:' + esc(s.color) + '"' : "") + '>'
     + '<button class="rsp-set-head" type="button" data-rsp-set="' + esc(s.key) + '" data-set-kind="' + esc(s.kind) + '" aria-expanded="' + (open ? "true" : "false") + '">'
     + '<span class="rsp-set-bar" aria-hidden="true"></span>'
-    + '<span class="rsp-set-caret">' + icon("down", 12) + '</span>'
+    + '<span class="rsp-set-caret">' + icon("chevronDown", 12) + '</span>'
     + '<span class="rsp-set-name">' + rspHi(s.name, q) + '</span>'
     + '<span class="rsp-set-meta">' + esc(meta) + '</span>'
     + '</button>'
@@ -3290,7 +3290,7 @@ function rspProjectHTML(g, nodes, docCount, q){
     + '<button class="rs-proj-head' + (g.kind === "space" ? " space" : "") + '" type="button" data-rs-proj="' + esc(g.key) + '"'
     + ' data-proj-reqid="' + esc(g.reqId || "") + '" data-proj-kind="' + g.kind + '"'
     + ' aria-expanded="' + (collapsed ? "false" : "true") + '">'
-    + '<span class="rp-caret">' + (g.kind === "space" ? icon("globe", 13) : icon("down", 12)) + '</span>'
+    + '<span class="rp-caret">' + (g.kind === "space" ? icon("globe", 13) : icon("chevronDown", 12)) + '</span>'
     + '<span class="rp-name">' + rspHi(g.name, q) + '</span>'
     + reqDocGroupTagsHTML(g)
     + '<span class="rp-count" title="子树文档数">' + docCount + '</span>'
@@ -3301,7 +3301,7 @@ function rspProjectHTML(g, nodes, docCount, q){
 
 function reqDocSplitNodeHTML(r, depth, hasChild, collapsed, q){
   var caret = hasChild
-    ? '<span class="rs-caret' + (collapsed ? " collapsed" : "") + '" data-rs-toggle="' + esc(r.id) + '" title="展开/收起子文档">' + icon("down", 12) + '</span>'
+    ? '<span class="rs-caret' + (collapsed ? " collapsed" : "") + '" data-rs-toggle="' + esc(r.id) + '" title="展开/收起子文档">' + icon("chevronDown", 12) + '</span>'
     : '<span class="rs-caret"></span>';
   var pub = r.publishedAt == null ? '<span class="rr-draft">草稿</span>' : '<span class="rr-published" title="已发布">已发布</span>';
   /* 标题优先：MD 为默认格式不标注，仅 HTML 例外才标；拖拽/重命名收进行尾悬停浮层，不再常驻占位 */
@@ -3325,7 +3325,7 @@ function reqDocSplitNodeHTML(r, depth, hasChild, collapsed, q){
 function reqDocCatSplitHTML(n, g, collapsed, q){
   var hasKids = n.children.length > 0;
   var caret = hasKids
-    ? '<span class="rs-caret' + (collapsed ? " collapsed" : "") + '" data-rs-cat-toggle="' + esc(n.id) + '" title="展开/收起分类">' + icon("down", 12) + '</span>'
+    ? '<span class="rs-caret' + (collapsed ? " collapsed" : "") + '" data-rs-cat-toggle="' + esc(n.id) + '" title="展开/收起分类">' + icon("chevronDown", 12) + '</span>'
     : '<span class="rs-caret"></span>';
   var acts = g.manageCat
     ? '<span class="rs-acts"><span class="rs-rename" role="button" data-cat-rename="' + esc(n.id) + '" title="重命名分类" aria-label="重命名分类">' + icon("edit", 11) + '</span></span>'
@@ -3819,7 +3819,7 @@ function renderRrdToc(){
     if(hidden[t.anchor]) return;
     var lv = Math.min(t.depth + 1, 4);
     var caret = (!flat && t.hasChild)
-      ? '<span class="rt-caret' + (rrdTocCollapsed[t.anchor] ? " collapsed" : "") + '" data-rtoc-fold="' + t.anchor + '">' + icon("down", 12) + '</span>'
+      ? '<span class="rt-caret' + (rrdTocCollapsed[t.anchor] ? " collapsed" : "") + '" data-rtoc-fold="' + t.anchor + '">' + icon("chevronDown", 12) + '</span>'
       : '<span class="rt-caret"></span>';
     html += '<button class="rt-item rt-lv' + lv + (t.anchor === rrdTocActive ? " active" : "") + '"' +
       ' type="button" data-rtoc-go="' + t.anchor + '" title="' + esc(t.text) + '">' +
@@ -18292,7 +18292,7 @@ function renderToc(){
     if(hidden[t.anchor]) return;
     var lv = Math.min(t.depth + 1, 4);
     var caret = t.hasChild
-      ? '<span class="rt-caret' + (tocCollapsed[t.anchor] ? " collapsed" : "") + '" data-toc-fold="' + t.anchor + '">' + icon("down", 12) + '</span>'
+      ? '<span class="rt-caret' + (tocCollapsed[t.anchor] ? " collapsed" : "") + '" data-toc-fold="' + t.anchor + '">' + icon("chevronDown", 12) + '</span>'
       : '<span class="rt-caret"></span>';
     html += '<button class="rt-item rt-lv' + lv + (t.anchor === tocActive ? " active" : "") + '"' +
       ' type="button" data-toc-go="' + t.anchor + '" title="' + esc(t.text) + '">' +

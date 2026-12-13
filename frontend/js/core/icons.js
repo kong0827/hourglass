@@ -65,8 +65,8 @@
     expand: function (s) { return svg(s, '<path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/>'); },
     compress: function (s) { return svg(s, '<path d="M9 3.4v5.2H3.8"/><path d="M9 8.6 3.6 3.2"/><path d="M11 16.6v-5.2h5.2"/><path d="M11 11.4l5.4 5.4"/>'); },
 
-    /* ---- 箭头（需求列表树用） ---- */
-    down: function (s) { return svg(s, '<path d="M5 7.8 10 12.8l5-5"/>'); },
+    /* ---- 箭头（树形折叠用） ---- */
+    chevronDown: function (s) { return svg(s, '<path d="M5 7.8 10 12.8l5-5"/>'); },
     chevronRight: function (s) { return svg(s, '<path d="M7.6 4.6 13 10l-5.4 5.4"/>'); },
     chevronUp: function (s) { return svg(s, '<path d="M4.6 12.2 10 6.8l5.4 5.4"/>'); },
 
