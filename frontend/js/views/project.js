@@ -617,7 +617,7 @@ function projectBrief(p, m, c, members){
   var risks = [];
   if(!p.ownerName) risks.push('<span class="mini-tag warn">未指定负责人</span>');
   if(c.overdue) risks.push('<span class="mini-tag over">逾期 ' + c.overdue + ' 项</span>');
-  if(c.blocked) risks.push('<span class="mini-tag warn">阻塞 ' + c.blocked + ' 项</span>');
+  if(c.blocked) risks.push('<span class="mini-tag warn">被阻塞 ' + c.blocked + ' 项</span>');
   var overloaded = (members || []).filter(function(x){ return x.overloaded; }).length;
   if(overloaded) risks.push('<span class="mini-tag over">' + overloaded + ' 人超载</span>');
   if(daysLeft !== null && daysLeft < 0 && (m.progressPct || 0) < 100) risks.push('<span class="mini-tag over">已超计划结束 ' + Math.abs(daysLeft) + ' 天</span>');
@@ -1050,7 +1050,7 @@ function moduleDeviation(value){
 function moduleRisk(row){
   var tags = [];
   if(row.overdue) tags.push('<span class="mini-tag over">逾期 ' + row.overdue + '</span>');
-  if(row.blocked) tags.push('<span class="mini-tag warn">阻塞 ' + row.blocked + '</span>');
+  if(row.blocked) tags.push('<span class="mini-tag warn">被阻塞 ' + row.blocked + '</span>');
   return tags.length ? tags.join("") : "—";
 }
 function moduleTasksOf(id){
@@ -1454,7 +1454,7 @@ function pcTaskFiltersHTML(){
   });
   epicOptions.push(["__none","未挂史诗"]);
   var priOptions = [["all","全部优先级"]].concat(PRIORITIES.map(function(p){ return [p, p + " · " + priName(p)]; }));
-  var riskOptions = [["all","全部风险"],["overdue","仅逾期"],["blocked","仅阻塞"]];
+  var riskOptions = [["all","全部风险"],["overdue","仅逾期"],["blocked","仅被阻塞"]];
   var groupOptions = [["none","不分组"],["status","按状态"],["type","按类型"],["owner","按负责人"],["category","按分类"],["priority","按优先级"],["epic","按 Epic"]];
   return '<div class="pc-filters">'
     + '<input class="pc-search" type="search" data-pc-search="task" data-pc-focus="task:q" value="' + esc(f.q)
@@ -1584,7 +1584,7 @@ function pcTaskStatusHTML(t){
   var bucket = statusBucket(t);
   var blocked = t.boardColumn !== "done" && t.blocked;
   return '<span class="tag ' + (PC_TASK_STATUS_TAG[bucket] || "tag-ghost") + '">' + esc(pcTaskStatusName(bucket)) + '</span>'
-    + (blocked ? '<small class="pc-note pc-warn">阻塞' + (t.blockedReason ? "：" + esc(t.blockedReason) : "") + '</small>' : "");
+    + (blocked ? '<small class="pc-note pc-warn">被阻塞' + (t.blockedReason ? "：" + esc(t.blockedReason) : "") + '</small>' : "");
 }
 function pcTaskOwnerHTML(t){
   var name = pcTaskOwnerName(t);

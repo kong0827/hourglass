@@ -156,7 +156,7 @@ class AiInvestmentServiceTest {
         assertTrue(facts.contains("投入 1.0 人天"));
         assertTrue(facts.contains("1. Alice（开发 · A 公司）"));
         assertTrue(facts.contains("实际占比 75%"));
-        assertTrue(facts.contains("- 登录页改版（项目甲 · 实际 6.0 小时，其中测试窗口内 1.0 小时 · 进行中 · 阻塞）"));
+        assertTrue(facts.contains("- 登录页改版（项目甲 · 实际 6.0 小时，其中测试窗口内 1.0 小时 · 进行中 · 被阻塞）"));
         assertTrue(facts.contains("…另有工作项未列出"));
         assertTrue(facts.contains("2. Bob（测试 · A 公司）"));
         assertFalse(facts.contains("管理者补充"), "没有补充说明时不追加该段");

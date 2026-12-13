@@ -959,7 +959,7 @@ public class WorkspaceService {
         backlog.setId(Consts.COL_BACKLOG);
         backlog.setWorkspaceId(workspaceId);
         backlog.setName("待处理");
-        backlog.setColor("#c08a3e");
+        backlog.setColor("#98A2B3");
         backlog.setProcessingRule("normal");
         backlog.setSortOrder(0);
         boardColumnMapper.insert(backlog);
@@ -987,7 +987,7 @@ public class WorkspaceService {
         testing.setId(Consts.COL_TESTING);
         testing.setWorkspaceId(workspaceId);
         testing.setName("测试中");
-        testing.setColor("#b06f9a");
+        testing.setColor("#6b4e97");
         testing.setProcessingRule("normal");
         testing.setSortOrder(3);
         boardColumnMapper.insert(testing);

@@ -575,7 +575,7 @@ function riskStripHTML(risk){
   var tip = "集内未完成工作项的风险，点击查看逾期与阻塞明细";
   return '<button class="req-set-risk" type="button" data-set-risk title="' + tip + '" aria-label="' + tip + '">' +
     (risk.overdue ? '<span class="risk-chip overdue">逾期 ' + risk.overdue + '</span>' : '') +
-    (risk.blocked ? '<span class="risk-chip blocked">阻塞 ' + risk.blocked + '</span>' : '') +
+    (risk.blocked ? '<span class="risk-chip blocked">被阻塞 ' + risk.blocked + '</span>' : '') +
     (risk.stagnant ? '<span class="risk-chip stagnant">停滞 ' + risk.stagnant + '</span>' : '') +
   '</button>';
 }
@@ -993,7 +993,7 @@ function renderReqSumm(list){
     { k:"首版投入", v:esc(mvpValue), cls:noRel ? "is-zero" : "", foot:mvpFoot },
     { k:"迭代投入", v:esc(fmtMinutesShort(agg.post)), foot:"窗口内 · 近 4 周" },
     { k:"准时完成率", v:esc(onTimeValue), cls:onTimeValue === "—" ? "is-zero" : "", foot:onTimeFoot },
-    { k:"风险项目", v:esc(String(riskN)), cls:riskN ? "is-warn" : "", foot:"逾期或超载", title:"逾期 / 阻塞 / 停滞的项目数" }
+    { k:"风险项目", v:esc(String(riskN)), cls:riskN ? "is-warn" : "", foot:"逾期或超载", title:"逾期 / 被阻塞 / 停滞的项目数" }
   ];
   el.hidden = false;
   el.innerHTML = cells.map(function(s){

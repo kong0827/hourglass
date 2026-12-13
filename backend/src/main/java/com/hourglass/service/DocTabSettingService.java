@@ -18,8 +18,8 @@ import java.util.Map;
  * 全空间文档页签：空间主 / 管理员统一决定「显示哪些页签、叫什么名字」，
  * 个人仍可在该基线之上再隐藏或改名；全局隐藏的页签个人不能重新打开。
  *
- * <p>未配置或配置损坏时回落到内置默认：七个页签全部显示、名称沿用原说法，
- * 不改变任何既有行为。只存界面偏好，不改文档数据与权限。</p>
+ * <p>未配置或配置损坏时回落到内置默认：新「阅读」（原「新阅读」）默认显示，
+ * 老阅读（原「阅读」）默认隐藏，其余页签显示。只存界面偏好，不改文档数据与权限。</p>
  */
 @Service
 public class DocTabSettingService {
@@ -28,12 +28,16 @@ public class DocTabSettingService {
 
     private static final List<Map.Entry<String, String>> DEFAULTS;
     private static final Map<String, String> DEFAULT_LABELS;
+    /* 老阅读默认隐藏；空间配置保存过显隐时仍以保存值为准 */
+    private static final List<String> DEFAULT_HIDDEN = Collections.singletonList("read");
+    /* 改名前的内置名称：历史配置里出现旧名按「未改名」处理，回落到新默认名 */
+    private static final Map<String, String> LEGACY_LABELS;
     private static final ObjectMapper JSON = new ObjectMapper();
 
     static {
         List<Map.Entry<String, String>> rows = new ArrayList<Map.Entry<String, String>>();
-        rows.add(entry("read", "阅读"));
-        rows.add(entry("newread", "新阅读"));
+        rows.add(entry("read", "老阅读"));
+        rows.add(entry("newread", "阅读"));
         rows.add(entry("tree", "列表"));
         rows.add(entry("kanban", "看板"));
         rows.add(entry("feed", "动态"));
@@ -45,6 +49,10 @@ public class DocTabSettingService {
             labels.put(row.getKey(), row.getValue());
         }
         DEFAULT_LABELS = Collections.unmodifiableMap(labels);
+        Map<String, String> legacy = new LinkedHashMap<String, String>();
+        legacy.put("read", "阅读");
+        legacy.put("newread", "新阅读");
+        LEGACY_LABELS = Collections.unmodifiableMap(legacy);
     }
 
     private static Map.Entry<String, String> entry(String key, String label) {
@@ -69,7 +77,7 @@ public class DocTabSettingService {
                 row.setKey(def.getKey());
                 row.setDefaultLabel(def.getValue());
                 row.setLabel(def.getValue());
-                row.setVisible(Boolean.TRUE);
+                row.setVisible(defaultVisible(def.getKey()));
             }
             tabs.add(row);
         }
@@ -96,7 +104,7 @@ public class DocTabSettingService {
                 tab.setVisible(row.getVisible());
             }
             if (row.getLabel() != null) {
-                String label = normalizeLabel(row.getLabel());
+                String label = upgradedLabel(row.getKey(), row.getLabel());
                 tab.setLabel(label.isEmpty() ? tab.getDefaultLabel() : label);
             }
         }
@@ -115,7 +123,7 @@ public class DocTabSettingService {
             throw AppException.badRequest("至少要保留一个文档页签");
         }
         if (!reading) {
-            throw AppException.badRequest("阅读与新阅读至少要保留一个");
+            throw AppException.badRequest("阅读与老阅读至少要保留一个");
         }
         workspaceMapper.updateDocTabs(workspaceId, write(next));
         return view(userId, workspaceId);
@@ -145,7 +153,7 @@ public class DocTabSettingService {
             tab.setKey(def.getKey());
             tab.setDefaultLabel(def.getValue());
             tab.setLabel(def.getValue());
-            tab.setVisible(Boolean.TRUE);
+            tab.setVisible(defaultVisible(def.getKey()));
             out.put(def.getKey(), tab);
         }
         return out;
@@ -172,10 +180,11 @@ public class DocTabSettingService {
                 DocTabSettingsDto.Tab tab = new DocTabSettingsDto.Tab();
                 tab.setKey(key);
                 tab.setDefaultLabel(DEFAULT_LABELS.get(key));
-                String label = normalizeLabel(node.path("label").asText(""));
+                String label = upgradedLabel(key, node.path("label").asText(""));
                 tab.setLabel(label.isEmpty() ? tab.getDefaultLabel() : label);
                 JsonNode visible = node.get("visible");
-                tab.setVisible(visible == null || visible.isNull() ? Boolean.TRUE : Boolean.valueOf(visible.asBoolean(true)));
+                tab.setVisible(visible == null || visible.isNull()
+                        ? defaultVisible(key) : Boolean.valueOf(visible.asBoolean(true)));
                 out.put(key, tab);
             }
         } catch (Exception ignore) {
@@ -200,6 +209,16 @@ public class DocTabSettingService {
         } catch (Exception e) {
             throw new IllegalStateException("文档页签配置序列化失败", e);
         }
+    }
+
+    private static boolean defaultVisible(String key) {
+        return !DEFAULT_HIDDEN.contains(key);
+    }
+
+    /** 旧内置名视作未改名，回到新默认名；其余按前端同名口径清洗。 */
+    private static String upgradedLabel(String key, String value) {
+        String label = normalizeLabel(value);
+        return label.equals(LEGACY_LABELS.get(key)) ? "" : label;
     }
 
     /** 前端同名口径：去掉控制字符与多余空白，最多 8 个字符（按码点，避免截断表情）。 */

@@ -41,25 +41,26 @@ body[data-view="board"] .filterbar{border-radius:11px 11px 0 0;border-bottom-col
 /* 工具条右端对齐：显示设置靠右，和原型一致 */
 .board-toolbar .spacer,.mine-toolbar .spacer{flex:1 1 auto;}
 .board-toolbar-label{font-size:12px;color:var(--text-3);font-weight:600;}
-.board-toolbar-field{display:inline-flex;align-items:center;gap:6px;}
-.board-toolbar-field .mini-select{height:28px;font-size:12px;}
+.board-toolbar-field{display:inline-flex;align-items:center;gap:6px;cursor:default;}
+.board-toolbar-field .mini-select{height:28px;font-size:12px;min-width:104px;max-width:140px;}
 /* 右侧一组：已取消入口 + 口径「!」，与左侧分组控件分开 */
 .board-toolbar-end{margin-left:auto;display:inline-flex;align-items:center;gap:var(--space-2);}
-/* 显示浮层：分组、二级与已取消归档收进一个入口 */
+/* 「显示」浮层（列表 / 需求池共用）：二级分组、隐藏已完成与保存视图收进一个入口 */
 .board-display-menu{width:auto;min-width:300px;padding:10px 12px;left:auto;right:0;top:calc(100% + 6px);}
 .board-display-menu .mine-display-head span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .board-display-menu .gantt-more-row{gap:8px;min-height:34px;}
 .board-display-menu .gantt-more-label{flex:0 0 auto;margin-right:auto;color:var(--text-3);}
 .board-display-menu .mini-select{min-width:140px;}
-.board-display-foot{display:flex;align-items:center;gap:8px;padding-top:8px;margin-top:6px;border-top:1px solid var(--border);}
-.board-display-foot .btn{height:30px;padding:0 10px;font-size:12px;}
-.board-display-foot .btn .n{color:var(--text-3);font-weight:500;font-variant-numeric:tabular-nums;}
 /* BOARD-1：分类标签在看板卡片上降为中性 chip，颜色只留给状态与风险 */
 .card .tag-cat{--tag-c:var(--text-3);color:var(--text-2);background:var(--surface-sunken);border-color:var(--border);}
 /* 已取消入口按原型做成标准按钮：图标 + 文案 + 常显计数，而不是只在有数时才出现的小 chip */
 .board-toolbar-end .btn{height:32px;padding:0 11px;font-size:13px;}
 .board-toolbar-end .btn .n{color:var(--text-3);font-weight:500;font-variant-numeric:tabular-nums;}
-#view-board .board{flex:1 1 auto;min-height:0;height:auto;padding-bottom:var(--fab-safe);}
+/* 列铺满到页底：底部只留常规留白，不再整宽让出 80px；
+   右下浮件在看板页抬到列脚之上，避免压住「查看全部」与列尾操作 */
+#view-board .board{flex:1 1 auto;min-height:0;height:auto;padding-bottom:24px;}
+body[data-view="board"] .ai-fab,
+body[data-view="board"] .de-float{bottom:calc(80px + var(--app-foot-h));}
 .board-group-head{
   position:sticky;top:0;z-index:2;flex:0 0 auto;
   display:flex;align-items:center;gap:5px;width:100%;height:24px;padding:0 4px;
@@ -99,8 +100,9 @@ body[data-view="board"] .filterbar{border-radius:11px 11px 0 0;border-bottom-col
 .col-name{
   flex:0 1 auto;min-width:0;
   font-size:12.5px;font-weight:650;color:var(--text-2);letter-spacing:-.01em;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:text;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;
 }
+.col-name:hover{color:var(--text);}
 .col-name-edit{
   width:100%;height:24px;padding:0 6px;font-size:12.5px;font-weight:650;
   border:1px solid var(--primary);border-radius:var(--r-xs);background:var(--surface);color:var(--text);

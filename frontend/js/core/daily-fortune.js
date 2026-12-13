@@ -174,7 +174,7 @@ function weekOf(dateStr){
 }
 
 var CHIP_TIP = {
-  blocked: "只看阻塞", review: "定位待评审", overdue: "只看逾期",
+  blocked: "只看被阻塞", review: "定位待评审", overdue: "只看逾期",
   today: "只看今天到期", plans: "定位测试计划", milestones: "定位待确认", pending: "查看待办"
 };
 function chipsHTML(chips){

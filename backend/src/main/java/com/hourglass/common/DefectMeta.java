@@ -67,7 +67,7 @@ public final class DefectMeta {
 
     public static String severityLabel(String value) {
         if (SEVERITY_BLOCKER.equals(value)) {
-            return "阻断";
+            return "致命";
         }
         if (SEVERITY_CRITICAL.equals(value)) {
             return "严重";

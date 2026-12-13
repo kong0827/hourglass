@@ -3,7 +3,7 @@
 import { brandSub } from "./dom.js";
 import { reloadFilteredViews, toggleIn } from "./filters-ui.js";
 import { VIEWS, activeView } from "./router.js";
-import { rt, reqNameById, state, totalTaskCount } from "./state.js";
+import { rt, reqNameById, state } from "./state.js";
 
 function esc(s){
   return String(s == null ? "" : s)
@@ -86,7 +86,7 @@ function boardParams(extra){ return filterParams(extra); }
 var FILTER_LABELS = { q:"关键词", owners:"负责人", testOwners:"测试负责人", creators:"提出人", pris:"优先级", cats:"分类",
   reqs:"项目", tags:"标签", types:"类型", versions:"版本", completion:"完成情况", pubState:"发布状态",
   due:"截止", noDue:"无截止日期", dueFrom:"截止不早于", dueTo:"截止不晚于", startFrom:"开始不早于",
-  startTo:"开始不晚于", focus:"需关注", blocked:"阻塞", unlinked:"未关联版本" };
+  startTo:"开始不晚于", focus:"需关注", blocked:"被阻塞", unlinked:"未关联版本" };
 var FILTER_VALUE_LABELS = {
   due: { over:"已逾期", today:"今天到期", week:"本周到期" },
   pubState: { unreleased:"未发布", partial:"部分发布", published:"已发布", rolled_back:"已回滚" },
@@ -172,12 +172,7 @@ function updateBrand(){
   if(wsName && viewMeta.title && viewMeta.title !== wsName) parts.push(viewMeta.title);
   /* 版本页第三段用当前项目名，与原型「空间 / 版本 / 资金通」一致 */
   if(activeView === "phase" && rt.phaseProjectName) parts.push(rt.phaseProjectName);
-  if(activeView === "board" && state.board){
-    var doing = state.board.columns.doing ? state.board.columns.doing.total : 0;
-    var doingText = doing + " 项进行中 · 共 " + totalTaskCount() + " 项";
-    if(parts.length) parts[parts.length - 1] += " · " + doingText;
-    else parts.push(doingText);
-  }
+  /* 统计只由看板列头报一次：面包屑只保留「空间 / 当前页」的定位职责 */
   brandSub.classList.add("breadcrumb");
   /* 每段都带 title：被省略号截断时悬停可看全文；分隔符悬停显示完整路径 */
   brandSub.title = parts.join(" / ");

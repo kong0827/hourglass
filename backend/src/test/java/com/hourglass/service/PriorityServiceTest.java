@@ -36,7 +36,7 @@ class PriorityServiceTest {
         assertEquals("高", result.get(1).getName());
         assertEquals("中", result.get(2).getName());
         assertEquals("低", result.get(3).getName());
-        assertEquals("#F04438", result.get(0).getColor());
+        assertEquals("#C4453C", result.get(0).getColor());
         assertEquals(WS, result.get(0).getWorkspaceId());
     }
 
@@ -63,7 +63,7 @@ class PriorityServiceTest {
         ArgumentCaptor<WorkspacePriority> captor = ArgumentCaptor.forClass(WorkspacePriority.class);
         verify(mapper).insert(captor.capture());
         assertEquals("高 优先级", captor.getValue().getName());
-        assertEquals("#F79009", captor.getValue().getColor());
+        assertEquals("#B4752F", captor.getValue().getColor());
         assertEquals("P1", captor.getValue().getCode());
     }
 

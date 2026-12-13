@@ -21,7 +21,7 @@ var STATUS_META = {
   closed: { name: "已关闭", cls: "closed" }
 };
 var LEVEL_NAME = { low: "低", medium: "中", high: "高" };
-var SOURCE_NAME = { manual: "手工登记", overdue: "逾期转入", blocked: "阻塞转入", stagnant: "停滞转入" };
+var SOURCE_NAME = { manual: "手工登记", overdue: "逾期转入", blocked: "被阻塞转入", stagnant: "停滞转入" };
 
 function enterRiskRegisterView(){
   if(rt.riskRegisterReqId !== undefined){
@@ -85,7 +85,7 @@ function flagHTML(r){
   else if(r.dueSoon) flags.push('<span class="rk-flag warn">7 天内复盘</span>');
   if(r.stale) flags.push('<span class="rk-flag mute">14 天未更新</span>');
   if(r.source && r.source !== "manual"){
-    var src = { overdue: "逾期转入", blocked: "阻塞转入", stagnant: "停滞转入" }[r.source] || r.source;
+    var src = { overdue: "逾期转入", blocked: "被阻塞转入", stagnant: "停滞转入" }[r.source] || r.source;
     flags.push('<span class="rk-flag source">' + esc(src) + '</span>');
   }
   return flags.join("");

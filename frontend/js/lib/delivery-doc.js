@@ -288,7 +288,7 @@ import { icon } from "../core/icons.js";
     if (!def.missing) {
       if (nz(def.openCount)) {
         L.push("遗留 " + nz(def.openCount) + " 项未关闭缺陷"
-          + (nz(def.blockerOpenCount) ? "，其中 " + nz(def.blockerOpenCount) + " 项严重度为阻断 / 严重，可能阻塞验收" : "，均为一般或轻微，不阻塞验收")
+          + (nz(def.blockerOpenCount) ? "，其中 " + nz(def.blockerOpenCount) + " 项严重度为致命 / 严重，可能阻塞验收" : "，均为一般或轻微，不阻塞验收")
           + "，逐项见「缺陷与已知问题」。");
       } else {
         L.push("本版本关联的 " + nz(def.totalCount) + " 项缺陷已全部关闭。");
@@ -724,7 +724,7 @@ import { icon } from "../core/icons.js";
       + metric("defects", nz(def.totalCount), "项", "关联缺陷", "发现或计划版本指向本版本", "pri")
       + metric("fixedDefects", nz(def.fixedCount), "项", "已修复关闭", "当前处于已完成列", "ok")
       + metric("defects", nz(def.openCount), "项", "遗留未关闭", "逐项列在下方", nz(def.openCount) ? "warn" : "ok")
-      + metric("blockerDefects", nz(def.blockerOpenCount), "项", "可能阻塞验收", "未关闭且阻断 / 严重", nz(def.blockerOpenCount) ? "bad" : "ok")
+      + metric("blockerDefects", nz(def.blockerOpenCount), "项", "可能阻塞验收", "未关闭且致命 / 严重", nz(def.blockerOpenCount) ? "bad" : "ok")
       + "</div>";
     var sev = '<div class="dl-qbox"><h4>严重度分布</h4><div class="dl-defs">'
       + arr(def.bySeverity).map(function (x) {
@@ -914,7 +914,7 @@ import { icon } from "../core/icons.js";
         : missing("关联需求未填写验收标准，此处不代拟条件。"))
       + "</div></div>"
       + gap() + '<div class="dl-kvs">'
-      + kv("阻塞验收的缺陷", nz(a.blockerCount) ? nz(a.blockerCount) + " 项（阻断 / 严重且未关闭）" : "无")
+      + kv("阻塞验收的缺陷", nz(a.blockerCount) ? nz(a.blockerCount) + " 项（致命 / 严重且未关闭）" : "无")
       + kv("人工签认", a.signOffPending ? "待双方签认，系统不代替签字" : "已签认")
       + (txt(a.note) ? kv("验收补充（人工填写）", a.note, "wide") : "")
       + "</div>"
@@ -1159,7 +1159,7 @@ import { icon } from "../core/icons.js";
         title: key === "blockerDefects" ? "阻塞验收 " + nz(def.blockerOpenCount) + " 项" : "未关闭缺陷 " + nz(def.openCount) + " 项",
         view: "defects", refId: null,
         caliber: key === "blockerDefects"
-          ? "口径：未关闭且严重度为阻断 / 严重的缺陷；一般与轻微不阻塞验收。"
+          ? "口径：未关闭且严重度为致命 / 严重的缺陷；一般与轻微不阻塞验收。"
           : "口径：发现版本或计划版本指向本版本、且当前不在「已完成」列的缺陷。",
         rows: def.missing ? [row("—", "无关联缺陷记录", "不代表没有质量问题")]
           : list.length ? list.map(function (x) {

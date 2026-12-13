@@ -348,7 +348,7 @@
       done: { items: done, total: done.length, matched: done.length, allTotal: done.length, hasMore: false }
     },
     columnDefs: [
-      { id: "backlog", name: "待处理", color: "#c08a3e", done: false },
+      { id: "backlog", name: "待处理", color: "#98A2B3", done: false },
       { id: "doing", name: "进行中", color: "#5b83ad", done: false },
       { id: "done", name: "已完成", color: "#5f7a4a", done: true }
     ],
@@ -667,14 +667,14 @@
       { id: "backlog", name: "待处理", color: "#8a8578", sortOrder: 0, processingRule: "backlog", done: false },
       { id: "doing", name: "进行中", color: "#2563EB", sortOrder: 1, processingRule: "normal", done: false },
       { id: "test", name: "待测试", color: "#8b6fb5", sortOrder: 2, processingRule: "waiting", done: false },
-      { id: "testing", name: "测试中", color: "#b06f9a", sortOrder: 3, processingRule: "normal", done: false },
+      { id: "testing", name: "测试中", color: "#6b4e97", sortOrder: 3, processingRule: "normal", done: false },
       { id: "done", name: "已完成", color: "#5f7a4a", sortOrder: 4, processingRule: "done", done: true }
     ],
     /* 工作流页的优先级显示名；缺这条会让整块配置显示「加载失败」 */
     "/api/priorities": [
-      { code: "P0", name: "紧急", color: "#F04438" },
-      { code: "P1", name: "高", color: "#F79009" },
-      { code: "P2", name: "中", color: "#2E90FA" },
+      { code: "P0", name: "紧急", color: "#C4453C" },
+      { code: "P1", name: "高", color: "#B4752F" },
+      { code: "P2", name: "中", color: "#667085" },
       { code: "P3", name: "低", color: "#98A2B3" }
     ],
     /* 状态流转矩阵：列定义 + 规则；带一条「需填原因」才看得到三种按钮样式 */
@@ -683,7 +683,7 @@
         { id: "backlog", name: "待处理", color: "#8a8578" },
         { id: "doing", name: "进行中", color: "#2563EB" },
         { id: "test", name: "待测试", color: "#8b6fb5" },
-        { id: "testing", name: "测试中", color: "#b06f9a" },
+        { id: "testing", name: "测试中", color: "#6b4e97" },
         { id: "done", name: "已完成", color: "#5f7a4a" }
       ],
       rules: [

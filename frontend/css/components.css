@@ -733,6 +733,8 @@ html[data-theme="dark"] .tag.tag-cat{
 .meta{display:inline-flex;align-items:center;gap:var(--space-1);font-size:12px;font-weight:500;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap;}
 .meta svg{flex:0 0 auto;}
 .meta.over{color:var(--danger-fg);font-weight:600;}
+/* 工时超预估是风险不是逾期：卡片上的工时 chip 用橙色，和截止逾期区分开 */
+.card .meta.est-chip.over{color:var(--warning-fg);}
 .meta.today{color:var(--warning-fg);font-weight:600;}
 .meta.full{color:var(--success-fg);}
 .meta.ok{color:var(--text-3);}
@@ -741,7 +743,7 @@ html[data-theme="dark"] .tag.tag-cat{
 .avatar{
   display:inline-grid;place-items:center;flex:0 0 auto;text-align:center;line-height:1;
   width:24px;height:24px;border-radius:50%;
-  background:var(--a,var(--avatar-8));color:#fff;font-size:11px;font-weight:700;
+  background:var(--a,var(--avatar-8));color:var(--af,var(--avatar-8-fg));font-size:11px;font-weight:700;
   letter-spacing:0;overflow:hidden;
 }
 .avatar.sm{width:20px;height:20px;font-size:11px;}
@@ -752,15 +754,15 @@ html[data-theme="dark"] .tag.tag-cat{
 .avatar-group .avatar:first-child{margin-left:0;}
 .avatar-group .more{background:var(--surface-sunken);color:var(--text-2);border:2px solid var(--surface);margin-left:-6px;}
 /* 按用户 hash 映射的固定色板，提升多成员场景可识别性；JS 可动态附加 avatar-cN 类 */
-.avatar-c1{--a:var(--avatar-1);}
-.avatar-c2{--a:var(--avatar-2);}
-.avatar-c3{--a:var(--avatar-3);}
-.avatar-c4{--a:var(--avatar-4);}
-.avatar-c5{--a:var(--avatar-5);}
-.avatar-c6{--a:var(--avatar-6);}
-.avatar-c7{--a:var(--avatar-7);}
-.avatar-c8{--a:var(--avatar-8);}
-html[data-theme="dark"] .avatar{box-shadow:0 0 0 1px rgba(255,255,255,.16);}
+.avatar-c1{--a:var(--avatar-1);--af:var(--avatar-1-fg);}
+.avatar-c2{--a:var(--avatar-2);--af:var(--avatar-2-fg);}
+.avatar-c3{--a:var(--avatar-3);--af:var(--avatar-3-fg);}
+.avatar-c4{--a:var(--avatar-4);--af:var(--avatar-4-fg);}
+.avatar-c5{--a:var(--avatar-5);--af:var(--avatar-5-fg);}
+.avatar-c6{--a:var(--avatar-6);--af:var(--avatar-6-fg);}
+.avatar-c7{--a:var(--avatar-7);--af:var(--avatar-7-fg);}
+.avatar-c8{--a:var(--avatar-8);--af:var(--avatar-8-fg);}
+html[data-theme="dark"] .avatar{box-shadow:0 0 0 1px rgba(255,255,255,.1);}
 
 /* ===================== 4.7 TaskCard ===================== */
 .card{
@@ -782,11 +784,13 @@ html[data-theme="dark"] .avatar{box-shadow:0 0 0 1px rgba(255,255,255,.16);}
 .card:hover{border-color:var(--border-strong);}
 .card:active{cursor:grabbing;}
 .card:focus-visible{box-shadow:var(--ring-focus);}
-.card.is-over{border-color:var(--danger-border);}
+/* 逾期不再给整卡红框：红色只留在左色条与截止日，避免红成为第二强调色 */
 .card.is-done::before{background:var(--success) !important;}
 .card.is-done .card-title{color:var(--text-2);}
 
 .card-head{display:flex;align-items:flex-start;gap:var(--space-2);}
+/* 看板卡片标题右侧留出「⋯」的位置：按钮绝对定位，不留白会压住长标题的尾字 */
+.board .card-head{padding-right:28px;}
 .card-title{
   flex:1 1 auto;min-width:0;font-size:14px;line-height:22px;font-weight:600;color:var(--text);
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
@@ -820,12 +824,10 @@ html[data-theme="dark"] .avatar{box-shadow:0 0 0 1px rgba(255,255,255,.16);}
 }
 .card-act:hover{background:var(--surface-hover);color:var(--text);}
 .card-act.del:hover{background:var(--danger-soft);color:var(--danger-fg);border-color:var(--danger-border);}
-/* 低频操作（改期）hover 才出现；「⋯」常驻可发现 */
-.card-act.low{opacity:0;transform:translateY(-2px);}
-.card:hover .card-act.low,.card:focus-within .card-act.low{opacity:1;transform:none;}
+/* 「⋯」常驻可发现；低频操作收进菜单，不再用 hover 浮层压标题 */
 .card-act.always{opacity:.55;}
 .card:hover .card-act.always,.card:focus-within .card-act.always{opacity:1;}
-@media (hover:none){.card-act.low{opacity:1;transform:none;}.card-act.always{opacity:1;}}
+@media (hover:none){.card-act.always{opacity:1;}}
 
 /* 计时中：meta 行里的胶囊按钮（不占右上角，避免挡住卡片标题） */
 .timer-chip{
@@ -1957,7 +1959,7 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .alert-panel .ap-tab[aria-selected="true"]{color:var(--primary-fg);border-bottom-color:var(--primary);}
 .alert-panel .ap-tab .n{
   min-width:16px;height:16px;padding:0 4px;border-radius:var(--r-pill);
-  background:var(--danger-soft);color:var(--danger-fg);font-size:var(--fs-micro);font-weight:700;
+  background:var(--primary-soft);color:var(--primary-fg);font-size:var(--fs-micro);font-weight:700;
   display:inline-grid;place-items:center;font-variant-numeric:tabular-nums;
 }
 .alert-panel .ap-body{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;}
@@ -2111,7 +2113,8 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
   background:var(--primary);transition:width var(--dur-base) var(--ease-out);
 }
 .progress.full .bar > i{background:var(--success);}
-.progress.over .bar > i{background:var(--danger);}
+/* 进度是事实不是状态：逾期也保持中性主色，红色只留给截止与阻塞 */
+.progress.over .bar > i{background:var(--primary);}
 .progress .pv{flex:0 0 auto;font-size:13px;font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums;}
 .progress.mini .bar{flex:0 0 auto;width:64px;height:4px;}
 .progress.mini .pv{font-size:13px;font-weight:600;}
@@ -2234,7 +2237,7 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
   background:transparent;color:var(--text-3);font-size:12px;font-weight:600;cursor:pointer;}
 .alert-panel .ap-filter:hover{background:var(--surface-hover);color:var(--text);}
 .alert-panel .ap-filter[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);}
-.alert-panel .ap-filter .n{min-width:16px;padding:0 4px;border-radius:var(--r-pill);background:var(--danger-soft);color:var(--danger-fg);font-size:11px;line-height:16px;text-align:center;}
+.alert-panel .ap-filter .n{min-width:16px;padding:0 4px;border-radius:var(--r-pill);background:var(--primary-soft);color:var(--primary-fg);font-size:11px;line-height:16px;text-align:center;}
 .alert-panel .ap-day{padding:var(--space-2) 14px 2px;font-size:11px;font-weight:700;color:var(--text-3);letter-spacing:.04em;}
 
 /* ===================== 4.15 日期选择面板（date-picker.js） =====================
@@ -2417,7 +2420,7 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .wi-prog-cell.rf-goto{cursor:pointer;}
 .wi-prog-cell.rf-goto:hover{background:color-mix(in srgb,var(--primary) 7%,transparent);}
 .wi-prog-cell:focus-visible{outline:2px solid var(--primary);outline-offset:-2px;}
-/* 工时格：标签与超时提示同一行，数值独占下一行；主体改预估，右下「+」补记实际工时 */
+/* 工时格：标签与超时提示同一行，数值独占下一行；「预估」小字就地可改，右下「+」补记实际工时 */
 .wi-hours-cell{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;
   align-content:center;column-gap:var(--space-2);row-gap:var(--space-1);}
 .wi-hours-main{grid-area:1/1/3/2;display:grid;grid-template-rows:auto auto;row-gap:var(--space-1);min-width:0;border-radius:var(--r-xs);}
@@ -2426,8 +2429,12 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .wi-hours-cell > .rf-sub{grid-area:1/2;justify-self:end;align-self:center;margin:0;}
 .wi-hours-cell > .rf-sub.rf-hours-meta{display:inline-flex;align-items:center;gap:var(--space-1);overflow:visible;}
 .rf-hours-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.wi-hours-main:hover{background:color-mix(in srgb,var(--primary) 6%,transparent);}
-.wi-hours-main:focus-visible{outline:2px solid var(--primary);outline-offset:-2px;}
+.rf-hours-est{cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px;border-radius:var(--r-xs);}
+.rf-hours-est:hover{color:var(--primary);text-decoration-style:solid;}
+.rf-hours-est:focus-visible{outline:2px solid var(--primary);outline-offset:2px;}
+.rf-hours-est.is-empty{color:var(--text-2);}
+.read-facts.read-only .rf-hours-est{cursor:default;text-decoration:none;}
+.read-facts.read-only .rf-hours-est:hover{color:var(--text-3);}
 /* 补记入口默认隐身，hover/聚焦显现；触屏常显，避免与「改预估」误触 */
 .wi-hours-add{grid-area:2/2;justify-self:end;align-self:center;display:inline-flex;align-items:center;justify-content:center;
   width:22px;height:22px;border:1px solid transparent;border-radius:var(--r-xs);background:transparent;color:var(--text-3);

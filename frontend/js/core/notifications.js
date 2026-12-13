@@ -113,10 +113,9 @@ function renderAlertBar(){
   chipToday.hidden = !(c.today > 0 || state.due === "today");
   chipSoon.hidden  = !(c.soon > 0 || state.due === "soon");
 
-  /* R-1：角标 = 未读通知数；紧急截止改用独立橙点，两件事不共用一个数字 */
+  /* 角标只表示未读通知数；逾期/今天到期在面板汇总与 tooltip 里说明 */
   var urgent = c.over + c.today;
-  var healthy = $("chipHealthy"), bUrgent = $("bellUrgent");
-  if(bUrgent) bUrgent.hidden = !(urgent > 0);
+  var healthy = $("chipHealthy");
   healthy.hidden = urgent > 0;
   if(urgent === 0){
     healthy.textContent = c.soon > 0 ? ("暂无逾期，最近一项 " + c.soon + " 天后到期") : "暂无逾期";
@@ -126,8 +125,9 @@ function renderAlertBar(){
   refreshMsgBrief();
 }
 function renderBellBadge(){
-  var dot = $("alertDot");
+  var dot = $("alertDot"), bell = $("btnAlert");
   var n = notifyState.unread;
+  if(bell) bell.classList.toggle("has-unread", n > 0);
   if(dot){
     dot.hidden = n <= 0;
     dot.textContent = n > 99 ? "99+" : n;
@@ -147,7 +147,9 @@ function updateBellTitle(){
   if(notifyState.unread > 0) parts.push("未读 " + notifyState.unread);
   if(c.over > 0) parts.push("逾期 " + c.over);
   if(c.today > 0) parts.push("今天到期 " + c.today);
-  $("btnAlert").title = parts.length ? ("通知中心：" + parts.join(" · ")) : "通知中心";
+  var label = parts.length ? ("通知中心：" + parts.join(" · ")) : "通知中心";
+  $("btnAlert").title = label;
+  $("btnAlert").setAttribute("aria-label", label);
 }
 function relTime(v){
   if(!v) return "";

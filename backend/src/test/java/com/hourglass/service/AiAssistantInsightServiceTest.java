@@ -570,11 +570,11 @@ class AiAssistantInsightServiceTest {
         assertNotNull(res);
         assertEquals("项目「支付网关」", res.getContextLabel());
         assertFact(res, "未关闭缺陷", "3 个");
-        assertFact(res, "阻断 / 严重", "1 / 1 个");
+        assertFact(res, "致命 / 严重", "1 / 1 个");
         assertFact(res, "一般 / 轻微", "1 / 0 个");
         assertFact(res, "逾期", "1 个");
         assertFact(res, "被阻塞", "1 个");
-        assertFact(res, "支付回调丢失", "阻断 · 逾期");
+        assertFact(res, "支付回调丢失", "致命 · 逾期");
         assertTrue(res.getAnswer().contains("建议先处理"));
     }
 

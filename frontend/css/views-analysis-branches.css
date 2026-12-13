@@ -247,8 +247,8 @@
 .ai-tag.doing{color:var(--info-fg);background:var(--info-soft);border-color:var(--info-border);}
 .ai-tag.todo{color:var(--text-3);background:var(--surface-sunken);border-color:var(--border);}
 .ai-tag.missing{color:var(--danger-fg);background:var(--danger-soft);border-color:var(--danger-border);}
-.ai-tag.p0{color:var(--danger-fg);background:var(--danger-soft);border-color:var(--danger-border);}
-.ai-tag.p1{color:var(--warning-fg);background:var(--warning-soft);border-color:var(--warning-border);}
+.ai-tag.p0{color:var(--p0-fg);background:var(--p0-soft);border-color:var(--p0-border);}
+.ai-tag.p1{color:var(--p1-fg);background:var(--p1-soft);border-color:var(--p1-border);}
 
 /* 覆盖率：数字要大到一眼看到，条形说明"差多少" */
 .ai-score{
@@ -1626,10 +1626,10 @@ select.aib-mini{padding:0 17px 0 6px;appearance:none;cursor:pointer;
 }
 .aib-mini.is-chg{border-color:var(--warning-border);background:var(--warning-soft);color:var(--warning-fg);}
 .aib-mini.pri{font-weight:600;}
-.aib-mini.pri.p0{background:var(--p0-soft,var(--danger-soft));border-color:var(--danger-border);color:var(--danger-fg);}
-.aib-mini.pri.p1{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg);}
-.aib-mini.pri.p2{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
-.aib-mini.pri.p3{background:var(--surface-sunken);border-color:var(--border);color:var(--text-2);}
+.aib-mini.pri.p0{background:var(--p0-soft);border-color:var(--p0-border);color:var(--p0-fg);}
+.aib-mini.pri.p1{background:var(--p1-soft);border-color:var(--p1-border);color:var(--p1-fg);}
+.aib-mini.pri.p2{background:var(--p2-soft);border-color:var(--p2-border);color:var(--p2-fg);}
+.aib-mini.pri.p3{background:var(--p3-soft);border-color:var(--p3-border);color:var(--p3-fg);}
 .aib-mini.aib-owner{max-width:150px;}
 .aib-mini.aib-module{width:112px;}
 .aib-num{display:inline-flex;align-items:center;height:24px;border:1px solid var(--border);border-radius:5px;background:var(--surface);padding:0 5px 0 3px;color:var(--text-2);}

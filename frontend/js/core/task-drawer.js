@@ -70,7 +70,7 @@ function syncDrawerDirty(){
     hint.classList.toggle("dirty", dirty);
     hint.textContent = dirty ? "有未保存的改动"
       : (rt.drawerReadOnly
-        ? (rt.drawerCanComment ? "你可以查看、评论和上传附件，但不能修改工作项" : "你对该项目只有查看权限，可查看但不能修改")
+        ? (drawerCrossSpace ? drawerWriteDeniedMsg() : (rt.drawerCanComment ? "你可以查看、评论和上传附件，但不能修改工作项" : "你对该项目只有查看权限，可查看但不能修改"))
         : (drawerMode === "read" ? "点标题、描述或概览事实即可改，失焦自动保存；完整字段用「编辑」" : "保存后可拖动卡片调整状态与顺序"));
   }
 }
@@ -79,6 +79,8 @@ function syncDrawerDirty(){
    既有区块整体搬入「执行 / 关联 / 动态」，保留原 id 与事件绑定：
    计时开始/停止、补记工时、检查项、附件、依赖、评论都不重写。 */
 var drawerMode = "edit", drawerTab = "overview", timelineCache = [];
+/* 深链/我的任务可能打开其他空间的工作项：写接口按当前空间鉴权，必然失败，入口要明确只读 */
+var drawerCrossSpace = false;
 /* 从抽屉里的关联跳到另一个工作项（如所属史诗）时压下的层级，供头部「返回」逐层退回 */
 var drawerBackStack = [];
 var drawerTabsEl = $("drawerTabs"), drawerBodyEl = $("drawerBody"),
@@ -188,7 +190,7 @@ function setDrawerMode(mode){
   if(cancelBtn) cancelBtn.textContent = isRead ? "关闭" : "取消";
   var hint = $("taskFormHint");
   if(hint && !rt.formDirty){
-    hint.textContent = rt.drawerReadOnly ? "你对该项目只有查看权限，可查看但不能修改" : "";
+    hint.textContent = rt.drawerReadOnly ? (drawerCrossSpace ? drawerWriteDeniedMsg() : "你对该项目只有查看权限，可查看但不能修改") : "";
   }
   taskForm.classList.toggle("is-create", !rt.editingId);
   setDrawerTab("overview");
@@ -470,7 +472,7 @@ function undoDrawerNl(){
 }
 function enterDrawerEdit(opts){
   if(!rt.editingId) return;
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(rt.drawerReadOnly){ toast(drawerWriteDeniedMsg(), "warn"); return; }
   setDrawerMode("edit");
   setTimeout(function(){
     if(opts && opts.focus === "desc"){
@@ -2013,8 +2015,12 @@ function syncDrawerFacts(){
   /* 预估以表单当前值为准：就地改预估后不必等整单回填 rt.formEstimateMinutes */
   var est = iEstimate ? Math.max(0, Math.round((Number(iEstimate.value) || 0) * 60)) : (Number(rt.formEstimateMinutes) || 0);
   if($("rfHours")){
+    /* 实际工时是读数，预估才是可就地改的字段：编辑入口只落在「预估」这一小段，避免整卡点击指向错字段 */
+    var estHint = rt.drawerReadOnly ? drawerWriteDeniedMsg() : (est ? "点击修改预估工时" : "点击设置预估工时");
     $("rfHours").innerHTML = (act ? esc(fmtMinutesShort(act)) : "未记录") +
-      (est ? ' <span class="rf-hours-est">/ 预估 ' + esc(fmtMinutesShort(est)) + '</span>' : "");
+      ' <span class="rf-hours-est' + (est ? "" : " is-empty") + '" data-fact-edit="estimate" role="button"' +
+      ' tabindex="' + (rt.drawerReadOnly ? "-1" : "0") + '" aria-disabled="' + (rt.drawerReadOnly ? "true" : "false") + '"' +
+      ' title="' + esc(estHint) + '">' + (est ? "/ 预估 " + esc(fmtMinutesShort(est)) : "/ 预估 未填") + "</span>";
   }
   if($("rfHoursNote")){
     var hoursNote = "";
@@ -2031,10 +2037,10 @@ function renderReadBlocked(){
   var reason = blocked && iBlockedReason ? String(iBlockedReason.value || "").trim() : "";
   var chip = $("rfBlocked"), chipWrap = chip && chip.closest ? chip.closest(".rf-block") : null;
   if(chip){
-    chip.textContent = blocked ? "已阻塞" : "未阻塞";
+    chip.textContent = blocked ? "被阻塞" : "未阻塞";
     if(chipWrap){
       chipWrap.classList.toggle("is-blocked", blocked);
-      chipWrap.title = blocked ? ("已阻塞" + (reason ? "：" + reason : "（未填原因）")) : "点击标记阻塞";
+      chipWrap.title = blocked ? ("被阻塞" + (reason ? "：" + reason : "（未填原因）")) : "点击标记阻塞";
     }
   }
   var card = $("readBlockedCard");
@@ -2469,7 +2475,7 @@ function syncMoreSummary(){
   var parts = [];
   if(rt.formRecur) parts.push("循环：" + (RECUR_LABELS[rt.formRecur] || rt.formRecur));
   if(iRemind && iRemind.value) parts.push("提醒：" + fmtTs(iRemind.value));
-  if(iBlocked && iBlocked.checked) parts.push("已阻塞");
+  if(iBlocked && iBlocked.checked) parts.push("被阻塞");
   el.textContent = parts.length ? "· " + parts.join(" · ") : "· 未设置";
 }
 /* 新建态空标题等错误的顶部汇总：长表单滚下去后，行内红字容易被漏看 */
@@ -2544,8 +2550,9 @@ function closeDrawer(){
  */
 function applyDrawerReadOnly(readOnly){
   rt.drawerReadOnly = !!readOnly;
-  /* 评论与评论附件对「可测试及以上」也开放：只读态下仍能讨论，但不能改工作项 */
-  rt.drawerCanComment = !readOnly || canTestProject(iReq ? iReq.value : null);
+  /* 评论与评论附件对「可测试及以上」也开放：只读态下仍能讨论，但不能改工作项；
+     跨空间工作项的评论/附件接口同样按当前空间鉴权，这里直接收起入口 */
+  rt.drawerCanComment = !drawerCrossSpace && (!readOnly || canTestProject(iReq ? iReq.value : null));
   var commentable = rt.drawerCanComment;
   var root = taskDrawer.querySelector(".drawer");
   if(root) root.classList.toggle("readonly", !!readOnly);
@@ -2630,7 +2637,7 @@ function applyDrawerReadOnly(readOnly){
     iComment.disabled = !commentable;
     iComment.placeholder = commentable
       ? "写下讨论、结论或卡点…（Ctrl/⌘ + Enter 发送）"
-      : "你对该项目只有查看权限，无法评论";
+      : (drawerCrossSpace ? "该工作项属于其他空间，无法在当前空间评论" : "你对该项目只有查看权限，无法评论");
   }
   if(btnCommentSend) btnCommentSend.hidden = !commentable;
   if(btnCommentAttach) btnCommentAttach.hidden = !commentable;
@@ -2647,15 +2654,21 @@ function applyDrawerReadOnly(readOnly){
   var hint = $("taskFormHint");
   if(hint && !rt.formDirty){
     hint.textContent = readOnly
-      ? (rt.drawerCanComment ? "你可以查看、评论和上传附件，但不能修改工作项" : "你对该项目只有查看权限，可查看但不能修改")
+      ? (drawerCrossSpace ? drawerWriteDeniedMsg() : (rt.drawerCanComment ? "你可以查看、评论和上传附件，但不能修改工作项" : "你对该项目只有查看权限，可查看但不能修改"))
       : "";
   }
   syncDepControls();
 }
+/* 只读原因不同，提示也不同：跨空间不是权限不足，而是改不到那个空间 */
+function drawerWriteDeniedMsg(){
+  return drawerCrossSpace
+    ? "该工作项属于其他空间，切换到对应空间后才能修改"
+    : "你对该项目只有查看权限";
+}
 /** 只读抽屉里仍在视图上的写控件（分段按钮、快捷日期等）：拦下并给出反馈 */
 function denyReadOnly(){
   if(!rt.drawerReadOnly) return false;
-  toast("你对该项目只有查看权限", "warn");
+  toast(drawerWriteDeniedMsg(), "warn");
   return true;
 }
 function buildFormControls(){
@@ -3304,7 +3317,8 @@ function watchSelfId(){ return (rt.currentUser && rt.currentUser.id) || ""; }
 function renderWatchButton(res){
   if(!btnTaskWatch && !btnFootWatch) return;
   var watching = !!(res && res.watching);
-  if(btnTaskRemind) btnTaskRemind.hidden = !watchTaskId;
+  /* 提醒接口按当前空间写入，跨空间工作项收起入口，避免点开必失败 */
+  if(btnTaskRemind) btnTaskRemind.hidden = !watchTaskId || drawerCrossSpace;
   if(btnTaskWatch){
     btnTaskWatch.hidden = !watchTaskId;
     btnTaskWatch.setAttribute("aria-pressed", watching ? "true" : "false");
@@ -3366,7 +3380,7 @@ function loadWatchStatus(taskId, task){
     if(watchTaskId === taskId){
       if(btnTaskWatch) btnTaskWatch.hidden = true;
       if(btnFootWatch) btnFootWatch.hidden = true;
-      if(btnTaskRemind) btnTaskRemind.hidden = !watchTaskId;
+      if(btnTaskRemind) btnTaskRemind.hidden = !watchTaskId || drawerCrossSpace;
       renderWatchCard(null);
     }
   });
@@ -3379,7 +3393,7 @@ function loadRemindSuggestion(taskId, task){
   var seq = ++remindSuggestSeq;
   box.hidden = true;
   box.innerHTML = "";
-  if(!taskId) return;
+  if(!taskId || drawerCrossSpace) return;
   var extra = task || taskCacheExtra[taskId] || {};
   import("./reminders.js").then(function(m){
     if(seq !== remindSuggestSeq || watchTaskId !== taskId) return;
@@ -3484,7 +3498,9 @@ function openTaskDrawer(colId, task, defaults){
      新建缺陷只要求「提交缺陷」：可测试档没有编辑工作项也能提单，与后端建 bug 的口径一致。 */
   var initialReqId = task ? (task.reqId || "") : ((defaults && defaults.reqId) || defaultReqId());
   var creatingBug = !task && !!(defaults && defaults.itemType === "bug");
-  var readOnly = task ? !canEditTask(task)
+  /* 任务属于其他空间时，表单一改就会提交到当前空间并 404；统一按只读处理，避免「能点能改、保存必失败」 */
+  drawerCrossSpace = !!(task && task.workspaceId && rt.currentWs && task.workspaceId !== rt.currentWs.id);
+  var readOnly = task ? (drawerCrossSpace || !canEditTask(task))
     : (creatingBug ? !canFileDefect(initialReqId) : !canEditReq(initialReqId));
   if(task) taskCacheExtra[task.id] = task;
   if(drawerNotice) drawerNotice.hidden = true;
@@ -3895,7 +3911,7 @@ function renderDeps(){
   var foot = $("depFoot");
   if(foot){
     if(rt.drawerReadOnly){
-      foot.textContent = "你对该项目只有查看权限，依赖关系只读。";
+      foot.textContent = drawerCrossSpace ? "该工作项属于其他空间，依赖关系只读。" : "你对该项目只有查看权限，依赖关系只读。";
     }else if(!rt.editingId){
       foot.textContent = "新建工作项时添加的依赖会在保存后一并建立，甘特图随之更新。";
     }else{
@@ -5623,6 +5639,8 @@ if(btnTaskWatch) btnTaskWatch.addEventListener("click", function(){ toggleTaskWa
 if(btnFootWatch) btnFootWatch.addEventListener("click", function(){ toggleTaskWatch(btnFootWatch); });
 if(btnTaskRemind) btnTaskRemind.addEventListener("click", function(){
   if(!watchTaskId) return;
+  /* 只读项目仍可给自己设提醒；跨空间才需要拦下（接口写不到那个空间） */
+  if(drawerCrossSpace){ toast(drawerWriteDeniedMsg(), "warn"); return; }
   var extra = taskCacheExtra[watchTaskId] || {};
   var title = (taskDrawerTitle && taskDrawerTitle.textContent) || extra.title || "这个工作项";
   import("./reminders.js").then(function(m){
@@ -5668,6 +5686,11 @@ $("taskMoreMenu").addEventListener("click", function(e){
   var kind = b.dataset.taskMore;
   UI.closeAllPops();
   var t = rt.editingId ? taskById(rt.editingId) : null;
+  /* 跨空间工作项的复制/删除同样按当前空间鉴权，入口直接拦下并说明原因 */
+  if(drawerCrossSpace && (kind === "clone" || kind === "trash")){
+    toast(drawerWriteDeniedMsg(), "warn");
+    return;
+  }
   if(kind === "copy-link"){
     if(!t) return;
     copyToClipboard(window.location.origin + window.location.pathname + "#/board?task=" + encodeURIComponent(t.id), "工作项链接已复制到剪贴板");
@@ -6357,7 +6380,7 @@ function endInlineDescEdit(save){
 function startTaskTextEdit(el, field){
   if(!el) return;
   if(!taskInlineWritable()){
-    if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+    if(rt.drawerReadOnly){ toast(drawerWriteDeniedMsg(), "warn"); return; }
     if(rt.editingId) enterDrawerEdit(field === "desc" ? { focus: "desc" } : undefined);
     return;
   }
@@ -8534,7 +8557,7 @@ function openBlockedFact(){
   if(blocked){
     UI.showConfirm({
       title:"解除阻塞",
-      msg: reason ? "当前卡点：" + esc(reason) : "当前工作项处于阻塞状态（未填写原因）。",
+      msg: reason ? "当前卡点：" + esc(reason) : "当前工作项处于被阻塞状态（未填写原因）。",
       okText:"解除阻塞",
       cancelText:"保持阻塞",
       danger:false
@@ -8558,7 +8581,7 @@ function openBlockedFact(){
   });
 }
 function openFactEditor(kind, anchor){
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(rt.drawerReadOnly){ toast(drawerWriteDeniedMsg(), "warn"); return; }
   if(!rt.editingId) return;
   if(kind === "owner") openOwnerFact(anchor);
   else if(kind === "pri") openPriFact(anchor);
@@ -8573,7 +8596,7 @@ function openFactEditor(kind, anchor){
 var readBlockedClearBtn = $("readBlockedClear");
 if(readBlockedClearBtn){
   readBlockedClearBtn.addEventListener("click", function(){
-    if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+    if(rt.drawerReadOnly){ toast(drawerWriteDeniedMsg(), "warn"); return; }
     openBlockedFact();
   });
 }

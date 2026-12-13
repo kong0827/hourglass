@@ -237,7 +237,7 @@ export function chipsFor(sig, fest){
   fest = fest || {};
   var chips = [];
   function add(text, tone, key){ chips.push({ text: text, tone: tone || "", key: key || "" }); }
-  if(sig.blocked > 0) add("阻塞 " + sig.blocked, "hot", "blocked");
+  if(sig.blocked > 0) add("被阻塞 " + sig.blocked, "hot", "blocked");
   if(sig.review > 0) add("待评审 " + sig.review, "hot", "review");
   if(sig.overdue > 0) add("逾期 " + sig.overdue, "hot", "overdue");
   if(sig.today > 0) add("今天到期 " + sig.today, "", "today");

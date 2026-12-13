@@ -61,7 +61,7 @@ function versionAiContext(v){
   var names = cov.map(function(c){ return projectName(c.projectId); }).join("、");
   var unready = cov.filter(function(c){ return !c.released && !covReady(c); }).map(function(c){
     if(!Number(c.taskCount)) return projectName(c.projectId) + "（未挂工作项）";
-    if(Number(c.blockedCount) > 0) return projectName(c.projectId) + "（" + c.blockedCount + " 个阻塞）";
+    if(Number(c.blockedCount) > 0) return projectName(c.projectId) + "（" + c.blockedCount + " 个被阻塞）";
     return projectName(c.projectId) + "（" + (Number(c.taskCount) - Number(c.doneCount)) + " 项未完成）";
   });
   return { names:names, unready:unready, tasks:covTaskCount(v), done:covDoneCount(v) };
@@ -740,7 +740,7 @@ function versionFilterChipsHTML(){
     ["ended", "已关闭", c.ended]
   ];
   return '<div class="sv-fchips" role="group" aria-label="版本快捷筛选">' + chips.map(function(x){
-    var tip = x[0] === "attention" ? "部分发布、有阻塞、已逾期或未就绪的版本"
+    var tip = x[0] === "attention" ? "部分发布、有被阻塞、已逾期或未就绪的版本"
       : x[0] === "upcoming" ? "计划中 + 进行中 + 部分发布"
       : x[0] === "ended" ? "已关闭 + 已取消" : "";
     return '<button class="sv-fchip' + (x[3] ? " " + x[3] : "") + (state.chip === x[0] ? " on" : "")
@@ -953,7 +953,7 @@ function versionsTableHTML(rows){
         ? emptyHTML("这个项目集还没有版本", "新建一条版本，覆盖本次要一起发布的多个项目", "new")
         : emptyHTML("还没有版本", canNew ? "选一个项目集或项目，新建一条版本；这里会汇总全部项目集的版本" : "先在具体项目集里新建版本，这里会汇总全部项目集的版本", canNew ? "new" : "");
     }
-    if(state.chip === "attention") return emptyHTML("没有待处理的版本", "部分发布、有阻塞、已逾期或未就绪的版本会出现在这里；切回「全部」可查看已发布与已关闭。", "reset");
+    if(state.chip === "attention") return emptyHTML("没有待处理的版本", "部分发布、有被阻塞、已逾期或未就绪的版本会出现在这里；切回「全部」可查看已发布与已关闭。", "reset");
     return emptyHTML("没有匹配的版本", "调整快捷筛选、覆盖项目或搜索词后重试", "reset");
   }
   var emptyRows = rows.filter(isEmptyVersion);
@@ -1539,11 +1539,11 @@ function renderDetailSheet(){
   }else{
     var bad = cov.filter(function(c){ return !covReady(c); });
     if(!tasks) banner = '<div class="alert warn sv-alert"><span><b>还没有挂入工作项</b>：先在各项目把工作项挂入这个版本，再记录发布。</span></div>';
-    else if(!bad.length) banner = '<div class="alert ok sv-alert"><span><b>整体就绪</b>：' + cov.length + ' 个覆盖项目均无阻塞，可整版发布。</span></div>';
+    else if(!bad.length) banner = '<div class="alert ok sv-alert"><span><b>整体就绪</b>：' + cov.length + ' 个覆盖项目均无被阻塞工作项，可整版发布。</span></div>';
     else banner = '<div class="alert warn sv-alert"><span><b>整体未就绪</b>：' + bad.map(function(c){
       var n = projectName(c.projectId);
       if(!Number(c.taskCount)) return esc(n) + " 待规划范围";
-      if(Number(c.blockedCount) > 0) return esc(n) + " " + c.blockedCount + " 个阻塞";
+      if(Number(c.blockedCount) > 0) return esc(n) + " " + c.blockedCount + " 个被阻塞";
       return esc(n) + " " + ((Number(c.taskCount) || 0) - (Number(c.doneCount) || 0)) + " 项未完成";
     }).join("；") + '。可整版发布但记偏差，或先补完再发。</span></div>';
   }
@@ -1592,7 +1592,7 @@ function renderDetailSheet(){
     var pct = t ? Math.round(d * 100 / t) : 0;
     var gate = c.released ? '<span class="tag tag-success">已发布</span>'
       : !t ? '<span class="tag tag-ghost">待规划</span>'
-      : Number(c.blockedCount) > 0 ? '<span class="tag tag-danger">' + c.blockedCount + ' 阻塞</span>'
+      : Number(c.blockedCount) > 0 ? '<span class="tag tag-danger">' + c.blockedCount + ' 被阻塞</span>'
       : covReady(c) ? '<span class="tag tag-primary">就绪</span>'
       : '<span class="tag tag-warning">未完成</span>';
     return '<button class="sv-cov-row is-link" type="button" data-sv-open-project="' + esc(c.projectId) + '" title="进入 ' + esc(projectName(c.projectId)) + ' 的项目驾驶舱">'

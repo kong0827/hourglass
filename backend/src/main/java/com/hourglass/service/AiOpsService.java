@@ -39,13 +39,14 @@ public class AiOpsService {
     private final ProjectAccessService projectAccess;
     private final RequirementMapper requirementMapper;
     private final WorkspaceMemberMapper memberMapper;
+    private final TaskPublicationJudgementService publicationService;
 
     public AiOpsService(VersionReleaseService releaseService, CaseReviewService caseReviewService,
                         ProjectMilestoneService milestoneService, CategoryService categoryService,
                         BranchService branchService,
                         TestCaseRunMapper runMapper, VersionTaskMapper versionTaskMapper,
                         ProjectAccessService projectAccess, RequirementMapper requirementMapper,
-                        WorkspaceMemberMapper memberMapper) {
+                        WorkspaceMemberMapper memberMapper, TaskPublicationJudgementService publicationService) {
         this.releaseService = releaseService;
         this.caseReviewService = caseReviewService;
         this.milestoneService = milestoneService;
@@ -56,6 +57,7 @@ public class AiOpsService {
         this.projectAccess = projectAccess;
         this.requirementMapper = requirementMapper;
         this.memberMapper = memberMapper;
+        this.publicationService = publicationService;
     }
 
     /** 版本当前绑定的全部工作项；批量增删时用于保留当前查看人不可见的成员 */
@@ -125,6 +127,26 @@ public class AiOpsService {
         req.setStatus(status);
         req.setNote(note);
         return branchService.changeStatus(userId, workspaceId, id, req);
+    }
+
+    // ==================== 人工发布标记 ====================
+
+    /**
+     * 人工补录/撤销工作项「已发布」标记：沿用页面批量入口，权限、审计与整批事务口径一致。
+     *
+     * @return marked / revoked 数量
+     */
+    public java.util.Map<String, Integer> judgePublication(String userId, String workspaceId,
+                                                           List<String> taskIds, java.time.LocalDate effectiveOn,
+                                                           String note, boolean mark) {
+        com.hourglass.dto.TaskPublicationJudgementBatchRequest body =
+                new com.hourglass.dto.TaskPublicationJudgementBatchRequest();
+        body.setTaskIds(taskIds);
+        body.setEffectiveOn(effectiveOn);
+        body.setNote(note);
+        return mark
+                ? publicationService.markBatch(userId, workspaceId, body)
+                : publicationService.revokeBatch(userId, workspaceId, body);
     }
 
     // ==================== 项目可见范围 ====================

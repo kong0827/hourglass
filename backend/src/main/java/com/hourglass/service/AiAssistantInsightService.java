@@ -457,7 +457,7 @@ public class AiAssistantInsightService {
             res.setAnswer("你当前没有未完成的工作项。");
         } else {
             res.setAnswer("你当前有 " + open.size() + " 个未完成工作项：逾期 " + overdue
-                    + " 个、今天到期 " + dueToday + " 个、3 天内到期 " + soon + " 个、阻塞 " + blocked
+                    + " 个、今天到期 " + dueToday + " 个、3 天内到期 " + soon + " 个、被阻塞 " + blocked
                     + " 个。下面列出最需要先看的 " + res.getTasks().size() + " 项。");
         }
         res.getLinks().add(link("#/mine", "我的工作"));
@@ -508,7 +508,7 @@ public class AiAssistantInsightService {
                 String name = str(card.get("name"));
                 String health = str(card.get("health"));
                 String value = HEALTH.containsKey(health) ? HEALTH.get(health) : health
-                        + " · 逾期 " + intOf(card.get("overdue")) + " / 阻塞 " + intOf(card.get("blocked"))
+                        + " · 逾期 " + intOf(card.get("overdue")) + " / 被阻塞 " + intOf(card.get("blocked"))
                         + " · 完成率 " + intOf(card.get("progressPct")) + "%";
                 res.getFacts().add(fact(name, value, toneOfHealth(health), "#/projects"));
             }
@@ -605,13 +605,13 @@ public class AiAssistantInsightService {
         answer.append("项目「").append(name).append("」当前健康度：")
                 .append(HEALTH.containsKey(health) ? HEALTH.get(health) : health).append("。共 ").append(total)
                 .append(" 个工作项，完成 ").append(done).append(" 个（").append(pct).append("%），逾期 ")
-                .append(intOf(card.get("overdue"))).append(" 个，阻塞 ").append(intOf(card.get("blocked"))).append(" 个");
+                .append(intOf(card.get("overdue"))).append(" 个，被阻塞 ").append(intOf(card.get("blocked"))).append(" 个");
         if (stagnant >= 3) {
             answer.append("，已连续 ").append(stagnant).append(" 天没有完成记录");
         }
         answer.append("。");
         if (!risks.isEmpty()) {
-            answer.append("下面列出 ").append(res.getTasks().size()).append(" 个需要先处理的逾期或阻塞项。");
+            answer.append("下面列出 ").append(res.getTasks().size()).append(" 个需要先处理的逾期或被阻塞项。");
         }
         res.setAnswer(answer.toString());
         res.getLinks().add(link("#/project", "项目驾驶舱"));
@@ -950,7 +950,7 @@ public class AiAssistantInsightService {
             res.getFacts().add(fact("未关闭缺陷", nz(defects.getOpenCount()) + " 个",
                     nz(defects.getOpenCount()) > 0 ? "warn" : "good", null));
             if (nz(defects.getBlockerOpenCount()) > 0) {
-                res.getFacts().add(fact("阻断缺陷", defects.getBlockerOpenCount() + " 个", "danger", null));
+                res.getFacts().add(fact("致命缺陷", defects.getBlockerOpenCount() + " 个", "danger", null));
             }
         }
         res.getFacts().add(fact("发布证据", evidence + " 条", evidence > 0 ? "good" : "warn", null));
@@ -2028,7 +2028,7 @@ public class AiAssistantInsightService {
         res.setAnswer("项目「" + projectName(projectId, projects) + "」周报摘要："
                 + (healthValue == null ? "" : "健康度 " + healthValue + "；")
                 + (overdue == null ? "" : "逾期 " + overdue + "；")
-                + (blocked == null ? "" : "阻塞 " + blocked + "；")
+                + (blocked == null ? "" : "被阻塞 " + blocked + "；")
                 + (gapNoTask == null ? "" : "无工作项需求 " + gapNoTask + "；")
                 + (gapNoCase == null ? "" : "无用例需求 " + gapNoCase + "；")
                 + (riskHigh == null ? "" : "高风险 " + riskHigh + "。")
@@ -2125,7 +2125,7 @@ public class AiAssistantInsightService {
         String scope = projectId == null ? "当前可见范围" : ("项目「" + projectName(projectId, projects) + "」");
         res.setContextLabel(scope);
         res.getFacts().add(fact("未关闭缺陷", open + " 个", open > 0 ? "warn" : "good", "#/list"));
-        res.getFacts().add(fact("阻断 / 严重", blocker + " / " + critical + " 个",
+        res.getFacts().add(fact("致命 / 严重", blocker + " / " + critical + " 个",
                 blocker > 0 ? "danger" : (critical > 0 ? "warn" : "good"), "#/list"));
         res.getFacts().add(fact("一般 / 轻微", major + " / " + minor + " 个", "normal", "#/list"));
         res.getFacts().add(fact("逾期", overdue + " 个", overdue > 0 ? "danger" : "good", "#/list"));
@@ -2181,9 +2181,9 @@ public class AiAssistantInsightService {
         if (open == 0) {
             res.setAnswer(scope + "没有未关闭的缺陷。");
         } else {
-            res.setAnswer(scope + "有 " + open + " 个未关闭缺陷：阻断 " + blocker + " 个、严重 " + critical
+            res.setAnswer(scope + "有 " + open + " 个未关闭缺陷：致命 " + blocker + " 个、严重 " + critical
                     + " 个、一般 " + major + " 个、轻微 " + minor + " 个；逾期 " + overdue + " 个、被阻塞 "
-                    + blocked + " 个。建议先处理阻断/严重且逾期或阻塞的缺陷，下面列出 "
+                    + blocked + " 个。建议先处理致命/严重且逾期或被阻塞的缺陷，下面列出 "
                     + Math.min(hot.size(), 6) + " 条。");
         }
         res.getLinks().add(link("#/list", "工作列表"));
@@ -2193,7 +2193,7 @@ public class AiAssistantInsightService {
 
     private static String severityName(String severity) {
         if ("blocker".equals(severity)) {
-            return "阻断";
+            return "致命";
         }
         if ("critical".equals(severity)) {
             return "严重";

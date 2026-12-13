@@ -162,6 +162,8 @@ public class AiAssistantService {
     private static final int MAX_PROJECTS = 30;
     private static final int MAX_LINKS = 4;
     private static final int MAX_CANDIDATES = 40;
+    /** 人工发布标记：与 TaskPublicationJudgementService 的单批上限保持一致 */
+    private static final int PUBLICATION_MAX_BATCH = 100;
     /** 助手单用户限流：默认 20 次 / 10 分钟；0 表示不限流（评测或内部账号可调） */
     @Value("${app.ai.assistant.rate-limit:20}")
     private int rateLimit;
@@ -803,7 +805,8 @@ public class AiAssistantService {
                 || "save_category".equals(intent) || "grant_project_access".equals(intent)
                 || "create_doc".equals(intent) || "save_risk".equals(intent)
                 || "version_action".equals(intent) || "set_branch_status".equals(intent)
-                || "set_reminder".equals(intent) || "watch_object".equals(intent) || "clarify".equals(intent);
+                || "set_reminder".equals(intent) || "watch_object".equals(intent)
+                || "publication_judge".equals(intent) || "clarify".equals(intent);
     }
 
     // ==================== 页面能力路由 ====================
@@ -1609,6 +1612,9 @@ public class AiAssistantService {
         if ("watch_object".equals(intent)) {
             return watchDraft(root.get("draft"), root, workspaceId, userId, ctx);
         }
+        if ("publication_judge".equals(intent)) {
+            return publicationJudgeDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
         return null;
     }
 
@@ -1669,6 +1675,9 @@ public class AiAssistantService {
         }
         if ("watch_object".equals(intent)) {
             return "请说明要关注/取关哪个需求、工作项、文档、版本或发布计划；例如「帮我关注登录页改版，有动静提醒我」。";
+        }
+        if ("publication_judge".equals(intent)) {
+            return "请说明要标记哪个项目下哪些工作项为已发布，或撤销哪些标记，并给出原因；例如「把项目甲的已完成工作项都标记为已发布，原因是历史数据补录」。";
         }
         if ("create_test_plan".equals(intent)) {
             return "请说明计划名称和所属项目，例如「在支付网关项目下新建回归测试计划，下周三开始」。";
@@ -4352,6 +4361,196 @@ public class AiAssistantService {
         return d;
     }
 
+    // ==================== 人工发布标记 ====================
+
+    /**
+     * 人工发布标记：点名工作项（taskIds / taskQueries）或按项目范围批量。
+     * 范围查询复用看板列表的 completion / pubState 口径，只取前 100 条并回传总数供卡片提示；
+     * 权限不在这里判定，执行阶段由 TaskPublicationJudgementService 逐条校验。
+     */
+    private AiAssistantDraft publicationJudgeDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                   List<ProjectRef> projects, String contextProject,
+                                                   AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("publication_judge");
+        String action = normalizePublicationAction(firstText(node, "judgeAction", root));
+        d.setPublicationAction(action);
+        d.setActionName("revoke".equals(action) ? "撤销发布标记" : "人工标记已发布");
+        d.setPublicationNote(cleanText(firstText(node, "note", root), 500));
+        LocalDate effectiveOn = date(firstText(node, "effectiveOn", root));
+        d.setPublicationEffectiveOn(effectiveOn == null || effectiveOn.isAfter(LocalDate.now())
+                ? LocalDate.now() : effectiveOn);
+
+        String reqId = Texts.trimToNull(firstText(node, "reqId", root));
+        if (reqId == null && ctx != null) {
+            reqId = Texts.trimToNull(ctx.getProjectId());
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        if (reqId == null && projects.size() == 1) {
+            reqId = projects.get(0).id;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+
+        /* 点名模式：已解析的 ID 优先，其次标题关键词；任一关键词没唯一命中就停在卡片上追问 */
+        List<String> ids = new ArrayList<String>();
+        List<String> titles = new ArrayList<String>();
+        for (String id : textList(node.get("taskIds"))) {
+            Task task = loadVisibleTask(workspaceId, userId, id);
+            if (task != null && !ids.contains(task.getId())) {
+                ids.add(task.getId());
+                titles.add(nz(task.getTitle()));
+            }
+        }
+        if (ids.isEmpty()) {
+            List<String> queries = textList(node.get("taskQueries"));
+            String single = Texts.trimToNull(firstText(node, "taskQuery", root));
+            if (queries.isEmpty() && single != null) {
+                queries.add(single);
+            }
+            for (String query : queries) {
+                Task task = resolveTaskTarget(workspaceId, userId, null, null, query);
+                if (task == null) {
+                    d.getPublicationMissingQueries().add(query);
+                    for (Task cand : searchTasks(workspaceId, userId, query)) {
+                        d.getTaskCandidates().add(new AiAssistantOption(cand.getId(),
+                                Texts.cut(nz(cand.getTitle()), 60)));
+                    }
+                    continue;
+                }
+                if (ids.contains(task.getId())) {
+                    continue;
+                }
+                ids.add(task.getId());
+                titles.add(nz(task.getTitle()));
+                if (d.getReqId() == null) {
+                    d.setReqId(task.getReqId());
+                    fillProjectName(d, projects, task.getReqId());
+                }
+            }
+        }
+        if (!ids.isEmpty()) {
+            d.setPublicationMode("tasks");
+            d.setPublicationTaskIds(ids);
+            d.setPublicationTaskTitles(titles);
+            d.setPublicationCount(ids.size());
+            d.setPublicationScopeText("点名 " + ids.size() + " 个工作项");
+            return d;
+        }
+        if (!d.getPublicationMissingQueries().isEmpty() || reqId == null) {
+            return d;
+        }
+
+        /* 范围模式：执行时会按最终动作重算，这里先给出预览用的数量与清单 */
+        String completion = "all".equalsIgnoreCase(Texts.trimToNull(firstText(node, "scopeCompletion", root)))
+                ? "all" : "done";
+        String pubState = normalizePublicationPubState(firstText(node, "scopePubState", root), action);
+        d.setPublicationMode("project");
+        d.setPublicationScopeCompletion(completion);
+        d.setPublicationScopePubState(pubState);
+        d.setPublicationScopeText(("all".equals(completion) ? "全部状态" : "已完成")
+                + " · " + publicationPubStateText(pubState));
+        TaskListResponse resp = listPublicationScope(userId, workspaceId, reqId, completion, pubState, false);
+        d.setPublicationCount(resp == null ? 0 : resp.getTotal());
+        if (resp == null || resp.getTotal() > PUBLICATION_MAX_BATCH) {
+            return d;
+        }
+        for (Task task : resp.getItems()) {
+            if (task.getDeletedAt() != null || Consts.COL_CANCELED.equals(task.getBoardColumn())) {
+                continue;
+            }
+            ids.add(task.getId());
+            titles.add(nz(task.getTitle()));
+        }
+        d.setPublicationTaskIds(ids);
+        d.setPublicationTaskTitles(titles);
+        d.setPublicationCount(ids.size());
+        return d;
+    }
+
+    /**
+     * 范围清单：strict=true 时直接抛出面向用户的错误（执行阶段）；
+     * strict=false 时返回原响应（含 total>100），由卡片展示范围提示。
+     */
+    private TaskListResponse listPublicationScope(String userId, String workspaceId, String reqId,
+                                                  String completion, String pubState, boolean strict) {
+        String project = Texts.trimToNull(reqId);
+        if (project == null) {
+            if (strict) {
+                throw AppException.badRequest("请选择要标记的项目");
+            }
+            return null;
+        }
+        BoardQuery bq = new BoardQuery();
+        bq.getReqs().add(project);
+        bq.setCompletion("all".equals(completion) ? null : "done");
+        bq.setPubState("all".equals(pubState) ? null : pubState);
+        bq.setDoneScope("all");
+        TaskListResponse resp = taskQuery.list(workspaceId, userId, bq, "updated", 0, PUBLICATION_MAX_BATCH, true);
+        if (!strict) {
+            return resp;
+        }
+        int total = resp == null ? 0 : resp.getTotal();
+        if (total > PUBLICATION_MAX_BATCH) {
+            throw AppException.badRequest("范围内共 " + total + " 个工作项，超过单次 " + PUBLICATION_MAX_BATCH
+                    + " 条上限，请收窄项目或状态范围");
+        }
+        if (total == 0) {
+            throw AppException.badRequest("范围内没有符合条件的工作项");
+        }
+        return resp;
+    }
+
+    private static String normalizePublicationAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        String lower = v.toLowerCase(Locale.ROOT);
+        if ("mark".equals(lower) || "publish".equals(lower) || "标记".equals(v)
+                || "发布".equals(v) || "已发布".equals(v)) {
+            return "mark";
+        }
+        if ("revoke".equals(lower) || "unmark".equals(lower) || "撤销".equals(v)
+                || "取消".equals(v) || "取消标记".equals(v)) {
+            return "revoke";
+        }
+        return null;
+    }
+
+    /** 标记默认只看未发布，撤销默认只看已发布；显式 all 表示不限 */
+    private static String normalizePublicationPubState(String raw, String action) {
+        String v = Texts.trimToNull(raw);
+        if (v != null) {
+            String lower = v.toLowerCase(Locale.ROOT);
+            if ("published".equals(lower) || "已发布".equals(v)) {
+                return "published";
+            }
+            if ("unpublished".equals(lower) || "未发布".equals(v)) {
+                return "unpublished";
+            }
+            if ("all".equals(lower) || "全部".equals(v) || "不限".equals(v)) {
+                return "all";
+            }
+        }
+        return "revoke".equals(action) ? "published" : "unpublished";
+    }
+
+    private static String publicationPubStateText(String pubState) {
+        if ("published".equals(pubState)) {
+            return "已发布";
+        }
+        if ("unpublished".equals(pubState)) {
+            return "未发布";
+        }
+        return "不限发布态";
+    }
+
     /** 模型偶尔把「以后有动静提醒我」判成 set_reminder；对象已定位且没有时间时直接转成关注 */
     private static AiAssistantDraft watchDraftFromReminder(AiAssistantDraft reminder, String action) {
         AiAssistantDraft d = new AiAssistantDraft();
@@ -5193,6 +5392,7 @@ public class AiAssistantService {
         toolRegistry.bind("set_branch_status", this::confirmSetBranchStatus);
         toolRegistry.bind("set_reminder", this::confirmSetReminder);
         toolRegistry.bind("watch_object", this::confirmWatchObject);
+        toolRegistry.bind("publication_judge", this::confirmPublicationJudge);
         /* 只读查询动作名是 query，但执行入口是 confirmQueryStep（多一个 context 参数） */
         toolRegistry.bind("query", (userId, workspaceId, req, draft) ->
                 confirmQueryStep(userId, workspaceId, draft, draft.getContext()));
@@ -5635,6 +5835,9 @@ public class AiAssistantService {
                     break;
                 case "watch_object":
                     previewWatchObject(out, userId, workspaceId, req, draft);
+                    break;
+                case "publication_judge":
+                    previewPublicationJudge(out, req, draft);
                     break;
                 case "query":
                     out.setMessage("只读查询，不修改任何数据");
@@ -6520,6 +6723,56 @@ public class AiAssistantService {
         out.setTargetHref("#/go?kind=" + type + "&id=" + objectId + "&ws=" + workspaceId);
     }
 
+    private void previewPublicationJudge(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                         AiAssistantDraft draft) {
+        String action = normalizePublicationAction(pick(req.getPublicationAction(), draft.getPublicationAction()));
+        String mode = pick(req.getPublicationMode(), draft.getPublicationMode());
+        String note = pick(req.getPublicationNote(), draft.getPublicationNote());
+        LocalDate effectiveOn = req.getPublicationEffectiveOn() != null
+                ? req.getPublicationEffectiveOn() : draft.getPublicationEffectiveOn();
+        List<String> ids = req.getPublicationTaskIds() != null && !req.getPublicationTaskIds().isEmpty()
+                ? req.getPublicationTaskIds() : draft.getPublicationTaskIds();
+        boolean projectScope = "project".equals(mode);
+        int count = projectScope ? draft.getPublicationCount() : ids.size();
+
+        out.setTitle("revoke".equals(action) ? "撤销发布标记" : "人工标记已发布");
+        out.getChanges().add(change("publicationAction", "动作", null,
+                action == null ? "待选择" : ("revoke".equals(action) ? "撤销「已发布」标记" : "标记为「已发布（人工）」")));
+        String scope = projectScope
+                ? nz(draft.getProjectName()) + " · " + nz(draft.getPublicationScopeText())
+                : ids.isEmpty() ? null : "点名 " + ids.size() + " 个工作项";
+        addChange(out, "publicationScope", "范围", null, Texts.trimToNull(scope));
+        if (projectScope) {
+            addChange(out, "publicationCount", "范围内工作项", null, count + " 个");
+        } else if (!ids.isEmpty()) {
+            String titles = draft.getPublicationTaskTitles().isEmpty()
+                    ? null : Texts.cut(String.join("、", draft.getPublicationTaskTitles()), 120);
+            addChange(out, "publicationTasks", "工作项", null, titles);
+        }
+        addChange(out, "publicationEffectiveOn", "生效日期", null, dateText(effectiveOn));
+        addChange(out, "publicationNote", "标记原因", null, note);
+        out.setTargetHref("#/board");
+
+        if (action == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请先选择「标记为已发布」还是「撤销发布标记」");
+        } else if (!projectScope && ids.isEmpty()) {
+            out.setCanExecute(false);
+            out.getWarnings().add("还没有确定要处理的工作项");
+        } else if (projectScope && draft.getPublicationCount() > PUBLICATION_MAX_BATCH) {
+            out.setCanExecute(false);
+            out.getWarnings().add("范围内共 " + draft.getPublicationCount() + " 个工作项，超过单次 "
+                    + PUBLICATION_MAX_BATCH + " 条上限，请收窄范围");
+        } else if (projectScope && draft.getPublicationCount() == 0) {
+            out.setCanExecute(false);
+            out.getWarnings().add("范围内没有符合条件的工作项");
+        }
+        if (note == null) {
+            out.setCanExecute(false);
+            out.getWarnings().add("请填写标记原因");
+        }
+    }
+
     /** 关注对象 ID：类型被改选时只认卡片上重选的对象，避免沿用旧类型的 ID */
     private static String watchObjectIdFor(AiAssistantConfirmRequest req, AiAssistantDraft draft, String type) {
         String draftType = ObjectWatchService.normalizeType(draft.getReminderObjectType());
@@ -6740,6 +6993,9 @@ public class AiAssistantService {
         }
         if ("watch_object".equals(action)) {
             return "watch";
+        }
+        if ("publication_judge".equals(action)) {
+            return "publication";
         }
         return action;
     }
@@ -9882,6 +10138,81 @@ public class AiAssistantService {
         return out;
     }
 
+    /**
+     * 人工发布标记：点名模式直接用已解析的 ID；范围模式用最终动作重算清单，
+     * 避免卡片停留期间数据变化或用户改选动作后仍按旧范围执行。
+     */
+    private AiAssistantConfirmResponse confirmPublicationJudge(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (opsService == null) {
+            throw AppException.badRequest("发布标记能力暂不可用，请稍后再试");
+        }
+        String action = normalizePublicationAction(pick(req.getPublicationAction(), draft.getPublicationAction()));
+        if (action == null) {
+            throw AppException.badRequest("请先选择标记为已发布还是撤销标记");
+        }
+        String note = Texts.trimToNull(pick(req.getPublicationNote(), draft.getPublicationNote()));
+        if (note == null) {
+            throw AppException.badRequest("请填写人工标记原因");
+        }
+        LocalDate effectiveOn = req.getPublicationEffectiveOn() != null
+                ? req.getPublicationEffectiveOn() : draft.getPublicationEffectiveOn();
+        if (effectiveOn == null) {
+            effectiveOn = LocalDate.now();
+        }
+        String mode = pick(req.getPublicationMode(), draft.getPublicationMode());
+        String reqId = pick(req.getReqId(), draft.getReqId());
+        List<String> ids;
+        if ("project".equals(mode)) {
+            String completion = pick(req.getPublicationScopeCompletion(), draft.getPublicationScopeCompletion());
+            String pubState = pick(req.getPublicationScopePubState(), draft.getPublicationScopePubState());
+            if (pubState == null) {
+                pubState = "revoke".equals(action) ? "published" : "unpublished";
+            }
+            List<String> scopeIds = new ArrayList<String>();
+            TaskListResponse scope = listPublicationScope(userId, workspaceId, reqId,
+                    completion == null ? "done" : completion, pubState, true);
+            for (Task task : scope.getItems()) {
+                if (task.getDeletedAt() == null && !Consts.COL_CANCELED.equals(task.getBoardColumn())) {
+                    scopeIds.add(task.getId());
+                }
+            }
+            ids = scopeIds;
+        } else {
+            ids = new ArrayList<String>();
+            List<String> raw = req.getPublicationTaskIds() != null && !req.getPublicationTaskIds().isEmpty()
+                    ? req.getPublicationTaskIds() : draft.getPublicationTaskIds();
+            for (String id : raw) {
+                String value = Texts.trimToNull(id);
+                if (value != null && !ids.contains(value)) {
+                    ids.add(value);
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("没有找到要处理的工作项");
+        }
+        if (ids.size() > PUBLICATION_MAX_BATCH) {
+            throw AppException.badRequest("单次最多处理 " + PUBLICATION_MAX_BATCH + " 个工作项");
+        }
+
+        boolean mark = "mark".equals(action);
+        Map<String, Integer> result = opsService.judgePublication(userId, workspaceId, ids, effectiveOn, note, mark);
+        Integer affected = result == null ? null : (mark ? result.get("marked") : result.get("revoked"));
+        int count = affected == null ? ids.size() : affected.intValue();
+
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("publication");
+        out.setReqId(reqId);
+        out.setHref("#/board");
+        out.setStatusName(mark ? "已发布（人工）" : "未发布");
+        out.setTitle(mark ? "人工标记已发布" : "撤销发布标记");
+        out.setMessage(mark
+                ? "已把 " + count + " 个工作项标记为「已发布（人工）」，只影响徽标与「发布态」筛选，不写正式发布记录。"
+                : "已撤销 " + count + " 个工作项的「已发布（人工）」标记。");
+        return out;
+    }
+
     private AiAssistantConfirmResponse confirmQueryStep(String userId, String workspaceId,
                                                         AiAssistantDraft draft, AiAssistantContext ctx) {
         if (!insightService.supports(draft.getQueryTool())) {
@@ -10692,6 +11023,46 @@ public class AiAssistantService {
                         ? "在该" + ObjectWatchService.typeLabel(type) + "的页面再让我关注，或换个标题关键词"
                         : "匹配到多条" + ObjectWatchService.typeLabel(type) + "，请选择一条");
                 list.add(m);
+            }
+            return list;
+        }
+        if ("publication_judge".equals(intent)) {
+            if (d.getPublicationAction() == null) {
+                AiAssistantMissing m = missing("publicationAction", "发布标记动作");
+                m.getOptions().add(new AiAssistantOption("mark", "标记为已发布"));
+                m.getOptions().add(new AiAssistantOption("revoke", "撤销发布标记"));
+                list.add(m);
+                return list;
+            }
+            if (!d.getPublicationMissingQueries().isEmpty()) {
+                AiAssistantMissing m = missing("publicationTaskIds", "没匹配到的工作项");
+                m.getOptions().addAll(d.getTaskCandidates());
+                m.setHint("没有唯一匹配到：" + String.join("、", d.getPublicationMissingQueries())
+                        + "。请换更精确的标题，或从候选中选择。");
+                list.add(m);
+                return list;
+            }
+            if (d.getPublicationTaskIds().isEmpty()) {
+                if (d.getPublicationCount() > PUBLICATION_MAX_BATCH) {
+                    AiAssistantMissing m = missing("publicationTaskIds", "批量范围");
+                    m.setHint("范围内共 " + d.getPublicationCount() + " 个工作项，超过单次 "
+                            + PUBLICATION_MAX_BATCH + " 条上限，请收窄项目或状态范围，或点名具体工作项");
+                    list.add(m);
+                } else if (Texts.trimToNull(d.getReqId()) == null) {
+                    AiAssistantMissing m = missing("reqId", "所属项目");
+                    for (AiAssistantProject p : visibleOptions(projects)) {
+                        m.getOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+                    }
+                    list.add(m);
+                } else {
+                    AiAssistantMissing m = missing("publicationTaskIds", "要标记的工作项");
+                    m.setHint("没有找到符合范围（" + nz(d.getPublicationScopeText()) + "）的工作项，请换个状态范围再试");
+                    list.add(m);
+                }
+                return list;
+            }
+            if (Texts.trimToNull(d.getPublicationNote()) == null) {
+                list.add(missing("publicationNote", "标记原因"));
             }
             return list;
         }
@@ -13686,7 +14057,7 @@ public class AiAssistantService {
         if (SEVERITIES.contains(v)) {
             return v;
         }
-        if ("阻塞".equals(cn) || "致命".equals(cn)) {
+        if ("致命".equals(cn) || "阻断".equals(cn)) {
             return "blocker";
         }
         if ("严重".equals(cn)) {

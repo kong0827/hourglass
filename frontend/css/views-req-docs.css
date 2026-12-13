@@ -2435,9 +2435,6 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 .rrd-vditor .vditor-reset mark.rrd-find.on{background:var(--warning);color:#fff;}
 /* 编辑态评论高亮用 CSS Highlight 只画不改 DOM，避免 Vditor 把 mark 转成字面语法落库 */
 ::highlight(rrd-inline-comment){background-color:var(--primary-soft);}
-/* 新阅读页签：与其余页签同形，右侧小圆点提示这是新的所见即所得形态 */
-.rm-btn-new{display:inline-flex;align-items:center;gap:5px;}
-.rm-new-dot{width:5px;height:5px;border-radius:50%;background:var(--primary);flex:none;}
 @media (max-width:760px){
   .rrd-vditor .vditor-reset h1{font-size:21px;}
   .rrd-vditor .vditor-reset h2{font-size:19px;}

@@ -679,7 +679,7 @@ public class VersionReleaseService {
         if (strict && defectOpen > 0) {
             check.getBlockers().add("严格策略：仍有 " + defectOpen + " 个缺陷未关闭");
         } else if (defectBlocking > 0) {
-            String msg = "仍有 " + defectBlocking + " 个阻断/严重缺陷未关闭";
+            String msg = "仍有 " + defectBlocking + " 个致命/严重缺陷未关闭";
             (loose ? check.getReminders() : check.getBlockers()).add(msg);
         }
         if (!strict && defectOpen > defectBlocking) {

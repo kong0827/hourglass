@@ -153,7 +153,7 @@ function coverageGapText(projects){
     var name = coverageProjectName(p), tasks = Number(p.taskCount) || 0, done = Number(p.doneCount) || 0;
     var blocked = Number(p.blockedCount) || 0;
     var gap = actualProjectIds().indexOf(p.projectId) === -1 ? "本次未包含"
-      : blocked > 0 ? "仍有 " + blocked + " 个阻塞"
+      : blocked > 0 ? "仍有 " + blocked + " 个被阻塞"
       : done < tasks ? "仍有 " + (tasks - done) + " 项未完成" : "";
     return gap ? "「" + name + "」" + gap : "";
   }).filter(Boolean);

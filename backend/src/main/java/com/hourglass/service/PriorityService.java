@@ -31,9 +31,10 @@ public class PriorityService {
         DEFAULT_NAMES.put("P1", "高");
         DEFAULT_NAMES.put("P2", "中");
         DEFAULT_NAMES.put("P3", "低");
-        DEFAULT_COLORS.put("P0", "#F04438");
-        DEFAULT_COLORS.put("P1", "#F79009");
-        DEFAULT_COLORS.put("P2", "#2E90FA");
+        /* 优先级不是状态：默认档（P2）用中性灰，只有紧急/高保留低饱和的红与琥珀 */
+        DEFAULT_COLORS.put("P0", "#C4453C");
+        DEFAULT_COLORS.put("P1", "#B4752F");
+        DEFAULT_COLORS.put("P2", "#667085");
         DEFAULT_COLORS.put("P3", "#98A2B3");
     }
 

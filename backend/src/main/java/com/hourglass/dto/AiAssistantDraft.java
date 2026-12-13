@@ -338,6 +338,25 @@ public class AiAssistantDraft {
     /** follow|unfollow；空按 follow 处理 */
     private String watchAction;
 
+    /* ---- 人工发布标记：publication_judge ---- */
+    /** mark|revoke；空表示还要追问 */
+    private String publicationAction;
+    /** tasks=点名工作项；project=按项目范围（执行时用最终动作重算范围，避免卡片停留后过期） */
+    private String publicationMode;
+    /** done|all */
+    private String publicationScopeCompletion;
+    /** published|unpublished|all */
+    private String publicationScopePubState;
+    private List<String> publicationTaskIds = new ArrayList<String>();
+    private List<String> publicationTaskTitles = new ArrayList<String>();
+    private int publicationCount;
+    /** 用户点名但没有唯一匹配的工作项关键词 */
+    private List<String> publicationMissingQueries = new ArrayList<String>();
+    private LocalDate publicationEffectiveOn;
+    private String publicationNote;
+    /** 卡片展示的范围说明，例如「已完成 · 未发布」 */
+    private String publicationScopeText;
+
     /* ---- 风险登记：save_risk ---- */
     private String riskId;
     private String riskQuery;

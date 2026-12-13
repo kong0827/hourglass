@@ -6028,7 +6028,7 @@ var AI_USAGE_LABELS = {
   "query:overdue": "逾期查询",
   "query:today": "今天到期查询",
   "query:soon": "3 天内到期查询",
-  "query:blocked": "阻塞查询",
+  "query:blocked": "被阻塞查询",
   "query:open": "未完成查询",
   "query": "只读查询",
   "answer": "问答",

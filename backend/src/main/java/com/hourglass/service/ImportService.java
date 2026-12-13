@@ -463,7 +463,7 @@ public class ImportService {
         if (ctx.severities.contains(v)) {
             return v;
         }
-        c.errors.add("严重度只能是 阻断 / 严重 / 一般 / 轻微"
+        c.errors.add("严重度只能是 致命 / 严重 / 一般 / 轻微"
                 + (ctx.severities.isEmpty() ? "" : "，或空间已配置的：" + String.join(" / ", ctx.severities)));
         return null;
     }

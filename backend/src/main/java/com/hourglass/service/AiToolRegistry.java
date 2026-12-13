@@ -220,6 +220,7 @@ public class AiToolRegistry {
         m.put("save_risk", "登记或更新风险：reqId 写项目；新建时给 title/description/probability(low|medium|high)/impact(low|medium|high)/response/reviewDate；修改或关闭已有风险时用 riskQuery 写标题关键词定位，status 取 open|monitoring|closed，关闭必须给 closeNote。只改用户明确提到的字段，日期只在明确给出时填写。");
         m.put("set_reminder", "设定时提醒：objectType 取 demand|task|doc，objectQuery 写对象标题关键词由系统检索，不要编造 objectId；当前页面就是目标对象时可省略对象。fireAt 写用户给出的提醒时间，能确定时同时给 yyyy-MM-dd HH:mm。没点名提醒谁就留空（只提醒自己）；用户点名他人时把成员姓名、登录名或账号 ID 原样放进 recipientUserIds，人员由系统按对象可见范围解析，无权限的会被拒绝；reminderNote 只整理用户原话，不要替用户编。用户说的是「以后有动静就提醒我」「关注一下」「有更新告诉我」这类没有具体时间的长期关注时，改用 watch_object，不要自己编一个提醒时间。");
         m.put("watch_object", "关注或取消关注：objectType 取 demand|task|doc|version|release_plan，objectQuery 写对象标题关键词由系统检索，不要编造 objectId；当前页面就是目标对象时可省略对象。watchAction 取 follow|unfollow，用户说「关注」「盯着」「有动静提醒我」用 follow，说「取关」「别提醒了」用 unfollow。关注后对象有新评论、状态变化等动静才会通知；只有用户给了明确时间点时才用 set_reminder。");
+        m.put("publication_judge", "人工补录/撤销工作项「已发布」标记：judgeAction 取 mark|revoke。按项目范围批量时给 reqId，系统只取符合范围的工作项（scopeCompletion 默认 done、scopePubState 默认 unpublished，可选 all）；用户点名具体工作项时给 taskQueries 标题关键词数组，不要自己扩大范围。单次最多 100 条，超过时要求用户收窄项目或范围。note 写用户给出的原因，用户没说就留空并由系统追问，不要替用户编原因。该操作只影响徽标与「发布态」筛选，不写正式发布记录、不改统计与交付阶段，不要承诺这些变化；有成功生产发布记录的工作项仍可标记，但展示以正式记录优先。");
         m.put("my_work", "我的工作项概况");
         m.put("project_health", "项目健康度，args: project(项目名或ID)");
         m.put("version_progress", "版本进度，args: project, version(版本名或ID)");
@@ -685,6 +686,19 @@ public class AiToolRegistry {
                 p("objectId", false, "对象 ID"),
                 p("objectQuery", false, "对象标题关键词"),
                 p("watchAction", false, "follow|unfollow（默认 follow）")));
+
+        // ---------- 人工发布标记（补录历史事实，不写正式发布记录） ----------
+        list.add(writeGuarded("publication_judge", "release", "人工标记工作项已发布",
+                "把工作项补记为「已发布（人工）」或撤销标记；可按项目批量筛选或点名工作项，单次最多 100 条，必须写原因",
+                "publication",
+                p("judgeAction", true, "mark|revoke"),
+                p("reqId", false, "所属项目（按项目范围批量时必填）"),
+                p("taskQueries", false, "工作项标题关键词数组（点名时使用）"),
+                p("taskIds", false, "已解析的工作项 ID 数组（卡片勾选后回传）"),
+                p("scopeCompletion", false, "done|all（按项目批量时默认 done）"),
+                p("scopePubState", false, "unpublished|published|all（默认 unpublished）"),
+                p("effectiveOn", false, "生效日期 yyyy-MM-dd（默认今天）"),
+                p("note", true, "标记原因")));
 
         // ---------- 只读查询（存量 8 个，委托 AiAssistantInsightService） ----------
         list.add(read("my_work", "report", "我的工作项概况", "当前用户的在工作项、待办与压力概览"));

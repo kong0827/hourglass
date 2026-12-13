@@ -8,12 +8,14 @@ const root = path.resolve(__dirname, "../..");
 const source = fs.readFileSync(path.join(root, "frontend/js/views/demands.js"), "utf8")
   .replace(/^import .*;\s*$/gm, "").replace(/^export \{.*\};\s*$/gm, "");
 function element(value = "") {
-  return { value, disabled:false, textContent:"", innerHTML:"", classList:{ remove() {}, add() {} },
+  return { value, disabled:false, textContent:"", innerHTML:"", dataset:{}, style:{},
+    classList:{ remove(){}, add(){}, toggle(){}, contains(){ return false; } },
     setAttribute() {}, removeAttribute() {}, addEventListener() {}, focus() {} };
 }
 const elements = {};
 ["dpVersion", "dpNote", "fDemandPlanVer", "btnDoPlan", "dpPlannedStart", "dpPlannedEnd", "dpPriority",
-  "dReq", "dTitle", "dDesc", "dAccept", "dSource", "dKind", "dCategory", "dExpect", "dWsjfB", "dWsjfU", "dWsjfR", "dWsjfE",
+  "dReq", "dTitle", "dDesc", "dAccept", "dSource", "dKind", "dCategory", "dExpect", "dReviewer", "dProposed",
+  "dWsjfB", "dWsjfU", "dWsjfR", "dWsjfE",
   "fDemandTitle", "btnSaveDemand", "demandFormTitle"]
   .forEach(id => { elements[id] = element(); });
 const requests = [], notices = [];
@@ -74,6 +76,39 @@ const context = vm.createContext({
   demandTaskPublished:t => t.publicationState === "effective",
   demandPublicationCell:() => '<span class="tag tag-success">生产生效</span>',
   syncDemandLabelFromCache:() => {},
+  loadPurify:() => Promise.resolve(),
+  decorateOptionSelect:() => {},
+  createDescImageUploader:() => ({ bind(){}, destroy(){} }),
+  // 其余按需导入的模块只提供最小桩，聚焦需求前端函数本身。
+  aiCapability:() => false, aiApplyCapabilities:() => {}, runPageCapability:() => Promise.resolve(),
+  AIProgress: function(){ return { start(){}, done(){}, fail(){} }; },
+  aiApplyFailText:() => "", aiErrMsg:ex => String((ex && ex.message) || ex || ""), aiUsageText:() => "",
+  mountDraftBoard:() => ({ reload(){}, destroy(){} }), openPrdPreview:() => {},
+  mountCommentAi:() => ({ sync(){}, destroy(){} }), attachContinuation:() => {},
+  loadCategories:() => Promise.resolve([]),
+  openAttPreview:() => {}, previewable:() => false, kindOf:() => "", localPreviewable:() => false, openImageElementPreview:() => {},
+  bindFileDrop:() => {}, createAttachKit:() => ({}), uploadAttachment:() => Promise.resolve({}),
+  validateFiles:() => [], reportRejected:() => {}, openAttachment:() => {},
+  loadSunEditor:() => Promise.resolve(), createSunEditor:() => ({}), bindEditorEvents:() => {},
+  editorFallbackText:value => String(value || ""),
+  attachmentAccept:() => "", maxSizeLabel:() => "",
+  openDateAt:() => {}, loadViews:() => ({}), pruneUnknownCats:() => {}, savedViewsFor:() => [],
+  mountDemandGovernance:() => {}, listDensitySegHTML:() => "", demLogMergeMinutes:() => 30,
+  versionSetChipHTML:() => "", versionSetTextSuffix:() => "",
+  createMentionPicker:() => ({}), MOBILE_APPROVALS:[], mountSingleScope:() => {}, openProjectScope:() => {},
+  dictOptions:() => [], promptAddOption:() => Promise.resolve(""),
+  aiMentionAsk:() => Promise.resolve(null), openReminderModal:() => {}, offerReminderSuggestion:() => {},
+  peopleFieldHTML:() => "", openPeoplePicker:() => {}, memberToOption:member => member,
+  fillDraftOwnerSelects:() => {}, defaultDraftOwnerOptions:() => [], draftOwnerFieldHTML:() => "",
+  draftOwnerOptionsHTML:() => "", loadDraftOwnerOptions:() => Promise.resolve([]), readDraftOwner:() => null,
+  activeView:() => "", setReturnOrigin:() => {}, openTaskById:() => {}, openTaskDrawer:() => {},
+  canManageCase:() => false, canTestProject:() => false, memberNameById:() => "", projectGroups:() => [],
+  setNameById:() => "", toastAction:() => {}, copyToClipboard:() => Promise.resolve(), bindRetry:() => {},
+  demandGanttInfoHTML:() => "", fmtReleaseTime:value => value,
+  isHtml:value => /<[^>]+>/.test(String(value || "")),
+  iso:value => value ? String(value).substring(0, 10) : "",
+  versionStatusName:value => value, versionStatusTagHTML:() => "", demandNoText:() => "",
+  GS:{}, STAGE_META:{}, loadReqs:() => {},
   projectOptionsHTML:() => '<option value="R1">项目一</option>',
   memberRoleTitles:() => [],
   PRIORITIES:["P0","P1","P2","P3"], priName:code => ({P0:"紧急",P1:"高",P2:"中",P3:"低"}[code] || code)
@@ -104,6 +139,21 @@ async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
   assert.ok(context.demandActs(demand("canceled")).includes("data-dem-restore"));
   assert.ok(context.cardHTML(demand("canceled"), { noDrag:true }).includes("中途取消"));
   assert.ok(context.demandCell(context.demands[0], "version").includes("2026-12-01"));
+
+  // 目标版本卡：各状态点击去处必须可预期，不能看起来可点却毫无反应。
+  const verPlan = context.demandVersionCardState(demand("plan"), true);
+  assert.equal(verPlan.clickable, true);
+  assert.equal(verPlan.entry, "version");
+  assert.ok(verPlan.sub.indexOf("计划 ") === 0);
+  assert.equal(context.demandVersionCardState({ ...demand("plan"), canSchedule:false }, true).entry, "deny");
+  const verPass = context.demandVersionCardState({ ...demand("pass"), plannedStart:null, plannedEnd:null, versionName:"反欺诈 v1.2" }, true);
+  assert.equal(verPass.entry, "schedule");
+  assert.equal(verPass.sub, "已定版本 · 待排期");
+  assert.equal(context.demandVersionCardState({ ...demand("pass"), canSchedule:false }, true).entry, "deny");
+  assert.equal(context.demandVersionCardState(demand("review"), true).entry, "notice");
+  assert.equal(context.demandVersionCardState(demand("done"), true).entry, "notice");
+  assert.equal(context.demandVersionCardState(demand("plan"), false).clickable, false, "只读时目标版本卡不能看起来可点");
+  assert.equal(context.demandVersionCardState(demand("canceled"), false).clickable, false, "关闭后不保留目标版本入口");
 
   context.openPlanDialog("D1", true);
   await flush();
@@ -268,7 +318,7 @@ async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
   context.openDemandDialog({ ...demand("review"), categoryId:"C9" });
   assert.equal(elements.dCategory.value, "C9", "模块缓存过期时保留原模块");
   context.openDemandDialog(null);
-  assert.equal(elements.dCategory.value, "C1", "新建需求仍默认第一个模块");
+  assert.equal(elements.dCategory.value, "", "新建需求默认未分类，不替用户选第一个分类");
   let saveResolve, closes = 0;
   context.UI.closeModal = () => { closes++; };
   /* 新建走 POST、编辑走 PUT：两个入口都要能挂起，才能验证迟到响应 */

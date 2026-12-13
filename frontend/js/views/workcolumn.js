@@ -27,9 +27,9 @@ var SORT_LABELS = { completed:"完成时间", due:"截止日期", priority:"优�
 var PRI_RANK = { P0:0, P1:1, P2:2, P3:3 };
 var COLUMN_RULES = {
   backlog:"队列入口：先看未分配与超期未动的项，决定推进、重排还是关闭。",
-  doing:"在制品：关注逾期、阻塞与工时消耗；同时开工过多时优先收敛队列。",
+  doing:"在制品：关注逾期、被阻塞与工时消耗；同时开工过多时优先收敛队列。",
   test:"等待测试：等待时长比逾期更能说明交付缓冲是否被吃掉。",
-  testing:"测试中：P0/P1 优先回归，阻塞会直接拖长本轮周期。",
+  testing:"测试中：P0/P1 优先回归，被阻塞会直接拖长本轮周期。",
   done:"已完成长期累积：默认看全部历史，需要时再收窄时间窗；看板只预览最近 6 条。"
 };
 var DEFAULT_RULE = "当前列的队列、风险与工时消耗；统计在服务端聚合，明细分页加载。";
@@ -392,7 +392,7 @@ function metricsHTML(d){
         m.overdue ? "优先确认是否可关闭或改期" : "当前结果无逾期",
         m.overdue ? "bad" : "ok"))
     + metric("被阻塞", (m.blocked || 0) + " 项",
-      m.blocked ? "需先解除依赖" : "当前结果无阻塞",
+      m.blocked ? "需先解除依赖" : "当前没有被阻塞",
       m.blocked ? "warn" : "ok")
     + metric("高优先级", (m.high || 0) + " 项", "P0 / P1 优先推进", m.high ? "warn" : "")
     + timeMetric(m);
@@ -848,7 +848,7 @@ function laneStats(d, rows){
   var over = rows.filter(function(t){ return dueState(t).kind === "over"; }).length;
   var blocked = rows.filter(function(t){ return t.blocked; }).length;
   return (over ? '<span class="tag tag-danger">逾期 ' + over + '</span>' : '<span class="tag tag-success">无逾期</span>')
-    + (blocked ? '<span class="tag tag-warning">阻塞 ' + blocked + '</span>' : "");
+    + (blocked ? '<span class="tag tag-warning">被阻塞 ' + blocked + '</span>' : "");
 }
 function laneMeta(d, rows){
   if(d.done){

@@ -5382,7 +5382,7 @@ function renderReqDocReader(doc){
   if(rrdNewReadActive() && (readFmt === "univer" || readFmt === "html")){
     fallbackNote = '<div class="rrd-fallback-note" role="note">'
       + '<span class="rrd-fallback-ico" aria-hidden="true">i</span>'
-      + '<span>这篇文档为' + (readFmt === "univer" ? "富文本（Univer）格式" : " HTML 格式") + '，新阅读暂不支持，已用旧阅读器显示；评论与划线不受影响。</span>'
+      + '<span>这篇文档为' + (readFmt === "univer" ? "富文本（Univer）格式" : " HTML 格式") + '，阅读暂不支持，已用老阅读器显示；评论与划线不受影响。</span>'
       + '</div>';
   }
   box.innerHTML =
@@ -12286,7 +12286,7 @@ function syncReqDocCatDefaultHint(){
   el.textContent = parts.join("；");
 }
 var NEW_DOC_FORMAT_HINTS = {
-  markdown: "Markdown：保存为 .md，新阅读与旧阅读都能直接编辑。",
+  markdown: "Markdown：保存为 .md，阅读与老阅读都能直接编辑。",
   univer: "富文本：像 Word 一样所见即所得，支持标题、列表、表格与图片。",
   sheet: "表格：像 Excel 一样编辑，支持多工作表与单元格批注。"
 };

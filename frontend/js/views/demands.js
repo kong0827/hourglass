@@ -222,7 +222,7 @@ var demandDetailLayer = null;  /* 当前打开的需求详情，供动作成功�
 var demandCommentReplyTo = null;   /* 当前回复的顶层评论 ID（一层回复） */
 var demandCommentCtx = null;       /* 正在渲染的评论所属需求：给每条评论铺「提醒我」入口 */
 var demandCommentMention = null;   /* 详情内发表评论的 @ 提及选择器 */
-var demandOverviewMention = null;  /* 概览「讨论」里快速记录的 @ 提及选择器 */
+var demandOverviewMention = null;  /* 概览「评论」里快速记录的 @ 提及选择器 */
 var editingDemandRevision = null, editingPlannedStart = null, editingPlannedEnd = null, editingDemandStatus = null;
 var editingDemandReqId = null;  /* 打开编辑时的所属项目，保存成功据此判断是否发生了迁移 */
 var planDemandRevision = null, planAction = "plan";
@@ -282,9 +282,35 @@ function versionName(id){
 function demandVersionName(d){
   return d && (d.versionName || versionName(d.versionId)) || "";
 }
+/* 目标版本卡的点击语义：已排期直接换版本；已通过去排期；其余状态只说明由哪一步决定。
+   卡片长相一致，点击行为必须可预期，避免已定版本却像坏字段一样点不动。 */
+function demandVersionCardState(d, canEditText){
+  var hasVersion = !!demandVersionName(d);
+  var planned = !!plannedText(d);
+  var clickable = !!(d && canEditText);
+  var entry = "", title = "";
+  if(clickable){
+    if(d.status === "plan"){
+      if(canScheduleDemand(d)){ entry = "version"; title = "点击调整目标版本"; }
+      else { entry = "deny"; title = "没有排期权限"; }
+    }else if(d.status === "pass"){
+      if(canScheduleDemand(d)){ entry = "schedule"; title = "点击安排排期并确认目标版本"; }
+      else { entry = "deny"; title = "没有排期权限"; }
+    }else if(d.status === "review"){
+      entry = "notice"; title = "评审通过后才能安排排期";
+    }else if(d.status === "done"){
+      entry = "notice"; title = "已完成的需求不再调整目标版本";
+    }else{
+      entry = "notice"; title = "当前状态不能调整目标版本";
+    }
+  }
+  var sub = planned
+    ? "计划 " + demandShortDay(d.plannedStart) + " → " + demandShortDay(d.plannedEnd)
+    : (hasVersion && d.status === "pass" ? "已定版本 · 待排期" : "尚未进入版本计划");
+  return { clickable:clickable, entry:entry, title:title, sub:sub };
+}
 /* 期望交付相对今天的天数：正数未到期，0 今天，负数已逾期 */
-function demandExpectDelta(d){
-  if(!d || !d.expectDate) return null;
+function demandExpectDelta(d){  if(!d || !d.expectDate) return null;
   var t = new Date(String(d.expectDate).substring(0, 10) + "T00:00:00");
   if(isNaN(t.getTime())) return null;
   var now = new Date();
@@ -7001,10 +7027,10 @@ function demandCommentItemHTML(c, isReply, compact, ai){
     ? '<a class="reqdoc-comment-tasklink" href="#" data-open-task="' + esc(c.taskId) + '">已转工作项</a>'
     : '';
   var actions = '';
-  /* compact：概览里的讨论只读展示，操作统一去「评论」页签做，避免两个入口各有一半按钮 */
+  /* compact：概览里的评论只读展示，操作统一去「评论」页签做，避免两个入口各有一半按钮 */
   if(!compact){
     actions = '<div class="reqdoc-comment-actions-r">';
-    if(demandCommentCtx) actions += '<button class="btn sm soft" type="button" data-dem-comment-remind="' + esc(demandCommentCtx.id) + '" title="到点提醒你看这条讨论">提醒我</button>';
+    if(demandCommentCtx) actions += '<button class="btn sm soft" type="button" data-dem-comment-remind="' + esc(demandCommentCtx.id) + '" title="到点提醒你看这条评论">提醒我</button>';
     if(c.deletable){
       if(!isReply) actions += '<button class="btn sm soft" type="button" data-dem-comment-reply="' + esc(c.id) + '" data-dem-comment-user="' + esc(c.userName || "") + '">回复</button>';
       if(!isReply) actions += '<button class="btn sm soft" type="button" data-dem-comment-resolve="' + esc(c.id) + '" data-dem-comment-resolved="' + (c.resolved ? "1" : "0") + '">' + (c.resolved ? "重新打开" : "解决") + '</button>';
@@ -7066,7 +7092,7 @@ function setDemandCommentReply(layer, commentId, userName){
 }
 
 /* ---------- 评论附件：先发评论，再把待传文件挂到评论上 ----------
-   需求详情里有评论页签和概览讨论两个入口，共用一个待传清单结构（scope: tab / ov） */
+   需求详情里有评论页签和概览评论两个入口，共用一个待传清单结构（scope: tab / ov） */
 function demandPendingFiles(layer, scope){
   return scope === "ov" ? (layer.__demOvFiles = layer.__demOvFiles || []) : (layer.__demFiles = layer.__demFiles || []);
 }
@@ -7195,7 +7221,7 @@ function postDemandComment(layer, id, scope, content, pending){
   .then(function(){ if(btn) btn.disabled = false; });
 }
 
-/* 概览底部的「讨论」：只放最近 3 条，完整列表与操作去评论页签 */
+/* 概览底部的「评论」：只放最近 3 条，完整列表与操作去评论页签 */
 function loadDemandOverviewComments(layer, id){
   var box = layer.querySelector("#demOverviewComments");
   if(!box) return;
@@ -7208,7 +7234,7 @@ function loadDemandOverviewComments(layer, id){
     if(!layer.isConnected) return;
     var rows = (page && page.items) || [];
     var cnt = layer.querySelector("#demOverviewCommentCount");
-    if(cnt) cnt.textContent = page && page.total ? ("共 " + page.total + " 条讨论") : "";
+    if(cnt) cnt.textContent = page && page.total ? ("共 " + page.total + " 条评论") : "";
     if(!rows.length){
       box.innerHTML = '<div class="read-empty">还没有评论；有问题、结论或卡点可以直接在下面记一条。</div>';
       return;
@@ -7216,7 +7242,7 @@ function loadDemandOverviewComments(layer, id){
     registerDemandCommentAtts(layer, rows);
     box.innerHTML = rows.map(function(c){ return demandCommentThreadHTML(c, true); }).join("");
   }).catch(function(){
-    if(layer.isConnected) box.innerHTML = '<div class="read-empty">讨论加载失败</div>';
+    if(layer.isConnected) box.innerHTML = '<div class="read-empty">评论加载失败</div>';
   });
 }
 
@@ -7792,7 +7818,8 @@ function demandDescEditorHTML(html){
 
    文案（标题/描述/验收）点开即改，失焦或 ⌘/Ctrl+Enter 保存、Esc 还原；
    属性（优先级/期望交付/业务提出日期/目标版本/所属项目/分类/来源/评审人）点开弹层选择后直接保存；
-   类型只在待评审点开弹层，进入流转后由状态动作决定；评审人进入流转后仍可更换。
+   目标版本在已通过状态转去排期弹窗（版本预填），其余状态点击只说明由哪一步决定；
+   类型只在待评审点开弹层，进入流转后由状态动作决定，点击给出原因；评审人进入流转后仍可更换。
    保存后只刷新当前详情，不再关闭重开；同一详情内的写操作串行，避免 revision 互相覆盖。 */
 function demandSaveQueued(layer, work){
   var prev = layer.__demSaveQueue || Promise.resolve();
@@ -8393,10 +8420,23 @@ function openDemandFactEditor(kind, anchor, ctx){
   if(kind === "expect") return openDemandExpectFact(anchor, ctx);
   if(kind === "proposed") return openDemandProposedFact(anchor, ctx);
   if(kind === "version"){
-    return openDemandVersionMenu(anchor, ctx.d, function(res){
-      demandApplyServer(ctx.d, res);
-      ctx.sync();
-    }, function(work){ return demandSaveQueued(ctx.layer, work); });
+    /* 目标版本只在已排期可直接换；其余状态给出去处，避免点卡片毫无反应 */
+    if(ctx.d.status === "plan"){
+      if(!canScheduleDemand(ctx.d)){ denySchedule(); return; }
+      return openDemandVersionMenu(anchor, ctx.d, function(res){
+        demandApplyServer(ctx.d, res);
+        ctx.sync();
+      }, function(work){ return demandSaveQueued(ctx.layer, work); });
+    }
+    if(ctx.d.status === "pass"){
+      if(!canScheduleDemand(ctx.d)){ denySchedule(); return; }
+      openPlanDialog(ctx.d.id);
+      return;
+    }
+    if(ctx.d.status === "review"){ toast("评审通过后才能安排排期，届时选择目标版本", "warn"); return; }
+    if(ctx.d.status === "done"){ toast("已完成的需求不再调整目标版本", "warn"); return; }
+    toast("当前状态不能调整目标版本", "warn");
+    return;
   }
   if(kind === "module") return openDemandModuleFact(anchor, ctx);
   if(kind === "project") return openDemandProjectFact(anchor, ctx);
@@ -8955,7 +8995,7 @@ function renderDemandDetail(d, opts){
      否则两层 .modal-layer.demand-detail 会叠在一起（Esc 一次只关一层） */
   if(demandDetailLayer) closeDemandDetailIfOpen();
   var writable = canWriteDemand(d), canEditText = writable && !isClosedDemand(d) && !d.held;
-  /* 讨论与附件上传对「可测试及以上」也开放；编辑需求本身仍按 writable */
+  /* 评论与附件上传对「可测试及以上」也开放；编辑需求本身仍按 writable */
   var canInteract = writable || canTestProject(d.reqId);
   var canEditTitle = canEditText && (d.status === "review" || d.status === "done");
   /* 已完成不再拆分新工作项；已有工作项仍可正常推进与重开（会触发自动退回） */
@@ -8980,23 +9020,25 @@ function renderDemandDetail(d, opts){
   }
   var meta = headMetaText();
   /* 计划与归属：与概览事实条同口径，能改的字段直接就地改（目标版本 / 所属项目 / 分类 / 来源 / 业务提出 / 评审人） */
-  function relFactRow(label, value, kind, editable, empty){
+  function relFactRow(label, value, kind, editable, empty, tip){
     var text = value || empty;
     if(!editable) return '<dt>' + esc(label) + '</dt><dd title="' + esc(text) + '">' + esc(text) + '</dd>';
+    tip = tip || "点击修改" + label;
     return '<dt>' + esc(label) + '</dt><dd class="ev-assoc">'
       + '<button class="ev-link' + (value ? "" : " is-empty") + '" type="button" data-dem-fact="' + kind + '"'
-      + ' title="点击修改' + esc(label) + '">' + esc(text) + '</button>'
-      + '<button class="assoc-edit" type="button" data-dem-fact="' + kind + '" aria-label="修改' + esc(label) + '" title="修改' + esc(label) + '">'
+      + ' title="' + esc(tip) + '">' + esc(text) + '</button>'
+      + '<button class="assoc-edit" type="button" data-dem-fact="' + kind + '" aria-label="修改' + esc(label) + '" title="' + esc(tip) + '">'
       + icon("edit", 13) + '</button></dd>';
   }
   function demandRelFactsHTML(){
-    var verEdit = demInlineVersionEditable(d);
+    /* 与概览的目标版本卡同口径：已排期换版本、已通过去排期，其余状态点开说明 */
+    var verState = demandVersionCardState(d, canEditText);
     var sourceCell = canEditText
       ? '<dd class="ev-assoc"><span class="dem-inline-text' + (d.source ? "" : " is-empty") + '" data-dem-text="source"'
         + ' role="button" tabindex="0" title="点击修改来源">' + esc(d.source || "—") + '</span></dd>'
       : '<dd title="' + esc(d.source || "—") + '">' + esc(d.source || "—") + '</dd>';
     return '<dl class="read-evidence" id="demandRelFacts">'
-      + relFactRow("目标版本", demandVersionName(d), "version", verEdit, "待规划")
+      + relFactRow("目标版本", demandVersionName(d), "version", verState.clickable, "待规划", verState.title)
       + relFactRow("所属项目", reqNameById(d.reqId), "project", demInlineProjectEditable(d), "未归属项目")
       + relFactRow("分类", catNameById(d.categoryId), "module", canEditText, "未分类")
       + '<dt>来源</dt>' + sourceCell
@@ -9031,7 +9073,6 @@ function renderDemandDetail(d, opts){
   function demandFactsHTML(){
     var pri = d.priority || "P2";
     var ver = demandVersionName(d) || "待规划";
-    var planned = plannedText(d);
     var expectDelta = demandExpectDelta(d);
     var expectOverdue = !isClosedDemand(d) && expectDelta !== null && expectDelta < 0;
     var donePct = total ? Math.round(done / total * 100) : 0;
@@ -9041,10 +9082,11 @@ function renderDemandDetail(d, opts){
       : d.deliveredAt
         ? { label:"已发布", sub:String(d.deliveredAt).substring(0, 10), cls:" is-done" }
         : { label:"未发布", sub:"以发布记录为准", cls:"" };
-    var reviewMetaEdit = canEditText && d.status === "review";
+    /* 类型进入流转后不再可改，但保留点击入口：点开说明由哪个流转动作决定，避免看起来像坏掉了 */
+    var kindTitle = d.status === "review" ? "点击修改需求类型" : "需求类型由流转动作决定";
     var metaItems = [
       ["type", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 8.6V4.4a.8.8 0 0 1 .8-.8h4.2l7.8 7.8-5 5Z"/><circle cx="6.8" cy="6.8" r="1.1" fill="currentColor" stroke="none"/></svg>',
-        "需求类型", demandKindName(d.itemKind), reviewMetaEdit],
+        "需求类型", demandKindName(d.itemKind), canEditText],
       ["module", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="3.2" width="5.8" height="5.8" rx="1.3"/><rect x="11" y="3.2" width="5.8" height="5.8" rx="1.3"/><rect x="3.2" y="11" width="5.8" height="5.8" rx="1.3"/><rect x="11" y="11" width="5.8" height="5.8" rx="1.3"/></svg>',
         "分类", catNameById(d.categoryId) || "未分类", true],
       ["source", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 11.2 5 4.6h10l1.6 6.6v4.2a1.6 1.6 0 0 1-1.6 1.6H5a1.6 1.6 0 0 1-1.6-1.6Z"/><path d="M3.6 11.4h3.6l.9 1.7h3.8l.9-1.7h3.6"/></svg>',
@@ -9069,7 +9111,7 @@ function renderDemandDetail(d, opts){
     var factEdit = canEditText ? ' rf-edit' : '';
     /* 期望交付在已完成后不再调整，优先级等文本类属性仍可修正 */
     var expectEdit = canEditText && d.status !== "done" ? ' rf-edit' : '';
-    var verEdit = d.status === "plan" && canScheduleDemand(d);
+    var verState = demandVersionCardState(d, canEditText);
     var rc = layer.__relCounts || {};
     function relChip(kind, ico, label){
       var tip = kind === "docs" ? "查看关联文档" : "查看附件";
@@ -9081,11 +9123,9 @@ function renderDemandDetail(d, opts){
       + '<div class="wi-row wi-row-main">'
       +   '<div class="rf wi-card' + factEdit + '"' + (canEditText ? ' data-dem-fact="priority" role="button" tabindex="0" title="点击修改优先级"' : '') + '><span class="rf-k">优先级</span>'
       +     '<b class="rf-v rf-v-lg" title="优先级 ' + esc(pri) + '"><span class="rf-dot" style="background:' + esc(priColor(pri)) + '"></span>' + esc(pri + " · " + priName(pri)) + '</b></div>'
-      +   '<div class="rf wi-card' + (verEdit ? ' rf-edit' : '') + '"' + (verEdit ? ' data-dem-fact="version" role="button" tabindex="0" title="点击调整目标版本"' : '') + '><span class="rf-k">目标版本</span>'
+      +   '<div class="rf wi-card' + (verState.clickable ? ' rf-edit' : '') + '"' + (verState.clickable ? ' data-dem-fact="version" role="button" tabindex="0" title="' + esc(verState.title) + '"' : '') + '><span class="rf-k">目标版本</span>'
       +     '<b class="rf-v rf-v-lg" title="' + esc(ver) + '">' + esc(ver) + '</b>'
-      +     '<span class="rf-sub">' + (planned
-              ? "计划 " + esc(demandShortDay(d.plannedStart)) + " → " + esc(demandShortDay(d.plannedEnd))
-              : "尚未进入版本计划") + '</span></div>'
+      +     '<span class="rf-sub">' + esc(verState.sub) + '</span></div>'
       +   '<div class="rf wi-card rf-date' + (expectOverdue ? " overdue" : "") + expectEdit + '"' + (expectEdit ? ' data-dem-fact="expect" role="button" tabindex="0" title="点击修改期望交付"' : '') + '><span class="rf-k">期望交付</span>'
       +     '<b class="rf-v rf-v-lg" title="' + esc(d.expectDate || "待评估") + '">' + esc(d.expectDate || "待评估") + '</b>'
       +     '<span class="rf-sub">' + esc(demandExpectNote(d)) + '</span></div>'
@@ -9111,8 +9151,9 @@ function renderDemandDetail(d, opts){
       + '<div class="wi-card wi-meta-card demand-meta-card">'
       +   metaItems.map(function(m){
             var editable = !!m[4] && canEditText;
+            var editTitle = m[0] === "type" ? kindTitle : "点击修改" + m[2];
             return '<div class="rf rf-meta' + (editable ? ' rf-edit' : '') + '" data-meta="' + m[0] + '"'
-              + (editable ? ' data-dem-fact="' + m[0] + '" role="button" tabindex="0" title="点击修改' + esc(m[2]) + '"' : '') + '>'
+              + (editable ? ' data-dem-fact="' + m[0] + '" role="button" tabindex="0" title="' + esc(editTitle) + '"' : '') + '>'
               + '<span class="rf-k"><span class="rf-meta-ico" aria-hidden="true">' + m[1] + '</span>' + esc(m[2]) + '</span>'
               + '<b class="rf-v"' + (m[0] === "source" && editable ? ' data-dem-text="source"' : '') + ' title="' + esc(m[3]) + '">' + esc(m[3]) + '</b></div>';
           }).join("")
@@ -9228,7 +9269,7 @@ function renderDemandDetail(d, opts){
     +       '<ul class="read-activity dem-logs" id="demandRecentLogs"><li class="read-empty">加载中…</li></ul>'
     +     '</section>'
     +     '<section class="read-card dem-discuss-card">'
-    +       '<div class="read-card-head"><h3>讨论</h3><span class="read-cnt" id="demOverviewCommentCount"></span>'
+    +       '<div class="read-card-head"><h3>评论</h3><span class="read-cnt" id="demOverviewCommentCount"></span>'
     +         '<button class="link-btn" type="button" data-demand-goto="comments">查看全部评论</button></div>'
     +       '<div class="reqdoc-comment-list dem-discuss-list" id="demOverviewComments"><div class="read-empty">加载中…</div></div>'
     +       (canInteract
@@ -9246,7 +9287,7 @@ function renderDemandDetail(d, opts){
           +   '<button class="btn sm primary" type="button" id="demOvCommentSend">发表</button>'
           + '</div>'
           + '</div>'
-        : '<p class="foot-note">当前为只读：只有项目可写或可测试成员可以参与讨论。</p>')
+        : '<p class="foot-note">当前为只读：只有项目可写或可测试成员可以参与评论。</p>')
     +     '</section>'
     +   '</div>'
     +   '<div class="drawer-pane" data-dem-pane="life" hidden>'

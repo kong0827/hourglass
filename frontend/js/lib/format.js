@@ -8,7 +8,7 @@ var COLUMNS = [
   {id:"backlog", name:"待处理", color:"#98A2B3", processingRule:"backlog"},
   {id:"doing",   name:"进行中", color:"#2E90FA", processingRule:"normal"},
   {id:"test",    name:"待测试", color:"#8b6fb5", processingRule:"waiting"},
-  {id:"testing", name:"测试中", color:"#b06f9a", processingRule:"normal"},
+  {id:"testing", name:"测试中", color:"#6b4e97", processingRule:"normal"},
   {id:"done",    name:"已完成", color:"#12B76A", processingRule:"done", done:true}
 ];
 var COL_INDEX = {};
@@ -29,9 +29,10 @@ function syncColumns(defs){
 }
 var PRIORITIES = ["P0","P1","P2","P3"];
 var PRIORITY_DEFAULTS = {
-  P0:{name:"紧急", color:"#F04438"},
-  P1:{name:"高", color:"#F79009"},
-  P2:{name:"中", color:"#2E90FA"},
+  /* 优先级不是状态：默认档（P2）用中性灰退到背景，只有紧急/高保留低饱和的红与琥珀 */
+  P0:{name:"紧急", color:"#C4453C"},
+  P1:{name:"高", color:"#B4752F"},
+  P2:{name:"中", color:"#667085"},
   P3:{name:"低", color:"#98A2B3"}
 };
 var CURRENT_PRIORITIES = {};
@@ -387,7 +388,7 @@ function typeBadgeHTML(itemType){
   if(!cls) return "";
   return '<span class="mini-tag ' + cls + '">' + typeName(itemType) + '</span>';
 }
-var SEVERITY_LABELS = { blocker:"阻断", critical:"严重", major:"一般", minor:"轻微" };
+var SEVERITY_LABELS = { blocker:"致命", critical:"严重", major:"一般", minor:"轻微" };
 function severityBadgeHTML(severity){
   if(!severity) return "";
   /* 空间自定义严重度按原值展示，样式回落到中性 sev-custom */

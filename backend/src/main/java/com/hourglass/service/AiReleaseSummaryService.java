@@ -251,7 +251,7 @@ public class AiReleaseSummaryService {
         DeliveryNoteResponse.Defects df = d.getDefects();
         if (df != null) {
             line(f, "缺陷", "共 " + nz(df.getTotalCount()) + " 个，已修复 " + nz(df.getFixedCount())
-                    + "，未关闭 " + nz(df.getOpenCount()) + "，其中阻断级未关闭 " + nz(df.getBlockerOpenCount()) + " 个");
+                    + "，未关闭 " + nz(df.getOpenCount()) + "，其中致命级未关闭 " + nz(df.getBlockerOpenCount()) + " 个");
         }
         DeliveryNoteResponse.Effort e = d.getEffort();
         if (e != null) {
@@ -345,7 +345,7 @@ public class AiReleaseSummaryService {
                 }
                 if (ch.getDefects() != null) {
                     sb.append("；未关闭缺陷 ").append(nz(ch.getDefects().getOpenCount()))
-                            .append(" 个（阻断 ").append(nz(ch.getDefects().getBlockerOpenCount())).append(" 个）");
+                            .append(" 个（致命 ").append(nz(ch.getDefects().getBlockerOpenCount())).append(" 个）");
                 }
                 if (ch.getAcceptance() != null) {
                     sb.append("；验收结论 ").append(acceptanceName(ch.getAcceptance().getConclusionKind()));

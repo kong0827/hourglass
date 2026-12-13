@@ -28,7 +28,7 @@ var DOC_TYPE = { requirement: "需求文档", technical: "技术方案", accepta
 var DEMAND_STATUS = { review: "待评审", pass: "已通过", plan: "已排期", done: "已完成", closed: "已关闭", rej: "已拒绝", canceled: "已取消", cancelled: "已取消" };
 var CASE_STATUS = { passed: "通过", failed: "失败", blocked: "阻塞" };
 var PROJECT_STATUS = { active: "进行中", done: "已完成", hold: "已搁置" };
-var TASK_SCOPE_LABEL = { mine: "我负责", blocked: "仅阻塞", overdue: "已逾期" };
+var TASK_SCOPE_LABEL = { mine: "我负责", blocked: "仅被阻塞", overdue: "已逾期" };
 /* 状态取值跨实体，按类型切换候选；未选类型时状态不可用，避免「已通过」被拿去筛工作项 */
 var STATUS_OPTIONS = {
   project: [["active", "进行中"], ["done", "已完成"], ["hold", "已搁置"]],

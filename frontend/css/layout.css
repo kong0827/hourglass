@@ -341,11 +341,12 @@ body[data-ws-role="viewer"] #ganttNew{display:none !important;}
 .gs-open .gs-kbd{display:inline-flex;gap:2px;pointer-events:none;}
 .gs-open:focus-visible{outline:none;box-shadow:var(--ring-focus);}
 
-/* 顶栏快速记录：⌘K 现在默认记一条，搜索仍走左侧放大镜 */
+/* 顶栏快速记录：⌘K 现在默认记一条，搜索仍走左侧放大镜。
+   与全局搜索同形（实线边框 + 浅底），虚线会被读成未完成的占位控件 */
 .cap-hint{
   display:inline-flex;align-items:center;gap:4px;height:34px;padding:0 9px;flex:0 0 auto;
-  border:1px dashed var(--border-strong);border-radius:var(--r-sm);
-  background:transparent;color:var(--text-3);font-size:12px;font-family:inherit;cursor:pointer;
+  border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface-sunken);color:var(--text-3);font-size:12px;font-family:inherit;cursor:pointer;
   transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out);
 }
 .cap-hint:hover{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
@@ -388,17 +389,17 @@ input[type="search"]:-webkit-autofill{animation:ds-autofill-start 1ms 1;}
 /* 提醒铃铛 */
 .bell{position:relative;width:34px;height:34px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto;}
 .bell:hover{background:var(--surface-hover);color:var(--text);}
+/* 未读角标与面板里的未读态同色（主色），不再用危险红：未读不是异常。
+   有未读时给铃铛右侧留出角标位置，角标落在留白里，不遮图标也不出屏 */
+.bell.has-unread{margin-right:14px;}
 .bell .badge-dot{
-  position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:var(--r-pill);
-  background:var(--danger-soft);color:var(--danger-fg);font-size:var(--fs-micro);font-weight:700;
+  position:absolute;top:50%;right:-14px;transform:translateY(-50%);min-width:15px;height:15px;padding:0 2px;border-radius:var(--r-pill);
+  background:var(--primary-soft);color:var(--primary-fg);font-size:10px;font-weight:700;line-height:1;
   display:inline-grid;place-items:center;font-variant-numeric:tabular-nums;
   border:2px solid var(--surface);box-sizing:content-box;
 }
-/* 有逾期/今天到期任务时的独立橙点：与"未读通知"角标各司其职，避免两件事共用一个数字 */
-.bell .bell-urgent{
-  position:absolute;left:1px;bottom:1px;width:7px;height:7px;border-radius:50%;
-  background:var(--warning);border:2px solid var(--surface);box-sizing:content-box;
-}
+/* 通知只保留一个角标：未读数。逾期/今天到期的数量放在面板汇总与 tooltip 里，
+   铃铛上不再叠第二个点，避免同一位置出现两个含义不明的信号 */
 
 /* 顶栏提示条（SSE 断连） */
 .tb-alert{

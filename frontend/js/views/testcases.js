@@ -270,7 +270,7 @@ var DEFECT_STATUSES = {
   verify: { label: "待回归", cls: "verify" },
   closed: { label: "已关闭", cls: "closed" }
 };
-var SEVERITY_LABELS = { blocker: "阻断", critical: "严重", major: "一般", minor: "轻微" };
+var SEVERITY_LABELS = { blocker: "致命", critical: "严重", major: "一般", minor: "轻微" };
 /* 排序按空间候选顺序：内置四档在前，自定义项随后，未知值排最后 */
 function severityRank(severity){
   var list = dictOptions("severity");

@@ -313,7 +313,7 @@ function verdictHTML(){
     + stat("overdue", "逾期工作项", overdue.length, overdue.length ? "占未完成 " + overduePct + "% · 最久 " + worstDays + " 天" : "没有逾期", overdue.length ? "danger" : "", overdue.length ? "danger" : "")
     + stat("node-past", "交付节点已过期", past.length, due.length ? "7 天内还有 " + due.length + " 个" : "未来 7 天无交付", past.length ? "danger" : "", past.length ? "danger" : "")
     + stat("workload", "全周期超载", over.length, over.length ? "按人去重 · 最高 " + over[0].loadPct + "%" : "没有全周期超载", over.length ? "warn" : "", over.length ? "warn" : "")
-    + stat("blocked", "被阻塞", blocked.length, blocked.length ? "列仍停在阻塞状态" : "没有阻塞", blocked.length ? "warn" : "", blocked.length ? "warn" : "")
+    + stat("blocked", "被阻塞", blocked.length, blocked.length ? "仍处于被阻塞状态" : "没有被阻塞", blocked.length ? "warn" : "", blocked.length ? "warn" : "")
     + stat("risk", "未关闭风险", risks.length, risks.length ? (high ? "高风险 " + high : "按复盘日期排") + (late ? " · 复盘逾期 " + late : "") : "没有未关闭风险", late ? "danger" : (risks.length ? "warn" : ""), late ? "danger" : "")
     + stat("week", "近 7 天完成", weekDone, "前 7 天 " + weekDonePrev + " 项 · 计时 " + fmtHours(minutes), "", "")
     + '</div>'
@@ -343,7 +343,7 @@ function attRows(){
       sub: over.length ? over.slice(0, 3).map(function(m){ return m.name; }).join("、") + (over.length > 3 ? " 等" : "") : "成员负载正常",
       note: over.length ? "最高 " + over[0].loadPct + "% · 剩余 " + fmtHours(over[0].remainingMinutes) : "—" },
     { kind:"blocked", group:"blocked", tone: blocked.length ? "warn" : "", title:"被阻塞工作项", count: blocked.length,
-      sub: blocked.length ? titles(blocked) : "没有阻塞工作项",
+      sub: blocked.length ? titles(blocked) : "没有被阻塞工作项",
       note: blocked.length ? "分布在 " + countProjects(blocked) + " 个项目" : "—" },
     { kind:"risk", group:"risk", tone: risks.some(function(r){ return r.reviewOverdue; }) ? "danger" : (risks.length ? "warn" : ""), title:"未关闭风险", count: risks.length,
       sub: risks.length ? titles(risks) : "没有未关闭的风险",
@@ -362,7 +362,7 @@ function attentionHTML(){
   var total = rows.reduce(function(s, r){ return s + r.count; }, 0);
   var groups = { all: total, overdue:0, node:0, workload:0, blocked:0, risk:0 };
   rows.forEach(function(r){ groups[r.group] += r.count; });
-  var chips = [["all", "全部"], ["overdue", "逾期"], ["node", "交付"], ["workload", "超载"], ["blocked", "阻塞"], ["risk", "风险"]]
+  var chips = [["all", "全部"], ["overdue", "逾期"], ["node", "交付"], ["workload", "超载"], ["blocked", "被阻塞"], ["risk", "风险"]]
     .map(function(c){
       return '<button class="pf-at-chip" type="button" data-pf-filter="' + c[0] + '" aria-pressed="' + (pfFilter === c[0]) + '">'
         + esc(c[1]) + ' <b>' + groups[c[0]] + '</b></button>';
@@ -378,12 +378,12 @@ function attentionHTML(){
       + '</div>';
   }).join("");
   return '<section class="manager-panel" id="pfAttentionBox">'
-    + '<div class="manager-panel-head"><b>关注清单</b><span>按逾期 → 交付 → 负载 → 阻塞 → 风险排序；点行看明细，不在这里修改</span></div>'
+    + '<div class="manager-panel-head"><b>关注清单</b><span>按逾期 → 交付 → 负载 → 被阻塞 → 风险排序；点行看明细，不在这里修改</span></div>'
     + '<div class="pf-at-tools">' + chips + '</div>'
     + '<div class="pf-at-head"><span></span><span>事项</span><span>数量</span><span>说明</span><span></span></div>'
     + (body || '<p class="pf-at-foot">该类型下没有事项。</p>')
     + '<p class="pf-at-foot">共 ' + total + ' 项关注：逾期 ' + groups.overdue + ' · 交付 ' + groups.node + ' · 超载 ' + groups.workload
-      + ' · 阻塞 ' + groups.blocked + ' · 风险 ' + groups.risk + '。交付节点取自版本与里程碑的目标日。</p>'
+      + ' · 被阻塞 ' + groups.blocked + ' · 风险 ' + groups.risk + '。交付节点取自版本与里程碑的目标日。</p>'
     + '</section>';
 }
 /* ---------- 交付时间线 ---------- */
@@ -619,7 +619,7 @@ function projectCard(p, grouped){
       + alerts + '</div>';
   var stats = empty ? ""
     : '<div class="pf-card-stats">'
-      + [["doing","进行中",p.doing],["backlog","待处理",p.backlog],["blocked","阻塞",p.blocked],["done","完成",p.done]].map(function(x){
+      + [["doing","进行中",p.doing],["backlog","待处理",p.backlog],["blocked","被阻塞",p.blocked],["done","完成",p.done]].map(function(x){
         return '<button type="button" data-project-drill="' + esc(p.reqId) + '" data-metric="' + x[0] + '" title="查看' + x[1] + '工作项">' + esc(x[1]) + ' ' + (Number(x[2]) || 0) + '</button>';
       }).join("") + '</div>';
   return '<article class="manager-project-card pf-card' + (empty ? " is-empty" : "") + '">'
@@ -778,7 +778,7 @@ function exportPortfolio(){
   if(!cache) return;
   var projects = pfSetProjects();
   var setName = pfProjectId ? (reqNameById(pfProjectId) || "项目") : pfSetId ? (setNameById(pfSetId) || "项目集") : "全部项目";
-  var rows = [["项目周报 · " + setName, cache.today], [], ["项目","状态","健康度","总工作项","待处理","进行中","执行结束","已完成","逾期","阻塞","完成率","近 7 天完成","近 7 天工时(分钟)","预估(分钟)","实际(分钟)","超载人数","连续无完成天数"]];
+  var rows = [["项目周报 · " + setName, cache.today], [], ["项目","状态","健康度","总工作项","待处理","进行中","执行结束","已完成","逾期","被阻塞","完成率","近 7 天完成","近 7 天工时(分钟)","预估(分钟)","实际(分钟)","超载人数","连续无完成天数"]];
   projects.forEach(function(p){
     rows.push([p.name,p.status,p.health,p.total,p.backlog,p.doing,p.ended || 0,p.done,p.overdue,p.blocked,p.progressPct + "%",p.weekCompleted,p.weekWorkMinutes,p.estimateMinutes,p.actualMinutes,p.overloadedMembers,p.stagnantDays]);
   });
@@ -899,7 +899,7 @@ function openDrill(kind){
     openTaskTable("逾期工作项 · " + overdue.length, overdue, "按截止日从早到晚 · 点工作项行打开详情");
   }else if(kind === "blocked"){
     var blocked = pfBlocked();
-    openTaskTable("被阻塞工作项 · " + blocked.length, blocked, "列仍停在阻塞状态 · 点工作项行打开详情");
+    openTaskTable("被阻塞工作项 · " + blocked.length, blocked, "仍处于被阻塞状态 · 点工作项行打开详情");
   }else if(kind === "node-past"){
     openNodesSheet("已过期交付节点", pfNodes().filter(function(n){ return n.past; }), "目标日已过、仍未发布 / 未达成");
   }else if(kind === "node-due"){

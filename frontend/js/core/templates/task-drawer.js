@@ -170,7 +170,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
                 <span class="rf-sub rf-prog-note" id="rfProgNote"></span>
               </div>
               <div class="rf wi-delivery-cell wi-hours-cell" id="rfHoursWrap">
-                <div class="wi-hours-main rf-edit" data-fact-edit="estimate" role="button" tabindex="0" title="点击修改预估工时">
+                <div class="wi-hours-main">
                   <span class="rf-k">实际工时</span>
                   <b class="rf-v rf-v-lg" id="rfHours">—</b>
                 </div>
@@ -205,7 +205,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
                 <span class="rf-k"><span class="rf-meta-ico" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 8.6V4.4a.8.8 0 0 1 .8-.8h4.2l7.8 7.8-5 5Z"/><circle cx="6.8" cy="6.8" r="1.1" fill="currentColor" stroke="none"/></svg></span>标签</span><b class="rf-v rf-tags" id="rfTags">—</b>
               </div>
               <div class="rf rf-edit rf-meta rf-block" data-fact-edit="blocked" role="button" tabindex="0" title="点击标记阻塞">
-                <span class="rf-k"><span class="rf-meta-ico" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.4 17 16H3z"/><path d="M10 8v3.4M10 13.6h.01"/></svg></span>阻塞</span><b class="rf-v" id="rfBlocked">未阻塞</b>
+                <span class="rf-k"><span class="rf-meta-ico" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.4 17 16H3z"/><path d="M10 8v3.4M10 13.6h.01"/></svg></span>阻塞状态</span><b class="rf-v" id="rfBlocked">未阻塞</b>
               </div>
             </div>
           </div>
@@ -232,7 +232,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
               <button class="link-btn" type="button" id="readBlockedClear">解除阻塞</button>
             </div>
             <p class="read-blocked-reason" id="readBlockedReason">—</p>
-            <p class="foot-note">阻塞期间该工作项上的计时已停止；看板卡片显示橙色条纹。</p>
+            <p class="foot-note">被阻塞期间该工作项上的计时已停止；看板卡片显示橙色条纹。</p>
           </section>
 
           <!-- 关注与协作：产品、运维、设计等需要跟进展的人落在这里；只决定通知与可见性 -->
@@ -611,7 +611,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
                       <div class="dep-field" id="depNewSeverityField" hidden>
                         <label class="dep-field-k" for="depNewSeverity">严重度 <span class="req">*</span></label>
                         <select class="input" id="depNewSeverity">
-                          <option value="blocker">阻断</option>
+                          <option value="blocker">致命</option>
                           <option value="critical">严重</option>
                           <option value="major" selected>一般</option>
                           <option value="minor">轻微</option>
@@ -647,14 +647,14 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
             <div class="field" id="fSeverity">
               <div class="field-label">严重度 <span class="req">*</span></div>
               <div class="sev-grid" id="sevGrid" role="group" aria-label="严重度" tabindex="-1">
-                <button class="sev" type="button" data-sev="blocker"><i></i>阻断</button>
+                <button class="sev" type="button" data-sev="blocker"><i></i>致命</button>
                 <button class="sev" type="button" data-sev="critical"><i></i>严重</button>
                 <button class="sev" type="button" data-sev="major"><i></i>一般</button>
                 <button class="sev" type="button" data-sev="minor"><i></i>轻微</button>
               </div>
               <select id="iSeverity" hidden>
                 <option value="">请选择</option>
-                <option value="blocker">阻断</option>
+                <option value="blocker">致命</option>
                 <option value="critical">严重</option>
                 <option value="major">一般</option>
                 <option value="minor">轻微</option>

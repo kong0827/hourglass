@@ -274,4 +274,22 @@ public class AiAssistantConfirmRequest {
     /** dev|testing|merging|released */
     private String branchStatus;
     private String branchNote;
+
+    /* ---- 人工发布标记：publication_judge ---- */
+    @Size(max = 16, message = "发布标记动作不合法")
+    private String publicationAction;
+    /** tasks|project；project 时用最终动作与范围重算工作项 */
+    @Size(max = 16, message = "发布标记方式不合法")
+    private String publicationMode;
+    /** done|all */
+    @Size(max = 16, message = "完成范围不合法")
+    private String publicationScopeCompletion;
+    /** published|unpublished|all */
+    @Size(max = 16, message = "发布态范围不合法")
+    private String publicationScopePubState;
+    @Size(max = 100, message = "单次最多处理 100 个工作项")
+    private List<String> publicationTaskIds;
+    private LocalDate publicationEffectiveOn;
+    @Size(max = 500, message = "标记原因不能超过 500 字")
+    private String publicationNote;
 }

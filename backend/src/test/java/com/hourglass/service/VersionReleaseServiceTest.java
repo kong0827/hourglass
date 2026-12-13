@@ -1220,7 +1220,7 @@ class VersionReleaseServiceTest {
         assertEquals(1, c.getDefectBlocking());
         assertEquals(1, c.getBlockingDefects().size());
         assertEquals("B1", c.getBlockingDefects().get(0).getId());
-        assertTrue(c.getBlockers().stream().anyMatch(x -> x.contains("阻断/严重缺陷未关闭")));
+        assertTrue(c.getBlockers().stream().anyMatch(x -> x.contains("致命/严重缺陷未关闭")));
         assertTrue(c.getReminders().stream().anyMatch(x -> x.contains("一般/轻微缺陷")));
         /* 发布记录沿用同一口径：有阻断时必须说明原因，证据冻结缺陷计数与清单 */
         ReleaseConfirmRequest r = request(p, "defect-block");
@@ -1248,7 +1248,7 @@ class VersionReleaseServiceTest {
         assertEquals("warn", c.getVerdict());
         assertTrue(c.getBlockers().isEmpty());
         assertEquals(1, c.getDefectBlocking());
-        assertTrue(c.getReminders().stream().anyMatch(x -> x.contains("阻断/严重缺陷未关闭")));
+        assertTrue(c.getReminders().stream().anyMatch(x -> x.contains("致命/严重缺陷未关闭")));
         VersionRelease record = confirm(request(null, "loose-defect"));
         Map<String, Object> ev = frozenEvidence(record);
         assertEquals("warn", ev.get("verdict"));

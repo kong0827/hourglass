@@ -38,7 +38,7 @@ var ACTION_INTENTS = { create_task: 1, create_demand: 1, demand_action: 1, move_
   add_subtask: 1, add_dependency: 1, add_comment: 1, log_time: 1, clarify: 1 };
 var TYPE_LABEL = { story: "故事", task: "任务", bug: "缺陷", epic: "史诗" };
 var PRIO_LABEL = { P0: "P0 紧急", P1: "P1 高", P2: "P2 中", P3: "P3 低" };
-var SEVERITIES = [["blocker", "阻断"], ["critical", "严重"], ["major", "一般"], ["minor", "轻微"]];
+var SEVERITIES = [["blocker", "致命"], ["critical", "严重"], ["major", "一般"], ["minor", "轻微"]];
 var ROLE_LABEL = { owner: "空间主", admin: "管理员", member: "成员", viewer: "查看者（只读）" };
 
 var els = null;
@@ -1648,7 +1648,7 @@ function appendTaskList(container, tasks){
     b.className = "ai-result";
     b.setAttribute("data-ai-href", t.href);
     var meta = [t.projectName, t.columnName, t.dueDate ? ("截止 " + t.dueDate) : ""].filter(Boolean).join(" · ");
-    b.innerHTML = '<span class="ai-result-title">' + (t.blocked ? '<em class="ai-result-flag">阻塞</em>' : "") + esc(t.title || "") + '</span>'
+    b.innerHTML = '<span class="ai-result-title">' + (t.blocked ? '<em class="ai-result-flag">被阻塞</em>' : "") + esc(t.title || "") + '</span>'
       + (meta ? '<span class="ai-result-meta">' + esc(meta) + '</span>' : "");
     wrap.appendChild(b);
   });
@@ -1801,6 +1801,7 @@ var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确�
   save_category: "待确认的分类", grant_project_access: "待确认的项目授权",
   create_doc: "待确认的文档", save_risk: "待确认的风险登记",
   set_reminder: "待确认的定时提醒", watch_object: "待确认的关注",
+  publication_judge: "待确认的发布标记",
   version_action: "待确认的版本状态流转", set_branch_status: "待确认的分支状态流转" };
 var DEP_TYPES = [{ value:"FS", label:"FS · 完成后开始" }, { value:"SS", label:"SS · 同时开始" },
   { value:"FF", label:"FF · 同时完成" }, { value:"SF", label:"SF · 完成后完成" }];
@@ -2198,7 +2199,19 @@ function normalizeDraft(d){
     reminderRecipientOptions: list(d.reminderRecipientOptions),
     reminderNote: d.reminderNote || "",
     /* watch_object：复用提醒对象字段，多一个关注动作 */
-    watchAction: d.watchAction || ""
+    watchAction: d.watchAction || "",
+    /* publication_judge：人工发布标记 */
+    publicationAction: d.publicationAction || "",
+    publicationMode: d.publicationMode || "",
+    publicationScopeCompletion: d.publicationScopeCompletion || "",
+    publicationScopePubState: d.publicationScopePubState || "",
+    publicationTaskIds: list(d.publicationTaskIds),
+    publicationTaskTitles: list(d.publicationTaskTitles),
+    publicationCount: typeof d.publicationCount === "number" ? d.publicationCount : 0,
+    publicationMissingQueries: list(d.publicationMissingQueries),
+    publicationEffectiveOn: d.publicationEffectiveOn || "",
+    publicationNote: d.publicationNote || "",
+    publicationScopeText: d.publicationScopeText || ""
   };
 }
 
@@ -2352,7 +2365,15 @@ function copyDraft(){
     reminderRecipientIds: draft.action === "set_reminder" ? (draft.reminderRecipientIds || []) : [],
     reminderNote: draft.action === "set_reminder" ? (draft.reminderNote || "") : "",
     /* watch_object：关注动作单独回传 */
-    watchAction: draft.action === "watch_object" ? (draft.watchAction || "follow") : ""
+    watchAction: draft.action === "watch_object" ? (draft.watchAction || "follow") : "",
+    /* publication_judge：范围模式回传项目与范围，执行时按最终动作重算 */
+    publicationAction: draft.action === "publication_judge" ? (draft.publicationAction || "") : "",
+    publicationMode: draft.action === "publication_judge" ? (draft.publicationMode || "") : "",
+    publicationScopeCompletion: draft.action === "publication_judge" ? (draft.publicationScopeCompletion || "") : "",
+    publicationScopePubState: draft.action === "publication_judge" ? (draft.publicationScopePubState || "") : "",
+    publicationTaskIds: draft.action === "publication_judge" ? list(draft.publicationTaskIds) : [],
+    publicationEffectiveOn: draft.action === "publication_judge" ? (draft.publicationEffectiveOn || null) : null,
+    publicationNote: draft.action === "publication_judge" ? (draft.publicationNote || "") : ""
   };
 }
 
@@ -3423,6 +3444,59 @@ function watchBody(){
   return html;
 }
 
+var PUB_ACTION_OPTIONS = [{ value:"mark", label:"标记为已发布" }, { value:"revoke", label:"撤销发布标记" }];
+var PUB_COMPLETION_OPTIONS = [{ value:"done", label:"只看已完成" }, { value:"all", label:"全部状态" }];
+var PUB_PUBSTATE_OPTIONS = [{ value:"unpublished", label:"未发布" }, { value:"published", label:"已发布" }, { value:"all", label:"不限发布态" }];
+
+function publicationToday(){
+  var d = new Date();
+  var m = d.getMonth() + 1, day = d.getDate();
+  return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day;
+}
+
+/* publication_judge：人工补录/撤销「已发布」标记；范围模式执行时按最终动作重算 */
+function publicationBody(){
+  var html = "";
+  var mark = draft.publicationAction !== "revoke";
+  html += '<label class="ai-field"><span>动作</span><select data-ai-pub-action>' +
+    optionsHTML(PUB_ACTION_OPTIONS, draft.publicationAction || "", "请选择标记还是撤销").html + '</select></label>';
+  if(draft.publicationMode === "project"){
+    html += '<div class="ai-target"><div class="ai-target-meta">' + esc(draft.projectName || "项目") +
+      (draft.publicationScopeText ? " · " + esc(draft.publicationScopeText) : "") + '</div>' +
+      '<div class="ai-target-title">范围内 ' + (draft.publicationCount || 0) + ' 个工作项</div></div>';
+    html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>完成范围</span><select data-ai-pub-completion>' +
+        optionsHTML(PUB_COMPLETION_OPTIONS, draft.publicationScopeCompletion || "done", "请选择").html + '</select></label>' +
+      '<label class="ai-field"><span>发布态</span><select data-ai-pub-pubstate>' +
+        optionsHTML(PUB_PUBSTATE_OPTIONS,
+          draft.publicationScopePubState || (mark ? "unpublished" : "published"), "请选择").html + '</select></label>' +
+      '</div>';
+    if((draft.publicationCount || 0) > 100){
+      html += tpWarn("范围内共 " + draft.publicationCount + " 个工作项，超过单次 100 条上限，请收窄范围或点名具体工作项。");
+    } else if(!draft.publicationCount){
+      html += tpWarn("按当前范围没有找到工作项，换个完成范围或发布态再试。");
+    }
+  } else if((draft.publicationTaskTitles || []).length){
+    html += '<div class="ai-target"><div class="ai-target-meta">' +
+      (draft.projectName ? esc(draft.projectName) + " · " : "") + '点名 ' + draft.publicationTaskTitles.length + ' 个工作项</div>' +
+      '<div class="foot-note">' + esc(draft.publicationTaskTitles.join("、")) + '</div></div>';
+  } else {
+    html += tpWarn("还没有确定要处理的工作项，请补充项目范围或工作项标题。");
+  }
+  if((draft.publicationMissingQueries || []).length){
+    html += tpWarn("没有唯一匹配到：" + draft.publicationMissingQueries.join("、") +
+      "，这些关键词不会被执行；请换更精确的标题或从候选选择。");
+  }
+  html += '<div class="ai-field-row">' +
+    '<label class="ai-field"><span>生效日期</span><input type="date" data-ai-pub-date max="' +
+      publicationToday() + '" value="' + esc(draft.publicationEffectiveOn || publicationToday()) + '" /></label>' +
+    '</div>';
+  html += '<label class="ai-field"><span>标记原因 <em class="req">必填</em></span>' +
+    '<textarea maxlength="500" data-ai-pub-note placeholder="例如：历史数据从旧系统迁移补录">' +
+    esc(draft.publicationNote || "") + '</textarea></label>';
+  return html;
+}
+
 /* 卡片里按关键词搜对象：只取当前用户可见的；确认时服务端还会再校验一次 */
 function searchWatchObjects(){
   if(!draft || draft.action !== "watch_object" || !draft.reminderObjectType) return;
@@ -3975,6 +4049,7 @@ function confirmLabel(){
   if(draft.action === "save_risk") return draft.riskId ? "确认更新风险" : "确认登记风险";
   if(draft.action === "set_reminder") return "确认设置提醒";
   if(draft.action === "watch_object") return draft.watchAction === "unfollow" ? "确认取消关注" : "确认关注";
+  if(draft.action === "publication_judge") return draft.publicationAction === "revoke" ? "确认撤销标记" : "确认标记";
   if(draft.action === "version_action"){
     if(draft.lifecycleAction === "start") return "确认开始";
     if(draft.lifecycleAction === "close") return "确认关闭";
@@ -4022,6 +4097,7 @@ function renderDraft(){
     : draft.action === "save_risk" ? riskBody()
     : draft.action === "set_reminder" ? reminderBody()
     : draft.action === "watch_object" ? watchBody()
+    : draft.action === "publication_judge" ? publicationBody()
     : draft.action === "version_action" ? versionActionBody()
     : draft.action === "set_branch_status" ? branchStatusBody()
     : createTaskBody();
@@ -4335,6 +4411,12 @@ function readDraftInputs(){
   }
   var brStatusEl = field("[data-ai-branch-status]"); if(brStatusEl) draft.branchStatus = brStatusEl.value;
   var brNoteEl = field("[data-ai-branch-note]"); if(brNoteEl) draft.branchNote = brNoteEl.value;
+  /* 人工发布标记 */
+  var pubActEl = field("[data-ai-pub-action]"); if(pubActEl) draft.publicationAction = pubActEl.value;
+  var pubCompEl = field("[data-ai-pub-completion]"); if(pubCompEl) draft.publicationScopeCompletion = pubCompEl.value;
+  var pubPubEl = field("[data-ai-pub-pubstate]"); if(pubPubEl) draft.publicationScopePubState = pubPubEl.value;
+  var pubDateEl = field("[data-ai-pub-date]"); if(pubDateEl) draft.publicationEffectiveOn = pubDateEl.value;
+  var pubNoteEl = field("[data-ai-pub-note]"); if(pubNoteEl) draft.publicationNote = pubNoteEl.value;
   if(t) draft.title = t.value;
   if(r) draft.reqId = r.value;
   if(s) draft.severity = s.value;
@@ -4567,6 +4649,18 @@ function onDraftChange(e){
   if(brStatusSel){
     readDraftInputs();
     missing = (missing || []).filter(function(m){ return m.field !== "branchStatus"; });
+    renderDraft(); return;
+  }
+  /* 人工发布标记：切换动作时，未被用户改过的发布态范围跟着切到对应默认值 */
+  var pubActSel = e.target.closest("[data-ai-pub-action]");
+  if(pubActSel){
+    var prevAct = draft.publicationAction;
+    readDraftInputs();
+    var prevDefault = prevAct === "revoke" ? "published" : "unpublished";
+    if(draft.publicationMode === "project" && draft.publicationScopePubState === prevDefault){
+      draft.publicationScopePubState = pubActSel.value === "revoke" ? "published" : "unpublished";
+    }
+    missing = (missing || []).filter(function(m){ return m.field !== "publicationAction"; });
     renderDraft(); return;
   }
   /* create_test_case：改项目后清空目录候选，避免提交到上一项目的目录 */
@@ -5110,6 +5204,17 @@ function draftNeeds(){
   } else if(draft.action === "watch_object"){
     if(!draft.reminderObjectType) need.push("关注对象类型");
     if(!draft.reminderObjectId) need.push("关注对象");
+  } else if(draft.action === "publication_judge"){
+    if(!draft.publicationAction) need.push("发布标记动作");
+    if(draft.publicationMode === "project"){
+      if(!draft.reqId) need.push("所属项目");
+      else if(draft.publicationCount > 100) need.push("不超过 100 条的工作项范围");
+      else if(!(draft.publicationTaskIds || []).length) need.push("范围内的工作项");
+    } else if(!(draft.publicationTaskIds || []).length){
+      need.push("要标记的工作项");
+    }
+    if((draft.publicationMissingQueries || []).length) need.push("可唯一匹配的工作项");
+    if(!(draft.publicationNote || "").trim()) need.push("标记原因");
   } else if(draft.action === "set_branch_status"){
     if(!draft.branchId) need.push("目标分支");
     if(!draft.branchStatus) need.push("目标状态");
@@ -5154,6 +5259,7 @@ function readyHint(){
     : "确认后在所属项目登记一条风险；关联合规与复盘日期按所选保存。";
   if(draft.action === "version_action") return "确认后按版本当前状态开始 / 关闭 / 取消；关闭与取消需写明原因，已发布或已结束的版本不可操作。";
   if(draft.action === "set_reminder") return "确认后按所选时间提醒：站内必收；提醒他人默认再加邮件，对方需能查看该对象。";
+  if(draft.action === "publication_judge") return "确认后写入或撤销「已发布（人工）」标记：只影响徽标与「发布态」筛选，不写正式发布记录，也不改统计与交付阶段。";
   if(draft.action === "set_branch_status") return "确认后按分支流转规则切换状态并写入操作记录；说明选填（≤80 字）。";
   if(draft.fromDemand) return "确认后在需求所在项目创建到「待处理」并关联该需求；已排期需求的版本会自动继承。";
   return "确认后创建到「待处理」列，并按所选负责人分配。";
@@ -5444,6 +5550,15 @@ function confirmPayload(){
     p.reminderObjectId = draft.reminderObjectId;
     p.reminderObjectQuery = draft.reminderObjectId ? "" : (draft.reminderObjectQuery || "");
     p.watchAction = draft.watchAction === "unfollow" ? "unfollow" : "follow";
+  } else if(draft.action === "publication_judge"){
+    if(draft.reqId) p.reqId = draft.reqId;
+    p.publicationAction = draft.publicationAction;
+    p.publicationMode = draft.publicationMode;
+    p.publicationScopeCompletion = draft.publicationScopeCompletion;
+    p.publicationScopePubState = draft.publicationScopePubState;
+    p.publicationTaskIds = list(draft.publicationTaskIds);
+    p.publicationEffectiveOn = draft.publicationEffectiveOn || null;
+    p.publicationNote = String(draft.publicationNote || "").trim();
   } else if(draft.action === "set_branch_status"){
     if(draft.reqId) p.reqId = draft.reqId;
     p.branchId = draft.branchId;

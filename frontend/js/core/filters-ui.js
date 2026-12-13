@@ -860,7 +860,7 @@ function mfDimHasQuery(key, q){
   if(key === "start") return "开始".indexOf(q) !== -1;
   if(key === "completion") return "全部未完成已完成".indexOf(q) !== -1;
   if(key === "pubState") return "发布态已发布未发布人工".indexOf(q) !== -1;
-  if(key === "blocked") return "阻塞其他未关联需求".indexOf(q) !== -1;
+  if(key === "blocked") return "被阻塞其他未关联需求".indexOf(q) !== -1;
   var items = mfItems(key);
   for(var i = 0; i < items.length; i++) if(mfHit(items[i], q)) return true;
   return false;
@@ -1121,9 +1121,9 @@ function renderBlockedChip(){
   var html = "";
   if(state.blocked){
     html += '<span class="chip chip-split alert-today" aria-pressed="true">' +
-      '<button class="chip-main" type="button" data-edit-dim="blocked" title="修改阻塞筛选">' +
+      '<button class="chip-main" type="button" data-edit-dim="blocked" title="修改被阻塞筛选">' +
       '<i class="cdot" style="background:var(--warning)"></i>仅看被阻塞</button>' +
-      '<button class="chip-x" type="button" data-clear-blocked title="清除阻塞筛选" aria-label="清除阻塞筛选">' +
+      '<button class="chip-x" type="button" data-clear-blocked title="清除被阻塞筛选" aria-label="清除被阻塞筛选">' +
       icon("close", 12) + '</button></span>';
   }
   if(state.unlinked){
@@ -2023,7 +2023,7 @@ function updateMobFilterSummary(){
   if(dueRange) bits.push("截止 " + dueRange);
   var startRange = dateRangeText(state.startFrom, state.startTo);
   if(startRange) bits.push("开始 " + startRange);
-  if(state.blocked) bits.push("仅看阻塞");
+  if(state.blocked) bits.push("仅看被阻塞");
   if(state.unlinked) bits.push("仅看未关联需求");
   if(state.pubState) bits.push(pubStateLabel(state.pubState));
   var n = selectedFilterCount() - (state.q ? 1 : 0) - (state.focus ? 1 : 0)

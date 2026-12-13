@@ -48,7 +48,7 @@ public class ReleaseCheckResponse {
 
     /** 版本范围内未关闭的缺陷（不限严重程度） */
     private Integer defectOpen;
-    /** 未关闭的阻断/严重缺陷；strict 策略下所有未关闭缺陷都进入阻断判定 */
+    /** 未关闭的致命/严重缺陷；strict 策略下所有未关闭缺陷都进入阻断判定 */
     private Integer defectBlocking;
     /** 按严重程度排序的需处理缺陷，最多 20 条，供清单直接展示 */
     private List<ReleaseCheckDefect> blockingDefects = new ArrayList<ReleaseCheckDefect>();

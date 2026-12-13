@@ -10,9 +10,9 @@ import { isMobile } from "../core/layout.js";
 import { renderAlertBar } from "../core/notifications.js";
 import { activeView, showView } from "../core/router.js";
 import { loadPriorities } from "../core/priorities.js";
-import { canCloseBug, canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueFlag, dueMetaClass, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, safeColor, setNameById, state, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount } from "../core/state.js";
+import { canCloseBug, canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueFlag, dueMetaClass, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, safeColor, setNameById, state, tagChip, taskById, taskCacheExtra, totalTaskCount } from "../core/state.js";
 import { canOpenMemberWorkbench } from "../core/member-nav.js";
-import { loadRunningTimer, openCardMenu, openDuePopover, openTaskById, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
+import { loadRunningTimer, openCardMenu, openTaskById, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { guard, serverDecision } from "../core/transitions.js";
 import { buildFormControls, deleteTask, openTaskDrawer, populateReqSelect, syncFormSegs } from "../core/task-drawer.js";
 import { UI, esc, toast, toastAction } from "../core/ui.js";
@@ -132,7 +132,7 @@ function ensureBoardMorePill(){
   boardMorePill.addEventListener("click", function(){
     board.scrollBy({ left: Math.max(240, board.clientWidth * 0.8), behavior: "smooth" });
   });
-  toolbar.insertBefore(boardMorePill, document.getElementById("boardDisplay"));
+  toolbar.insertBefore(boardMorePill, toolbar.querySelector(".board-toolbar-end"));
   return boardMorePill;
 }
 function updateBoardOverflow(){
@@ -217,11 +217,6 @@ function renderBoardGroupControls(){
   sel.value = cur;
   sel2.value = cur2;
   sel2.disabled = cur === "none";
-  var echo = document.getElementById("boardDisplayEcho");
-  if(echo){
-    var hit = BOARD_GROUPS.filter(function(g){ return g[0] === cur; })[0];
-    echo.textContent = hit ? hit[1] : "不分组";
-  }
 }
 function groupValue(t, dim){
   if(dim === "owner") return t.owner || "";
@@ -505,7 +500,7 @@ function testStripHTML(t, editable){
       (editable ? claimBtn : '') + '</div>';
   }
   if(col === "testing"){
-    var measured = t.testStartedAt ? ("已测 " + elapsedText(t.testStartedAt)) : "刚开始";
+    var measured = t.testStartedAt ? ("测试中 " + elapsedText(t.testStartedAt)) : "刚开始";
     return '<div class="card-test"><span class="ct-lbl">测试</span>' +
       (tester ? '<span class="ct-who">' + avatarHTML(tester) + esc(tester) + '</span>'
               : '<span class="ct-wait hot">待领取</span>') +
@@ -538,7 +533,7 @@ function cardHTML(t, idx){
     var docTitle = reqDocNameById(t.reqDocId);
     if(docTitle){
       tagsHTML += '<button type="button" class="tag tag-doc" data-open-reqdoc="' + esc(t.reqDocId) + '"' +
-        ' title="打开文档：' + esc(docTitle) + '">' + esc(docTitle) + '</button>';
+        ' title="打开文档：' + esc(docTitle) + '">' + icon("link", 11) + esc(docTitle) + '</button>';
     }
   }
   if(t.branchId){
@@ -555,6 +550,8 @@ function cardHTML(t, idx){
     ? '<span class="blocked-tag" title="' + esc(t.blockedReason || "被阻塞（未填原因）") + '">' +
         icon("alert", 12) + '被阻塞</span>'
     : "";
+  /* 类型/严重度是属性不是标题：移到标签行，标题独占行宽，避免徽标把长标题挤成单字换行 */
+  var typeSevHTML = typeBadgeHTML(t.itemType) + severityBadgeHTML(t.severity);
 
   var metaHTML = "";
   if(t.dueDate) metaHTML += '<span class="' + dueMetaClass(s.kind) + '" title="' + esc(tip) + '">' +
@@ -614,17 +611,7 @@ function cardHTML(t, idx){
       '" data-id="' + esc(t.id) + '" tabindex="0" role="listitem" draggable="false"' +
       ' style="--stripe:' + stripe + '" aria-label="' + esc(t.title) + '">' +
     '<div class="card-acts">' +
-      /* 「开始计时」放动作区（hover 出现）；已在计时时不放 —— 停止入口在 meta 行的胶囊里，
-         否则常驻的绿色按钮会盖住卡片标题 */
-      (editable && !running && timerAllowed(t)
-        ? '<button class="card-act low" type="button" data-timer-toggle="' + esc(t.id) + '"' +
-            ' title="开始计时（会自动暂停其他工作项的计时）" aria-label="开始计时：' + esc(t.title) + '">' +
-            icon("timer", 13) + '</button>'
-        : '') +
-      (editable
-        ? '<button class="card-act low" type="button" data-due-pop="' + esc(t.id) + '" title="改期（快捷键 D）" aria-label="改期：' + esc(t.title) + '">' +
-            icon("calSmall", 13) + '</button>'
-        : '') +
+      /* 右上只留「⋯」：计时/改期已在卡片菜单里。hover 时展开多个按钮会压在标题上 */
       '<button class="card-act always" type="button" data-card-menu="' + esc(t.id) + '" title="更多操作" aria-haspopup="true" aria-label="更多操作：' + esc(t.title) + '">' +
         icon("more", 14) + '</button>' +
     '</div>' +
@@ -643,14 +630,14 @@ function cardHTML(t, idx){
         '</span>' +
         (isDone ? '' : '<span class="pdot ' + esc(t.priority) + '" style="--p-c:' + esc(priColor(t.priority)) + '">' + esc(priName(t.priority)) + '</span>') +
       '</span>' +
-      '<h3 class="card-title">' + typeBadgeHTML(t.itemType) + severityBadgeHTML(t.severity) + esc(t.title) + '</h3>' +
+      '<h3 class="card-title">' + esc(t.title) + '</h3>' +
     '</div>' +
     (t.description ? '<p class="card-desc">' + mdLite(taskDescText(t.description, 200)) + '</p>' : '') +
-    ((tagsHTML || blockedTag || !editable || taskPublicationHTML(t))
+    ((tagsHTML || blockedTag || typeSevHTML || !editable || taskPublicationHTML(t))
       ? '<div class="card-tags">' +
-          taskPublicationHTML(t) +
+          blockedTag + typeSevHTML + taskPublicationHTML(t) +
           (editable ? '' : '<span class="tag tag-ghost" title="你对该项目只有查看权限">' + icon("eye", 11) + '只读</span>') +
-          blockedTag + tagsHTML + '</div>'
+          tagsHTML + '</div>'
       : '') +
     (metaHTML ? '<div class="card-meta">' + metaHTML + '</div>' : '') +
     testStripHTML(t, editable) +
@@ -720,7 +707,9 @@ function renderMobileBoard(opts){
   var active = mobileColId();
   var seg = '<div class="mob-col-seg" role="tablist" aria-label="看板列">' + COLUMNS.map(function(c){
     var cd = state.board.columns[c.id] || {};
-    var n = (filterOn() || (c.id === "done" && boardDonePub)) ? ((cd.matched || 0) + "/" + (cd.total || 0)) : (cd.total || 0);
+    /* 已完成页签报全部历史，周口径在下方入口与空态里说，避免页签显示 0 像空列 */
+    var n = (filterOn() || (c.id === "done" && boardDonePub)) ? ((cd.matched || 0) + "/" + (cd.total || 0))
+      : (c.id === "done" ? (cd.allTotal || cd.total || 0) : (cd.total || 0));
     return '<button class="mob-col-btn' + (c.id === active ? " on" : "") + '" type="button" role="tab" ' +
       'aria-selected="' + (c.id === active) + '" data-mob-col="' + esc(c.id) + '">' +
       '<i style="background:' + esc(c.color || CAT_DEFAULT_COLOR) + '"></i>' +
@@ -730,11 +719,15 @@ function renderMobileBoard(opts){
   var cd = state.board.columns[active] || {items:[], matched:0, total:0, allTotal:0, hasMore:false};
   var items = sortColumnItems((cd.items || []).slice(), active);
   var listHTML;
+  var mobDone = active === "done";
   if(!items.length){
     var mobFiltered = filterOn() || (active === "done" && !!boardDonePub);
-    var emptyTitle = mobFiltered ? "无匹配工作项" : "这一列还没有工作项";
-    var emptyDesc = mobFiltered ? "调整筛选条件后再看" : "从下面新建，或把别的列拖过来";
-    listHTML = UI.emptyState({ icon:"inbox", title:emptyTitle, text:emptyDesc, actionLabel: canCreateNow() ? "新建工作项" : "", compact:true });
+    var emptyTitle = mobFiltered ? "无匹配工作项"
+      : (mobDone ? (state.doneScope === "all" ? "还没有完成的工作项" : "本周还没有完成的工作项") : "这一列还没有工作项");
+    var emptyDesc = mobFiltered ? "调整筛选条件后再看"
+      : (mobDone ? "点上方「已完成」入口可查看全部历史" : "从下面新建，或把别的列拖过来");
+    listHTML = UI.emptyState({ icon:"inbox", title:emptyTitle, text:emptyDesc,
+      actionLabel: (!mobDone && canCreateNow()) ? "新建工作项" : "", compact:true });
   }else{
     listHTML = items.map(function(t){ return cardHTML(t, 0); }).join("");
   }
@@ -752,7 +745,7 @@ function renderMobileBoard(opts){
     '</button>';
 
   board.innerHTML = '<div class="mob-board">' + seg + stageLink +
-    '<div class="mob-board-list" role="list">' + listHTML + cardAddHTML(active) + '</div></div>';
+    '<div class="mob-board-list" role="list">' + listHTML + (mobDone ? '' : cardAddHTML(active)) + '</div></div>';
 
   var mobSeg = board.querySelector(".mob-col-seg");
   if(mobSeg){
@@ -830,17 +823,21 @@ function render(opts){
     var doneFiltered = !!effDonePub;
     /* 计数同时也是「查看全部」入口：进度只表达已加载多少，完整数据进状态工作页 */
     var allCount = cd.allTotal || cd.total || 0;
-    /* 列头只报整列条数，与列表「共 N 项」同口径；已加载多少在列尾「加载更多」里说，不在头部再报一个分数 */
+    /* 列头报整列条数，与列表「共 N 项」同口径；已完成列报全部历史，本周完成数只进 tooltip 与空态，
+       避免 144 条历史被「本周 0」盖住、横向比较时把有历史的列看成空列 */
     var weekScope = c.done && !doneFiltered && state.doneScope !== "all";
     var countText = (filterOn() || doneFiltered)
       ? ((cd.matched || 0) + " / " + (cd.total || 0))
-      : (weekScope ? "本周 " + (cd.total || 0) : String(cd.total || 0));
+      : String(c.done ? allCount : (cd.total || 0));
     var countTip = doneFiltered
       ? "已完成 · " + donePubLabel(effDonePub) + " " + (cd.matched || 0) + " 项 / 当前时间窗 " + (cd.total || 0) + " 项，点击进入工作页"
       : (filterOn()
         ? "当前筛选命中 " + (cd.matched || 0) + " 项，该列共 " + (cd.total || 0) + " 项，点击进入工作页"
-        : (weekScope ? "列头为本周完成数；查看「" + c.name + "」全部 " + allCount + " 项（含历史）"
-          : "查看「" + c.name + "」全部 " + allCount + " 项" + (c.done ? "（含历史）" : "")));
+        : (c.done
+          ? (weekScope
+            ? "本周完成 " + (cd.total || 0) + " 项 · 含历史共 " + allCount + " 项，点击进入工作页"
+            : "全部历史完成 " + allCount + " 项，点击进入工作页")
+          : "查看「" + c.name + "」全部 " + allCount + " 项"));
     var sortMode = c.done ? "manual" : colSortOf(c.id);
     /* 已完成列的发布态筛选不再常驻列头：常驻下拉会把列名挤成「已..」。
        筛选收进「列设置」菜单，生效时列设置按钮提色，计数用 matched/total 表达范围。 */
@@ -860,11 +857,15 @@ function render(opts){
 
     var body = '<div class="board-col-body" role="list">';
     if(!items.length){
-      var emptyText, emptyIc;
+      var emptyText, emptyIc, emptyHint = "";
       if(filterOn() || doneFiltered){ emptyText = "无匹配工作项"; emptyIc = "filterOff"; }
-      else if(c.done && !cd.total && cd.allTotal){ emptyText = "本周还没有完成的工作项"; emptyIc = "checkCircle"; }
+      else if(c.done){
+        emptyText = state.doneScope === "all" ? "还没有完成的工作项" : "本周还没有完成的工作项";
+        emptyIc = "checkCircle";
+        emptyHint = cd.allTotal ? "全部历史可在列设置里切换查看" : "把完成的卡片拖到这里";
+      }
       else { emptyText = "拖动卡片到这里"; emptyIc = "inbox"; }
-      body += UI.colEmpty(emptyText, emptyIc);
+      body += UI.colEmpty(emptyText, emptyIc, emptyHint);
     }else{
       var groupDim = currentBoardGroup();
       var groupDim2 = currentBoardGroup2();
@@ -902,7 +903,8 @@ function render(opts){
       body += '<button class="col-more" type="button" data-more="1">加载更多（还有 ' +
         Math.max((cd.matched || 0) - items.length, 0) + ' 项）</button>';
     }
-    body += cardAddHTML(c.id);
+    /* 已完成是归档列：新建入口留给前面的状态列，列尾只负责回看 */
+    if(!c.done) body += cardAddHTML(c.id);
     body += '</div>';
 
     /* 回到顶部收进列脚，和「查看全部」一起靠右；悬浮定位会压住「添加工作项」按钮 */
@@ -912,22 +914,21 @@ function render(opts){
     if(c.done){
       var scopeDone = cd.total || 0;
       var allDone = cd.allTotal || 0;
-      var scopeLabel = state.doneScope === "all" ? "全部完成" : "本周完成";
       var previewBase = (filterOn() || doneFiltered) ? (cd.matched || 0) : scopeDone;
-      var previewNote = previewBase > DONE_BOARD_PREVIEW ? ' · 仅显示前 ' + DONE_BOARD_PREVIEW + ' 条' : '';
-      var pubNote = doneFiltered ? ' · ' + donePubLabel(effDonePub) + ' ' + (cd.matched || 0) + ' 项' : '';
+      /* 说明只留一句短句：完整口径在列头 tooltip 与列设置里，这里长句会被省略号截断 */
+      var notes = [];
+      if(doneFiltered) notes.push('已发布 ' + (cd.matched || 0) + ' 项');
+      if(previewBase > DONE_BOARD_PREVIEW) notes.push('仅显示前 ' + DONE_BOARD_PREVIEW + ' 条');
+      /* 列头计数已能进工作页；列脚只保留「全部历史」这一条与时间窗不同的出口 */
       foot = '<div class="col-foot col-foot-split">' +
-        '<span class="col-foot-note">' + scopeLabel + ' ' + scopeDone + ' 项' + pubNote + previewNote + '</span>' +
+        '<span class="col-foot-note">' + notes.join(' · ') + '</span>' +
         topBtn +
         '<button class="col-foot-link" type="button" data-col-open="' + esc(c.id) + '" data-col-range="all">' +
-          (doneFiltered ? '查看全部 →' : '查看全部 ' + allDone + ' 条 →') + '</button>' +
+          (doneFiltered ? '全部历史 →' : '全部历史 ' + allDone + ' 条 →') + '</button>' +
       '</div>';
-    }else if(allCount > 0){
-      /* 队列再长也留一个固定出口：看板负责处理，完整检索去工作页 */
-      foot = '<div class="col-foot col-foot-end">' +
-        topBtn +
-        '<button class="col-foot-link" type="button" data-col-open="' + esc(c.id) + '">查看全部 ' + allCount + ' 条 →</button>' +
-      '</div>';
+    }else{
+      /* 列头列名与计数都可进工作页：列脚不再放同目的地的「查看全部」，只留滚动后的回到顶部 */
+      foot = '<div class="col-foot col-foot-end">' + topBtn + '</div>';
     }
 
     col.innerHTML = head + body + foot;
@@ -1491,8 +1492,6 @@ board.addEventListener("click", function(e){
     loadMoreColumn(colEl ? colEl.dataset.col : mobileColId());
     return;
   }
-  var dueBtn = e.target.closest("[data-due-pop]");
-  if(dueBtn){ openDuePopover(dueBtn, dueBtn.dataset.duePop); return; }
   var menuBtn = e.target.closest("[data-card-menu]");
   if(menuBtn){ openCardMenu(menuBtn, menuBtn.dataset.cardMenu); return; }
   var docBtn = e.target.closest("[data-open-reqdoc]");
@@ -1596,6 +1595,13 @@ function openColMenu(anchor, colId){
   html += '<button class="menu-item" type="button" data-col-menu-fold="' + esc(colId) + '">' +
     '<span>' + (state.collapsedCols[colId] ? "展开列" : "折叠列") + '</span></button>';
   if(col.done){
+    var doneScopeCur = state.doneScope === "all" ? "all" : "week";
+    html += '<div class="menu-sep"></div><div class="menu-title">完成时间范围</div>' +
+      [["week", "本周"], ["all", "全部历史"]].map(function(o){
+        var on = doneScopeCur === o[0];
+        return '<button class="menu-item' + (on ? " on" : "") + '" type="button" role="menuitemradio" aria-checked="' + on + '" data-col-done-scope="' + o[0] + '">' +
+          '<span>' + o[1] + '</span>' + (on ? icon("check", 14) : '') + '</button>';
+      }).join("");
     var effPub = boardDonePub || state.pubState || "";
     html += '<div class="menu-sep"></div><div class="menu-title">发布态筛选</div>' +
       [["", "全部"], ["published", "已发布"], ["unpublished", "未发布"]].map(function(o){
@@ -1610,6 +1616,13 @@ function openColMenu(anchor, colId){
   el.addEventListener("click", function(e){
     var open = e.target.closest("[data-col-menu-open]");
     if(open){ UI.closeAllPops(); openColumnWorkpage(open.dataset.colMenuOpen); return; }
+    var dscope = e.target.closest("[data-col-done-scope]");
+    if(dscope){
+      UI.closeAllPops();
+      state.doneScope = dscope.dataset.colDoneScope === "all" ? "all" : "week";
+      reloadFilteredViews();
+      return;
+    }
     var pub = e.target.closest("[data-col-pub-set]");
     if(pub){ UI.closeAllPops(); setDonePubFilter(pub.dataset.colPubSet); return; }
     var rename = e.target.closest("[data-col-menu-rename]");
@@ -1699,18 +1712,6 @@ function saveColColor(colId, color){
     toast("已更新列颜色", "fs");
     loadBoard({silent:true});
   }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); });
-}
-
-/* 「显示」是 details 弹层：点外部或按 Esc 收起。否则设完分组再点卡片，
-   弹层会一直浮在抽屉上方挡住右侧字段（details 本身不会响应外部点击）。 */
-var boardDisplayEl = document.getElementById("boardDisplay");
-if(boardDisplayEl){
-  document.addEventListener("pointerdown", function(e){
-    if(boardDisplayEl.open && !boardDisplayEl.contains(e.target)) boardDisplayEl.open = false;
-  }, true);
-  document.addEventListener("keydown", function(e){
-    if(e.key === "Escape" && boardDisplayEl.open) boardDisplayEl.open = false;
-  });
 }
 
 window.addEventListener("ds:layout", function(){

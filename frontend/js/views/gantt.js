@@ -559,7 +559,7 @@ function ganttStatusOf(t){
   if(ended) return { key: "ended", color: GANTT_ENDED, days: 0, badge: "执行结束" };
   if(t.blocked) return {
     key: "blocked", color: GANTT_BLOCKED, days: days,
-    badge: days ? ("阻塞 · 逾期 " + days + " 天") : "阻塞"
+    badge: days ? ("被阻塞 · 逾期 " + days + " 天") : "被阻塞"
   };
   if(days > 0) return { key: "overdue", color: GANTT_OVERDUE, days: days, badge: "逾期 " + days + " 天" };
   return { key: "doing", color: GANTT_DOING, days: 0, badge: "" };
@@ -573,7 +573,7 @@ function ganttGroupFieldValue(t, field){
   if(field === "owner") return t.owner ? { v: t.owner, name: t.owner } : { v: "__none", name: "未指派" };
   if(field === "status"){
     var st = ganttStatusOf(t);
-    var nm = st.key === "done" ? "已完成" : st.key === "ended" ? "执行结束" : st.key === "blocked" ? "阻塞" : st.key === "overdue" ? "逾期" : "进行中";
+    var nm = st.key === "done" ? "已完成" : st.key === "ended" ? "执行结束" : st.key === "blocked" ? "被阻塞" : st.key === "overdue" ? "逾期" : "进行中";
     return { v: st.key, name: nm };
   }
   if(field === "set"){
@@ -761,7 +761,7 @@ function ganttRowHTML(x, range, dayW, totalW){
   if(st.key === "overdue"){
     meta += '<span class="meta over">逾期 ' + st.days + ' 天</span>';
   }else if(st.key === "blocked"){
-    meta += '<span class="meta blocked">' + icon("alert", 12) + '阻塞' +
+    meta += '<span class="meta blocked">' + icon("alert", 12) + '被阻塞' +
       (st.days ? ' · 逾期 ' + st.days + ' 天' : '') + '</span>';
   }
   var fullRange = isMs
@@ -771,7 +771,7 @@ function ganttRowHTML(x, range, dayW, totalW){
       : (t.startDate ? "开始 " + fmtFull(realS) : "截止 " + fmtFull(realE)));
   var statusText = st.key === "done" ? "已完成"
     : st.key === "ended" ? "执行结束"
-    : st.key === "blocked" ? ("阻塞" + (st.days ? "，逾期 " + st.days + " 天" : ""))
+    : st.key === "blocked" ? ("被阻塞" + (st.days ? "，逾期 " + st.days + " 天" : ""))
     : st.key === "overdue" ? ("逾期 " + st.days + " 天")
     : "进行中";
   var barTitle = t.title + " · " + fullRange + " · 进度 " + p + "% · " + statusText +
@@ -1104,7 +1104,7 @@ function ganttStatusText(t){
   var st = ganttStatusOf(t);
   if(st.key === "done") return "已完成";
   if(st.key === "ended") return "执行结束";
-  if(st.key === "blocked") return "阻塞" + (st.days ? " · 逾期 " + st.days + " 天" : "");
+  if(st.key === "blocked") return "被阻塞" + (st.days ? " · 逾期 " + st.days + " 天" : "");
   if(st.key === "overdue") return "逾期 " + st.days + " 天";
   return "进行中";
 }

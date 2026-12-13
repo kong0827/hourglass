@@ -46,7 +46,7 @@ registerHelp({
     title:"成员当前状态",
     rows:[
       ["空闲 / 正常 / 接近满载 / 超载", "空闲表示当前没有未完成工作项；其余按负载阈值划分，负载按成员全部项目合并计算。", "ok"],
-      ["逾期 / 阻塞", "逾期按截止日期早于今天、且未完成也未执行结束；阻塞取工作项当前的阻塞标记，是此刻快照。", "info"],
+      ["逾期 / 被阻塞", "逾期按截止日期早于今天、且未完成也未执行结束；被阻塞取工作项当前的阻塞标记，是此刻快照。", "info"],
       ["今日已计 / 最近计时", "今日已计按计时开始日期落在今天统计；最近计时取本周或上周最后一条计时记录。", "mute"]
     ]
   },
@@ -619,7 +619,7 @@ function summaryHTML(){
     + '<div class="wl-summary-item"><span>成员</span><b>' + views.length + ' 人</b><small>空闲 ' + idle + ' 人</small></div>'
     + '<div class="wl-summary-item' + (over ? ' danger' : '') + '"><span>超载</span><b>' + over + ' 人</b><small>接近满载 ' + hot + ' 人</small></div>'
     + '<div class="wl-summary-item"><span class="caliber-label">合计待完成' + caliberMarkHTML("workload.remaining", false, "查看「待完成预估」口径") + '</span><b>' + fmtHours(remaining) + '</b><small>未完成工作项 ' + views.reduce(function(n, mv){ return n + mv.counts.open; }, 0) + ' 项</small></div>'
-    + '<div class="wl-summary-item"><span>' + esc(periodLabel()) + '已计</span><b>' + fmtHours(worked) + '</b><small>逾期 ' + overdue + ' 项 · 阻塞 ' + blocked + ' 项</small></div>'
+    + '<div class="wl-summary-item"><span>' + esc(periodLabel()) + '已计</span><b>' + fmtHours(worked) + '</b><small>逾期 ' + overdue + ' 项 · 被阻塞 ' + blocked + ' 项</small></div>'
     + '</div>';
 }
 function statusChipsHTML(){
@@ -661,7 +661,7 @@ function memberCardHTML(mv, scope){
     + statHTML("进行中", counts.doing)
     + statHTML("待处理", counts.backlog)
     + statHTML("逾期", counts.overdue, counts.overdue ? "danger" : "mute")
-    + statHTML("阻塞", counts.blocked, counts.blocked ? "warn" : "mute")
+    + statHTML("被阻塞", counts.blocked, counts.blocked ? "warn" : "mute")
     + '</div>'
     + (tests.total
         ? '<div class="member-card-tests"><span class="member-test-label">测试' + caliberMarkHTML("workload.test", false, "查看「测试身份」口径") + '</span>'
@@ -852,7 +852,7 @@ function statePanelHTML(mv){
     + stateTileHTML("待处理", c.backlog)
     + stateTileHTML("执行结束", c.ended, c.ended ? "" : "mute")
     + stateTileHTML("逾期", c.overdue, c.overdue ? "danger" : "mute")
-    + stateTileHTML("阻塞", c.blocked, c.blocked ? "warn" : "mute")
+    + stateTileHTML("被阻塞", c.blocked, c.blocked ? "warn" : "mute")
     + stateTileHTML("今日已计", mv.todayMinutes ? fmtHours(mv.todayMinutes) : "—")
     + (mv.tests.total || Number(mv.m.testWeekMinutes)
         ? stateTileHTML("待测试", mv.tests.waiting, mv.tests.waiting ? "" : "mute")
@@ -936,8 +936,8 @@ function tasksPanelHTML(mv){
     var key = projectKey(p.reqId);
     return '<option value="' + esc(key) + '"' + (memberUi.projectId === key ? ' selected' : '') + '>' + esc(p.name) + '</option>';
   }).join("");
-  var filters = [["all","全部",scoped.length],["doing","进行中",counts.doing],["backlog","待处理",counts.backlog],["overdue","逾期",counts.overdue],["blocked","阻塞",counts.blocked]];
-  return '<div class="manager-panel-head"><b>手里的工作项</b><span>共 ' + filtered.length + ' 项 · 逾期 ' + counts.overdue + ' · 阻塞 ' + counts.blocked
+  var filters = [["all","全部",scoped.length],["doing","进行中",counts.doing],["backlog","待处理",counts.backlog],["overdue","逾期",counts.overdue],["blocked","被阻塞",counts.blocked]];
+  return '<div class="manager-panel-head"><b>手里的工作项</b><span>共 ' + filtered.length + ' 项 · 逾期 ' + counts.overdue + ' · 被阻塞 ' + counts.blocked
     + (counts.unestimated ? ' · 未填预估 ' + counts.unestimated + ' 项' : '') + '</span></div>'
     + '<div class="member-work-tools"><div class="seg mini member-task-seg">'
     + filters.map(function(f){ return '<button type="button" data-member-task-filter="' + f[0] + '" aria-pressed="' + (memberUi.taskFilter === f[0]) + '">' + f[1] + '<b>' + f[2] + '</b></button>'; }).join("")
@@ -1214,7 +1214,7 @@ function exportWorkloadScope(){
   var range = periodRange(period);
   var rows = [["成员负载", workloadScopeText(cache)], ["统计日期", todayIso(), "工时区间", periodLabel(), range.from + " ~ " + range.to],
     ["本周开始", cache.weekStart || ""], [],
-    ["成员","状态","公司","空间默认岗位","项目角色（主+兼岗）","未完成工作项","逾期","阻塞","待完成预估(h)","测试待完成(h)","基准容量(h)","调整后容量(h)","缺口/余量(h)","容量扣减","负载","本周工时(h)","上周工时(h)","区间工时(h)"].concat(WEEK_DAY_NAMES.map(function(d){ return d + "(h)"; }))];
+    ["成员","状态","公司","空间默认岗位","项目角色（主+兼岗）","未完成工作项","逾期","被阻塞","待完成预估(h)","测试待完成(h)","基准容量(h)","调整后容量(h)","缺口/余量(h)","容量扣减","负载","本周工时(h)","上周工时(h)","区间工时(h)"].concat(WEEK_DAY_NAMES.map(function(d){ return d + "(h)"; }))];
   var members = cache.members || [];
   members.forEach(function(m){
     var counts = taskCounts(m.tasks);
@@ -1245,7 +1245,7 @@ function exportMember(){
     ["工时区间", periodLabel(), range.from + " ~ " + range.to],
     ["公司", m.companyName || "未设公司", "岗位", m.jobTitle || "", "角色", (Array.isArray(m.roleTitles) ? m.roleTitles : memberRoleTitles(m)).join(" / ")],
     ["未完成工作项", counts.open, "进行中", counts.doing, "待处理", counts.backlog],
-    ["逾期", counts.overdue, "阻塞", counts.blocked, "未填预估", counts.unestimated],
+    ["逾期", counts.overdue, "被阻塞", counts.blocked, "未填预估", counts.unestimated],
     ["待完成预估(h)", (Number(m.remainingMinutes) || 0) / 60, "测试待完成(h)", (Number(m.testRemainingMinutes) || 0) / 60, "基准容量(h)", (Number(m.baseCapacityMinutes) || 0) / 60, "调整后容量(h)", (Number(m.capacityMinutes) || 0) / 60],
     ["缺口/余量(h)", capacityGapOf(m) / 60, "容量扣减", adjustmentText(m) || "无", "负载", (Number(m.loadPct) || 0) + "%"],
     ["本周工时(h)", (Number(m.weekMinutes) || 0) / 60, "上周工时(h)", (Number(m.lastWeekMinutes) || 0) / 60, "区间工时(h)", periodMinutes(m) / 60], [],

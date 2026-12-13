@@ -1370,7 +1370,7 @@ function kpiStripHTML(){
     + kpi("范围", String(total), esc(typeFoot), "", "all", "项")
     + kpi("完成", String(done) + '<span class="vd-kpi-of"> / ' + total + '</span>', pct + "% 已完成", "ok", "done")
     + kpi("预估 / 实际", esc(hours(est)), "实际 " + esc(hours(act)) + " · 偏差 " + esc(pctText(s.deviationPct)), "", "deviation")
-    + kpi("风险", String(over + blocked), over + " 逾期 · " + blocked + " 阻塞", (over + blocked) ? "warn-text" : "ok", over ? "over" : null)
+    + kpi("风险", String(over + blocked), over + " 逾期 · " + blocked + " 被阻塞", (over + blocked) ? "warn-text" : "ok", over ? "over" : null)
     + '</div>';
 }
 function moreMenuHTML(canEdit, canPublish){
@@ -1582,7 +1582,7 @@ function homeKpisHTML(){
       + (lastProd ? "最近 " + fmtReleaseTime(lastProd.occurredAt).slice(5, 10) : "")
     : "还没有生产发布记录";
   return homeCard("工作项完成", esc(done) + '<span class="vd-kpi-of"> / ' + esc(total) + '</span>',
-      moving + " 项进行中 · " + blocked + " 阻塞",
+      moving + " 项进行中 · " + blocked + " 被阻塞",
       { bar: total ? done / total : 0, tone: "is-ok", help:"已完成工作项 ÷ 版本范围内工作项；进行中不含未开始。" })
     + homeCard("需求用例覆盖", coverVal, coverFoot,
       { bar: ck && num(ck.demandsTotal) ? num(ck.demandsCovered) / num(ck.demandsTotal) : 0,
@@ -3351,10 +3351,10 @@ function readyChecklistHTML(){
   if (c.policy === "strict") {
     defectSub = openDefects ? "未关闭缺陷 " + openDefects + " 项；严格策略下全部卡发布" : "没有未关闭缺陷";
   } else if (blockingDefects) {
-    defectSub = "阻断 / 严重且未关闭 " + blockingDefects + " 项"
+    defectSub = "致命 / 严重且未关闭 " + blockingDefects + " 项"
       + (openDefects > blockingDefects ? "，另有 " + (openDefects - blockingDefects) + " 个一般 / 轻微未关闭" : "");
   } else {
-    defectSub = openDefects ? "只有一般 / 轻微缺陷未关闭 " + openDefects + " 项，不卡发布" : "没有未关闭的阻断 / 严重缺陷";
+    defectSub = openDefects ? "只有一般 / 轻微缺陷未关闭 " + openDefects + " 项，不卡发布" : "没有未关闭的致命 / 严重缺陷";
   }
   rows.push({
     icon:"alert", title:"阻断缺陷",
@@ -3398,7 +3398,7 @@ function readyChecklistHTML(){
   var blockers = (c.blockers || []).length, reminders = (c.reminders || []).length;
   return '<section class="panel vd-panel vd-ready-panel">' + head
     + '<div class="vd-ready-rows">' + rows.map(readyRowHTML).join("") + '</div>'
-    + '<div class="vd-ready-note"><b>与交付报告同一口径：</b>阻断 / 严重且未关闭的缺陷会卡发布；一般与轻微只提醒。发布检查只读汇总，不修改用例与工作项。</div>'
+    + '<div class="vd-ready-note"><b>与交付报告同一口径：</b>致命 / 严重且未关闭的缺陷会卡发布；一般与轻微只提醒。发布检查只读汇总，不修改用例与工作项。</div>'
     + '<div class="vd-ready-foot">'
     + (blockers || reminders
       ? '<span class="' + (blockers ? "vd-over" : "hint") + '">' + (blockers ? blockers + " 项阻断" : "")
@@ -3437,7 +3437,7 @@ function readyVerdictHTML(){
       + '<button class="btn ghost" type="button" data-vd-tab="test">打开测试计划</button></div>'
       : '<div class="vd-ready-vacts"><button class="btn ghost" type="button" data-vd-tab="test">打开测试计划</button></div>')
     + '<p class="vd-ready-vnote">策略：<b>' + esc(READY_POLICY[c.policy] || "标准")
-    + '</b> · ' + (c.policy === "strict" ? "所有未关闭缺陷都会卡发布" : (c.policy === "loose" ? "阻断缺陷只提醒，不卡发布" : "阻断 / 严重缺陷未关闭会卡发布")) + '</p>'
+    + '</b> · ' + (c.policy === "strict" ? "所有未关闭缺陷都会卡发布" : (c.policy === "loose" ? "阻断缺陷只提醒，不卡发布" : "致命 / 严重缺陷未关闭会卡发布")) + '</p>'
     + '</section>';
 }
 
@@ -3472,7 +3472,7 @@ function releaseInsightHTML(){
   if(uncovered) bits.push("<b>" + uncovered + " 条需求</b>没有用例");
   if(failed || blocked) bits.push("<b>" + (failed + blocked) + " 条用例</b>失败或阻塞");
   if(requiredUntested) bits.push("<b>" + requiredUntested + " 条必测</b>未执行");
-  if(defects) bits.push("<b>" + defects + " 个" + (c.policy === "strict" ? "未关闭" : "阻断 / 严重") + "缺陷</b>");
+  if(defects) bits.push("<b>" + defects + " 个" + (c.policy === "strict" ? "未关闭" : "致命 / 严重") + "缺陷</b>");
   var verdict = c.verdict === "block" ? "block" : (c.verdict === "pass" ? "pass" : "warn");
   var title = verdict === "block" ? "暂不具备发布条件"
     : (verdict === "pass" ? "具备发布条件" : "有提醒，可以记录发布");
@@ -3521,7 +3521,7 @@ function releaseInsightPrompt(kind){
   lines.push("需求覆盖：" + num(c.demandsCovered) + " / " + num(c.demandsTotal) + " 个需求有用例");
   lines.push("必测用例：" + num(c.requiredPassed) + " / " + num(c.requiredTotal) + " 通过；未执行或跳过 " + num(c.requiredUntested) + " 条");
   lines.push("版本内用例：通过 " + num(c.casePassed) + "，失败 " + num(c.caseFailed) + "，阻塞 " + num(c.caseBlocked) + "，跳过 " + num(c.caseSkipped));
-  lines.push("缺陷：未关闭 " + num(c.defectOpen) + " 个，其中阻断 / 严重 " + num(c.defectBlocking) + " 个");
+  lines.push("缺陷：未关闭 " + num(c.defectOpen) + " 个，其中致命 / 严重 " + num(c.defectBlocking) + " 个");
   var facts = lines.join("\n");
   if(kind === "notice"){
     return "请基于以下只读事实，为「" + versionName() + "」起草一份发布通知，面向项目干系人："
@@ -3989,8 +3989,8 @@ function testGateCard(d, latest){
     var strict = c.policy === "strict";
     var blocking = strict ? num(c.defectOpen) : num(c.defectBlocking);
     rows += testGateRow(strict ? "未关闭缺陷" : "阻断缺陷",
-      blocking ? (strict ? blocking + " 个缺陷未关闭" : blocking + " 个阻断 / 严重缺陷未关闭")
-        : (strict ? "没有未关闭缺陷" : "没有未关闭的阻断 / 严重缺陷"),
+      blocking ? (strict ? blocking + " 个缺陷未关闭" : blocking + " 个致命 / 严重缺陷未关闭")
+        : (strict ? "没有未关闭缺陷" : "没有未关闭的致命 / 严重缺陷"),
       blocking ? "tag-danger" : "tag-success", blocking ? "卡发布" : "已清零");
   }
   return '<section class="panel vd-panel vd-test-side"><div class="panel-head"><h3>发布前须满足</h3>'

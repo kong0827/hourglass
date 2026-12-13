@@ -30,7 +30,7 @@ const VER_NAME = "E2E 集级验证 v9.9";
 
 /* stub：standard 策略只含阻断/严重（与后端口径一致）。7 条全部 severe → 5 chip + 查看全部 2 项 */
 const SEV = [
-  ["blocker", "阻断"], ["blocker", "阻断"], ["blocker", "阻断"],
+  ["blocker", "致命"], ["blocker", "致命"], ["blocker", "致命"],
   ["critical", "严重"], ["critical", "严重"], ["critical", "严重"], ["critical", "严重"]
 ];
 const OWNERS = ["张三", "李四", "王五", "待指派", "张三", "李四", "王五"];
@@ -47,7 +47,7 @@ const CHECK_CARD = {
   requiredTotal: 6, requiredPassed: 5, requiredFailed: 1, requiredUntested: 0,
   workItemsTotal: 4, workItemsCovered: 3, demandsTotal: 3, demandsCovered: 2,
   defectOpen: 7, defectBlocking: 7,
-  blockers: ["仍有 7 个阻断/严重缺陷未关闭"],
+  blockers: ["仍有 7 个致命/严重缺陷未关闭"],
   reminders: ["需求级覆盖 2/3，仍有需求没有任何用例"],
   requiredFailures: [], requiredUnexecuted: [], caseSets: [],
   blockingDefects: DEFECTS
@@ -250,7 +250,7 @@ async function main(){
     ok(card.rowTitle === "阻断缺陷", "chips 位于「阻断缺陷」行（实际 " + card.rowTitle + "）");
     ok(card.n === 5, "内联前 5 条 chip（实际 " + card.n + "）");
     ok(card.first && card.first.task === "DFstub1" && /is-bad/.test(card.first.cls), "首条 chip 指向 DFstub1 且为阻断色");
-    ok(card.first && card.first.tip.indexOf("阻断") >= 0 && card.first.tip.indexOf("张三") >= 0, "chip title 含严重度与负责人");
+    ok(card.first && card.first.tip.indexOf("致命") >= 0 && card.first.tip.indexOf("张三") >= 0, "chip title 含严重度与负责人");
     ok(card.more && card.more.act && card.more.text === "查看全部 2 项", "余量入口「查看全部 2 项」复用查看缺陷");
     await shot("bd-card-chips.png");
     /* 点击 chip → data-jump-task 全局委托开任务抽屉（stub 任务不落库） */

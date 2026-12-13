@@ -26,7 +26,7 @@ var KIND_META = {
   },
   severity: {
     label: "缺陷严重度",
-    presets: [["blocker", "阻断"], ["critical", "严重"], ["major", "一般"], ["minor", "轻微"]],
+    presets: [["blocker", "致命"], ["critical", "严重"], ["major", "一般"], ["minor", "轻微"]],
     example: "提示"
   },
   demand_kind: {

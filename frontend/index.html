@@ -157,7 +157,7 @@
 
     <div class="side-ws">
       <button class="ws-switch" id="wsSwitch" type="button" aria-haspopup="true" aria-expanded="false" title="切换空间 / 空间管理">
-        <span class="avatar ws-avatar" id="wsAvatar" style="--a:#475467">私</span>
+        <span class="avatar ws-avatar" id="wsAvatar">私</span>
         <span class="ws-meta">
           <span class="ws-n" id="wsName">加载中…</span>
           <span class="ws-kind" id="wsKind">个人空间</span>
@@ -310,7 +310,7 @@
 
     <div class="side-foot">
       <button class="side-user" id="sideUserBtn" type="button" title="个人设置（账号 / 计时 / 密码）">
-        <span class="avatar" id="sideUserAv" style="--a:#475467">·</span>
+        <span class="avatar" id="sideUserAv">·</span>
         <span class="side-user-n" id="sideUserName">…</span>
       </button>
       <button class="side-logout" id="btnLogout" type="button" title="退出登录" aria-label="退出登录">
@@ -396,7 +396,6 @@
               <path d="M10 2.6a5.2 5.2 0 0 0-5.2 5.2c0 3.6-1.4 4.8-1.4 4.8h13.2s-1.4-1.2-1.4-4.8A5.2 5.2 0 0 0 10 2.6Z"/>
               <path d="M8.2 15.4a1.9 1.9 0 0 0 3.6 0"/>
             </svg>
-            <span class="bell-urgent" id="bellUrgent" hidden></span>
             <span class="badge-dot" id="alertDot" hidden>0</span>
           </button>
           <div class="menu alert-panel" id="alertPanel" hidden style="right:0;top:calc(100% + 6px)"></div>
@@ -531,7 +530,7 @@
         </div>
 
         <div class="fgroup" id="fgMore" style="position:relative">
-          <button class="chip" id="btnMoreFilter" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="moreFilterMenu" title="更多筛选：分类（单项目）、标签、类型、版本、截止与开始日期、完成情况、发布态、阻塞与未关联需求">
+          <button class="chip" id="btnMoreFilter" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="moreFilterMenu" title="更多筛选：分类（单项目）、标签、类型、版本、截止与开始日期、完成情况、发布态、被阻塞与未关联需求">
             <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.6 6.2h12.8M5.8 10h8.4M8 13.8h4"/></svg>
             更多筛选 <span class="n" id="moreFilterCount" hidden>0</span>
           </button>
@@ -581,7 +580,7 @@
           <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
         </button>
         <div class="fgroup" id="viewGroup">
-          <button class="chip" id="btnViewsMenu" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="viewsMenu" title="保存的视图：应用、删除或保存当前筛选">视图列表 <span class="n" id="viewsBadge" hidden>0</span></button>
+          <button class="chip" id="btnViewsMenu" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="viewsMenu" title="保存的视图：应用、删除或保存当前筛选">保存的视图 <span class="n" id="viewsBadge" hidden>0</span></button>
           <div class="menu popover" id="viewsMenu" hidden style="top:calc(100% + 6px)"></div>
         </div>
       </div>
@@ -592,31 +591,22 @@
       <!-- ===== 看板 ===== -->
       <section class="view view-flush on" id="view-board" aria-label="工作项">
         <div class="board-toolbar" id="boardToolbar">
+          <label class="board-toolbar-field" title="列内分组：只决定卡片在列内如何归堆，不改变列与拖拽流转">
+            <span class="board-toolbar-label">分组</span>
+            <select id="boardGroupSelect" class="mini-select" aria-label="看板列内一级分组方式"></select>
+          </label>
+          <label class="board-toolbar-field" title="二级分组：在一级分组内再归堆，不能与一级同维度">
+            <span class="board-toolbar-label">二级</span>
+            <select id="boardGroup2Select" class="mini-select" aria-label="看板列内二级分组方式"></select>
+          </label>
           <span class="spacer"></span>
-          <details class="gantt-more board-display-more" id="boardDisplay">
-            <summary class="btn sm ghost mine-display-summary" title="列内分组、二级分组与已取消归档">
-              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.6 6.2h12.8M5.8 10h8.4M8 13.8h4"/></svg>
-              显示 · <span id="boardDisplayEcho">不分组</span>
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 8l3-3.5"/></svg>
-            </summary>
-            <div class="menu popover board-display-menu">
-              <div class="mine-display-head">显示设置<span>工作项</span></div>
-              <label class="gantt-more-row"><span class="gantt-more-label">分组</span>
-                <select id="boardGroupSelect" class="mini-select" aria-label="看板列内一级分组方式"></select>
-              </label>
-              <label class="gantt-more-row"><span class="gantt-more-label">二级</span>
-                <select id="boardGroup2Select" class="mini-select" aria-label="看板列内二级分组方式"></select>
-              </label>
-              <div class="mine-display-note">分组只决定卡片在列内如何归堆，不改变列与拖拽流转。</div>
-              <div class="board-display-foot">
-                <button class="btn sm ghost" id="btnCanceled" type="button" title="已取消：终态工作项归档，可逐条恢复">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M9 9l6 6M15 9l-6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-                  已取消 <span class="n" id="canceledBadge">0</span>
-                </button>
-                <button class="caliber-mark warn" type="button" data-caliber-help="board.guide" aria-label="查看看板状态流转与发布徽标说明" title="查看看板状态流转与发布徽标说明">!</button>
-              </div>
-            </div>
-          </details>
+          <div class="board-toolbar-end">
+            <button class="btn sm ghost" id="btnCanceled" type="button" title="已取消：终态工作项归档，可逐条恢复">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M9 9l6 6M15 9l-6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              已取消 <span class="n" id="canceledBadge">0</span>
+            </button>
+            <button class="caliber-mark warn" type="button" data-caliber-help="board.guide" aria-label="查看看板状态流转与发布徽标说明" title="查看看板状态流转与发布徽标说明">!</button>
+          </div>
         </div>
         <div class="board" id="board"></div>
         <div class="board-edge-fade" aria-hidden="true"></div>
@@ -990,7 +980,7 @@
               <div class="gantt-legend" aria-label="甘特图图例">
                 <span class="gl-item"><i style="background:var(--primary)"></i>进行中</span>
                 <span class="gl-item"><i style="background:var(--danger)"></i>逾期</span>
-                <span class="gl-item"><i class="dashed"></i>阻塞</span>
+                <span class="gl-item"><i class="dashed"></i>被阻塞</span>
                 <span class="gl-item"><i style="background:var(--success)"></i>已完成</span>
                 <span class="gl-item"><i class="ms"></i>里程碑</span>
                 <span class="gl-item"><i class="dep"></i>等待依赖</span>
@@ -1441,8 +1431,8 @@
             <span class="toolbar-right">
               <span class="sv-seg-label">显示</span>
               <span class="reqdoc-modes" role="tablist" aria-label="文档展示方式">
-                <button class="rm-btn" type="button" role="tab" data-rdmode="read" aria-selected="true"><span class="rm-btn-lb">阅读</span></button>
-                <button class="rm-btn rm-btn-new" type="button" role="tab" data-rdmode="newread" aria-selected="false" title="Markdown 文档的所见即所得阅读，点正文即可修改"><span class="rm-btn-lb">新阅读</span><span class="rm-new-dot" aria-hidden="true"></span></button>
+                <button class="rm-btn" type="button" role="tab" data-rdmode="read" aria-selected="false"><span class="rm-btn-lb">老阅读</span></button>
+                <button class="rm-btn" type="button" role="tab" data-rdmode="newread" aria-selected="true" title="Markdown 文档的所见即所得阅读，点正文即可修改"><span class="rm-btn-lb">阅读</span></button>
                 <button class="rm-btn" type="button" role="tab" data-rdmode="tree" aria-selected="false"><span class="rm-btn-lb">列表</span></button>
                 <button class="rm-btn" type="button" role="tab" data-rdmode="kanban" aria-selected="false"><span class="rm-btn-lb">看板</span></button>
                 <button class="rm-btn" type="button" role="tab" data-rdmode="feed" aria-selected="false"><span class="rm-btn-lb">动态</span></button>
@@ -1861,7 +1851,7 @@
                       <option value="univer">文档（富文本）</option>
                       <option value="sheet">表格（Excel）</option>
                     </select>
-                    <small id="newReqDocFormatHint">Markdown：保存为 .md，新阅读与旧阅读都能直接编辑；富文本：像 Word 一样所见即所得。</small>
+                    <small id="newReqDocFormatHint">Markdown：保存为 .md，阅读与老阅读都能直接编辑；富文本：像 Word 一样所见即所得。</small>
                   </label>
                 </div>
                 <div class="nd-src-body" id="newReqDocTemplateBody" hidden>
@@ -2464,7 +2454,7 @@
             <button class="btn sm ghost tc-def-more" type="button" id="tcDefMoreBtn" aria-expanded="false" aria-controls="tcDefectBar">更多筛选<span class="n" id="tcDefMoreCount" hidden>0</span></button>
             <select id="tcDefSeverity" class="mini-select def-more-only" aria-label="按严重度筛选缺陷">
               <option value="all">严重度：全部</option>
-              <option value="blocker">阻断</option>
+              <option value="blocker">致命</option>
               <option value="critical">严重</option>
               <option value="major">一般</option>
               <option value="minor">轻微</option>
@@ -2886,7 +2876,7 @@
                       <label for="runDefectSeverity">严重度 <span class="req">*</span></label>
                       <select id="runDefectSeverity">
                         <option value="">请选择</option>
-                        <option value="blocker">阻断</option>
+                        <option value="blocker">致命</option>
                         <option value="critical">严重</option>
                         <option value="major">一般</option>
                         <option value="minor">轻微</option>
@@ -3031,7 +3021,7 @@
                 <label for="defectSeverity">严重度 <span class="req">*</span></label>
                 <select id="defectSeverity">
                   <option value="">请选择</option>
-                  <option value="blocker">阻断</option>
+                  <option value="blocker">致命</option>
                   <option value="critical">严重</option>
                   <option value="major">一般</option>
                   <option value="minor">轻微</option>
@@ -3858,7 +3848,7 @@
                 <h3>文档页签</h3>
                 <span class="meta-right" id="docTabsHint">全空间统一 · 个人可再隐藏或改名</span>
               </div>
-              <p class="set-hint">文档页的页签条由这里统一决定显示哪些、叫什么。个人设置里可以在此基础上再隐藏或改名，但不能把这里隐藏的页签重新打开。阅读与新阅读至少保留一个，否则就没有读文档的入口。</p>
+              <p class="set-hint">文档页的页签条由这里统一决定显示哪些、叫什么。个人设置里可以在此基础上再隐藏或改名，但不能把这里隐藏的页签重新打开。阅读与老阅读至少保留一个，否则就没有读文档的入口。</p>
               <div id="setDocTabsList"></div>
               <div class="set-actions set-actions-pagehead">
                 <button class="btn primary" type="button" id="btnDocTabsSave">保存设置</button>
@@ -5110,7 +5100,7 @@
                   <h4>文档页签</h4>
                   <span>空间统一设置 · 本机可再调整</span>
                 </div>
-                <p class="set-hint">空间会统一设置「阅读 / 新阅读 / 列表 / 看板 / 动态 / 我的」显示哪些、叫什么；这里可以在此基础上再隐藏或改名（留空沿用空间名称）。空间已隐藏的页签不能在这里重新打开。阅读与新阅读至少保留一个，否则就没有读文档的入口。</p>
+                <p class="set-hint">空间会统一设置「老阅读 / 阅读 / 列表 / 看板 / 动态 / 我的 / 参与」显示哪些、叫什么；这里可以在此基础上再隐藏或改名（留空沿用空间名称）。空间已隐藏的页签不能在这里重新打开。阅读与老阅读至少保留一个，否则就没有读文档的入口。</p>
                 <div id="meDocTabsList"></div>
                 <div class="set-actions">
                   <button class="btn ghost" type="button" id="meDocTabsReset">跟随空间设置</button>

@@ -1941,7 +1941,7 @@ function verRisk(v){
 }
 function verRiskText(r){
   var parts = [];
-  if(r.blocked > 0) parts.push(r.blocked + " 个阻塞");
+  if(r.blocked > 0) parts.push(r.blocked + " 个被阻塞");
   if(r.overdueDays > 0) parts.push("已逾期 " + r.overdueDays + " 天");
   return parts.join(" · ");
 }
@@ -2068,7 +2068,7 @@ function verBarLegendHTML(done, doing, blocked){
   var items = [];
   if(done) items.push('<span><i class="done"></i>已完成</span>');
   if(doing) items.push('<span><i class="doing"></i>进行中 <b>' + doing + '</b></span>');
-  if(blocked) items.push('<span><i class="blocked"></i>阻塞 <b>' + blocked + '</b></span>');
+  if(blocked) items.push('<span><i class="blocked"></i>被阻塞 <b>' + blocked + '</b></span>');
   return items.length ? '<div class="vf-legend">' + items.join('') + '</div>' : "";
 }
 function versionFocusHTML(){
@@ -2119,8 +2119,8 @@ function versionFocusHTML(){
         + '<p class="vf-meta">' + metaBits.map(esc).join('<span class="vf-sep" aria-hidden="true"></span>') + '</p>'
         + '<div class="vf-bar">'
           /* 条内蓝「进行中」、橙「阻塞」的占比另给可见图例，颜色不单独承载语义 */
-          + '<span class="vl-bar" role="img" aria-label="已完成 ' + pct + '%，进行中 ' + doingPct + '%，阻塞 ' + blockedPct + '%"'
-            + ' title="绿 = 已完成 ' + done + ' 个 · 蓝 = 进行中 ' + doing + ' 个 · 橙 = 阻塞 ' + (Number(risk.blocked) || 0) + ' 个">'
+          + '<span class="vl-bar" role="img" aria-label="已完成 ' + pct + '%，进行中 ' + doingPct + '%，被阻塞 ' + blockedPct + '%"'
+            + ' title="绿 = 已完成 ' + done + ' 个 · 蓝 = 进行中 ' + doing + ' 个 · 橙 = 被阻塞 ' + (Number(risk.blocked) || 0) + ' 个">'
             + '<i class="done" style="width:' + pct + '%"></i>'
           + (doingPct ? '<i class="doing" style="width:' + doingPct + '%"></i>' : '')
           + (blockedPct ? '<i class="blocked" style="width:' + blockedPct + '%"></i>' : '') + '</span>'
@@ -2173,7 +2173,7 @@ function versionRowHTML(v){
       : '<div class="vl-time"><b>' + esc(cycleWindow(v) || (v.targetDate ? "目标 " + dateShort(v.targetDate) : "未设周期")) + '</b>' + verDueHint(v) + '</div>');
   /* 行内条窄、放不下图例：把三段口径写进 title 与可访问名，避免只靠颜色 */
   var barLabel = total
-    ? '已完成 ' + pct + '%（' + done + ' / ' + total + '）；进行中 ' + doing + ' 个；阻塞 ' + (Number(risk.blocked) || 0) + ' 个'
+    ? '已完成 ' + pct + '%（' + done + ' / ' + total + '）；进行中 ' + doing + ' 个；被阻塞 ' + (Number(risk.blocked) || 0) + ' 个'
     : '未规划工作项';
   var progressCell = '<button class="vl-progress" type="button" data-ver-open-tab="scope" data-ver-id="' + esc(id) + '" data-ver-req="' + esc(req) + '" title="' + barLabel + ' · 查看工作项明细" aria-label="' + barLabel + ' · 查看工作项明细">'
     + (total

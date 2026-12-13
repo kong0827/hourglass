@@ -1270,9 +1270,8 @@ html[data-theme="dark"] [data-layout="mobile"] .tabbar-pill{box-shadow:var(--sha
 [data-layout="mobile"] body.mine-team #view-mine .toolbar-right{display:none;}
 [data-layout="mobile"] body.mine-team #view-mine .page-toolbar{flex-wrap:nowrap;}
 
-/* 看板卡片：右上只保留计时/更多，标题让出操作区 */
-[data-layout="mobile"] .mob-board-list .card-act[data-due-pop]{display:none;}
-[data-layout="mobile"] .mob-board-list .card-head{padding-right:78px;}
+/* 看板卡片：右上只留「⋯」，标题让出按钮位（卡片右内边距 12 + 按钮 30 + 右边距 8 + 间隙 8） */
+[data-layout="mobile"] .mob-board-list .card-head{padding-right:34px;}
 [data-layout="mobile"] .mob-board-list .card-acts{top:8px;right:8px;gap:8px;}
 /* 视觉 30px（含 1px 边框，内盒 28px），伪元素外扩 8px 把热区撑到 44px */
 [data-layout="mobile"] .mob-board-list .card-act{position:relative;width:30px;height:30px;}

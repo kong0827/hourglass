@@ -43,6 +43,7 @@ import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.ReqDocReorderRequest;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TaskMoveRequest;
+import com.hourglass.dto.TaskPublicationJudgementBatchRequest;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.CaseQuery;
 import com.hourglass.dto.CaseRunRequest;
@@ -1390,7 +1391,7 @@ class AiAssistantServiceTest {
         DevBranch branch = branch("B1", "P1", "feature/login", "dev");
         when(branchService.list(WS, USER, "P1")).thenReturn(Arrays.asList(branch));
         AiOpsService ops = new AiOpsService(null, null, null, null, branchService,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
         AiAssistantService withOps = serviceWithOps(ops);
         modelSays("{\"intent\":\"set_branch_status\",\"draft\":{\"reqId\":\"P1\","
                 + "\"branchQuery\":\"feature/login\",\"status\":\"testing\",\"note\":\"测试环境已部署\"}}");
@@ -1412,6 +1413,100 @@ class AiAssistantServiceTest {
         assertEquals("branch", out.getKind());
         assertEquals("#/branches", out.getHref());
         assertEquals("待测试", out.getStatusName());
+    }
+
+    @Test
+    void publicationJudgeMarksProjectScopeAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TaskListResponse scope = new TaskListResponse();
+        scope.setTotal(2);
+        scope.getItems().addAll(Arrays.asList(task("K1", WS, "done"), task("K2", WS, "done")));
+        when(taskQuery.list(eq(WS), eq(USER), any(BoardQuery.class), eq("updated"), anyInt(), anyInt(), eq(true)))
+                .thenReturn(scope);
+        TaskPublicationJudgementService publicationService = mock(TaskPublicationJudgementService.class);
+        Map<String, Integer> marked = new HashMap<String, Integer>();
+        marked.put("marked", 2);
+        when(publicationService.markBatch(eq(USER), eq(WS), any(TaskPublicationJudgementBatchRequest.class)))
+                .thenReturn(marked);
+        AiOpsService ops = new AiOpsService(null, null, null, null, null, null, null, null, null, null,
+                publicationService);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"publication_judge\",\"draft\":{\"judgeAction\":\"mark\",\"reqId\":\"P1\","
+                + "\"scopeCompletion\":\"done\",\"scopePubState\":\"unpublished\",\"note\":\"历史数据补录\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME,
+                request("把项目甲已完成的工作项标记为已发布，原因历史数据补录"));
+        assertEquals("publication_judge", chat.getIntent());
+        assertEquals("mark", chat.getDraft().getPublicationAction());
+        assertEquals("project", chat.getDraft().getPublicationMode());
+        assertEquals(2, chat.getDraft().getPublicationCount());
+        assertEquals(Arrays.asList("K1", "K2"), chat.getDraft().getPublicationTaskIds());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<TaskPublicationJudgementBatchRequest> body =
+                ArgumentCaptor.forClass(TaskPublicationJudgementBatchRequest.class);
+        verify(publicationService).markBatch(eq(USER), eq(WS), body.capture());
+        assertEquals(Arrays.asList("K1", "K2"), body.getValue().getTaskIds());
+        assertEquals("历史数据补录", body.getValue().getNote());
+        assertEquals(LocalDate.now(), body.getValue().getEffectiveOn());
+        assertEquals("publication", out.getKind());
+        assertEquals("已发布（人工）", out.getStatusName());
+        assertTrue(out.getMessage().contains("2"));
+    }
+
+    @Test
+    void publicationJudgeAsksReasonForPointedTask() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TaskListResponse hits = new TaskListResponse();
+        hits.getItems().add(task("K1", WS, "done"));
+        when(taskQuery.list(eq(WS), eq(USER), any(BoardQuery.class), eq("updated"), anyInt(), anyInt(), eq(true)))
+                .thenReturn(hits);
+        AiAssistantService withOps = serviceWithOps(mock(AiOpsService.class));
+        modelSays("{\"intent\":\"publication_judge\",\"draft\":{\"judgeAction\":\"mark\","
+                + "\"taskQueries\":[\"登录页\"]}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("把登录页改版标记为已发布"));
+        assertEquals("clarify", chat.getIntent());
+        assertEquals("tasks", chat.getDraft().getPublicationMode());
+        assertEquals(Arrays.asList("K1"), chat.getDraft().getPublicationTaskIds());
+        assertEquals(1, chat.getMissing().size());
+        assertEquals("publicationNote", chat.getMissing().get(0).getField());
+
+        AppException error = assertThrows(AppException.class,
+                () -> withOps.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        assertEquals(400, error.getCode());
+        assertTrue(error.getMessage().contains("原因"));
+    }
+
+    @Test
+    void publicationJudgeBlocksScopeOverBatchLimit() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TaskListResponse scope = new TaskListResponse();
+        scope.setTotal(120);
+        when(taskQuery.list(eq(WS), eq(USER), any(BoardQuery.class), eq("updated"), anyInt(), anyInt(), eq(true)))
+                .thenReturn(scope);
+        AiAssistantService withOps = serviceWithOps(mock(AiOpsService.class));
+        modelSays("{\"intent\":\"publication_judge\",\"draft\":{\"judgeAction\":\"mark\",\"reqId\":\"P1\","
+                + "\"scopeCompletion\":\"done\",\"note\":\"历史数据补录\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("把项目甲已完成的工作项都标记为已发布"));
+        assertEquals("clarify", chat.getIntent());
+        assertEquals(120, chat.getDraft().getPublicationCount());
+        assertTrue(chat.getDraft().getPublicationTaskIds().isEmpty());
+        assertEquals("publicationTaskIds", chat.getMissing().get(0).getField());
+        assertTrue(chat.getMissing().get(0).getHint().contains("超过"));
+
+        AppException error = assertThrows(AppException.class,
+                () -> withOps.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        assertEquals(400, error.getCode());
+        assertTrue(error.getMessage().contains("超过"));
     }
 
     @Test

@@ -15,6 +15,8 @@ var STEPS = [
   { n: 5, label: "确认", hint: "1 分钟" }
 ];
 var ANSWER_OPTIONS = ["完成", "进行中", "阻塞", "不是工作项"];
+var ANSWER_LABEL = { "阻塞": "被阻塞" };
+function answerLabel(a) { return ANSWER_LABEL[a] || a; }
 var CONF = {
   high: { label: "高置信", tone: "green" },
   mid: { label: "中置信", tone: "blue" },
@@ -616,11 +618,11 @@ function draftCard(d) {
     h += '<div class="cu-q"><span>' + esc(d.question) + '</span><span class="cu-qa">' +
       ANSWER_OPTIONS.map(function (a) {
         return '<button class="btn sm' + (a === "不是工作项" ? " ghost" : "") + '" type="button" ' +
-          'data-cu-action="answer" data-key="' + esc(d.key) + '" data-answer="' + esc(a) + '">' + esc(a) + '</button>';
+          'data-cu-action="answer" data-key="' + esc(d.key) + '" data-answer="' + esc(a) + '">' + esc(answerLabel(a)) + '</button>';
       }).join("") + '</span></div>';
   }
   if (d.answer) {
-    h += '<div class="cu-answered">已补充：<b>' + esc(d.answer) + '</b>' +
+    h += '<div class="cu-answered">已补充：<b>' + esc(answerLabel(d.answer)) + '</b>' +
       (st === "pending" ? " · 将写入本周记录" : "") + '</div>';
   }
   if (st !== "pending") {
@@ -666,7 +668,7 @@ function editorHTML(d) {
     '<div class="cu-grid2">' +
       '<label class="cu-field"><span>当前状态</span><select id="cuEdAnswer"><option value="">不改变</option>' +
         ANSWER_OPTIONS.map(function (a) {
-          return '<option value="' + esc(a) + '"' + (a === state ? " selected" : "") + '>' + esc(a) + '</option>';
+          return '<option value="' + esc(a) + '"' + (a === state ? " selected" : "") + '>' + esc(answerLabel(a)) + '</option>';
         }).join("") + '</select></label>' +
       '<div class="cu-field"><span>本周工时</span><div class="cu-readonly">' + (d.hours ? esc(hoursLabel(d.hours * 60)) : "无计时") + '</div></div>' +
     '</div>' +
@@ -761,7 +763,7 @@ function risksHTML() {
   var h = '<div class="cu-stack">';
   if (!list.length) {
     h += '<div class="cu-card cu-risk-empty">' + icon("checkCircle", 20) +
-      '<div><b>本周没有识别到阻塞或延期</b><span>没有风险也是一个结论：确认后本周记录会写「无其他已知风险」。</span></div></div>';
+      '<div><b>本周没有识别到被阻塞或延期</b><span>没有风险也是一个结论：确认后本周记录会写「无其他已知风险」。</span></div></div>';
   }
   h += list.map(riskCard).join("");
   h += '<div class="cu-risk cu-noother"><div class="cu-risk-h"><h4>本周没有其他风险</h4>' +
@@ -780,7 +782,7 @@ function riskCard(r) {
   var done = r.decision;
   var acts = [];
   if (kind === "danger") {
-    acts.push(["confirm", "确认仍在阻塞", "primary"]);
+    acts.push(["confirm", "确认仍在被阻塞", "primary"]);
     acts.push(["unblock", "已解除阻塞", ""]);
     acts.push(["ignore", "忽略", "ghost"]);
   } else if (kind === "warn") {
@@ -910,7 +912,7 @@ function stepDesc(n) {
   return n === 1 ? "看一眼有没有漏掉的大事" :
     n === 2 ? "高置信一键接受，低置信答一句" :
     n === 3 ? "只处理未归属的工时" :
-    n === 4 ? "确认阻塞与延期，没有就点「无其他风险」" : "提交并生成周回顾";
+    n === 4 ? "确认被阻塞与延期，没有就点「无其他风险」" : "提交并生成周回顾";
 }
 function evidenceInner(d) {
   var ev = d.evidence || [];
@@ -1017,7 +1019,7 @@ function onRisk(key, action) {
   if (action === "unblock") {
     UI.showConfirm({
       title: "确认已解除阻塞？",
-      msg: "提交后会把工作项 <b>" + esc(risk.title) + "</b> 标记为不再阻塞；5 分钟内可在完成页撤销。",
+      msg: "提交后会把工作项 <b>" + esc(risk.title) + "</b> 标记为不再被阻塞；5 分钟内可在完成页撤销。",
       okText: "已解除", cancelText: "取消", danger: false
     }).then(function (ok) { if (ok) decide(key, "unblock"); });
     return;

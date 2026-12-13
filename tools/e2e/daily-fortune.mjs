@@ -239,8 +239,8 @@ try{
   check(s.isFortune === true && s.hasSeal, "页头使用每日沙签（签章）");
   check(s.lineText.indexOf("今日沙签") >= 0, "页头有「今日沙签」");
   check(s.lineText.indexOf("宜") >= 0 && s.lineText.indexOf("忌") >= 0, "页头有宜与忌");
-  check(s.lineText.indexOf("阻塞 1") >= 0, "个人句/标签带阻塞 1");
-  check(s.lineChips.join("|") === "阻塞 1|待评审 2", "最多两个数据标签（实际 " + s.lineChips.join("|") + "）");
+  check(s.lineText.indexOf("被阻塞 1") >= 0, "个人句/标签带被阻塞 1");
+  check(s.lineChips.join("|") === "被阻塞 1|待评审 2", "最多两个数据标签（实际 " + s.lineChips.join("|") + "）");
   check(s.lineText.indexOf("开始 25 分钟") >= 0, "未读时有 25 分钟入口");
   check(s.focus.active === false, "默认没有进行中的专注");
   const chipTags = await evaluate(`[].map.call(document.querySelectorAll("#mineSays .ss-chip"), function(c){

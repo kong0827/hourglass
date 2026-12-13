@@ -427,7 +427,7 @@ function memberPanelHTML(p) {
   var empty = {
     done: "本期没有已完成的工作项。",
     open: "当前没有在手工作项。",
-    risk: "本期没有逾期或阻塞。",
+    risk: "本期没有逾期或被阻塞。",
     hours: "本期没有计时记录。"
   }[p.tab] || "暂无记录";
   if (!p.items.length) return '<p class="rv-sd-note">' + empty + "</p>";
@@ -454,8 +454,8 @@ function renderMemberDrawer() {
   ].map(function (k) { return "<div><b>" + k[1] + "</b><span>" + k[0] + "</span></div>"; }).join("");
   var risk = (Number(p.overdue) || 0) + (Number(p.blocked) || 0);
   var callout = risk
-    ? "风险提示：" + (Number(p.overdue) || 0) + " 项逾期、" + (Number(p.blocked) || 0) + " 项阻塞；建议先处理截止日最近的一项，并确认依赖方。"
-    : "本期没有逾期或阻塞；在手 " + (Number(p.open) || 0) + " 项，负载 " + (load ? load + "%" : "未登记") + "。";
+    ? "风险提示：" + (Number(p.overdue) || 0) + " 项逾期、" + (Number(p.blocked) || 0) + " 项被阻塞；建议先处理截止日最近的一项，并确认依赖方。"
+    : "本期没有逾期或被阻塞；在手 " + (Number(p.open) || 0) + " 项，负载 " + (load ? load + "%" : "未登记") + "。";
   var dd = (Number(p.done) || 0) - (Number(p.prevDone) || 0);
   var dm = Math.round(((Number(p.minutes) || 0) - (Number(p.prevMinutes) || 0)) / 60 * 10) / 10;
   var tabs = [["done", "本期完成", p.done], ["open", "当前在手", p.open],
@@ -853,7 +853,7 @@ function membersHTML(d) {
       '<thead><tr><th>成员</th><th class="num" title="' + wk + '创建的工作项，按创建人归属">新增</th>' +
         '<th class="num" title="' + wk + '首次进入处理中 / 待测试 / 测试中，按项去重">推进</th>' +
         "<th class=\"num\">完成</th><th class=\"num\" title=\"当前快照，不随周期切换\">在手</th>" +
-        '<th class="num">登记工时</th><th>负载</th><th class="num">逾期</th><th class="num">阻塞</th>' +
+        '<th class="num">登记工时</th><th>负载</th><th class="num">逾期</th><th class="num">被阻塞</th>' +
         '<th class="num" title="执行用例 / 发现缺陷；— 表示' + wk + '没有测试参与">测试</th>' +
         '<th class="num" title="' + wk + '新增或更新文档的次数">文档</th><th></th></tr></thead>' +
       "<tbody>" + (body || '<tr><td colspan="12" class="rv-empty-note">' +
@@ -872,7 +872,7 @@ function membersHTML(d) {
         '</td><td class="num">' + sums.docs + "</td><td></td></tr></tfoot></table></div>" +
     '<div class="rv-member-more" id="rvMemberMoreRow" hidden><button class="btn sm" type="button" data-rv-mmore>加载更多成员</button></div>' +
     '<p class="rv-tbl-note">' + icon("infoCircle", 12) + "<span>新增 = " + wk + "创建的工作项，按创建人归属；推进 = " + wk +
-      "首次进入处理中 / 待测试 / 测试中，按项去重；完成 = 进入已完成列。在手、负载、逾期、阻塞是当前快照。文档 = " + wk +
+      "首次进入处理中 / 待测试 / 测试中，按项去重；完成 = 进入已完成列。在手、负载、逾期、被阻塞是当前快照。文档 = " + wk +
       "新增或更新的次数，与文档卡同源。负载 = 剩余预估工时 ÷ 到最晚截止日的容量；0h 且" + wk +
       "有完成标为「未登记」，不等于空闲。测试列「—」表示" + wk + "不参与测试。角色与筛选只改成员明细，团队汇总在卡片上方。</span></p>" +
     "</section>";
@@ -937,7 +937,7 @@ function risksHTML(d) {
     '<div class="rv-card-head"><h2 id="rvRiskTitle">需要关注</h2><span class="rv-hint">截至今天</span></div>' +
     '<div class="rv-risk-grid">' +
       card(r.overdue, "逾期未处理", r.overdueSample, r.overdue ? "danger" : "") +
-      card(r.blocked, "阻塞", r.blockedSample, r.blocked ? "warn" : "") +
+      card(r.blocked, "被阻塞", r.blockedSample, r.blocked ? "warn" : "") +
       card(r.overloaded, "负载超 100%", r.overloadSample, r.overloaded ? "warn" : "") +
       card(r.unlogged, "工时未登记", r.unloggedSample ? r.unloggedSample + wk + "有完成" : "", r.unlogged ? "" : "") +
       card(r.idle, wk + "无记录", r.idleSample || "", "") +
@@ -1483,7 +1483,7 @@ function teamReportText(d) {
   lines.push("【发布】成功生产发布 " + (rel.releaseCount || 0) + " 次，覆盖需求 " + (rel.demandCount || 0) +
     " 项；发布计划完成 " + (rel.planCompleted || 0) + " / " + (rel.planTotal || 0) + "。");
   lines.push("【文档】新增 " + (doc.created || 0) + "、更新 " + (doc.updated || 0) + "、发布 " + (doc.published || 0) + "。");
-  lines.push("【需要关注】超载 " + (risk.overloaded || 0) + " 人，逾期 " + (risk.overdue || 0) + " 项，阻塞 " +
+  lines.push("【需要关注】超载 " + (risk.overloaded || 0) + " 人，逾期 " + (risk.overdue || 0) + " 项，被阻塞 " +
     (risk.blocked || 0) + " 项，" + wk + "无记录 " + (risk.idle || 0) + " 人；" + labelAt + "到期 " + (risk.nextDue || 0) +
     " 项，里程碑 " + (risk.nextMilestones || 0) + " 个。");
   if ((risk.nextItems || []).length) {
@@ -1494,7 +1494,7 @@ function teamReportText(d) {
     });
   }
   lines.push("");
-  lines.push("口径：事件按所选周期统计；在手、负载、逾期、阻塞为截至 " +
+  lines.push("口径：事件按所选周期统计；在手、负载、逾期、被阻塞为截至 " +
     String(d.asOf || "").slice(0, 16).replace("T", " ") + " 的快照。");
   return lines.join("\n");
 }

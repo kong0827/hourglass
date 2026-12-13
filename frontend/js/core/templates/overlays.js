@@ -462,7 +462,7 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
       <div class="pf-row pf-row-quick" id="pfQuick" aria-label="工作项快捷筛选">
         <span class="pf-quick-label">工作项</span>
         <button class="pf-chip" type="button" data-task-scope="mine">我负责</button>
-        <button class="pf-chip" type="button" data-task-scope="blocked">仅阻塞</button>
+        <button class="pf-chip" type="button" data-task-scope="blocked">仅被阻塞</button>
         <button class="pf-chip" type="button" data-task-scope="overdue">已逾期</button>
       </div>
       <div class="pf-row pf-row-sub">

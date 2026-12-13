@@ -108,7 +108,7 @@ eq(M.statFor({ pending:3 }, { date:"2026-09-26", today:M.FEST_SKINS.moon, active
 
 /* ---------- 标签 ---------- */
 const chips = M.chipsFor(sig, { date:"2026-11-23" });
-eq(chips.slice(0, 2).map(c => c.text).join("|"), "阻塞 1|待评审 2", "最多两个数据标签，按严重程度");
+eq(chips.slice(0, 2).map(c => c.text).join("|"), "被阻塞 1|待评审 2", "最多两个数据标签，按严重程度");
 ok(chips.every(c => c.text.indexOf("元旦") < 0), "假期超过 14 天时不占标签");
 const chipsHoliday = M.chipsFor({ pending:1 }, { date:"2026-12-20" });
 ok(chipsHoliday.some(c => c.text === "距元旦 12 天"), "14 天内带下一个假期");

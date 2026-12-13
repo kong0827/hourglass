@@ -140,7 +140,7 @@ var GROUP_ITEMS = [
 ];
 var TYPE_LABEL = { task: "工作项", bug: "缺陷", demand: "需求", plan: "测试计划", release: "发布计划", version: "版本", milestone: "里程碑" };
 var STATUS_RANK = {
-  "阻塞": 0, "待处理": 1, "进行中": 2, "待测试": 3, "测试中": 4, "评审中": 5,
+  "被阻塞": 0, "待处理": 1, "进行中": 2, "待测试": 3, "测试中": 4, "评审中": 5,
   "已排期": 6, "就绪": 7, "计划中": 8, "执行中": 9, "已完成": 10, "已关闭": 11, "已取消": 12, "已发布": 13, "草稿": 14
 };
 
@@ -1030,7 +1030,7 @@ function taskStatus(r) {
   var t = r.raw;
   if (t.boardColumn === "canceled") return { label: "已取消", tone: "gray" };
   if (t.boardColumn === "done") return { label: "已完成", tone: "green" };
-  if (t.blocked) return { label: "阻塞", tone: "orange" };
+  if (t.blocked) return { label: "被阻塞", tone: "orange" };
   var name = colName(t.boardColumn) || "未知状态";
   if (t.boardColumn === "testing" || t.boardColumn === "test") return { label: name, tone: "plum" };
   var b = statusBucket(t);
@@ -1409,7 +1409,7 @@ function briefHTML() {
     }
     if (!items.length) {
       return '<span class="mw-bic">' + icon("infoCircle", 15) + '</span><span class="mw-txt"><strong>' + total +
-        ' 项待处理</strong> · 正在汇总逾期、今天到期与阻塞。</span>' + metaHTML("按角色排序");
+        ' 项待处理</strong> · 正在汇总逾期、今天到期与被阻塞。</span>' + metaHTML("按角色排序");
     }
     var overdue = 0, today = 0, blocked = 0;
     items.forEach(function (r) {
@@ -1422,7 +1422,7 @@ function briefHTML() {
     var parts = [];
     if (overdue) parts.push(overdue + " 项已逾期");
     if (today) parts.push(today + " 项今天到期");
-    if (blocked) parts.push(blocked + " 项阻塞");
+    if (blocked) parts.push(blocked + " 项被阻塞");
     var tone = (overdue || blocked) ? " warn" : "";
     return '<span class="mw-bic">' + icon(overdue || blocked ? "alert" : "infoCircle", 15) + '</span>' +
       '<span class="mw-txt"><strong>' + total + ' 项待处理</strong> · ' + esc(parts.join("，") || "都在本周内") +
@@ -1540,7 +1540,7 @@ function briefPriorityRows(data) {
 }
 function briefDueText(r) {
   var bits = [];
-  if (r.blocked) bits.push("阻塞");
+  if (r.blocked) bits.push("被阻塞");
   if (r.dueKind === "overdue") bits.push("逾期 " + (r.dueN || 1) + " 天");
   else if (r.dueKind === "today") bits.push("今天到期");
   else if (r.dueKind === "week") bits.push("本周到期");
@@ -1583,11 +1583,11 @@ function briefPanelHTML() {
   return '<div class="mw-brief-panel">' +
     '<div class="mw-bp-col">' +
       '<div class="mw-bp-h"><span class="mw-bp-title">先做</span>' +
-      '<span class="mw-bp-sub">按阻塞、逾期、今天到期排序</span>' +
+      '<span class="mw-bp-sub">按被阻塞、逾期、今天到期排序</span>' +
       '<button class="mw-link mw-bp-ai" type="button" data-brief-ai>' + icon("ai", 12) + ' AI 解读</button></div>' +
       (rows.length
         ? '<div class="mw-bp-list">' + rows.map(briefItemHTML).join("") + '</div>'
-        : '<div class="mw-bp-empty">' + icon("check", 13) + ' 今天没有逾期或阻塞的待办。</div>') +
+        : '<div class="mw-bp-empty">' + icon("check", 13) + ' 今天没有逾期或被阻塞的待办。</div>') +
     '</div>' +
     '<div class="mw-bp-col mw-bp-wait">' +
       '<div class="mw-bp-h"><span class="mw-bp-title">在等你</span>' +
@@ -1741,7 +1741,7 @@ function renderToolbar() {
         pri.push('<label class="mw-check"><input type="radio" name="mw-pri" value="' + code + '"' + (mw.pri === code ? " checked" : "") + '>' +
           esc(code + " " + (PRI_LABEL[code] || "")) + '</label>');
       });
-      pri.push('<hr><label class="mw-check"><input type="checkbox" id="mwBlocked"' + (mw.blocked ? " checked" : "") + '>只看阻塞项</label>');
+      pri.push('<hr><label class="mw-check"><input type="checkbox" id="mwBlocked"' + (mw.blocked ? " checked" : "") + '>只看被阻塞项</label>');
       pri.push('<div class="mw-popnote">筛选只改变当前分区显示；页签计数来自服务端，不随筛选变化。</div>');
       mineFilterMenu.innerHTML = pri.join("");
     }
@@ -1992,7 +1992,7 @@ function emptyHTML() {
 function noteText() {
   var tab = currentTab();
   var bits = [];
-  if (tab === "pending") bits.push("页签计数来自服务端；逾期、今天到期与阻塞按已载入明细统计，继续加载会更新结论。「待我执行」只列执行人是你、尚未完成的测试计划；「待我接收的提测」只列收件人是你、尚未接收的版本提测单。工作项与测试计划可跨空间，评审需求与提测单限定当前空间。");
+  if (tab === "pending") bits.push("页签计数来自服务端；逾期、今天到期与被阻塞按已载入明细统计，继续加载会更新结论。「待我执行」只列执行人是你、尚未完成的测试计划；「待我接收的提测」只列收件人是你、尚未接收的版本提测单。工作项与测试计划可跨空间，评审需求与提测单限定当前空间。");
   else if (tab === "created") bits.push("页签徽标只算进行中；已结束条目按工具条所选时间窗（近 7 / 14 / 30 / 60 / 90 天或全部）保留，按页签记在本机。需求按当前空间统计，工作项跨空间。类型 chips 与当前时间窗同源，搜索与优先级筛选只作用于已载入内容。");
   else bits.push("关注只接收提醒，不代表负责；页签徽标只算进行中，已结束条目按工具条所选时间窗保留。列表只读，取消关注不会删除对象；文档按收藏计入关注。工作项可跨空间，需求、发布计划与文档收藏限定当前空间。");
   bits.push("每类先载入 " + PAGE + " 条，继续加载会追加；搜索、筛选与分组只作用于已载入内容。");
@@ -2211,7 +2211,7 @@ function teamBody(d, range) {
     '<div><b>' + num(h.doneCount) + '/' + num(h.planCount) + '</b><span>完成 / 计划</span></div>' +
     '<button type="button" class="danger" data-team-risk="over" title="查看逾期工作项"><b>' + num(h.overdue) + '</b><span>已逾期</span></button>' +
     '<button type="button" class="warn" data-team-risk="blocked" title="查看被阻塞工作项"><b>' + num(h.blocked) + '</b><span>被阻塞</span></button>' +
-    '</div><div class="th-note">完成率与工时按「' + esc(range.label) + '」统计；逾期、阻塞与待处理是当前快照，不随区间变化。</div></section>' +
+    '</div><div class="th-note">完成率与工时按「' + esc(range.label) + '」统计；逾期、被阻塞与待处理是当前快照，不随区间变化。</div></section>' +
     '<section class="team-card"><div class="tc-head"><h3>待处理</h3><span class="foot-note">截止此刻</span></div>' +
     '<div class="team-pending">' +
     '<button type="button" data-team-go="demands"><b>' + num(pending.review) + '</b><span>待评审</span></button>' +
@@ -3086,7 +3086,7 @@ function aiContext() {
   if (tabMeta) parts.push("页签：" + tabMeta.label);
   if (mw.q) parts.push("关键词：" + mw.q);
   if (tab !== "team" && mw.pri !== "all") parts.push("优先级：" + mw.pri);
-  if (tab !== "team" && mw.blocked) parts.push("只看阻塞");
+  if (tab !== "team" && mw.blocked) parts.push("只看被阻塞");
   var chip = (mw.chip && mw.chip[tab]) || "all";
   if (chip !== "all") {
     var chipMeta = chipsFor(tab).filter(function (c) { return c.key === chip; })[0];

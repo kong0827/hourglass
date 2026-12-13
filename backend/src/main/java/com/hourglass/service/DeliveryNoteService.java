@@ -1964,7 +1964,7 @@ public class DeliveryNoteService {
                 "task.estimate_minutes"));
         list.add(caliber("未关闭缺陷", "发现版本或计划版本指向本版本、且当前不在「已完成」列的缺陷",
                 "task.item_type = bug"));
-        list.add(caliber("阻塞验收", "未关闭且严重度为阻断 / 严重的缺陷；一般与轻微不阻塞",
+        list.add(caliber("阻塞验收", "未关闭且严重度为致命 / 严重的缺陷；一般与轻微不阻塞",
                 "task.severity"));
         list.add(caliber("发布延迟", "实际发布日 − 目标就绪日（自然日）；无目标日时不给延迟",
                 "version_release.published_on / project_version.target_date"));
@@ -3136,7 +3136,7 @@ public class DeliveryNoteService {
 
     private static String severityName(String severity) {
         if (DefectMeta.SEVERITY_BLOCKER.equals(severity)) {
-            return "阻断";
+            return "致命";
         }
         if (DefectMeta.SEVERITY_CRITICAL.equals(severity)) {
             return "严重";

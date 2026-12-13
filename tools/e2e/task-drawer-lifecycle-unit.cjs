@@ -110,7 +110,12 @@ function harness() {
     bindEditorEvents:() => {},
     attachEmojiButton:() => {},
     fitInsertedImage:() => null,
-    notifyResizeHint:() => {}
+    notifyResizeHint:() => {},
+    hideTransferNoteHint:() => {},
+    consumeTransferNoteToast:() => false,
+    peopleFieldHTML:() => "",
+    aiReady:() => false, aiCap:() => null,
+    mountCommentAi:() => ({ sync(){}, destroy(){} })
   };
   const domImport = drawerSource.match(/import \{ ([^}]+) \} from "\.\/dom\.js";/);
   assert.ok(domImport, "真实 DOM 导入边界必须存在");
@@ -139,7 +144,7 @@ function harness() {
     slice(drawerSource, "function syncDrawerHead(", "function isoDate("),
     slice(drawerSource, 'taskForm.addEventListener("submit",', '$("btnCloseTask").addEventListener(')
   ];
-  vm.runInContext("var origProgress = 0, startedDone = false, commentsCache = []; var demandTargetCache = {}, demandTargetPending = {}; var lastCommentDraftId = null, pendingCommentFiles = []; var depInlineOpen = false; var depState = { taskId:null, seq:0, edges:[], pending:[], loading:false, error:'', pickerItems:[], pickerLoading:false, mode:'', alignOnce:false }; var inlineText = null, factSaveView = null, factSaveQueued = false, factSaveMsg = ''; var commentMentionPicker = null; var inlineDesc = null; function endInlineDescEdit(){} var pendingAttFiles = []; var taskDescImages = { clear:function(){}, prune:function(){}, stripPending:function(html){ return html; }, hasPending:function(){ return false; }, pendingCount:function(){ return 0; }, flush:function(){ return Promise.resolve({ html:'', uploaded:0, failed:0 }); } }; function clearPendingAtts(){} function renderPendingAtts(){} function expandAttachSect(){} function flushPendingAtts(){ return Promise.resolve({ uploaded:0, failed:0 }); } function syncCreateExtrasSummary(){} function showTaskErrors(){} function renderReadBlocked(){} function renderReadView(){} function taskById(){ return null; } function canManageProject(){ return false; } function assocText(){ return ''; } function canEditAssoc(){ return false; } function assocTypeName(){ return ''; } function creatorNameOf(){ return ''; } function ownerNameNow(){ return ''; }", context);
+  vm.runInContext("var origProgress = 0, startedDone = false, commentsCache = []; var demandTargetCache = {}, demandTargetPending = {}; var lastCommentDraftId = null, pendingCommentFiles = []; var depInlineOpen = false; var depState = { taskId:null, seq:0, edges:[], pending:[], loading:false, error:'', pickerItems:[], pickerLoading:false, mode:'', alignOnce:false }; var inlineText = null, factSaveView = null, factSaveQueued = false, factSaveMsg = ''; var commentMentionPicker = null; var taskCommentAi = null; var transferNotePending = null; var drawerMode = 'edit', drawerBodyEl = null, drawerTab = 'overview'; var inlineDesc = null; function endInlineDescEdit(){} var pendingAttFiles = []; var taskDescImages = { clear:function(){}, prune:function(){}, stripPending:function(html){ return html; }, hasPending:function(){ return false; }, pendingCount:function(){ return 0; }, flush:function(){ return Promise.resolve({ html:'', uploaded:0, failed:0 }); } }; function clearPendingAtts(){} function renderPendingAtts(){} function expandAttachSect(){} function flushPendingAtts(){ return Promise.resolve({ uploaded:0, failed:0 }); } function syncCreateExtrasSummary(){} function showTaskErrors(){} function renderReadBlocked(){} function renderReadView(){} function taskById(){ return null; } function canManageProject(){ return false; } function assocText(){ return ''; } function canEditAssoc(){ return false; } function assocTypeName(){ return ''; } function creatorNameOf(){ return ''; } function ownerNameNow(){ return ''; }", context);
   for (const section of sections) vm.runInContext(section, context, { filename:"task-drawer.js (real source)" });
   function open({ edit = false, demand = false, readOnly = false } = {}) {
     const task = edit ? { id:"T1", reqId:readOnly ? "READONLY" : "R1", title:"原任务", boardColumn:"backlog", versionIds:[], canEdit:!readOnly } : null;
@@ -190,7 +195,12 @@ async function pendingStage(stage, result) {
   const h = harness(), pending = deferred();
   h.open({ demand:stage === "target", edit:stage !== "target" });
   if (stage === "target") h.context.API.get = () => pending.promise;
-  if (stage === "reason") h.$("iVersion").options = [{ value:"V2", selected:true }];
+  if (stage === "reason") {
+    // 版本偏离需求目标才需要理由：先关联需求，再让目标版本返回 V1。
+    h.$("iDemand").value = "D1";
+    h.context.API.get = () => Promise.resolve({ status:"plan", targetVersionId:"V1" });
+    h.$("iVersion").options = [{ value:"V2", selected:true }];
+  }
   h.submit({ move:stage === "guard" });
   await flush();
   const wait = stage === "target" ? pending : stage === "reason" ? h.prompts[0] : h.guards[0];

@@ -206,7 +206,7 @@ try{
   const sevBtn = sortState.find(s => s.key === "severity");
   ok(sevBtn && sevBtn.on && sevBtn.arrow === "↑", "默认按严重度升序（箭头 ↑）", sevBtn);
   const sevOrder = await ev(readRows);
-  const SEV_RANK = { "阻断":0, "严重":1, "一般":2, "轻微":3, "未定":9 };
+  const SEV_RANK = { "致命":0, "严重":1, "一般":2, "轻微":3, "未定":9 };
   const sevRanks = sevOrder.map(r => SEV_RANK[r.sev] !== undefined ? SEV_RANK[r.sev] : 9);
   ok(sevRanks.every((v, i) => i === 0 || sevRanks[i - 1] <= v), "严重度升序排列正确（" + [...new Set(sevOrder.map(r => r.sev))].join("→") + "）");
 

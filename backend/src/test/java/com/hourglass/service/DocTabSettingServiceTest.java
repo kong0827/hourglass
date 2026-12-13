@@ -40,13 +40,16 @@ class DocTabSettingServiceTest {
     }
 
     @Test
-    void unconfiguredSpaceShowsAllBuiltInTabs() {
+    void unconfiguredSpaceShowsNewReadingByDefaultAndHidesOldReading() {
         when(mapper.selectDocTabs(WS)).thenReturn(null);
         DocTabSettingsDto view = service.view(OWNER, WS);
         assertEquals(7, view.getTabs().size());
         assertEquals("read", view.getTabs().get(0).getKey());
-        assertEquals("阅读", view.getTabs().get(0).getLabel());
-        assertTrue(view.getTabs().get(0).getVisible());
+        assertEquals("老阅读", view.getTabs().get(0).getLabel());
+        assertFalse(view.getTabs().get(0).getVisible());
+        assertEquals("newread", view.getTabs().get(1).getKey());
+        assertEquals("阅读", view.getTabs().get(1).getLabel());
+        assertTrue(view.getTabs().get(1).getVisible());
         assertTrue(view.getCanManage());
         assertEquals(Integer.valueOf(8), view.getMaxLabelLength());
     }
@@ -119,6 +122,17 @@ class DocTabSettingServiceTest {
         assertEquals("kanban", kanban.getKey());
         assertEquals("一二三四五六七八", kanban.getLabel());
         assertFalse(kanban.getVisible());
+        assertFalse(view.getTabs().get(0).getVisible());
+    }
+
+    @Test
+    void storedLegacyLabelsUpgradeToNewDefaults() {
+        when(mapper.selectDocTabs(WS)).thenReturn(
+                "{\"tabs\":[{\"key\":\"read\",\"label\":\"阅读\",\"visible\":true},"
+                        + "{\"key\":\"newread\",\"label\":\"新阅读\",\"visible\":true}]}");
+        DocTabSettingsDto view = service.view(OWNER, WS);
+        assertEquals("老阅读", view.getTabs().get(0).getLabel());
+        assertEquals("阅读", view.getTabs().get(1).getLabel());
         assertTrue(view.getTabs().get(0).getVisible());
     }
 

@@ -3,7 +3,7 @@
  * 三层：内置默认 → 空间统一配置（workspace.doc_tabs_json，空间主/管理员可改）
  * → 本机覆盖（只存「再隐藏」与「改名」，不能把空间已隐藏的页签重新打开）。
  * 本机覆盖存 ds.docTabs.v2；旧版 ds.docTabs.v1 是绝对偏好，首次读取时迁移。
- * 两条硬约束不变：至少留一个页签、阅读/新阅读至少留一个（共用阅读壳）。
+ * 两条硬约束不变：至少留一个页签、阅读/老阅读至少留一个（共用阅读壳）。
  * 页签配置只影响「文档」页的展示方式页签条，不改各页签的数据口径与权限。
  */
 
@@ -17,14 +17,20 @@ var LABEL_MAX = 8;
 var EVENT = "ds:doctabs";
 
 export var DOC_TABS = [
-  { key: "read", label: "阅读", hint: "按段落阅读，评论与划线都在正文里" },
-  { key: "newread", label: "新阅读", hint: "Markdown 文档的所见即所得阅读，点正文即可修改" },
+  { key: "read", label: "老阅读", hint: "旧版阅读器：按段落阅读，评论与划线都在正文里", defaultShow: false },
+  { key: "newread", label: "阅读", hint: "Markdown 文档的所见即所得阅读，点正文即可修改" },
   { key: "tree", label: "列表", hint: "按分类树浏览全部文档" },
   { key: "kanban", label: "看板", hint: "按状态分栏浏览文档" },
   { key: "feed", label: "动态", hint: "最近创建与更新的文档" },
   { key: "mine", label: "我的", hint: "我负责、我关注与最近访问" },
   { key: "involved", label: "参与", hint: "跨文档汇总我评论过、被 @ 或回复过的讨论" }
 ];
+/* 改名前的内置名称：已保存的空间配置 / 本机覆盖里出现旧名时按「未改名」处理，自动升级到新名称 */
+var LEGACY_LABELS = { read: "阅读", newread: "新阅读" };
+function upgradedLabel(key, label){
+  var lb = normalizeLabel(label);
+  return lb && lb === LEGACY_LABELS[key] ? "" : lb;
+}
 
 function defOf(key){
   for(var i = 0; i < DOC_TABS.length; i++){
@@ -55,7 +61,7 @@ export function docTabBaselinePrefs(){
   DOC_TABS.forEach(function(t){
     var g = globalTabs && globalTabs[t.key];
     out[t.key] = {
-      show: g ? g.show : true,
+      show: g ? g.show : t.defaultShow !== false,
       label: (g && g.label) || t.label
     };
   });
@@ -70,8 +76,8 @@ function applyGlobalDto(dto){
     dto.tabs.forEach(function(t){
       var def = t && defOf(t.key);
       if(!def) return;
-      var lb = normalizeLabel(t.label) || normalizeLabel(t.defaultLabel);
-      map[t.key] = { show: t.visible !== false, label: lb || def.label };
+      var lb = upgradedLabel(t.key, t.label) || def.label;
+      map[t.key] = { show: t.visible !== false, label: lb };
     });
     globalTabs = map;
   }
@@ -119,7 +125,7 @@ function migrateLegacyPrefs(){
       if(!p || typeof p !== "object") return;
       var o = {};
       if(p.show === false) o.show = false;
-      var lb = normalizeLabel(p.label);
+      var lb = upgradedLabel(t.key, p.label);
       if(lb && lb !== t.label) o.label = lb;
       if(o.show === false || o.label) out[t.key] = o;
     });
@@ -135,7 +141,7 @@ function personalOverrides(){
     if(!p || typeof p !== "object") return;
     var o = {};
     if(p.show === false) o.show = false;
-    var lb = normalizeLabel(p.label);
+    var lb = upgradedLabel(t.key, p.label);
     if(lb) o.label = lb;
     if(o.show === false || o.label) out[t.key] = o;
   });
@@ -184,8 +190,8 @@ export function docTabLabel(key){
   return (p[key] && p[key].label) || (defOf(key) || {}).label || key;
 }
 /**
- * mode 已隐藏时按其语义回落：阅读/新阅读先找另一个阅读页签，
- * 再退到可见的阅读入口，最后退到第一个可见页签。
+ * mode 已隐藏时按其语义回落：阅读/老阅读先找另一个阅读页签，
+ * 再退到可见的阅读入口（优先「阅读」），最后退到第一个可见页签。
  */
 export function resolveDocTab(mode){
   var p = docTabPrefs();
@@ -194,8 +200,8 @@ export function resolveDocTab(mode){
     var other = mode === "read" ? "newread" : "read";
     if(p[other].show) return other;
   }
-  if(p.read.show) return "read";
   if(p.newread.show) return "newread";
+  if(p.read.show) return "read";
   for(var i = 0; i < DOC_TABS.length; i++){
     if(p[DOC_TABS[i].key].show) return DOC_TABS[i].key;
   }
@@ -370,8 +376,8 @@ function spaceRowsHTML(){
   var can = spaceCanManage();
   return (globalRaw && globalRaw.tabs ? globalRaw.tabs : []).map(function(t){
     var def = defOf(t.key) || { label: t.defaultLabel || t.key, hint: "" };
-    var defLabel = normalizeLabel(t.defaultLabel) || def.label;
-    var label = normalizeLabel(t.label);
+    var defLabel = upgradedLabel(t.key, t.defaultLabel) || def.label;
+    var label = upgradedLabel(t.key, t.label) || defLabel;
     var value = label && label !== defLabel ? label : "";
     return '<div class="ss-row doc-tab-row" data-doctab-global="' + esc(t.key) + '">'
       + '<div class="ss-lb">' + esc(defLabel) + '<small>' + esc(def.hint) + '</small></div>'
