@@ -1470,7 +1470,7 @@ body[data-list-density="relaxed"] .mine-list{--title-fs:13px;--title-lh:1.5;--su
 .proj-member-row{display:flex;align-items:center;gap:10px;min-height:30px;}
 .proj-member-pick{display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;cursor:pointer;font-size:13px;color:var(--text);}
 .proj-member-pick input{flex:0 0 auto;margin:0;}
-.proj-member-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.proj-member-pick .avatar{width:24px;height:24px;font-size:11px;flex:0 0 auto;}
 .proj-member-role{flex:0 0 auto;font-size:11px;line-height:16px;padding:0 6px;border-radius:var(--r-pill);
   color:var(--text-3);background:var(--surface-sunken);border:1px solid var(--border);}
 .proj-member-row select{flex:0 0 92px;height:28px;font-size:12px;padding:0 6px;}

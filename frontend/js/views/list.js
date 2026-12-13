@@ -2,6 +2,7 @@
 
 import { API } from "../core/api.js";
 import { APP_LIMITS } from "../core/app-limits.js";
+import { confirmTaskDeleteMany } from "../core/delete-task-dialog.js";
 import { $, listBulkBar } from "../core/dom.js";
 import { applyView, clearFilters, deleteView, openMobFilterSheet, promptSaveView, saveViewState, savedViewsFor, updateMobFilterSummary } from "../core/filters-ui.js";
 import { boardParams } from "../core/filters.js";
@@ -451,9 +452,37 @@ function minutesText(value){
   if(!n) return "—";
   return n < 60 ? (n + " 分钟") : ((Math.round(n / 60 * 10) / 10) + " 小时");
 }
+/* 列表搜索命中：服务端返回 matchFields / searchSnippet，标题与摘要按关键词标黄 */
+function listSearchQ(){ return String(state.q || "").trim(); }
+function listHi(text, q){
+  text = String(text == null ? "" : text);
+  var kw = String(q || "").trim();
+  if(!kw) return esc(text);
+  var lower = text.toLowerCase(), needle = kw.toLowerCase(), out = "", i = 0;
+  for(;;){
+    var idx = lower.indexOf(needle, i);
+    if(idx < 0){ out += esc(text.slice(i)); break; }
+    out += esc(text.slice(i, idx)) + "<mark>" + esc(text.slice(idx, idx + kw.length)) + "</mark>";
+    i = idx + kw.length;
+  }
+  return out;
+}
+/* 只命中标题时标黄已足够；命中描述/备注/字段时再补一行说明，避免多占一行 */
+function taskHitLine(t, q, cls){
+  if(!q) return "";
+  var fields = (Array.isArray(t.matchFields) ? t.matchFields : []).filter(function(f){ return f !== "标题"; });
+  var snippet = t.searchSnippet ? String(t.searchSnippet) : "";
+  if(!fields.length && !snippet) return "";
+  var why = fields.length ? "命中 " + fields.map(esc).join(" · ") : "";
+  var body = snippet ? (why ? why + "：" : "") + listHi(snippet, q) : why;
+  return '<span class="' + (cls || "lr-why") + '">' + body + '</span>';
+}
 function taskCell(t, key, hasTypeCol, rowEdit){
-  if(key === "title") return '<span class="lr-task"><span class="lr-t" title="' + esc(t.title) + '">' + (hasTypeCol ? "" : typeBadgeHTML(t.itemType) + severityBadgeHTML(t.severity)) + esc(t.title)
-    + '</span></span>';
+  if(key === "title"){
+    var q = listSearchQ();
+    return '<span class="lr-task"><span class="lr-t" title="' + esc(t.title) + '">' + (hasTypeCol ? "" : typeBadgeHTML(t.itemType) + severityBadgeHTML(t.severity)) + listHi(t.title, q)
+      + '</span>' + taskHitLine(t, q) + '</span>';
+  }
   if(key === "no"){
     var noTxt = itemNoText(t.itemNo);
     return '<span class="cell' + (noTxt ? '" title="工作项编号' : ' muted" title="未取号') + '">' + esc(noTxt || "—") + '</span>';
@@ -883,6 +912,7 @@ function mobileListCardHTML(t){
       ' aria-label="状态：' + esc(colName(t.boardColumn)) + '，点击修改"><i></i>' + esc(colName(t.boardColumn)) +
       '<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5 8 10.5l4-4"/></svg></button>';
   }
+  var cardQ = listSearchQ();
   return '<article class="mob-task-card" data-list-id="' + esc(t.id) + '" tabindex="0" role="row">' +
     '<div class="mtc-top">' +
       priTagHTML(t.priority || "P2") +
@@ -891,7 +921,7 @@ function mobileListCardHTML(t){
       '<span class="sp"></span>' +
       '<button class="mtc-ico" type="button" data-row-menu="' + esc(t.id) + '" aria-label="更多操作" title="更多操作">' + icon("more", 16) + '</button>' +
     '</div>' +
-    '<h3 class="mtc-title">' + esc(t.title) + '</h3>' + taskPublicationHTML(t) +
+    '<h3 class="mtc-title">' + listHi(t.title, cardQ) + '</h3>' + taskHitLine(t, cardQ, "mtc-why") + taskPublicationHTML(t) +
     '<div class="mtc-meta">' +
       '<span class="mtc-path">' + assocLinkHTML("project", t.reqId, projectName, {plain:"未关联项目"}) + '</span>' +
       (t.dueDate ? '<span class="mtc-due" title="' + esc(dueDateTip(t)) + '">' + esc(dueDateMD(t)) + '</span>' : '<span class="mtc-due">未设截止</span>') +
@@ -1762,17 +1792,13 @@ listHead.addEventListener("change", function(e){
 btnListBulk.addEventListener("click", function(){
   var ids = Object.keys(rt.listSelected).filter(function(k){ return rt.listSelected[k]; });
   if(!ids.length) return;
-  UI.showConfirm({
-    title:"批量移入回收站",
-    msg:"将把选中的 <b>" + ids.length + "</b> 项工作项移入回收站（" + APP_LIMITS.trashRetainDays + " 天内可恢复）。确定继续？",
-    okText:"移到回收站"
-  }).then(function(ok){
-    if(!ok) return;
+  confirmTaskDeleteMany(ids.length).then(function(res){
+    if(!res) return;
     btnListBulk.disabled = true;
     UI.syncBusy(true);
     var deleted = [], failed = [];
     Promise.all(ids.map(function(id){
-      return API.del("/api/tasks/" + encodeURIComponent(id))
+      return API.del("/api/tasks/" + encodeURIComponent(id), res.reason ? { reason: res.reason } : null)
         .then(function(){ deleted.push(id); })
         .catch(function(ex){ failed.push({ id: id, error: ex }); });
     })).then(function(){

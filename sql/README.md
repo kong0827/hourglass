@@ -207,7 +207,7 @@ AI 助手六表：`ai_agent_run` 保存持久计划、排队、取消与执行�
 
 `192_workspace_env_option.sql` 新增 `workspace_env_option`（空间级执行环境候选：按 `workspace_id + name` 唯一，`sort_order` 决定下拉顺序，`name` 最多 120 字）：存放成员在执行结果 / 缺陷「执行环境 / 发现环境」下拉里显式「＋ 新增」的候选值，全空间共享；内置常见浏览器 / 系统预设由前端提供，不入表也不可删。成员（查看者以外）可新增，空间主 / 管理员在「设置 → 成员与角色 → 管理执行环境候选」删除；删除只影响候选建议，不改历史执行记录文本，也不参与鉴权与统计。空间清空 / 删除时一并清理。只建表、不回填，可重复执行，执行后为 143 张表。已有库先执行本脚本，再启动新 jar。
 
-`193_workspace_option.sql` 新增 `workspace_option`（空间级字段候选字典：按 `workspace_id + kind + name` 唯一，`kind` 取 doc_type / case_type / case_stage / severity / demand_kind，`sort_order` 决定下拉顺序，`name` 最多 12 字）：存放成员在文档类型、用例类型、适用阶段、缺陷严重度、需求类型下拉里显式「＋ 新增」的候选值，全空间共享；内置预设仍由前端提供，不入表也不可删。成员（查看者以外）可新增，空间主 / 管理员在「设置 → 成员与角色 → 管理字段候选项」删除；删除只影响候选建议，不改历史数据文本，也不参与鉴权与统计。空间清空 / 删除时一并清理。只建表、不回填，可重复执行，执行后为 144 张表。已有库先执行本脚本，再启动新 jar。
+`193_workspace_option.sql` 新增 `workspace_option`（空间级字段候选字典：按 `workspace_id + kind + name` 唯一，`kind` 取 doc_type / case_type / case_stage / severity / demand_kind，`sort_order` 决定下拉顺序，`name` 最多 12 字）：存放成员在文档类型、用例类型、适用阶段、缺陷严重度、需求类型下拉里显式「＋ 新增」的候选值，全空间共享；内置预设仍由前端提供，不入表也不可删。成员（查看者以外）可新增，空间主 / 管理员在「设置 → 工作流 → 字段候选」删除；删除只影响候选建议，不改历史数据文本，也不参与鉴权与统计。空间清空 / 删除时一并清理。只建表、不回填，可重复执行，执行后为 144 张表。已有库先执行本脚本，再启动新 jar。
 
 `194_version_watch.sql` 新增 `version_watch`（版本关注人：主键 `(version_id, user_id)`，`workspace_id` 记归属空间，`added_by` 记操作人）：让普通成员在版本详情页自行「关注 / 取消关注」，关注的版本进入「我的工作 → 我关注的」。关注人独立于「相关人员」，**不写入 `version_member`**，也不并入 `selectRelatedUserIds` 的名单；范围变化、发布、逾期通知在发送时把相关人与关注人合并去重，同一人只收一次，关注人不会因关注而在版本成员里重复出现。「提醒相关人员」仍只面向相关人员，不含关注人。版本删除由外键级联清理，成员退出空间、账号删除由服务端联动清理。只建表、不回填，可重复执行，执行后为 145 张表。已有库先执行本脚本，再启动新 jar。
 
@@ -242,3 +242,11 @@ python3 tools/check_baseline_drift.py
 `199_demand_hold_defer.sql` 给 `demand` 增冻结与暂缓字段：`held` / `hold_reason` / `hold_until` / `held_by` / `held_by_user_id` / `held_at` 与 `decision_due_date`，并加 `(workspace_id, held, status)` 索引。冻结是正交标记，不改主状态与看板列位置，只暂停编辑、排期与自动完成；暂缓是关闭原因 `defer`，记录复核日期，不自动恢复。只增列与索引、不回填，可重复执行，执行后仍为 147 张表。
 
 `200_demand_search_export.sql` 为万级需求池补检索与异步导出：给 `demand` 建 `ngram` 全文索引 `ft_demand_search(title, description, source)` 与 `(workspace_id, status, updated_at)` 索引；新建 `export_task` 记录后台导出的条件快照、进度、文件与失败原因，文件落 `data/exports`，前端轮询进度并可取消/下载。只增索引与表、不回填，可重复执行，执行后为 148 张表。已有库先执行 198 → 199 → 200，再启动新 jar。
+
+`201_reminder_repeat_anchor.sql` 给 `reminder` 增 `repeat_rule` / `rule_base` 两列：定时提醒除一次性绝对时间外，可存 `weekly:1@09:00`（每周一 9:00 直到完成）、`due:1@09:00`（截止前 1 天）、`expect:3@09:00`（期望交付前 3 天）这类规则本身；服务端扫描时按对象当前日期重算，对象完成即停，日期调整自动跟随，`rule_base` 存创建时的基准日快照。只增列、不回填，旧提醒保持一次性行为，可重复执行，执行后仍为 148 张表。
+
+`202_notification_snooze.sql` 给 `app_notification` 增 `snooze_until`：非空且未到点时，该条通知不进消息列表、未读角标、类型计数与「全部已读」，到点后原样浮回并保留原未读状态，等于再提醒一次。稍后只隐藏单条（文档评论聚合按一条处理），不改对象或任务本身的截止日期。只增列与索引、不回填，历史通知为 NULL 行为不变，可重复执行，执行后仍为 148 张表。
+
+`203_task_recycle.sql` 给 `task` 增 `deleted_by` / `deleted_by_user_id` / `delete_reason` 三列与 `(workspace_id, deleted_at)` 回收站分页索引：工作项软删除时记下删除人显示名、账号与原因，回收站可按项目、删除人、保留天数与关键字筛选，并在删除确认里预览「删掉后会带走什么」。不改删除与恢复语义、不回填历史，可重复执行，执行后仍为 148 张表。已有库先执行 203，再启动新 jar。
+
+`204_task_log_actor_type.sql` 给 `task_log` 增 `actor_type`（`user` / `ai` / `system`，默认 `user`）：工作项编辑写结构化 `change_data`（标题、描述、负责人、日期、标签等核心字段的变更前后值）时一并记录写入来源，AI 助手、需求拆分与文档生成任务的写入标为 `ai`，系统任务标为 `system`，人工操作保持 `user`。只增列、不回填历史、可重复执行，执行后仍为 148 张表。

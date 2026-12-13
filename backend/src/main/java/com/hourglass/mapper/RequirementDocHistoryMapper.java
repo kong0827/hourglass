@@ -18,6 +18,10 @@ public interface RequirementDocHistoryMapper {
 
     int countByDoc(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
 
+    /** 最近一版快照是否由该作者在 minutes 分钟内保存（时间比较在库内做，避免应用与数据库时钟不一致） */
+    int countRecentByAuthor(@Param("workspaceId") String workspaceId, @Param("docId") String docId,
+                            @Param("userId") String userId, @Param("minutes") int minutes);
+
     /** 单个版本（含正文） */
     RequirementDocHistory selectById(@Param("id") String id);
 

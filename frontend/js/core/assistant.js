@@ -23,6 +23,7 @@ import { aiContext as mineAiContext } from "../views/mine.js";
 import { initAiFields, runPageCapability } from "./ai-field.js";
 import { openReleaseSummary } from "./release-ai.js";
 import { openAttPreview } from "./att-preview.js";
+import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 
 var MAX_HISTORY = 8;
 /* 图片附件：最多 3 张；超过 1400px 或 900KB 才缩放重编码，避免截图文字被压糊 */
@@ -573,6 +574,10 @@ function bind(){
       if(image) openAttPreview({ file: image.file });
       return;
     }
+    var peopleMultiBtn = e.target.closest("[data-ai-people-multi]");
+    if(peopleMultiBtn){ openAiPeopleMulti(peopleMultiBtn); return; }
+    var planPeopleBtn = e.target.closest("[data-ai-plan-people]");
+    if(planPeopleBtn){ openPlanPeopleMulti(planPeopleBtn); return; }
     if(e.target.closest("[data-ai-remind-search]")){ searchReminderObjects(); return; }
     if(e.target.closest("[data-ai-watch-search]")){ searchWatchObjects(); return; }
     if(e.target.closest("[data-ai-preview]")){ previewDraft(); return; }
@@ -3035,10 +3040,8 @@ function createDocBody(){
       optionsHTML(draft.docCategoryOptions, draft.docCategoryId, "不指定分类").html + '</select></label>';
   }
   if(draft.docVisibility === "members"){
-    var members = draft.docMemberOptions || [];
-    html += '<label class="ai-field"><span>指定成员</span><select data-ai-doc-members multiple size="' +
-      Math.min(6, Math.max(3, members.length)) + '">' +
-      optionsHTML(members, draft.docMemberIds, null).html + '</select></label>';
+    html += aiPeopleMultiFieldHTML("doc-members", '指定成员 <em>可多选</em>',
+      draft.docMemberOptions, draft.docMemberIds, "未选择", "点击选择成员");
   }
   return html;
 }
@@ -3364,13 +3367,8 @@ function reminderBody(){
     esc(fireVal) + '" /></label>';
   var opts = draft.reminderRecipientOptions || [];
   if(opts.length){
-    var picked = draft.reminderRecipientIds || [];
-    html += '<label class="ai-field"><span>提醒谁 <em>不选只提醒自己</em></span><select multiple size="' +
-      Math.min(6, Math.max(3, opts.length)) + '" data-ai-remind-recipients>' +
-      opts.map(function(o){
-        return '<option value="' + esc(o.value) + '"' + (picked.indexOf(o.value) >= 0 ? " selected" : "") + '>' +
-          esc(o.label) + (o.hint ? "（" + esc(o.hint) + "）" : "") + '</option>';
-      }).join("") + '</select></label>';
+    html += aiPeopleMultiFieldHTML("remind-recipients", '提醒谁 <em>不选只提醒自己</em>',
+      opts, draft.reminderRecipientIds, "只提醒自己", "点击选择提醒成员");
   }
   if((draft.reminderRecipientNames || []).length){
     html += '<div class="foot-note">没匹配到：' + esc(draft.reminderRecipientNames.join("、")) + '，可在下面选人或让对方本人设置。</div>';
@@ -3808,8 +3806,8 @@ function addCommentBody(){
   return '<div class="ai-field-row"><label class="ai-field"><span>评论目标</span><select data-ai-comment-target-type>' +
       optionsHTML(COMMENT_TARGETS, draft.commentTargetType, null).html + '</select></label></div>' + commentTargetBody() +
     '<label class="ai-field"><span>评论内容</span><textarea maxlength="500" data-ai-comment-content placeholder="输入评论内容">' + esc(draft.content) + '</textarea></label>' +
-    '<label class="ai-field"><span>提醒成员 <em>选填，仅从空间成员选择</em></span><select multiple size="3" data-ai-mentions>' +
-      optionsHTML(draft.mentionOptions, draft.mentionUserIds, null).html + '</select></label>' +
+    aiPeopleMultiFieldHTML("comment-mentions", '提醒成员 <em>选填，仅从空间成员选择</em>',
+      draft.mentionOptions, draft.mentionUserIds, "不提醒", "点击选择成员") +
     '<div class="ai-chips" data-ai-mention-chips>' + chips + '</div>';
 }
 
@@ -3825,6 +3823,111 @@ function logTimeBody(){
 function ownerLabel(options, id){
   for(var i = 0; i < options.length; i++) if(options[i].value === id) return options[i].label;
   return id || "";
+}
+
+/* 计划步骤里的提醒成员：确认后写回隐藏 select 并触发 change，沿用 onPlanEdit 的编辑记录与重绘 */
+function openPlanPeopleMulti(btn){
+  if(!planState || planRunning) return;
+  var step = planStepByIndex(Number(btn.getAttribute("data-ai-plan-index")));
+  if(!step || step.status === "ok") return;
+  var sel = btn.parentNode.querySelector('select[data-ai-plan-edit="mentionUserIds"]');
+  if(!sel) return;
+  var ids = Array.prototype.slice.call(sel.selectedOptions).map(function(o){ return o.value; }).filter(Boolean);
+  btn.setAttribute("aria-expanded", "true");
+  openPeoplePicker({
+    anchor: btn, multi: true, title: "提醒成员",
+    options: aiPeopleOptions(step.draft.mentionOptions), selectedIds: ids,
+    emptyText: "暂无可选成员",
+    onConfirm: function(next){
+      Array.prototype.forEach.call(sel.options, function(o){ o.selected = next.indexOf(o.value) >= 0; });
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+}
+
+/* AI 下发的候选只有 id + 姓名，公司 / 部门 / 岗位从空间成员缓存补齐后再交给统一人员浮层；
+   缓存缺失（如个人空间）时退回纯姓名行，不编造组织信息。 */
+function aiPeopleOptions(options){
+  var byId = Object.create(null);
+  (rt.wsMembersCache || []).forEach(function(m){ if(m && m.userId) byId[m.userId] = m; });
+  var out = [], seen = Object.create(null);
+  (options || []).forEach(function(o){
+    var id = o && (o.value || o.id);
+    if(!id || seen[id]) return;
+    seen[id] = 1;
+    var member = byId[id];
+    out.push(member ? memberToOption(member) : { id: id, name: o.label || id, plain: true });
+  });
+  return out;
+}
+function aiPickedPeople(options, ids){
+  var wanted = Object.create(null);
+  (ids || []).forEach(function(id){ if(id) wanted[id] = true; });
+  return aiPeopleOptions(options).filter(function(o){ return wanted[o.id]; });
+}
+/* 已选摘要：首位成员 + 「等 N 人」，副标题仍按公司 · 部门 · 岗位展示 */
+function aiPeopleButtonHTML(attrs, options, ids, emptyLabel, emptySub){
+  var picked = aiPickedPeople(options, ids);
+  var head = null;
+  if(picked.length){
+    var first = picked[0];
+    head = {
+      id: first.id, company: first.company, dept: first.dept, role: first.role,
+      name: first.name + (picked.length > 1 ? " 等 " + picked.length + " 人" : "")
+    };
+    if(first.plain) head.subText = "空间成员";
+  }
+  return '<button type="button" class="people-field ai-people-multi' + (head ? "" : " is-empty") + '" ' + attrs +
+    ' aria-haspopup="dialog" aria-expanded="false">' +
+    peopleFieldHTML(head, emptyLabel || "未选择", emptySub || "点击选择成员") + '</button>';
+}
+function aiPeopleMultiFieldHTML(attr, labelHTML, options, ids, emptyLabel, emptySub){
+  return '<div class="ai-field"><span>' + labelHTML + '</span>' +
+    aiPeopleButtonHTML('data-ai-people-multi="' + esc(attr) + '"', options, ids, emptyLabel, emptySub) +
+    '</div>';
+}
+function openAiPeopleMulti(btn){
+  if(!draft) return;
+  var attr = btn.getAttribute("data-ai-people-multi");
+  var conf = {
+    "remind-recipients": {
+      options: draft.reminderRecipientOptions, ids: draft.reminderRecipientIds || [], title: "提醒谁",
+      emptyText: "暂无可提醒成员",
+      apply: function(ids){
+        draft.reminderRecipientIds = ids;
+        draft.reminderRecipientNames = [];
+        missing = (missing || []).filter(function(m){
+          return m.field !== "reminderRecipientIds" && m.field !== "reminderRecipientNames";
+        });
+      }
+    },
+    "doc-members": {
+      options: draft.docMemberOptions, ids: draft.docMemberIds || [], title: "指定成员",
+      emptyText: "暂无可选成员",
+      apply: function(ids){
+        draft.docMemberIds = ids;
+        missing = (missing || []).filter(function(m){ return m.field !== "memberIds"; });
+      }
+    },
+    "comment-mentions": {
+      options: draft.mentionOptions, ids: draft.mentionUserIds || [], title: "提醒成员",
+      emptyText: "暂无可选成员",
+      apply: function(ids){
+        draft.mentionUserIds = ids;
+        draft.mentionNames = [];
+        missing = (missing || []).filter(function(m){ return m.field !== "mentionUserIds"; });
+      }
+    }
+  }[attr];
+  if(!conf) return;
+  readDraftInputs();
+  btn.setAttribute("aria-expanded", "true");
+  openPeoplePicker({
+    anchor: btn, multi: true, title: conf.title,
+    options: aiPeopleOptions(conf.options), selectedIds: conf.ids,
+    emptyText: conf.emptyText,
+    onConfirm: function(ids){ conf.apply(ids); renderDraft(); }
+  });
 }
 
 function columnLabel(id){
@@ -4064,16 +4167,6 @@ function readDraftInputs(){
   var lag = field("[data-ai-lag-days]"); if(lag) draft.lagDays = lag.value === "" ? 0 : Number(lag.value);
   var ct = field("[data-ai-comment-target-type]"); if(ct) draft.commentTargetType = ct.value;
   var content = field("[data-ai-comment-content]"); if(content) draft.content = content.value;
-  var mentions = field("[data-ai-mentions]");
-  if(mentions){
-    draft.mentionUserIds = Array.prototype.slice.call(mentions.selectedOptions).map(function(o){ return o.value; });
-    var mentionChips = field("[data-ai-mention-chips]");
-    if(mentionChips) mentionChips.innerHTML = draft.mentionUserIds.map(function(id){ return chip("@ " + ownerLabel(draft.mentionOptions, id)); }).join("");
-    if(draft.mentionUserIds.length){
-      draft.mentionNames = [];
-      missing = (missing || []).filter(function(m){ return m.field !== "mentionUserIds"; });
-    }
-  }
   var date = field("[data-ai-time-date]"); if(date) draft.timeDate = date.value;
   var versionTarget = field("[data-ai-version-target]");
   if(versionTarget && (draft.touchedUpdate.targetDate || versionTarget.value !== "")){
@@ -4207,8 +4300,6 @@ function readDraftInputs(){
   var grantAccessEl = field("[data-ai-grant-access]"); if(grantAccessEl) draft.grantAccess = grantAccessEl.value;
   var docTypeEl = field("[data-ai-doc-type]"); if(docTypeEl) draft.docType = docTypeEl.value;
   var visibilityEl = field("[data-ai-visibility]"); if(visibilityEl) draft.docVisibility = visibilityEl.value;
-  var docMembers = field("[data-ai-doc-members]");
-  if(docMembers) draft.docMemberIds = Array.prototype.slice.call(docMembers.selectedOptions).map(function(o){ return o.value; });
   /* 风险登记 */
   var riskTitleEl = field("[data-ai-risk-title]"); if(riskTitleEl) draft.riskTitle = riskTitleEl.value;
   var riskDescEl = field("[data-ai-risk-desc]"); if(riskDescEl) draft.riskDescription = riskDescEl.value;
@@ -4223,8 +4314,6 @@ function readDraftInputs(){
   var remQueryEl = field("[data-ai-remind-query]"); if(remQueryEl) draft.reminderObjectQuery = remQueryEl.value;
   var remFireEl = field("[data-ai-remind-fire]");
   if(remFireEl) draft.reminderFireAt = remFireEl.value ? remFireEl.value.replace("T", " ") : "";
-  var remToEl = field("[data-ai-remind-recipients]");
-  if(remToEl) draft.reminderRecipientIds = Array.prototype.slice.call(remToEl.selectedOptions).map(function(o){ return o.value; });
   var remNoteEl = field("[data-ai-remind-note]"); if(remNoteEl) draft.reminderNote = remNoteEl.value;
   /* 关注/取关 */
   var watchTypeEl = field("[data-ai-watch-type]"); if(watchTypeEl) draft.reminderObjectType = watchTypeEl.value;
@@ -4396,12 +4485,6 @@ function onDraftChange(e){
   }
   var visSel = e.target.closest("[data-ai-visibility]");
   if(visSel){ readDraftInputs(); renderDraft(); return; }
-  var docMembersSel = e.target.closest("[data-ai-doc-members]");
-  if(docMembersSel){
-    readDraftInputs();
-    missing = (missing || []).filter(function(m){ return m.field !== "memberIds"; });
-    syncDraftState(); return;
-  }
   var riskReqSel = e.target.closest("[data-ai-risk-req]");
   if(riskReqSel){
     readDraftInputs();
@@ -5746,6 +5829,14 @@ function planSelect(step, field, options, placeholder, disabled){
       (o.hint ? ' title="' + esc(o.hint) + '"' : "") + '>' + esc(o.label) + '</option>');
   }
   if(!found) d[field] = "";
+  /* 人员多选改统一浮层：按钮展示已选摘要，隐藏 select 只作为取值来源，change 仍走 onPlanEdit */
+  if(field === "mentionUserIds"){
+    return '<div class="ai-people-plan">' +
+      aiPeopleButtonHTML('data-ai-plan-people="' + field + '" data-ai-plan-index="' + step.index + '"',
+        options, cur || [], placeholder, "点击选择成员") +
+      '<select data-ai-plan-edit="' + field + '" data-ai-plan-index="' + step.index + '" multiple hidden>' +
+      html.join("") + '</select></div>';
+  }
   return '<select data-ai-plan-edit="' + field + '" data-ai-plan-index="' + step.index + '"' +
     (multi ? ' multiple size="3"' : '') + (disabled ? ' disabled' : '') + '>' + html.join("") + '</select>';
 }

@@ -6,6 +6,7 @@ import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
 import { openAttPreview, previewable, kindOf, localPreviewable, openImageElementPreview } from "./att-preview.js";
 import { bindFileDrop, extOf, validateFiles, reportRejected, uploadAttachment } from "./attach-kit.js";
 import { attachCombo } from "./combo.js";
+import { confirmTaskDelete } from "./delete-task-dialog.js";
 import { mountCommentAi } from "./comment-ai.js";
 import { createDescImageUploader } from "./desc-image.js";
 import { attachEnvDict, recordEnv } from "./env-dict.js";
@@ -3155,6 +3156,38 @@ function renderTagChips(){
   });
 }
 function syncProgVal(){ progVal.textContent = (Number(iProg.value) || 0) + "%"; syncDrawerFacts(); }
+var TL_FIELD_LABELS = {
+  title: "标题", description: "描述", priority: "优先级", owner: "负责人", testOwner: "测试负责人",
+  startDate: "开始日期", dueDate: "截止日期", itemType: "类型", severity: "严重程度",
+  epicId: "所属史诗", foundVersionId: "发现版本", reqDocId: "关联文档", branchId: "所属分支",
+  remindTarget: "提醒对象", blockedByTaskId: "前置任务",
+  environment: "发现环境", reproduceSteps: "复现步骤", regressionStatus: "回归状态",
+  estimateMinutes: "预估耗时（分钟）", testEstimateMinutes: "测试预估（分钟）", progress: "进度",
+  note: "进度备注", blocked: "阻塞", blockedReason: "卡点原因", isMilestone: "里程碑",
+  recurType: "循环", remindAt: "提醒时间", category: "分类", req: "所属项目", tags: "标签",
+  boardColumn: "状态", cancelFrom: "取消前状态", cancelReason: "取消原因", canceledAt: "取消时间"
+};
+function tlValue(v){
+  if(v == null || v === "") return "（空）";
+  if(typeof v === "boolean") return v ? "是" : "否";
+  if(Array.isArray(v)) return v.length ? v.join("、") : "（空）";
+  if(typeof v === "object"){ try{ return JSON.stringify(v); }catch(e){ return String(v); } }
+  return String(v);
+}
+function tlDiffHTML(change){
+  var before = change && change.before, after = change && change.after;
+  if(!before || typeof before !== "object" || Array.isArray(before)) return "";
+  var keys = [];
+  Object.keys(before).forEach(function(k){ if(keys.indexOf(k) < 0) keys.push(k); });
+  Object.keys(after || {}).forEach(function(k){ if(keys.indexOf(k) < 0) keys.push(k); });
+  if(!keys.length) return "";
+  return '<div class="tl-diff">' + keys.map(function(k){
+    return '<div class="tl-diff-row"><span class="tl-diff-k">' + esc(TL_FIELD_LABELS[k] || k) + '</span>'
+      + '<div class="tl-diff-v"><span class="tl-diff-old">' + esc(tlValue((before || {})[k])) + '</span>'
+      + '<span class="tl-diff-arrow" aria-hidden="true">→</span>'
+      + '<span class="tl-diff-new">' + esc(tlValue((after || {})[k])) + '</span></div></div>';
+  }).join("") + '</div>';
+}
 function renderTimeline(logs){
   timelineCache = logs || [];
   syncDrawerCounts();
@@ -3167,6 +3200,8 @@ function renderTimeline(logs){
   timelineBox.innerHTML = logs.map(function(l){
     var txt = l.detail || l.action || "";
     var actor = l.actorName ? (esc(l.actorName) + " · ") : "";
+    var src = l.actorType === "ai" ? '<span class="tl-src">AI</span>'
+      : (l.actorType === "system" ? '<span class="tl-src tl-src-system">系统</span>' : "");
     var change = null, extra = "";
     if(l.changeData){ try{ change = typeof l.changeData === "string" ? JSON.parse(l.changeData) : l.changeData; }catch(e){} }
     if(change){
@@ -3174,8 +3209,13 @@ function renderTimeline(logs){
       if(l.action === "version_change") extra += '<br>计划版本：' + esc(taskVersionsText(before) || "待规划") + ' → ' + esc(taskVersionsText(after) || "待规划");
       if(change.reason) extra += '<br>理由：<span class="tl-reason">' + esc(change.reason) + '</span>';
     }
+    var diff = l.action === "version_change" ? "" : tlDiffHTML(change);
+    var toggle = diff
+      ? '<button class="link-btn tl-diff-toggle" type="button" data-tl-diff aria-expanded="false">查看变更</button>'
+        + '<div class="tl-diff-wrap" hidden>' + diff + '</div>'
+      : "";
     return '<div class="tl-item"><span class="tl-time">' + esc(fmtTs(l.createdAt)) + '</span>' +
-      '<span class="tl-detail">' + actor + esc(txt) + extra + '</span></div>';
+      '<span class="tl-detail">' + src + actor + esc(txt) + extra + toggle + '</span></div>';
   }).join("");
 }
 /* 附属数据失败显示“加载失败 + 重试”，不能伪装成空态 */
@@ -3197,6 +3237,29 @@ function loadTimeline(taskId){
 if(timelineBox){
   timelineBox.addEventListener("click", function(e){
     if(e.target.closest("[data-timeline-retry]") && rt.editingId) loadTimeline(rt.editingId);
+  });
+  timelineBox.addEventListener("click", function(e){
+    var tg = e.target.closest("[data-tl-diff]");
+    if(!tg) return;
+    var wrap = tg.nextElementSibling;
+    if(!wrap || !wrap.classList.contains("tl-diff-wrap")) return;
+    var open = wrap.hidden;
+    wrap.hidden = !open;
+    tg.setAttribute("aria-expanded", open ? "true" : "false");
+    tg.textContent = open ? "收起变更" : "查看变更";
+  });
+}
+var tlExportBtn = $("tlExportBtn");
+if(tlExportBtn){
+  tlExportBtn.addEventListener("click", function(){
+    if(!rt.editingId) return;
+    tlExportBtn.disabled = true;
+    API.download("/api/tasks/" + encodeURIComponent(rt.editingId) + "/logs.csv", null,
+      "task-" + rt.editingId + "-logs.csv").then(function(){
+      toast("已导出操作时间线 CSV", "fs");
+    }).catch(function(ex){
+      toast((ex && ex.message) || "导出失败", "bad");
+    }).then(function(){ tlExportBtn.disabled = false; });
   });
 }
 var origProgress = 0;
@@ -6460,13 +6523,9 @@ function deleteTask(id){
   var t = taskById(id);
   if(!t) return;
   if(!canEditTask(t)){ toast("你对该项目只有查看权限", "warn"); return; }
-  UI.showConfirm({
-    title:"移到回收站",
-    msg:"「" + esc(t.title) + "」将移入回收站（" + APP_LIMITS.trashRetainDays + " 天内可恢复）。确定删除？",
-    okText:"移到回收站"
-  }).then(function(ok){
-    if(!ok) return;
-    API.del("/api/tasks/" + encodeURIComponent(id)).then(function(){
+  confirmTaskDelete(id, t.title).then(function(res){
+    if(!res) return;
+    API.del("/api/tasks/" + encodeURIComponent(id), res.reason ? { reason: res.reason } : null).then(function(){
       t.deletedAt = t.deletedAt || new Date().toISOString();
       delete taskCacheExtra[id];
       delete rt.listCache[id];

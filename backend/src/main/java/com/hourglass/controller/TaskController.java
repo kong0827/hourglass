@@ -28,6 +28,7 @@ import com.hourglass.service.TaskWatchService;
 import com.hourglass.service.TaskWorkflowService;
 import com.hourglass.service.WorkspaceVersionService;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,6 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -169,13 +171,30 @@ public class TaskController {
         return ApiResult.ok(t);
     }
 
-    /** 回收站 */
+    /** 回收站：支持关键词 / 项目 / 删除人 / 最近 N 天筛选，默认每页 20 条 */
     @GetMapping("/api/trash")
     public ApiResult<PageResult<Task>> trash(@CurrentWorkspace WorkspaceCtx ctx,
+                                             @RequestParam(required = false) String q,
+                                             @RequestParam(required = false) String reqId,
+                                             @RequestParam(required = false) String deletedBy,
+                                             @RequestParam(required = false) Integer days,
                                              @RequestParam(required = false) Integer offset,
                                              @RequestParam(required = false) Integer limit) {
-        return ApiResult.ok(trashService.trash(ctx.getWsId(), ctx.getUserId(),
-                offset == null ? 0 : offset, limit == null ? 100 : limit));
+        com.hourglass.dto.TaskRecycleQuery query = new com.hourglass.dto.TaskRecycleQuery();
+        query.setQ(q);
+        query.setReqId(reqId);
+        query.setDeletedByUserId(deletedBy);
+        query.setDays(days);
+        query.setOffset(offset == null ? 0 : offset);
+        query.setLimit(limit == null ? 20 : limit);
+        return ApiResult.ok(trashService.trash(ctx.getWsId(), ctx.getUserId(), query));
+    }
+
+    /** 删除确认：关联规模（子任务 / 附件 / 评论 / 工时 / 依赖 / 用例 / 关注人）只读预览 */
+    @GetMapping("/api/tasks/{id}/delete-preview")
+    public ApiResult<java.util.Map<String, Object>> deletePreview(@PathVariable String id,
+                                                                  @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(trashService.deletePreview(ctx.getWsId(), ctx.getUserId(), id));
     }
 
     @PostMapping("/api/tasks/{id}/restore")
@@ -266,8 +285,10 @@ public class TaskController {
 
     /** 软删除：进回收站（保留期由 app.trash.retain-days 决定），撤销走 restore */
     @DeleteMapping("/api/tasks/{id}")
-    public ApiResult<Void> delete(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
-        trashService.delete(ctx.getUserId(), ctx.getWsId(), id);
+    public ApiResult<Void> delete(@PathVariable String id,
+                                  @RequestParam(required = false) String reason,
+                                  @CurrentWorkspace WorkspaceCtx ctx) {
+        trashService.delete(ctx.getUserId(), ctx.getWsId(), id, reason);
         return ApiResult.ok();
     }
 
@@ -314,6 +335,17 @@ public class TaskController {
             @RequestParam(required = false) Integer limit) {
         return ApiResult.ok(queryService.logs(ctx.getWsId(), ctx.getUserId(), id,
                 offset == null ? 0 : offset, limit == null ? 100 : limit));
+    }
+
+    /** 任务操作时间线 CSV（含来源与结构化变更前后值） */
+    @GetMapping("/api/tasks/{id}/logs.csv")
+    public ResponseEntity<byte[]> logsCsv(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        byte[] bytes = queryService.exportLogsCsv(ctx.getWsId(), ctx.getUserId(), id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"task-" + id + "-logs.csv\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(bytes);
     }
 
     /** 日历视图：按 [开始日, 实际结束日] 取整月任务（IA-4：接入与看板相同的筛选） */

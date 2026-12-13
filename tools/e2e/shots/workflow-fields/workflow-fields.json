@@ -1,0 +1,66 @@
+{
+  "base": "http://127.0.0.1:8081/hourglass",
+  "results": [
+    {
+      "name": "成员与角色不再出现旧入口",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "工作流新增「字段候选」页签且选中",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "内置预设只读展示（文档类型 4 项）",
+      "ok": true,
+      "detail": "{\"total\":4,\"builtin\":4,\"count\":\"共 4 项 · 自定义 0 项\",\"addVisible\":true}"
+    },
+    {
+      "name": "空间主可见添加输入",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "新增自定义候选进入列表",
+      "ok": true,
+      "detail": "{\"count\":\"共 5 项 · 自定义 1 项\",\"custom\":1}"
+    },
+    {
+      "name": "切换字段后自定义候选仍在",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "查看者只读渲染：无添加与删除",
+      "ok": true,
+      "detail": "{\"addHidden\":true,\"del\":0,\"lock\":true,\"hint\":\"自定义候选由空间主或管理员清理；新增仍可在各下拉里点「＋ 新增」。\"}"
+    },
+    {
+      "name": "删除自定义候选后回到内置项",
+      "ok": true,
+      "detail": "{\"count\":\"共 4 项 · 自定义 0 项\",\"rows\":[\"需求文档\",\"技术方案\",\"测试验收\",\"其他\"]}"
+    },
+    {
+      "name": "字段候选 @1440 无横向溢出",
+      "ok": true,
+      "detail": "0px"
+    },
+    {
+      "name": "字段候选 @1100 无横向溢出",
+      "ok": true,
+      "detail": "0px"
+    },
+    {
+      "name": "字段候选 @500 无横向溢出",
+      "ok": true,
+      "detail": "0px"
+    },
+    {
+      "name": "无未捕获异常与失败请求",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "failed": 0
+}

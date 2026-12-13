@@ -5,6 +5,7 @@ import { icon } from "./icons.js";
 import { copyToClipboard, toast } from "./ui.js";
 import { CODE_LANGS, normalizeCodeLang, codeLangName } from "./code-view.js";
 import { htmlToSnapshot, normalizeHtmlForUniver, normalizeSnapshotCodeFont, normalizeSnapshotNewlines, CODE_BLOCK_FONT, CODE_BLOCK_BG_HEX } from "./univer-doc-io.js";
+import { tableSortOrder, tableMatchText } from "./doc-table-ops.js";
 import { uiScriptUrl } from "./univer-ui-patch.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
@@ -470,6 +471,11 @@ function plainText(s){
    仍保留一个占位单元格（rowSpan/columnSpan 均为 0），真实单元格的 index
    就是网格列号。合并/拆分只改 tableSource 上的这些标记，不动 dataStream。 */
 var DOC_TBL_TOKEN = { ROW: "\u001b", CELL: "\u001c", CELL_END: "\u001d" };
+/* 行尾与表首表尾标记：dataStream 里一行是「行首 \u001b + 各单元格 + 行尾 \u000e」，
+   整张表是「表首 \u001a + 各行 + 表尾 \u000f」。搬行就是搬这段连续字节。 */
+var DOC_TBL_ROW_END = "\u000e";
+var DOC_TBL_TABLE_START = "\u001a";
+var DOC_TBL_TABLE_END = "\u000f";
 
 function tableSourceOf(snapshot, tableId){
   var src = snapshot && snapshot.tableSource;
@@ -834,6 +840,193 @@ function tableColumnWidthsMutate(table, snapshot, tableId, mode){
   return true;
 }
 
+
+/* ---- 表格排序 / 筛选（快照层）----
+   画布里的表格正文在 dataStream 里，行是连续字节段。排序 = 换行序，
+   筛选 = 删掉没命中的行段；两种操作都要把段落与文本 run 的偏移跟着搬。 */
+
+/* 表内每一行在 dataStream 里的字节区间 */
+function tableRowSegments(snapshot, tableId){
+  var body = snapshot && snapshot.body;
+  if(!body || typeof body.dataStream !== "string") return null;
+  var meta = null;
+  (body.tables || []).forEach(function(t){ if(t && t.tableId === tableId) meta = t; });
+  if(!meta) return null;
+  var stream = body.dataStream;
+  var start = Math.max(0, meta.startIndex);
+  var end = Math.min(meta.endIndex, stream.length);
+  if(end <= start) return null;
+  var rows = [];
+  var rowStart = -1;
+  for(var p = start; p < end; p++){
+    var ch = stream.charAt(p);
+    if(ch === DOC_TBL_TOKEN.ROW){ rowStart = p; continue; }
+    if(ch === DOC_TBL_ROW_END && rowStart >= 0){
+      rows.push({ start: rowStart, end: p + 1 });
+      rowStart = -1;
+    }
+  }
+  if(rowStart >= 0) rows.push({ start: rowStart, end: end });
+  if(!rows.length) return null;
+  return {
+    meta: meta, rows: rows,
+    head: rows[0].start,
+    tail: rows[rows.length - 1].end,
+    end: end
+  };
+}
+
+/* 每格文字：按行列号取值，空白与换行压成空格 */
+function tableCellTexts(snapshot, tableId){
+  var map = tableCellRangeMap(snapshot, tableId);
+  var stream = (snapshot && snapshot.body && snapshot.body.dataStream) || "";
+  var out = {};
+  if(!map) return out;
+  Object.keys(map).forEach(function(key){
+    var range = map[key];
+    out[key] = plainText(stream.slice(range.start, range.end)).replace(/[\r\n]+/g, " ").trim();
+  });
+  return out;
+}
+
+/* 按给定行序重排表内各行：keep 是原行号数组（0 起）。
+   段内偏移按行平移，表后偏移按差值平移，段落与文本 run 一起搬。 */
+function tableRowsReorderMutate(snapshot, tableId, keep){
+  var body = snapshot && snapshot.body;
+  var seg = tableRowSegments(snapshot, tableId);
+  var table = tableSourceOf(snapshot, tableId);
+  if(!body || !seg || !table || !Array.isArray(table.tableRows)) return false;
+  var rows = seg.rows;
+  if(!keep || !keep.length || keep.length > rows.length) return false;
+  var stream = body.dataStream;
+  var parts = [];
+  var spans = [];
+  var cursor = seg.head;
+  keep.forEach(function(i){
+    var r = rows[i];
+    if(!r) return;
+    var len = r.end - r.start;
+    parts.push(stream.slice(r.start, r.end));
+    spans.push({ oldStart: r.start, oldEnd: r.end, newStart: cursor, newEnd: cursor + len });
+    cursor += len;
+  });
+  if(parts.length !== keep.length) return false;
+  var regionStart = seg.meta.startIndex;
+  var regionEnd = seg.end;
+  var newRegion = stream.slice(regionStart, seg.head) + parts.join("") + stream.slice(seg.tail, regionEnd);
+  var delta = newRegion.length - (regionEnd - regionStart);
+  /* 表前的正文不动，表尾之后的内容整体后移或前移 */
+  spans.unshift({ oldStart: 0, oldEnd: regionStart, newStart: 0, newEnd: regionStart });
+  spans.push({ oldStart: regionEnd, oldEnd: Infinity, newStart: regionEnd + delta, newEnd: Infinity });
+
+  function mapPoint(x){
+    if(x < regionStart) return x;
+    for(var i = 0; i < spans.length; i++){
+      var s = spans[i];
+      if(x >= s.oldStart && x < s.oldEnd) return s.newStart + (x - s.oldStart);
+    }
+    return null;
+  }
+  function mapRange(st, ed){
+    var out = [];
+    spans.forEach(function(s){
+      var a = Math.max(st, s.oldStart);
+      var b = Math.min(ed, s.oldEnd);
+      if(b <= a) return;
+      out.push({ st: s.newStart + (a - s.oldStart), ed: s.newStart + (b - s.oldStart) });
+    });
+    return out;
+  }
+
+  body.dataStream = stream.slice(0, regionStart) + newRegion + stream.slice(regionEnd);
+  /* 段落：落在被删行里的直接丢弃 */
+  var paras = [];
+  (body.paragraphs || []).forEach(function(p){
+    if(!p || typeof p.startIndex !== "number") return;
+    var at = mapPoint(p.startIndex);
+    if(at === null) return;
+    p.startIndex = at;
+    paras.push(p);
+  });
+  body.paragraphs = paras.sort(function(a, b){ return a.startIndex - b.startIndex; });
+  /* 文本 run：跨行的一段要按行边界切开 */
+  var runs = [];
+  (body.textRuns || []).forEach(function(run){
+    if(!run || typeof run.st !== "number" || typeof run.ed !== "number") return;
+    mapRange(run.st, run.ed).forEach(function(part){
+      runs.push(Object.assign({}, run, { st: part.st, ed: part.ed }));
+    });
+  });
+  body.textRuns = runs.sort(function(a, b){ return a.st - b.st; });
+  (body.sectionBreaks || []).forEach(function(s){
+    if(!s || typeof s.startIndex !== "number") return;
+    var at = mapPoint(s.startIndex);
+    if(at !== null) s.startIndex = at;
+  });
+  (body.customRanges || []).forEach(function(r){
+    if(!r) return;
+    if(typeof r.startIndex === "number"){
+      var a = mapPoint(r.startIndex);
+      if(a !== null) r.startIndex = a;
+    }
+    if(typeof r.endIndex === "number"){
+      var b = mapPoint(r.endIndex);
+      if(b !== null) r.endIndex = b;
+    }
+  });
+  (body.customBlocks || []).forEach(function(b){
+    if(!b || typeof b.startIndex !== "number") return;
+    var at = mapPoint(b.startIndex);
+    if(at !== null) b.startIndex = at;
+  });
+  (body.tables || []).forEach(function(t){
+    if(!t) return;
+    if(t.tableId === tableId){
+      t.startIndex = regionStart;
+      t.endIndex = regionStart + newRegion.length;
+      return;
+    }
+    if(typeof t.startIndex === "number"){
+      var a = mapPoint(t.startIndex);
+      if(a !== null) t.startIndex = a;
+    }
+    if(typeof t.endIndex === "number"){
+      var b = mapPoint(t.endIndex);
+      if(b !== null) t.endIndex = b;
+    }
+  });
+  /* 表格元数据：行对象跟着行一起换位 */
+  var oldRows = table.tableRows || [];
+  table.tableRows = keep.map(function(i){ return oldRows[i]; }).filter(Boolean);
+  return true;
+}
+
+/* 排序：按列重排数据行，首行表头留在原位。返回保留的行号数组（null 表示不做） */
+function tableSortOrderMutate(snapshot, tableId, col, dir){
+  var seg = tableRowSegments(snapshot, tableId);
+  if(!seg || seg.rows.length < 2) return null;
+  var texts = tableCellTexts(snapshot, tableId);
+  var rowIdx = [];
+  var cells = [];
+  for(var r = 1; r < seg.rows.length; r++){
+    rowIdx.push(r);
+    cells.push([texts[r + "," + col] || ""]);
+  }
+  var order = tableSortOrder(cells, 0, dir);
+  return [0].concat(order.map(function(i){ return rowIdx[i]; }));
+}
+
+/* 筛选：只保留命中的数据行 */
+function tableFilterOrderMutate(snapshot, tableId, col, op, value){
+  var seg = tableRowSegments(snapshot, tableId);
+  if(!seg || seg.rows.length < 2) return null;
+  var texts = tableCellTexts(snapshot, tableId);
+  var keep = [0];
+  for(var r = 1; r < seg.rows.length; r++){
+    if(tableMatchText(texts[r + "," + col] || "", op, value)) keep.push(r);
+  }
+  return keep;
+}
 
 /* 选区所在小节：取选区之前最近的标题段落 */
 function sectionAtOffset(snapshot, offset){
@@ -1778,6 +1971,92 @@ export async function openDocView(opts){
       colRight: "doc.command.table-insert-column-right"
     };
     return map[kind] ? execAsync(map[kind], {}) : Promise.resolve(false);
+  }
+  /* 一次插多行 / 多列：Univer 的插入命令一次只加一行或一列，
+     按数量串行执行，每步都走官方命令，插入结果仍是可撤销的一串操作 */
+  function tableInsertMany(kind, count){
+    var n = Math.max(1, Math.min(20, Math.round(Number(count) || 0)));
+    var map = {
+      rowAbove: "doc.command.table-insert-row-above",
+      rowBelow: "doc.command.table-insert-row-bellow",
+      colLeft: "doc.command.table-insert-column-left",
+      colRight: "doc.command.table-insert-column-right"
+    };
+    var id = map[kind];
+    if(!id) return Promise.resolve(false);
+    var chain = Promise.resolve(true);
+    for(var i = 0; i < n; i++){
+      chain = chain.then(function(){ return execAsync(id, {}); });
+    }
+    return chain;
+  }
+  /* 清空选中格的内容：按格子的正文区间倒序删除，先删后面的免得前面偏移 */
+  function tableClearCells(){
+    var ctx = tableContextNow();
+    if(!ctx) return false;
+    var map = tableCellRangeMap(ctx.snapshot, ctx.tableId);
+    if(!map) return false;
+    var stream = (ctx.snapshot.body && ctx.snapshot.body.dataStream) || "";
+    var rect = ctx.rect || {};
+    var hits = [];
+    Object.keys(map).forEach(function(key){
+      var parts = key.split(",");
+      var r = Number(parts[0]), c = Number(parts[1]);
+      if(r < rect.r1 || r > rect.r2 || c < rect.c1 || c > rect.c2) return;
+      var range = map[key];
+      if(!range || range.end <= range.start) return;
+      /* 格尾的换行是段落分隔符：连它一起删会被 Univer 整段拒绝，只删可见文字 */
+      var end = range.end;
+      while(end > range.start && /[\r\n]/.test(stream.charAt(end - 1))) end--;
+      if(end > range.start) hits.push({ start: range.start, end: end });
+    });
+    if(!hits.length) return true;
+    hits.sort(function(a, b){ return b.start - a.start; });
+    var ok = true;
+    hits.forEach(function(range){
+      try{
+        if(doc.deleteRange({ startOffset: range.start, endOffset: range.end, segmentId: "" }) === false) ok = false;
+      }catch(ex){ ok = false; }
+    });
+    /* 直接改文档模型不会触发命令事件：手动置脏，否则自动保存收不到这次改动 */
+    if(ok && typeof opts.onDirty === "function") opts.onDirty();
+    return ok;
+  }
+
+  /* 合并格跨行跨列，搬行会把合并结构拆散：这类表不参与排序与筛选 */
+  function tableHasMerge(model){
+    var grid = (model && model.grid) || [];
+    for(var r = 0; r < grid.length; r++){
+      var line = grid[r] || [];
+      for(var c = 0; c < line.length; c++){
+        var cell = line[c];
+        if(cell && (cell.rowSpan > 1 || cell.colSpan > 1)) return true;
+      }
+    }
+    return false;
+  }
+  /* 排序：按当前列重排数据行，首行表头留在原位 */
+  function tableSortRows(dir){
+    var ctx = tableContextNow();
+    if(!ctx) return false;
+    if(tableHasMerge(ctx.model)){ toast("含合并单元格的表格暂不支持排序", "warn"); return false; }
+    var keep = tableSortOrderMutate(ctx.snapshot, ctx.tableId, ctx.col, dir);
+    if(!keep){ toast("表格没有可排序的数据行", "warn"); return false; }
+    if(!tableRowsReorderMutate(ctx.snapshot, ctx.tableId, keep)) return false;
+    return execSync("doc.command-replace-snapshot", { unitId: unitId, snapshot: ctx.snapshot });
+  }
+  /* 筛选：按当前列只保留命中的数据行 */
+  function tableFilterRows(op, value){
+    var ctx = tableContextNow();
+    if(!ctx) return false;
+    if(tableHasMerge(ctx.model)){ toast("含合并单元格的表格暂不支持筛选", "warn"); return false; }
+    var keep = tableFilterOrderMutate(ctx.snapshot, ctx.tableId, ctx.col, op, value);
+    if(!keep){ toast("表格没有可筛选的数据行", "warn"); return false; }
+    if(keep.length <= 1){ toast("没有符合条件的数据行", "warn"); return false; }
+    var seg = tableRowSegments(ctx.snapshot, ctx.tableId);
+    if(seg && keep.length === seg.rows.length){ toast("所有数据行都符合条件，无需筛选", "warn"); return false; }
+    if(!tableRowsReorderMutate(ctx.snapshot, ctx.tableId, keep)) return false;
+    return execSync("doc.command-replace-snapshot", { unitId: unitId, snapshot: ctx.snapshot });
   }
 
   /* ---- 表线拖拽：列宽 / 行高 ----
@@ -4565,6 +4844,14 @@ export async function openDocView(opts){
     setTableCellProps: function(props){ return tableCellProps(props); },
     insertTableRow: function(where){ return tableInsert(where === "above" ? "rowAbove" : "rowBelow"); },
     insertTableColumn: function(where){ return tableInsert(where === "left" ? "colLeft" : "colRight"); },
+    /* 右键菜单「插入多行…/插入多列…」：按数量连续插入 */
+    insertTableRows: function(where, count){ return tableInsertMany(where === "above" ? "rowAbove" : "rowBelow", count); },
+    insertTableColumns: function(where, count){ return tableInsertMany(where === "left" ? "colLeft" : "colRight", count); },
+    /* 右键菜单「清空内容」：清掉选中格里的文字，留表格结构 */
+    clearTableCells: function(){ return tableClearCells(); },
+    /* 右键菜单「按此列升序 / 降序 / 筛选…」：与飞书表格同口径 */
+    sortTableRows: function(dir){ return tableSortRows(dir); },
+    filterTableRows: function(op, value){ return tableFilterRows(op, value); },
     tableToolsSync: function(){ scheduleTableSync(); },
     /* 执行 Univer 内置命令（复制/粘贴/全选/删除段落等），失败返回 false */
     execute: function(id, params){

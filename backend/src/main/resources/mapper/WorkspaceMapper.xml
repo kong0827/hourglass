@@ -7,13 +7,13 @@
     w.notify_in_app_enabled, w.notify_token,
     w.notify_last_at, w.notify_last_status, w.release_access_scope, w.publication_access_scope,
     w.bug_close_access_scope, w.gov_scan_enabled, w.gov_scan_next_at, w.gov_scan_last_at, w.gov_scan_last_counts,
-    w.owner_id, w.created_at, w.updated_at
+    w.doc_tabs_json, w.owner_id, w.created_at, w.updated_at
   </sql>
 
   <sql id="plainCols">
     id, name, type, notify_webhook, notify_channel, notify_enabled, notify_in_app_enabled, notify_token,
     notify_last_at, notify_last_status, release_access_scope, publication_access_scope, bug_close_access_scope,
-    gov_scan_enabled, gov_scan_next_at, gov_scan_last_at, gov_scan_last_counts,
+    gov_scan_enabled, gov_scan_next_at, gov_scan_last_at, gov_scan_last_counts, doc_tabs_json,
     owner_id, created_at, updated_at
   </sql>
 
@@ -89,6 +89,14 @@
   </select>
   <update id="updateAccessPolicy">
     UPDATE workspace SET access_policy = #{policy}, updated_at = NOW() WHERE id = #{id}
+  </update>
+
+  <!-- 全空间文档页签（JSON；NULL=全部显示并用默认名） -->
+  <select id="selectDocTabs" resultType="string">
+    SELECT doc_tabs_json FROM workspace WHERE id = #{id}
+  </select>
+  <update id="updateDocTabs">
+    UPDATE workspace SET doc_tabs_json = #{json}, updated_at = NOW() WHERE id = #{id}
   </update>
 
   <!-- 关联治理周扫：开关与下一次执行时间 -->

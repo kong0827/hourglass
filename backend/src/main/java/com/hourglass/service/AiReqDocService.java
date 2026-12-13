@@ -2,6 +2,7 @@ package com.hourglass.service;
 
 import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
+import com.hourglass.common.AuditSourceContext;
 import com.hourglass.common.DefectMeta;
 import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiAuditResponse;
@@ -420,7 +421,13 @@ public class AiReqDocService {
                 if (!versionId.isEmpty()) {
                     req.setVersionIds(Collections.singletonList(versionId));
                 }
-                Task t = taskService.create(userId, workspaceId, req);
+                Task t;
+                String previousSource = AuditSourceContext.enter(AuditSourceContext.AI);
+                try {
+                    t = taskService.create(userId, workspaceId, req);
+                } finally {
+                    AuditSourceContext.exit(previousSource);
+                }
                 out.setCreated(out.getCreated() + 1);
                 createdByIndex.put(d.getDraftIndex() == null ? pos : d.getDraftIndex(), t.getId());
                 if (d.getDependsOnIndex() >= 0) {

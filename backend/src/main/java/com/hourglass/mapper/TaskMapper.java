@@ -150,9 +150,19 @@ public interface TaskMapper {
     List<Task> selectDeleted(@Param("workspaceId") String workspaceId);
 
     List<Task> selectDeletedPage(@Param("workspaceId") String workspaceId, @Param("viewerId") String viewerId,
+                                 @Param("q") String q, @Param("itemNo") Integer itemNo,
+                                 @Param("reqId") String reqId, @Param("deletedByUserId") String deletedByUserId,
+                                 @Param("days") Integer days,
                                  @Param("offset") int offset, @Param("limit") int limit);
 
-    int countDeletedVisible(@Param("workspaceId") String workspaceId, @Param("viewerId") String viewerId);
+    int countDeletedVisible(@Param("workspaceId") String workspaceId, @Param("viewerId") String viewerId,
+                            @Param("q") String q, @Param("itemNo") Integer itemNo,
+                            @Param("reqId") String reqId, @Param("deletedByUserId") String deletedByUserId,
+                            @Param("days") Integer days);
+
+    /** 删除确认：返回标题、项目与将被清理的关联规模 */
+    java.util.Map<String, Object> selectDeletePreview(@Param("workspaceId") String workspaceId,
+                                                      @Param("id") String id);
 
     /** 账号删除后清理负责人引用，保留显示名快照 */
     int clearOwnerUser(@Param("userId") String userId);
@@ -263,7 +273,8 @@ public interface TaskMapper {
 
     int deleteAllByWorkspace(@Param("workspaceId") String workspaceId);
 
-    int softDelete(String id);
+    int softDelete(@Param("id") String id, @Param("userName") String userName,
+                   @Param("userId") String userId, @Param("reason") String reason);
 
     int restore(String id);
 

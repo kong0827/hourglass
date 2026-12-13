@@ -1,5 +1,6 @@
 package com.hourglass.service;
 
+import com.hourglass.common.AuditSourceContext;
 import com.hourglass.common.DefectMeta;
 import com.hourglass.common.Texts;
 import com.hourglass.entity.Requirement;
@@ -13,7 +14,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -54,6 +57,7 @@ public class TaskAuditLogger {
         taskLog.setTaskId(taskId);
         taskLog.setWorkspaceId(workspaceId);
         taskLog.setActorId(userId);
+        taskLog.setActorType(AuditSourceContext.current());
         taskLog.setAction(action);
         taskLog.setDetail(detail);
         taskLog.setFromColumn(fromColumn);
@@ -81,6 +85,7 @@ public class TaskAuditLogger {
         taskLog.setTaskId(taskId);
         taskLog.setWorkspaceId(workspaceId);
         taskLog.setActorId(userId);
+        taskLog.setActorType(AuditSourceContext.current());
         taskLog.setAction(action);
         taskLog.setDetail(Texts.cut(detail, 250));
         taskLog.setFromColumn(fromColumn);
@@ -91,6 +96,105 @@ public class TaskAuditLogger {
             throw new IllegalStateException("任务变更审计序列化失败", e);
         }
         logMapper.insert(taskLog);
+    }
+
+    /**
+     * 普通编辑的结构化留痕：只记真正变化的字段，before/after 保留全文，
+     * 不受 detail 的 250 字摘要限制；返回 false 表示没有可结构化展示的字段。
+     */
+    public boolean logUpdateChange(String userId, String workspaceId, String taskId, String detail,
+                                   Task old, Task t, List<String> oldTags, List<String> newTags) {
+        Map<String, Object> before = new LinkedHashMap<String, Object>();
+        Map<String, Object> after = new LinkedHashMap<String, Object>();
+        putChanged(before, after, "title", old.getTitle(), t.getTitle());
+        putChanged(before, after, "description", old.getDescription(), t.getDescription());
+        putChanged(before, after, "priority", old.getPriority(), t.getPriority());
+        putChanged(before, after, "owner", old.getOwner(), t.getOwner());
+        putChanged(before, after, "testOwner", old.getTestOwner(), t.getTestOwner());
+        putChanged(before, after, "startDate", old.getStartDate(), t.getStartDate());
+        putChanged(before, after, "dueDate", old.getDueDate(), t.getDueDate());
+        putChanged(before, after, "itemType", old.getItemType(), t.getItemType());
+        putChanged(before, after, "epicId", old.getEpicId(), t.getEpicId());
+        putChanged(before, after, "severity", old.getSeverity(), t.getSeverity());
+        putChanged(before, after, "environment", old.getEnvironment(), t.getEnvironment());
+        putChanged(before, after, "foundVersionId", old.getFoundVersionId(), t.getFoundVersionId());
+        putChanged(before, after, "reproduceSteps", old.getReproduceSteps(), t.getReproduceSteps());
+        putChanged(before, after, "regressionStatus", old.getRegressionStatus(), t.getRegressionStatus());
+        putChanged(before, after, "reqDocId", old.getReqDocId(), t.getReqDocId());
+        putChanged(before, after, "branchId", old.getBranchId(), t.getBranchId());
+        putChanged(before, after, "estimateMinutes", old.getEstimateMinutes(), t.getEstimateMinutes());
+        putChanged(before, after, "testEstimateMinutes", old.getTestEstimateMinutes(), t.getTestEstimateMinutes());
+        putChanged(before, after, "progress", old.getProgress(), t.getProgress());
+        putChanged(before, after, "note", old.getNote(), t.getNote());
+        putChanged(before, after, "blocked", Boolean.TRUE.equals(old.getBlocked()),
+                Boolean.TRUE.equals(t.getBlocked()));
+        putChanged(before, after, "blockedReason", old.getBlockedReason(), t.getBlockedReason());
+        putChanged(before, after, "isMilestone", Boolean.TRUE.equals(old.getIsMilestone()),
+                Boolean.TRUE.equals(t.getIsMilestone()));
+        putChanged(before, after, "recurType", old.getRecurType(), t.getRecurType());
+        putChanged(before, after, "remindAt", old.getRemindAt(), t.getRemindAt());
+        putChanged(before, after, "remindTarget", old.getRemindTarget(), t.getRemindTarget());
+        putChanged(before, after, "blockedByTaskId", old.getBlockedByTaskId(), t.getBlockedByTaskId());
+        if (!Objects.equals(old.getCategoryId(), t.getCategoryId())) {
+            before.put("category", categoryName(workspaceId, old.getCategoryId()));
+            after.put("category", categoryName(workspaceId, t.getCategoryId()));
+        }
+        if (!Objects.equals(old.getReqId(), t.getReqId())) {
+            before.put("req", reqName(workspaceId, old.getReqId()));
+            after.put("req", reqName(workspaceId, t.getReqId()));
+        }
+        List<String> beforeTags = normalizedTags(oldTags);
+        List<String> afterTags = normalizedTags(newTags);
+        if (!new HashSet<String>(beforeTags).equals(new HashSet<String>(afterTags))) {
+            before.put("tags", beforeTags);
+            after.put("tags", afterTags);
+        }
+        if (before.isEmpty()) {
+            return false;
+        }
+        logChange(userId, workspaceId, taskId, "update", detail, before, after, null);
+        return true;
+    }
+
+    private static void putChanged(Map<String, Object> before, Map<String, Object> after,
+                                   String key, Object oldValue, Object newValue) {
+        Object beforeValue = snapshotValue(oldValue);
+        Object afterValue = snapshotValue(newValue);
+        if (!Objects.equals(beforeValue, afterValue)) {
+            before.put(key, beforeValue);
+            after.put(key, afterValue);
+        }
+    }
+
+    private static Object snapshotValue(Object value) {
+        if (value instanceof LocalDateTime) {
+            return value.toString().replace('T', ' ');
+        }
+        if (value instanceof LocalDate) {
+            return value.toString();
+        }
+        return value;
+    }
+
+    private static List<String> normalizedTags(List<String> tags) {
+        List<String> out = new ArrayList<String>();
+        if (tags == null) {
+            return out;
+        }
+        for (String tag : tags) {
+            String name = Texts.trimToNull(tag);
+            if (name == null) {
+                continue;
+            }
+            name = name.replace(',', ' ').replace('，', ' ').trim();
+            if (!name.isEmpty()) {
+                name = Texts.cut(name, 16);
+                if (!out.contains(name)) {
+                    out.add(name);
+                }
+            }
+        }
+        return out;
     }
 
     /** 把新旧任务对象逐字段比较，返回给时间线看的中文片段 */

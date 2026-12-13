@@ -449,10 +449,15 @@ try{
   await sendDraft(F.doc);
   assert((await cardText()).includes("待确认的文档"), "卡片标题为文档");
   await selectValue("[data-ai-visibility]", "members");
-  await waitFor(`!!document.querySelector("[data-ai-doc-members]")`, "切到指定成员后出现成员选择");
+  await waitFor(`!!document.querySelector('[data-ai-people-multi="doc-members"]')`, "切到指定成员后出现成员按钮");
   assert(await evaluate(`!!document.querySelector("[data-ai-confirm]").disabled`), "未选成员时禁用");
-  await selectIndex("[data-ai-doc-members]", 0);
+  await click('[data-ai-people-multi="doc-members"]');
+  await waitFor(`!!document.querySelector(".people-picker.is-multi .pp-opt[data-pick='U2']")`, "指定成员浮层列出候选");
+  await click(".people-picker.is-multi .pp-opt[data-pick='U2']");
+  assert((await evaluate(`(document.querySelector(".people-picker.is-multi [data-pp-count]") || {}).textContent`)) === "已选 1 人", "勾选后浮层计数为 1 人");
+  await click(".people-picker.is-multi [data-pp-ok]");
   await waitFor(`!document.querySelector("[data-ai-confirm]").disabled`, "选择成员后可提交");
+  assert((await evaluate(`(document.querySelector('[data-ai-people-multi="doc-members"] .pf-name') || {}).textContent || ""`)).indexOf("李四") >= 0, "成员按钮回显所选姓名");
   await setValue("[data-ai-title]", "支付回调设计");
   await click("[data-ai-confirm]");
   await waitFor(`window.__aiCards.confirms.length === 11`, "文档确认提交");

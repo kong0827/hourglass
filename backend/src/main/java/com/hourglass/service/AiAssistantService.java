@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AiClient;
 import com.hourglass.common.AiReadiness;
 import com.hourglass.common.AppException;
+import com.hourglass.common.AuditSourceContext;
 import com.hourglass.common.Consts;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.AiAssistantBootstrapView;
@@ -5094,13 +5095,18 @@ public class AiAssistantService {
             }
 
             AiAssistantConfirmResponse out;
-            if (stepTx == null) {
-                out = AiAgentTriggerService.runIsolated(() -> dispatchStep(userId, workspaceId, record.draft, req));
-            } else {
-                AiAssistantConfirmResponse[] committed = new AiAssistantConfirmResponse[1];
-                stepTx.executeWithoutResult(status -> committed[0] = AiAgentTriggerService.runIsolated(
-                        () -> dispatchStep(userId, workspaceId, record.draft, req)));
-                out = committed[0];
+            String previousSource = AuditSourceContext.enter(AuditSourceContext.AI);
+            try {
+                if (stepTx == null) {
+                    out = AiAgentTriggerService.runIsolated(() -> dispatchStep(userId, workspaceId, record.draft, req));
+                } else {
+                    AiAssistantConfirmResponse[] committed = new AiAssistantConfirmResponse[1];
+                    stepTx.executeWithoutResult(status -> committed[0] = AiAgentTriggerService.runIsolated(
+                            () -> dispatchStep(userId, workspaceId, record.draft, req)));
+                    out = committed[0];
+                }
+            } finally {
+                AuditSourceContext.exit(previousSource);
             }
             record.result = out;
             return out;
@@ -6900,6 +6906,7 @@ public class AiAssistantService {
                 log.warn("助手计划租约续期失败：{}", requestId, e);
             }
         }, PLAN_HEARTBEAT_SECONDS, PLAN_HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+        String previousSource = AuditSourceContext.enter(AuditSourceContext.AI);
         try {
             int failedAt = -1;
             boolean canceled = false;
@@ -6970,6 +6977,7 @@ public class AiAssistantService {
             out.setCancelRequested(Boolean.TRUE.equals(finished.getCancelRequested()));
             return out;
         } finally {
+            AuditSourceContext.exit(previousSource);
             heartbeat.cancel(false);
             planStore.release(requestId, owner);
         }

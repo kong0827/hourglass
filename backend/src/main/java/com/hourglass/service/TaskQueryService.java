@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.Consts;
+import com.hourglass.common.Nos;
 import com.hourglass.common.TaskCalc;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.BoardQuery;
@@ -38,7 +39,10 @@ import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TimeLogMapper;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -64,6 +68,57 @@ public class TaskQueryService {
     private static final int LIST_LIMIT = 100;
     /** 我的任务分页上限（与 /api/tasks/list 的 100 上限一致） */
     public static final int MY_TASKS_MAX_LIMIT = 100;
+
+    private static final DateTimeFormatter LOG_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final Map<String, String> LOG_FIELD_LABELS = new HashMap<String, String>();
+    private static final Map<String, String> LOG_ACTION_LABELS = new HashMap<String, String>();
+
+    static {
+        LOG_FIELD_LABELS.put("title", "标题");
+        LOG_FIELD_LABELS.put("description", "描述");
+        LOG_FIELD_LABELS.put("priority", "优先级");
+        LOG_FIELD_LABELS.put("owner", "负责人");
+        LOG_FIELD_LABELS.put("testOwner", "测试负责人");
+        LOG_FIELD_LABELS.put("startDate", "开始日期");
+        LOG_FIELD_LABELS.put("dueDate", "截止日期");
+        LOG_FIELD_LABELS.put("itemType", "类型");
+        LOG_FIELD_LABELS.put("epicId", "所属史诗");
+        LOG_FIELD_LABELS.put("severity", "严重程度");
+        LOG_FIELD_LABELS.put("environment", "发现环境");
+        LOG_FIELD_LABELS.put("foundVersionId", "发现版本");
+        LOG_FIELD_LABELS.put("reproduceSteps", "复现步骤");
+        LOG_FIELD_LABELS.put("regressionStatus", "回归状态");
+        LOG_FIELD_LABELS.put("reqDocId", "关联文档");
+        LOG_FIELD_LABELS.put("branchId", "所属分支");
+        LOG_FIELD_LABELS.put("estimateMinutes", "预估耗时（分钟）");
+        LOG_FIELD_LABELS.put("testEstimateMinutes", "测试预估（分钟）");
+        LOG_FIELD_LABELS.put("progress", "进度");
+        LOG_FIELD_LABELS.put("note", "进度备注");
+        LOG_FIELD_LABELS.put("blocked", "阻塞");
+        LOG_FIELD_LABELS.put("blockedReason", "卡点原因");
+        LOG_FIELD_LABELS.put("isMilestone", "里程碑");
+        LOG_FIELD_LABELS.put("recurType", "循环");
+        LOG_FIELD_LABELS.put("remindAt", "提醒时间");
+        LOG_FIELD_LABELS.put("category", "分类");
+        LOG_FIELD_LABELS.put("req", "所属项目");
+        LOG_FIELD_LABELS.put("tags", "标签");
+        LOG_FIELD_LABELS.put("boardColumn", "状态");
+        LOG_FIELD_LABELS.put("cancelFrom", "取消前状态");
+        LOG_FIELD_LABELS.put("cancelReason", "取消原因");
+        LOG_FIELD_LABELS.put("canceledAt", "取消时间");
+
+        LOG_ACTION_LABELS.put("create", "创建");
+        LOG_ACTION_LABELS.put("update", "更新");
+        LOG_ACTION_LABELS.put("move", "移动");
+        LOG_ACTION_LABELS.put("delete", "删除");
+        LOG_ACTION_LABELS.put("restore", "恢复");
+        LOG_ACTION_LABELS.put("cancel", "取消");
+        LOG_ACTION_LABELS.put("copy", "复制");
+        LOG_ACTION_LABELS.put("version_change", "版本调整");
+        LOG_ACTION_LABELS.put("demand_change", "关联需求调整");
+        LOG_ACTION_LABELS.put("release", "发布");
+        LOG_ACTION_LABELS.put("config", "配置");
+    }
 
     private final TaskMapper taskMapper;
     private final RequirementMapper reqMapper;
@@ -580,6 +635,7 @@ public class TaskQueryService {
         List<Task> items = total <= safeOffset || total == 0 ? new ArrayList<Task>()
                 : taskMapper.selectTaskList(workspaceId, gq, columnOrder(workspaceId), s, safeLimit, safeOffset);
         mergeTaskExtras(workspaceId, items);
+        annotateSearch(items, query.getQ());
         permissions.markJudgeable(userId, workspaceId, items);
 
         TaskListResponse resp = new TaskListResponse();
@@ -701,6 +757,117 @@ public class TaskQueryService {
         List<TaskLog> items = total <= safeOffset ? new ArrayList<TaskLog>()
                 : logMapper.selectByTaskId(workspaceId, taskId, safeOffset, safeLimit);
         return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
+    }
+
+    /** 工作项时间线 CSV：逐条带上来源与结构化变更前后值，供交接 / 争议定责留档。 */
+    public byte[] exportLogsCsv(String workspaceId, String userId, String taskId) {
+        Task t = support.requireIncludingDeleted(workspaceId, taskId);
+        projectAccess.assertViewTask(workspaceId, userId, t);
+        int total = logMapper.countByTaskId(workspaceId, taskId);
+        List<TaskLog> logs = new ArrayList<TaskLog>();
+        int offset = 0;
+        while (offset < total) {
+            List<TaskLog> page = logMapper.selectByTaskId(workspaceId, taskId, offset, 500);
+            if (page == null || page.isEmpty()) {
+                break;
+            }
+            logs.addAll(page);
+            offset += page.size();
+        }
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        StringBuilder sb = new StringBuilder("\uFEFF");
+        sb.append("时间,操作人,来源,动作,摘要,变更前,变更后\r\n");
+        for (TaskLog l : logs) {
+            String beforeText = "";
+            String afterText = "";
+            String changeData = Texts.trimToNull(l.getChangeData());
+            if (changeData != null) {
+                try {
+                    com.fasterxml.jackson.databind.JsonNode root = json.readTree(changeData);
+                    beforeText = auditDiffText(root.get("before"));
+                    afterText = auditDiffText(root.get("after"));
+                } catch (Exception ignore) {
+                    /* 历史数据格式异常时保留摘要，不让整份导出失败 */
+                }
+            }
+            sb.append(csv(l.getCreatedAt() == null ? "" : l.getCreatedAt().format(LOG_TS))).append(',')
+                    .append(csv(l.getActorName() == null ? l.getActorId() : l.getActorName())).append(',')
+                    .append(csv(auditSourceLabel(l.getActorType()))).append(',')
+                    .append(csv(logActionLabel(l.getAction()))).append(',')
+                    .append(csv(l.getDetail())).append(',')
+                    .append(csv(beforeText)).append(',')
+                    .append(csv(afterText)).append("\r\n");
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String auditDiffText(com.fasterxml.jackson.databind.JsonNode node) {
+        if (node == null || node.isNull()) {
+            return "";
+        }
+        if (!node.isObject()) {
+            return auditValue(node);
+        }
+        StringBuilder sb = new StringBuilder();
+        java.util.Iterator<Map.Entry<String, com.fasterxml.jackson.databind.JsonNode>> it = node.fields();
+        while (it.hasNext()) {
+            Map.Entry<String, com.fasterxml.jackson.databind.JsonNode> entry = it.next();
+            if (sb.length() > 0) {
+                sb.append("；");
+            }
+            String label = LOG_FIELD_LABELS.get(entry.getKey());
+            sb.append(label == null ? entry.getKey() : label).append("：")
+                    .append(auditValue(entry.getValue()));
+        }
+        return sb.toString();
+    }
+
+    private static String auditValue(com.fasterxml.jackson.databind.JsonNode node) {
+        if (node == null || node.isNull()) {
+            return "（空）";
+        }
+        if (node.isBoolean()) {
+            return node.asBoolean() ? "是" : "否";
+        }
+        if (node.isArray()) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < node.size(); i++) {
+                if (sb.length() > 0) {
+                    sb.append("、");
+                }
+                sb.append(auditValue(node.get(i)));
+            }
+            return sb.length() == 0 ? "（空）" : sb.toString();
+        }
+        if (node.isObject()) {
+            return node.toString();
+        }
+        String text = node.asText();
+        return text.isEmpty() ? "（空）" : text;
+    }
+
+    private static String auditSourceLabel(String actorType) {
+        if ("ai".equals(actorType)) {
+            return "AI";
+        }
+        if ("system".equals(actorType)) {
+            return "系统";
+        }
+        return "人工";
+    }
+
+    private static String logActionLabel(String action) {
+        String label = LOG_ACTION_LABELS.get(action);
+        return label == null ? (action == null ? "" : action) : label;
+    }
+
+    private static String csv(String value) {
+        String text = value == null ? "" : value;
+        if (text.indexOf('"') >= 0 || text.indexOf(',') >= 0
+                || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+            return "\"" + text.replace("\"", "\"\"") + "\"";
+        }
+        return text;
     }
 
     /** 日历视图：与指定月份有交集的全部任务（默认当月）。
@@ -888,7 +1055,83 @@ public class TaskQueryService {
                 extra.append(ab);
             }
             t.setSearchExtra(extra.toString());
+            /* 命中字段要能指出「命中了哪一类来源」，分段保留项目/模块/附件名，便于搜索解释 */
+            t.setCategoryName(catName);
+            t.setAttachmentNames(ab == null ? null : ab.toString().trim());
         }
+    }
+
+    /**
+     * 搜索解释：按实际命中的字段打标签，并在描述/备注命中时给出围绕关键词的摘要。
+     * 列表与全局搜索共用同一口径，避免「搜到了但不知道为什么是它」。
+     */
+    void annotateSearch(List<Task> tasks, String rawQ) {
+        String q = Texts.trimToNull(rawQ);
+        if (q == null || tasks == null || tasks.isEmpty()) {
+            return;
+        }
+        String needle = q.toLowerCase(Locale.ROOT);
+        Integer itemNo = Nos.parseWorkItem(q);
+        for (Task t : tasks) {
+            List<String> fields = new ArrayList<String>();
+            String snippet = null;
+            if (contains(t.getTitle(), needle)) {
+                fields.add("标题");
+            }
+            if (contains(t.getDescription(), needle)) {
+                fields.add("描述");
+                snippet = snippetAround(t.getDescription(), q);
+            }
+            if (contains(t.getNote(), needle)) {
+                fields.add("备注");
+                if (snippet == null) {
+                    snippet = snippetAround(t.getNote(), q);
+                }
+            }
+            if (contains(t.getReqName(), needle)) {
+                fields.add("项目");
+            }
+            if (contains(t.getCategoryName(), needle)) {
+                fields.add("模块");
+            }
+            if (contains(t.getDemandTitle(), needle)) {
+                fields.add("需求");
+            }
+            if (contains(t.getAttachmentNames(), needle)) {
+                fields.add("附件");
+            }
+            if (tagContains(t, needle)) {
+                fields.add("标签");
+            }
+            if (itemNo != null && itemNo.equals(t.getItemNo())) {
+                fields.add("编号");
+            }
+            t.setMatchFields(fields);
+            t.setSearchSnippet(snippet);
+        }
+    }
+
+    /** 围绕关键词截取 ±30 字摘要；无命中或过短时按普通摘要截断 */
+    private static String snippetAround(String text, String q) {
+        if (text == null || text.isEmpty()) {
+            return null;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        int idx = lower.indexOf(q.toLowerCase(Locale.ROOT));
+        if (idx < 0) {
+            return text.length() <= 80 ? text : text.substring(0, 80) + "…";
+        }
+        int start = Math.max(0, idx - 30);
+        int end = Math.min(text.length(), idx + q.length() + 30);
+        StringBuilder sb = new StringBuilder();
+        if (start > 0) {
+            sb.append('…');
+        }
+        sb.append(text, start, end);
+        if (end < text.length()) {
+            sb.append('…');
+        }
+        return sb.toString();
     }
 
     /** 已完成列查询：列头发布态优先于顶部全局发布态，其余条件与未完成列同源。 */

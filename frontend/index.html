@@ -236,6 +236,8 @@
           <span class="nav-sub-sec">分析</span>
           <button class="nav-sub-item" type="button" data-view="tree">层级</button>
           <button class="nav-sub-item" type="button" data-view="chain">影响链</button>
+          <span class="nav-sub-sec">管理</span>
+          <button class="nav-sub-item" type="button" data-view="trash">回收站</button>
         </div>
       </div>
       <div class="nav-group" data-nav-group="requirements">
@@ -626,6 +628,41 @@
       <!-- ===== 工作项：已取消终态（看板工具条入口） ===== -->
       <section class="view" id="view-canceled" aria-label="已取消的工作项">
         <div id="canceledBody"></div>
+      </section>
+
+      <!-- ===== 工作项：回收站 ===== -->
+      <section class="view" id="view-trash" aria-label="工作项回收站">
+        <div class="trash-page">
+          <div class="trash-toolbar">
+            <label class="global-search trash-search" title="搜标题、编号或删除原因">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.6"/><path d="m13.4 13.4 3.4 3.4"/></svg>
+              <input id="trashQ" type="search" placeholder="搜标题、编号或删除原因" autocomplete="off" aria-label="搜索回收站">
+            </label>
+            <select id="trashProject" class="mini-select" aria-label="按项目筛选"><option value="">全部项目</option></select>
+            <button class="btn sm ghost trash-mine-chip" type="button" id="trashMineChip" aria-pressed="false" title="只看自己删除的工作项">仅我删除的</button>
+            <select id="trashDeleter" class="mini-select" aria-label="按删除人筛选"><option value="">全部删除人</option></select>
+            <select id="trashDays" class="mini-select" aria-label="按删除时间筛选">
+              <option value="">全部时间</option>
+              <option value="1">今天删除</option>
+              <option value="3">近 3 天</option>
+              <option value="7">近 7 天</option>
+              <option value="30">近 30 天</option>
+            </select>
+            <button class="btn sm ghost" type="button" id="trashClear" hidden>清空筛选</button>
+            <span class="spacer"></span>
+            <span class="trash-meta" id="trashMeta">回收站</span>
+          </div>
+          <div class="trash-bulk" id="trashBulkBar" hidden>
+            <label class="trash-checkall"><input type="checkbox" id="trashSelAll"> 全选本页</label>
+            <span>已选 <b id="trashSelCount">0</b> 项</span>
+            <span class="spacer"></span>
+            <button class="btn sm primary" type="button" id="trashRestoreSel">批量恢复</button>
+          </div>
+          <div class="trash-view-list" id="trashViewList"></div>
+          <div class="trash-more" id="trashMore" hidden>
+            <button class="btn sm ghost" type="button" id="trashMoreBtn">加载更多</button>
+          </div>
+        </div>
       </section>
 
       <!-- ===== 我的提醒（个人视图，不占业务菜单） ===== -->
@@ -3809,6 +3846,20 @@
               </div>
             </div>
 
+            <div class="panel" data-set-pane="space" id="set-doctabs" hidden>
+              <div class="panel-head">
+                <h3>文档页签</h3>
+                <span class="meta-right" id="docTabsHint">全空间统一 · 个人可再隐藏或改名</span>
+              </div>
+              <p class="set-hint">文档页的页签条由这里统一决定显示哪些、叫什么。个人设置里可以在此基础上再隐藏或改名，但不能把这里隐藏的页签重新打开。阅读与新阅读至少保留一个，否则就没有读文档的入口。</p>
+              <div id="setDocTabsList"></div>
+              <div class="set-actions set-actions-pagehead">
+                <button class="btn primary" type="button" id="btnDocTabsSave">保存设置</button>
+                <button class="btn ghost" type="button" id="btnDocTabsReset">恢复默认</button>
+                <span class="foot-note" id="docTabsState"></span>
+              </div>
+            </div>
+
             <div class="panel set-danger-zone" data-set-pane="space" id="set-ws-danger">
               <div class="panel-head">
                 <h3>退出或删除空间</h3>
@@ -4181,6 +4232,7 @@
                   <button type="button" data-wf-tab="transitions" aria-pressed="false">状态流转</button>
                   <button type="button" data-wf-tab="priorities" aria-pressed="false">优先级 4</button>
                   <button type="button" data-wf-tab="categories" aria-pressed="false">分类 <span id="wfCategoriesCount">—</span></button>
+                  <button type="button" data-wf-tab="fields" aria-pressed="false">字段候选</button>
                   <button type="button" data-wf-tab="release" aria-pressed="false">发布权限</button>
                   <button type="button" data-wf-tab="bug-close" aria-pressed="false">缺陷关闭</button>
                 </div>
@@ -4266,6 +4318,27 @@
                 <button class="btn sm" type="button" id="btnWsCatAdd">添加分类</button>
               </div>
               <p class="foot-note" id="wsCatHint" hidden>项目写成员可添加、改名与排序；删除分类需空间主、管理员或项目负责人且具备「维护项目资料」能力。</p>
+              </div>
+
+              <div class="panel" data-wf-pane="fields" id="set-fields" hidden>
+              <p class="set-hint">成员在文档、用例、缺陷、需求的下拉里点「＋ 新增」的值会汇总到这里。<b>内置预设固定在前、不可删；自定义候选可清理。</b>改动只影响候选建议，不改历史数据、已有值的显示或权限。</p>
+              <div class="cfg-pick">
+                <label for="wfDictKind">字段</label>
+                <select id="wfDictKind" class="mini-select" aria-label="选择要维护的字段"></select>
+                <span class="cand-count" id="wfDictCount"></span>
+              </div>
+              <div class="cfg-list" id="wfDictList"></div>
+              <div class="cfg-add" id="wfDictAdd" hidden>
+                <input type="text" id="wfDictNewName" maxlength="12" placeholder="新候选名，如：产品规划" aria-label="新候选名称" />
+                <button class="btn sm" type="button" id="wfDictAddBtn">添加候选</button>
+                <span class="foot-note">≤ 12 字；与内置或已有候选同名会合并。</span>
+              </div>
+              <p class="foot-note" id="wfDictHint" hidden></p>
+              <div class="wf-sync-cards">
+                <div class="wf-sync"><b>改动会同步到</b>文档类型 · 用例类型 · 适用阶段 · 缺陷严重度 · 需求类型的下拉候选</div>
+                <div class="wf-sync"><b>不会改动</b>已落库的值与历史数据；删除候选后，已使用该值的记录仍按原值展示</div>
+              </div>
+              <p class="wf-hint-note">原「成员与角色 → 管理字段候选项」移入此处；成员仍可在各下拉里直接「＋ 新增」，新增值会自动出现在这里。</p>
               </div>
 
               <div class="panel" data-wf-pane="release" id="set-release-access" hidden>
@@ -4668,7 +4741,10 @@
             <div class="panel" data-set-pane="data" id="set-trash" hidden>
                           <div class="panel-head"><h3>回收站</h3><span class="meta-right"><span data-trash-days>30</span> 天自动清理</span></div>
                           <p class="set-hint">删除的工作项保留 <span data-trash-days>30</span> 天，之后自动清理；恢复后回到原看板列，彻底删除不可找回。</p>
-                          <div class="trash-list" id="trashList"></div>
+                          <p class="set-hint">回收站已独立成页：可按项目、删除人与删除时间筛选，支持批量恢复、查看删除原因，空间主可彻底删除。</p>
+                          <div class="set-actions" style="justify-content:flex-start">
+                            <button class="btn" type="button" id="btnOpenTrash">打开回收站</button>
+                          </div>
                           <div class="set-tablefoot">
                             <span class="tiny">导航使用记录只存在当前浏览器，不会上传。</span>
                             <span class="spacer"></span>
@@ -5025,13 +5101,13 @@
               <div class="ss-sec" id="me-doctabs">
                 <div class="ss-sec-head">
                   <h4>文档页签</h4>
-                  <span>只影响文档页签条 · 保存在本机</span>
+                  <span>空间统一设置 · 本机可再调整</span>
                 </div>
-                <p class="set-hint">文档页的「阅读 / 新阅读 / 列表 / 看板 / 动态 / 我的」可以按需隐藏，也可以改名（留空恢复原名）。阅读与新阅读至少保留一个，否则就没有读文档的入口。</p>
+                <p class="set-hint">空间会统一设置「阅读 / 新阅读 / 列表 / 看板 / 动态 / 我的」显示哪些、叫什么；这里可以在此基础上再隐藏或改名（留空沿用空间名称）。空间已隐藏的页签不能在这里重新打开。阅读与新阅读至少保留一个，否则就没有读文档的入口。</p>
                 <div id="meDocTabsList"></div>
                 <div class="set-actions">
-                  <button class="btn ghost" type="button" id="meDocTabsReset">恢复默认</button>
-                  <span class="foot-note">默认六个页签全部显示、名称沿用原有说法。只在本机生效，不改变其他人的页签条，也不影响任何数据与权限。</span>
+                  <button class="btn ghost" type="button" id="meDocTabsReset">跟随空间设置</button>
+                  <span class="foot-note">清空本机改动，回到空间统一设置。只在本机生效，不改变其他人的页签条，也不影响任何数据与权限。</span>
                 </div>
               </div>
 

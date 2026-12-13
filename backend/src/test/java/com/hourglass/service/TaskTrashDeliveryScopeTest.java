@@ -64,8 +64,8 @@ class TaskTrashDeliveryScopeTest {
         task.setPublishedAt(LocalDate.of(2026, 11, 9));
         task.setPublishedReleaseId("VR1"); task.setEverPublished(true);
         task.setVersionIds(java.util.Arrays.asList("V1", "V2"));
-        service.delete("U1", "W1", "K1");
-        verify(tasks).softDelete("K1");
+        service.delete("U1", "W1", "K1", null);
+        verify(tasks).softDelete(eq("K1"), any(), any(), any());
         assertEquals(LocalDate.of(2026, 11, 9), task.getPublishedAt());
         assertEquals("VR1", task.getPublishedReleaseId());
         assertTrue(task.getEverPublished());
@@ -90,13 +90,13 @@ class TaskTrashDeliveryScopeTest {
         task.setEverPublished(true);
         task.setPublicationState("rolled_back");
         task.setVersionIds(java.util.Arrays.asList("V1", "V2"));
-        service.delete("U1", "W1", "K1");
-        verify(tasks).softDelete("K1");
+        service.delete("U1", "W1", "K1", null);
+        verify(tasks).softDelete(eq("K1"), any(), any(), any());
         InOrder order = inOrder(locks, access, tasks);
         order.verify(locks).lockProjects("W1", "R1");
         order.verify(locks).lockTask("W1", "K1");
         order.verify(access).assertWriteForUpdate("W1", "U1", "R1");
-        order.verify(tasks).softDelete("K1");
+        order.verify(tasks).softDelete(eq("K1"), any(), any(), any());
         assertTrue(task.getEverPublished());
         assertEquals("rolled_back", task.getPublicationState());
         assertEquals(java.util.Arrays.asList("V1", "V2"), task.getVersionIds());
@@ -160,8 +160,8 @@ class TaskTrashDeliveryScopeTest {
         when(support.require("W1", "K1")).thenReturn(observed);
         LocalDate date = LocalDate.of(2026, 11, 9);
         task.setPublishedAt(date);
-        service.delete("U1", "W1", "K1");
-        verify(tasks).softDelete("K1");
+        service.delete("U1", "W1", "K1", null);
+        verify(tasks).softDelete(eq("K1"), any(), any(), any());
         assertEquals(date, task.getPublishedAt());
         verifyNoInteractions(bindings, cascade);
     }
@@ -172,7 +172,7 @@ class TaskTrashDeliveryScopeTest {
         staleRole("admin");
         currentSnapshot("R1", role, grant);
         assertEquals(code, assertThrows(AppException.class,
-                () -> service.delete("U1", "W1", "K1")).getCode());
+                () -> service.delete("U1", "W1", "K1", null)).getCode());
         task.setDeletedAt(LocalDateTime.now());
         assertEquals(code, assertThrows(AppException.class,
                 () -> service.restore("U1", "W1", "K1")).getCode());
@@ -197,7 +197,7 @@ class TaskTrashDeliveryScopeTest {
             task.setDeletedAt(LocalDateTime.now());
             service.restore("U1", "W1", "K1");
         } else {
-            service.delete("U1", "W1", "K1");
+            service.delete("U1", "W1", "K1", null);
         }
         InOrder order = inOrder(locks, access, tasks);
         order.verify(locks).lockProjects("W1", "R1");
@@ -206,7 +206,7 @@ class TaskTrashDeliveryScopeTest {
         if ("restore".equals(entrypoint)) {
             order.verify(tasks).restore("K1");
         } else {
-            order.verify(tasks).softDelete("K1");
+            order.verify(tasks).softDelete(eq("K1"), any(), any(), any());
         }
         verify(access, never()).assertWrite(anyString(), anyString(), any());
         assertEquals("U-other", task.getOwnerUserId());
@@ -219,7 +219,7 @@ class TaskTrashDeliveryScopeTest {
         staleRole("owner");
         currentSnapshot(null, role, null);
         assertEquals(code, assertThrows(AppException.class,
-                () -> service.delete("U1", "W1", "K1")).getCode());
+                () -> service.delete("U1", "W1", "K1", null)).getCode());
         task.setDeletedAt(LocalDateTime.now());
         assertEquals(code, assertThrows(AppException.class,
                 () -> service.restore("U1", "W1", "K1")).getCode());

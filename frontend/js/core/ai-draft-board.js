@@ -595,15 +595,15 @@ export function mountDraftBoard(opts) {
       if (kind === "attr") {
         rows = '<label class="aib-bp-row"><span>关联需求</span><select data-bp="demandId"><option value="">不改</option>'
             + batchIdOptions(attrDemandList()) + "</select></label>"
-          + '<label class="aib-bp-row"><span>负责人</span><select data-bp="ownerUserId"><option value="">不改</option>'
-            + batchIdOptions(attrOwnerList()) + "</select></label>";
+          + '<label class="aib-bp-row"><span>负责人</span><select data-bp="ownerUserId">'
+            + idOptions(attrOwnerList(), "", "", "不改", true) + "</select></label>";
       } else if (kind === "case") {
         rows = '<label class="aib-bp-row"><span>优先级</span><select data-bp="priority"><option value="">不改</option>' + priOptions("") + "</select></label>"
           + '<label class="aib-bp-row"><span>分类</span><input data-bp="module" list="' + boardId + 'Mods" placeholder="例如 登录认证"></label>'
           + '<label class="aib-bp-row"><span>阶段</span><select data-bp="stage"><option value="">不改</option>' + plainOptions(CASE_STAGES, "", "") + "</select></label>";
       } else {
         rows = '<label class="aib-bp-row"><span>优先级</span><select data-bp="priority"><option value="">不改</option>' + priOptions("") + "</select></label>"
-          + '<label class="aib-bp-row"><span>处理人</span><select data-bp="ownerUserId"><option value="">不改</option>' + ownerOptions("") + "</select></label>"
+          + '<label class="aib-bp-row"><span>处理人</span><select data-bp="ownerUserId">' + idOptions(options.owners, "", "", "不改", true) + "</select></label>"
           + '<label class="aib-bp-row"><span>截止</span><input data-bp="dueDate" type="date"></label>'
           + '<label class="aib-bp-row"><span>分类</span><select data-bp="categoryId"><option value="">不改</option>' + catOptions("") + "</select></label>";
       }
@@ -792,7 +792,10 @@ export function mountDraftBoard(opts) {
       if (it.removed || !it.owner || !it.owner.userId) return;
       if (seen[it.owner.userId]) return;
       seen[it.owner.userId] = 1;
-      out.push({ id: it.owner.userId, name: it.owner.name || it.owner.userId });
+      /* 建议负责人补上公司 / 岗位，和统一人员选择同一口径展示 */
+      var full = findOption(options.owners, it.owner.userId);
+      out.push({ id: it.owner.userId, name: it.owner.name || it.owner.userId,
+        company: full && full.company, role: full && full.role });
     });
     return out;
   }
@@ -946,7 +949,7 @@ export function mountDraftBoard(opts) {
   }
 
   function ownerOptions(cur, curName) {
-    return idOptions(options.owners, cur, curName, "未指派");
+    return idOptions(options.owners, cur, curName, "未指派", true);
   }
 
   function testOwnerOptions(cur, curName) {
@@ -971,12 +974,13 @@ export function mountDraftBoard(opts) {
     }).join("");
   }
 
-  function idOptions(list, cur, curName, head) {
+  function idOptions(list, cur, curName, head, withOrg) {
     var out = '<option value="">' + esc(head) + "</option>";
     var found = !cur;
     (list || []).forEach(function (o) {
       if (String(o.id) === String(cur)) found = true;
-      out += '<option value="' + esc(o.id) + '"' + (String(o.id) === String(cur) ? " selected" : "") + ">" + esc(o.name) + "</option>";
+      var label = withOrg ? [o.name, o.company, o.role].filter(Boolean).join(" · ") : o.name;
+      out += '<option value="' + esc(o.id) + '"' + (String(o.id) === String(cur) ? " selected" : "") + ">" + esc(label) + "</option>";
     });
     if (!found) {
       out += '<option value="' + esc(cur) + '" selected>' + esc(curName || cur) + "</option>";

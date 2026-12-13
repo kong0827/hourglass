@@ -18,6 +18,10 @@ public interface ProjectVersionMapper {
     /** 备份导出：整空间版本（含已发布） */
     List<ProjectVersion> selectByWorkspace(@Param("workspaceId") String workspaceId);
 
+    /** 跨项目版本候选（轻量）：给定项目集合，返回它们自己的版本 + 覆盖其中任一项目的集级版本 */
+    List<com.hourglass.dto.VersionOptionView> selectOptionsByProjects(@Param("workspaceId") String workspaceId,
+                                                                     @Param("reqIds") List<String> reqIds);
+
     /** 跨项目版本清单：工作项数与最近生产发布时间在 SQL 侧聚合，版本按目标/发布日期倒序；setId 为空表示全部项目 */
     List<CrossProjectVersionRow> selectCrossProjectRows(@Param("workspaceId") String workspaceId,
                                                         @Param("setId") String setId);

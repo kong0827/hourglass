@@ -5,14 +5,17 @@ import { APP_LIMITS } from "../core/app-limits.js";
 import { invalidateRules, loadRules } from "../core/transitions.js";
 import { loadCategories, loadWorkspaces } from "../core/app.js";
 import { attachCombo } from "../core/combo.js";
+import { mountSpaceDocTabSettings } from "../core/doc-tabs.js";
 import { $, actCount, actExportBtn, actExportMenu, actFilterBadge, actFilterBtn, actFilterPop, actList, actTypes, btnNotifySave, channelCards, notifyStatus, notifyStatusText, searchInput, searchWrap, wsWebhookHint, wsWebhookLabel } from "../core/dom.js";
 import { navTelemetryCsv } from "../core/nav-telemetry.js";
 import { routeNotificationLink } from "../core/notifications.js";
+import { showView } from "../core/router.js";
 import { enterGovernance } from "../core/governance.js";
 import { openTaskById } from "../core/task-actions.js";
 import { saveViewState } from "../core/filters-ui.js";
 import { openImportDialog } from "../core/import-wizard.js";
 import { icon } from "../core/icons.js";
+import { KIND_META, addOption } from "../core/option-dict.js";
 import { loadPriorities } from "../core/priorities.js";
 import { applyAccessPolicyToRuntime, canEditReq, canManageProject, catTag, projectOptionsHTML, roleReadOnly, rt, state, totalTaskCount } from "../core/state.js";
 import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
@@ -26,98 +29,6 @@ import { ganttState, syncGanttUndoUI } from "./gantt.js";
 import { loadReqDocs } from "./requirements.js";
 import { renderSpacePanel as renderWeComSpace } from "../lib/wecom.js";
 
-var trashList = $("trashList");
-function loadTrash(opts){
-  opts = opts || {};
-  if(!opts.silent) trashList.innerHTML = UI.skeletonRows(4);
-  API.getAllPages("/api/trash").then(function(list){
-    renderTrash(list);
-  }).catch(function(ex){
-    trashList.innerHTML = UI.errorState(ex.message);
-    bindRetry(trashList, function(){ loadTrash(); });
-  });
-}
-function remainingDays(deletedAt){
-  var total = APP_LIMITS.trashRetainDays;
-  if(!deletedAt) return total;
-  var d = new Date(deletedAt);
-  if(isNaN(d.getTime())) return total;
-  return Math.max(0, total - dayDiff(rt.TODAY, startOfDay(d)));
-}
-function renderTrash(list){
-  if(!list || !list.length){
-    trashList.innerHTML = UI.emptyState({
-      icon:"trash", title:"回收站是空的", text:"删除的工作项会在这里保留 " + APP_LIMITS.trashRetainDays + " 天，之后自动清理。"
-    });
-    return;
-  }
-  /* O-22：把"即将自动清理"显式说出来（≤3 天），避免用户以为删除后可以无限期找回 */
-  var soon = list.filter(function(t){ return remainingDays(t.deletedAt) <= 3; });
-  var html = "";
-  if(soon.length){
-    html += '<div class="trash-warn">' + icon("alert", 14) +
-      '<span>' + soon.length + ' 项将在 3 天内被自动清理（保留 ' + APP_LIMITS.trashRetainDays + ' 天后不可恢复），需要的话请先恢复。</span></div>';
-  }
-  var canPurge = !!(rt.currentWs && rt.currentWs.myRole === "owner");
-  html += list.map(function(t){
-    var rem = remainingDays(t.deletedAt);
-    return '<div class="trash-item" data-trash-id="' + esc(t.id) + '">' +
-      '<span class="ti-main">' +
-        '<span class="ti-t">' + esc(t.title) + '</span>' +
-        '<span class="ti-m' + (rem <= 3 ? " urgent" : "") + '">' +
-          priTagHTML(t.priority) +
-          catTag(t.categoryId) +
-          '<span>删除于 ' + esc(fmtTs(t.deletedAt)) + ' · ' +
-            (rem <= 3
-              ? '<strong class="trash-soon">剩余 ' + rem + ' 天，即将自动清理</strong>'
-              : '剩余 ' + rem + ' 天') +
-          '</span>' +
-        '</span>' +
-      '</span>' +
-      '<span class="ti-acts">' +
-        '<button class="btn sm" type="button" data-trash-restore="' + esc(t.id) + '">恢复</button>' +
-        (canPurge ? '<button class="btn sm danger" type="button" data-trash-purge="' + esc(t.id) + '">彻底删除</button>' : '') +
-      '</span>' +
-    '</div>';
-  }).join("");
-  trashList.innerHTML = html;
-}
-trashList.addEventListener("click", function(e){
-  var rs = e.target.closest("[data-trash-restore]");
-  if(rs){
-    var id = rs.dataset.trashRestore;
-    var row = rs.closest("[data-trash-id]");
-    var title = row && row.querySelector(".ti-t") ? row.querySelector(".ti-t").textContent : "";
-    if(row) row.remove();   // 乐观移除
-    API.post("/api/tasks/" + encodeURIComponent(id) + "/restore", {}).then(function(){
-      toast("已恢复「" + (title || "") + "」", "fs");
-      loadTrash({silent:true});
-      loadBoard({animate:false});
-      loadReqs();
-    }).catch(function(ex){
-      toast(ex.message || "恢复失败", "bad");
-      loadTrash({silent:true});
-    });
-    return;
-  }
-  var pg = e.target.closest("[data-trash-purge]");
-  if(pg){
-    if(!(rt.currentWs && rt.currentWs.myRole === "owner")){ toast("仅空间主可彻底删除工作项", "warn"); return; }
-    var row2 = pg.closest("[data-trash-id]");
-    var title2 = row2 && row2.querySelector(".ti-t") ? row2.querySelector(".ti-t").textContent : "";
-    UI.showConfirm({
-      title:"彻底删除",
-      msg:"彻底删除后不可恢复（含子任务、附件、工时记录），确定删除「" + esc(title2 || "") + "」？",
-      okText:"彻底删除"
-    }).then(function(ok){
-      if(!ok) return;
-      API.del("/api/tasks/" + encodeURIComponent(pg.dataset.trashPurge) + "/purge").then(function(){
-        toast("已彻底删除", "fs");
-        loadTrash({silent:true});
-      }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
-    });
-  }
-});
 var wsNameInput = $("wsNameInput"), wsWebhook = $("wsWebhook"), wsIdInput = $("wsIdInput"),
     wsMemberList = $("wsMemberList"), wsMemberName = $("wsMemberName"),
     colCfgList = $("colCfgList"), colNewName = $("colNewName"), colNewColor = $("colNewColor"), colNewRule = $("colNewRule");
@@ -579,16 +490,18 @@ function enterSettingsView(){
   loadPriorityCfg();
   loadNotifyStatus();
   loadActivity();
+  mountSpaceDocTabSettings();
   initSetTabs();
   initPlatformTabs();
   initWorkflowTabs();
+  initFieldsPane();
   setSettingsTab(settingsTab);
 }
 var settingsTab = "space";
 var platformTab = "account";
 var wfTab = "columns";
 function setWorkflowTab(tab){
-  if(["columns", "transitions", "priorities", "categories", "release", "bug-close"].indexOf(tab) < 0) tab = "columns";
+  if(["columns", "transitions", "priorities", "categories", "fields", "release", "bug-close"].indexOf(tab) < 0) tab = "columns";
   wfTab = tab;
   document.querySelectorAll("#view-settings [data-wf-pane]").forEach(function(p){
     p.hidden = p.dataset.wfPane !== tab;
@@ -596,6 +509,7 @@ function setWorkflowTab(tab){
   document.querySelectorAll("#set-workflow [data-wf-tab]").forEach(function(b){
     b.setAttribute("aria-pressed", b.dataset.wfTab === tab ? "true" : "false");
   });
+  if(tab === "fields") loadWfDict();
   if(tab === "release") loadReleaseAccessCfg();
   if(tab === "bug-close") loadReleaseScopeCfg("bugClose");
 }
@@ -638,7 +552,8 @@ function setSettingsTab(tab){
   if($("set-mail")) $("set-mail").hidden = tab !== "integration" || !isAdmin;
   if($("set-team-ai")) $("set-team-ai").hidden = tab !== "integration" || !isAdmin;
   if($("set-ai-usage")) $("set-ai-usage").hidden = tab !== "integration" || !isAdmin;
-  if(tab === "data") loadTrash({silent:true});
+  /* 文档页签全空间配置只在共享空间出现：个人空间没有「其他人」可统一 */
+  if($("set-doctabs")) $("set-doctabs").hidden = tab !== "space" || isPersonal;
   if(tab === "governance") enterGovernance();
   if(tab === "workflow") loadWsCatProjects();
   /* 切换页签时清掉成员搜索残留：避免上一次选中的账号在下一次打开时仍留在输入框里 */
@@ -999,7 +914,6 @@ function renderMemberRows(){
     if(tools) tools.innerHTML = isManager
       ? '<button class="btn sm" type="button" data-member-label-options>管理公司、部门与角色候选</button>'
         + '<button class="btn sm" type="button" data-env-options>管理执行环境候选</button>'
-        + '<button class="btn sm" type="button" data-dict-options>管理字段候选项</button>'
       : "";
   }
   if(!rows.length){
@@ -1510,15 +1424,17 @@ function memberBulkProjectRows(state){
   var project = state.projects.find(function(p){ return p.id === state.projectId; });
   var query = state.query.trim().toLowerCase();
   var members = state.members.filter(function(m){
-    return !query || [m.displayName, m.username, m.userId].join(" ").toLowerCase().indexOf(query) >= 0;
+    return !query || [m.displayName, m.username, m.userId, m.companyName, m.department, m.jobTitle]
+      .join(" ").toLowerCase().indexOf(query) >= 0;
   });
   if(!members.length){
     return '<div class="rep-empty">没有匹配的成员，请调整搜索条件。</div>';
   }
   return '<div class="member-project-list">' + members.map(function(m){
+    var org = [m.companyName, m.department, m.jobTitle].filter(Boolean).join(" · ");
     return '<label class="member-project-row"><span class="member-project-person">' +
       '<b title="' + esc(m.displayName || m.username || "") + '">' + esc(m.displayName || m.username || m.userId) + '</b>' +
-      '<small>' + esc(m.username || m.userId) + '</small></span>' +
+      '<small>' + esc(org || m.username || m.userId) + '</small></span>' +
       '<select data-bulk-user="' + esc(m.userId) + '" data-bulk-project="' + esc(project.id) +
         '" aria-label="' + esc((m.displayName || m.username || "") + " · " + project.name) + '">' +
         memberGrantSelectHTML(m, state.draft[m.userId][project.id], project) + '</select></label>';
@@ -1877,8 +1793,7 @@ function bindMemberFilters(){
   var tools = $("memberTools");
   if(tools) tools.addEventListener("click", function(e){
     if(e.target.closest("[data-member-label-options]")){ openMemberLabelOptions(); return; }
-    if(e.target.closest("[data-env-options]")){ openEnvOptions(); return; }
-    if(e.target.closest("[data-dict-options]")) openDictOptions();
+    if(e.target.closest("[data-env-options]")){ openEnvOptions(); }
   });
 }
 bindMemberFilters();
@@ -2111,74 +2026,118 @@ function openEnvOptions(){
   });
   render([]); load();
 }
-/* 字段候选项（文档类型 / 用例类型 / 适用阶段 / 缺陷严重度 / 需求类型）：
-   成员在各自下拉里新增，空间主 / 管理员在此清理；内置预设不在列表里 */
-var DICT_KINDS = ["doc_type", "case_type", "case_stage", "severity", "demand_kind"];
-var DICT_LABELS = { doc_type:"文档类型", case_type:"用例类型", case_stage:"适用阶段", severity:"缺陷严重度", demand_kind:"需求类型" };
-function openDictOptions(){
-  if(!canManageMemberLabels()){ toast("仅空间主或管理员可维护字段候选项", "warn"); return; }
-  var wsId = rt.currentWs.id;
-  var layer = memberLabelLayer("字段候选项",
-    "成员在文档、用例、缺陷、需求的下拉里点「＋ 新增」的值会进入这里，可在此清理；只影响候选建议，不改历史数据与权限。",
-    DICT_KINDS.map(function(kind){
-      return '<section class="cand-sect"><div class="cand-head"><label>' + esc(DICT_LABELS[kind]) + '</label>'
-        + '<span class="cand-count" data-dict-count="' + kind + '"></span></div>'
-        + '<div class="tag-input-wrap cand-editor" data-dict-list="' + kind + '"></div></section>';
-    }).join("")
-    + '<p class="cand-note">内置预设（需求文档 / 功能 / 冒烟 / 阻断 / 新功能等）不在此列表，也不能删除。</p>');
-  var err = layer.querySelector("[data-label-error]"), submit = layer.querySelector('[type="submit"]');
-  if(submit) submit.textContent = "完成";
-  var data = {}, busy = false;
-  function setErr(text, isError){ err.textContent = text || ""; err.classList.toggle("is-error", !!isError); }
-  function renderKind(kind){
-    var listBox = layer.querySelector('[data-dict-list="' + kind + '"]');
-    var count = layer.querySelector('[data-dict-count="' + kind + '"]');
-    var list = data[kind] || [];
-    listBox.innerHTML = "";
-    count.textContent = list.length ? list.length + " 项" : "暂无";
-    if(!list.length){
-      var empty = document.createElement("span");
-      empty.className = "foot-note";
-      empty.textContent = "还没有自定义候选。";
-      listBox.appendChild(empty);
-      return;
-    }
-    list.forEach(function(name){
-      var chip = document.createElement("span");
-      chip.className = "tag cand-chip"; chip.title = name;
-      chip.innerHTML = '<span class="ct">' + esc(name) + '</span>'
-        + '<button class="x" type="button" data-dict-del="' + kind + '" data-dict-name="' + esc(name) + '" aria-label="移除 ' + esc(name) + '">' + icon("close", 10) + '</button>';
-      listBox.appendChild(chip);
-    });
-  }
-  function renderAll(){ DICT_KINDS.forEach(renderKind); }
-  function load(){
-    setErr("加载中…");
-    API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/options").then(function(map){
-      data = map || {};
-      renderAll(); setErr("");
-    }).catch(function(ex){ setErr(ex.message || "加载失败，请关闭后重试", true); });
-  }
-  layer.addEventListener("click", function(e){
-    var del = e.target.closest("[data-dict-del]");
-    if(!del || busy) return;
-    var kind = del.dataset.dictDel, name = del.dataset.dictName;
-    if(!kind || !name) return;
-    busy = true; del.disabled = true; setErr("删除中…");
-    API.del("/api/workspaces/" + encodeURIComponent(wsId) + "/options?kind=" + encodeURIComponent(kind)
-      + "&name=" + encodeURIComponent(name)).then(function(map){
-      busy = false;
-      data = map || data;
-      renderAll(); setErr("");
-      toast("已移除" + DICT_LABELS[kind] + "候选「" + name + "」", "fs");
-      window.dispatchEvent(new CustomEvent("ds:options-changed", { detail:{ workspaceId:wsId, force:true } }));
-    }).catch(function(ex){
-      busy = false; del.disabled = false;
-      setErr(ex.message || "删除失败，请重试", true);
-    });
+/* 字段候选：成员在各下拉里「＋ 新增」，空间主 / 管理员在设置 → 工作流 → 字段候选清理。
+   内置预设只读展示，自定义候选可删；删除只影响候选建议，不改已落库的值。 */
+var wfDictKind = "doc_type";
+var wfDictData = {};
+var wfDictBusy = false;
+
+function wfDictKindLabel(kind){
+  return KIND_META[kind] ? KIND_META[kind].label : kind;
+}
+
+function renderWfDictKinds(){
+  var sel = $("wfDictKind");
+  if(!sel) return;
+  sel.innerHTML = Object.keys(KIND_META).map(function(kind){
+    var custom = (wfDictData[kind] || []).length;
+    return '<option value="' + kind + '">' + esc(KIND_META[kind].label) + " · " +
+      (KIND_META[kind].presets.length + custom) + '</option>';
+  }).join("");
+  sel.value = wfDictKind;
+}
+
+function renderWfDictList(){
+  var box = $("wfDictList");
+  if(!box) return;
+  var meta = KIND_META[wfDictKind];
+  if(!meta) return;
+  var custom = wfDictData[wfDictKind] || [];
+  var canManage = canManageMemberLabels();
+  var html = meta.presets.map(function(p){
+    return '<div class="cfg-row dict-row"><span class="dict-name">' + esc(p[1]) + '</span>'
+      + '<span class="tag tag-ghost">内置</span>'
+      + '<span class="dict-lock" title="内置预设不可删除" aria-label="内置预设不可删除">' + icon("lock", 13) + '</span></div>';
+  }).join("");
+  custom.forEach(function(name){
+    html += '<div class="cfg-row dict-row"><span class="dict-name">' + esc(name) + '</span>'
+      + '<span class="tag tag-primary">自定义</span>'
+      + (canManage
+        ? '<button class="cc-act dan" type="button" data-wf-dict-del="' + esc(name) + '" aria-label="移除 ' + esc(name) + '" title="移除候选">' + icon("trash", 14) + '</button>'
+        : '<span class="dict-lock" title="仅空间主或管理员可删除" aria-label="仅空间主或管理员可删除">' + icon("lock", 13) + '</span>')
+      + '</div>';
   });
-  layer.querySelector("form").addEventListener("submit", function(e){ e.preventDefault(); UI.closeModal(layer); });
-  renderAll(); load();
+  box.innerHTML = html;
+  $("wfDictCount").textContent = "共 " + (meta.presets.length + custom.length) + " 项 · 自定义 " + custom.length + " 项";
+  $("wfDictAdd").hidden = !canManage;
+  var hint = $("wfDictHint");
+  hint.hidden = canManage;
+  hint.textContent = canManage ? "" : "自定义候选由空间主或管理员清理；新增仍可在各下拉里点「＋ 新增」。";
+}
+
+function loadWfDict(){
+  var wsId = rt.currentWs && rt.currentWs.id;
+  if(!wsId) return;
+  var box = $("wfDictList");
+  if(box) box.innerHTML = UI.skeletonRows(4);
+  API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/options").then(function(map){
+    if(!rt.currentWs || rt.currentWs.id !== wsId) return;
+    wfDictData = map || {};
+    renderWfDictKinds();
+    renderWfDictList();
+  }).catch(function(ex){
+    if(box) box.innerHTML = '<div class="foot-note">加载失败：' + esc(ex.message || "网络异常") + '</div>';
+  });
+}
+
+function deleteWfDict(name){
+  if(!canManageMemberLabels() || wfDictBusy || !name) return;
+  var wsId = rt.currentWs.id;
+  wfDictBusy = true;
+  API.del("/api/workspaces/" + encodeURIComponent(wsId) + "/options?kind=" + encodeURIComponent(wfDictKind)
+    + "&name=" + encodeURIComponent(name)).then(function(map){
+    wfDictBusy = false;
+    wfDictData = map || wfDictData;
+    renderWfDictKinds();
+    renderWfDictList();
+    toast("已移除" + wfDictKindLabel(wfDictKind) + "候选「" + name + "」", "fs");
+    window.dispatchEvent(new CustomEvent("ds:options-changed", { detail:{ workspaceId:wsId, force:true } }));
+  }).catch(function(ex){
+    wfDictBusy = false;
+    toast(ex.message || "删除失败，请重试", "bad");
+  });
+}
+
+function addWfDict(){
+  if(!canManageMemberLabels()) return;
+  var input = $("wfDictNewName");
+  var name = String(input && input.value || "").replace(/\s+/g, " ").trim().slice(0, 12);
+  if(!name){ toast("先输入候选名称", "warn"); if(input) input.focus(); return; }
+  var kind = wfDictKind;
+  addOption(kind, name).then(function(){
+    if(input) input.value = "";
+    if(wfDictKind === kind) loadWfDict();
+  }).catch(function(){ /* 失败提示已由 addOption 给出 */ });
+}
+
+function initFieldsPane(){
+  var box = $("set-fields");
+  if(!box || box.__wired) return;
+  box.__wired = true;
+  box.addEventListener("change", function(e){
+    var sel = e.target.closest("#wfDictKind");
+    if(!sel) return;
+    wfDictKind = sel.value;
+    renderWfDictList();
+  });
+  box.addEventListener("click", function(e){
+    if(e.target.closest("#wfDictAddBtn")){ addWfDict(); return; }
+    var del = e.target.closest("[data-wf-dict-del]");
+    if(del) deleteWfDict(del.dataset.wfDictDel);
+  });
+  box.addEventListener("keydown", function(e){
+    if(e.key === "Enter" && e.target && e.target.id === "wfDictNewName"){ e.preventDefault(); addWfDict(); }
+  });
 }
 wsMemberList.addEventListener("change", function(e){
   var sel = e.target.closest("[data-member-role]");
@@ -5112,6 +5071,7 @@ if($("btnInviteCreateAccount")) $("btnInviteCreateAccount").addEventListener("cl
 if($("btnAccountGotoMembers")) $("btnAccountGotoMembers").addEventListener("click", function(){
   setSettingsTab("members");
 });
+if($("btnOpenTrash")) $("btnOpenTrash").addEventListener("click", function(){ showView("trash"); });
 $("btnInviteGen").addEventListener("click", function(){
   openInviteCreate();
 });
@@ -5277,6 +5237,7 @@ var SHORTCUT_ROWS = [
   ["Delete","卡片/列表行聚焦时移入回收站（可在提示里撤销）"],
   ["Esc","逐层关闭：拖拽 → 确认框 → 浮层 → 抽屉 → 弹窗 → 内联输入 → 搜索"],
   ["Ctrl/⌘ + Enter","保存抽屉或弹窗表单；在评论框内为发送评论"],
+  ["Ctrl/⌘ + S","文档编辑页与阅读页就地编辑都立即保存（阅读态按它不弹浏览器另存为）"],
   ["T","日历视图回到今天"],
   ["Ctrl/⌘ + B","收起 / 展开侧边栏"],
   ["录入语法","!P0 优先级 · #项目 · @负责人 · +标签 · %进度 · ~每周 循环 · 明天 / 3天后 / 10-20 日期"]
@@ -6227,4 +6188,4 @@ function loadAiUsage(){
   });
 }
 
-export { enterSettingsView, loadTrash, loadUsers, openHelp, refreshPlatformTab, setPlatformTab, setSettingsTab, settingsTab };
+export { enterSettingsView, loadUsers, openHelp, refreshPlatformTab, setPlatformTab, setSettingsTab, settingsTab };

@@ -1,0 +1,1604 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沙漏 · AI 效率三件套原型 · 2026-12-13</title>
+<style>
+/* ==========================================================================
+   令牌与 frontend/css/tokens.css 同源；原型不另造配色
+   ========================================================================== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7;
+  --surface-hover:#F2F4F7; --surface-active:#E9ECF1; --tbl-head:#F9FAFB;
+  --border:#E4E7EC; --border-strong:#D0D5DD; --head-border:#D7DCE4;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF;
+  --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --r-micro:4px; --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-xl:16px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --scrim:rgba(16,24,40,.32);
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --body-glow:radial-gradient(1100px 420px at 12% -8%,#E8F0FF 0%,rgba(232,240,255,0) 62%),
+              radial-gradient(900px 380px at 92% -4%,#F1EEFF 0%,rgba(241,238,255,0) 58%);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--body-glow),var(--bg-app);background-attachment:fixed;color:var(--text);
+  font-family:var(--font-sans);font-size:13px;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+h1,h2,h3,p{margin:0}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+svg{display:block}
+*{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:var(--surface-sunken);border-radius:var(--r-pill)}
+*::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--r-pill);border:2px solid var(--surface-sunken)}
+.tnum{font-variant-numeric:tabular-nums}
+
+/* ============ 原型说明条 ============ */
+.proto-bar{max-width:1440px;margin:14px auto 10px;padding:0 20px;display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3)}
+.proto-kicker{display:inline-flex;align-items:center;gap:6px;height:23px;padding:0 10px;border-radius:var(--r-pill);
+  background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);font-weight:700;font-size:10.5px;letter-spacing:.05em}
+.proto-kicker i{width:6px;height:6px;border-radius:50%;background:var(--primary)}
+.proto-bar b{color:var(--text);font-weight:650;font-size:12.5px}
+.proto-bar .grow{flex:1}
+.scene-switch,.state-switch{display:flex;gap:2px;padding:2px;background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-pill)}
+.scene-switch button,.state-switch button{height:24px;padding:0 11px;border-radius:var(--r-pill);color:var(--text-3);font-size:11px;font-weight:600;white-space:nowrap}
+.scene-switch button.on,.state-switch button.on{background:var(--surface);color:var(--primary-fg);box-shadow:var(--shadow-xs)}
+.hint{font-size:10.5px;color:var(--text-4)}
+
+/* ============ 应用外壳 ============ */
+.app{max-width:1440px;margin:0 auto 30px;display:grid;grid-template-columns:236px minmax(0,1fr);
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-xl);overflow:clip;
+  box-shadow:var(--shadow-lg);min-height:940px}
+.sidebar{border-right:1px solid var(--border);padding:14px 12px;display:flex;flex-direction:column;gap:2px;background:var(--surface)}
+.side-brand{display:flex;align-items:center;gap:9px;padding:2px 8px 12px;font-size:15.5px;font-weight:750;letter-spacing:.02em}
+.brand-mark{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(145deg,var(--primary),var(--plum));box-shadow:0 3px 8px rgba(37,99,235,.28)}
+.ws-switch{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;margin-bottom:8px;
+  border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);text-align:left}
+.ws-avatar{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:#fff;font-size:10.5px;font-weight:700;background:#4762AE;flex:none}
+.ws-meta{min-width:0;flex:1}
+.ws-n{display:block;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-kind{display:block;font-size:10px;color:var(--text-3);margin-top:1px}
+.nav-sec{font-size:10px;color:var(--text-3);letter-spacing:.1em;padding:9px 10px 3px}
+.nav-item{display:flex;align-items:center;gap:9px;width:100%;height:32px;padding:0 10px;border-radius:var(--r-sm);
+  color:var(--text-2);font-size:12.5px;text-align:left;transition:background .15s var(--ease),color .15s var(--ease)}
+.nav-item svg{width:15px;height:15px;opacity:.55;flex:none}
+.nav-item:hover{background:var(--surface-hover);color:var(--text)}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:650}
+.nav-item.on svg{opacity:1}
+.nav-item .n{margin-left:auto;font-family:var(--font-mono);font-size:9.5px;color:var(--text-4)}
+.side-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-2)}
+.avatar{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff;background:#4762AE;flex:none}
+
+.main{min-width:0;display:flex;flex-direction:column;background:var(--bg-app)}
+.topbar{height:56px;flex:none;display:flex;align-items:center;gap:12px;padding:0 22px;
+  background:rgba(255,255,255,.86);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.crumb{font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:7px;min-width:0}
+.crumb b{color:var(--text);font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-grow{flex:1}
+.tb-actions{display:flex;align-items:center;gap:8px}
+.icon-btn{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--text-3)}
+.icon-btn:hover{background:var(--surface-hover);color:var(--text)}
+.content{padding:20px 24px 64px;min-width:0;max-width:1240px;width:100%}
+
+/* ============ 通用控件 ============ */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;
+  border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface);color:var(--text-2);
+  font-size:12.5px;line-height:1;white-space:nowrap;transition:background .15s var(--ease),border-color .15s var(--ease),color .15s var(--ease)}
+.btn:hover{background:var(--surface-hover);color:var(--text)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:650;box-shadow:0 2px 8px rgba(37,99,235,.22)}
+.btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.btn.ai{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-weight:650}
+.btn.ai:hover{background:#EDE9FE;color:var(--plum-fg)}
+.btn.ghost{background:none;border-color:transparent;color:var(--text-3)}
+.btn.ghost:hover{background:var(--surface-hover);color:var(--text-2)}
+.btn.sm{height:27px;padding:0 9px;font-size:11.5px;border-radius:var(--r-xs)}
+.btn:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+.btn.primary:disabled{background:var(--surface-active);border-color:var(--border);color:var(--text-3);font-weight:600}
+.btn svg{width:14px;height:14px;flex:none}
+.chip{display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 8px;border:1px solid var(--border);
+  border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-3);font-size:10.5px;font-weight:620;white-space:nowrap}
+.chip.ok{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg)}
+.chip.warn{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg)}
+.chip.bad{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg)}
+.chip.pri{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.chip.plum{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg)}
+.chip i{width:5px;height:5px;border-radius:50%;background:currentColor;display:block}
+.chip.mono{font-family:var(--font-mono);font-weight:600}
+.select{height:28px;appearance:none;border:1px solid var(--border-strong);border-radius:var(--r-xs);background:var(--surface);
+  color:var(--text-2);font-size:11.5px;padding:0 26px 0 8px;cursor:pointer;
+  background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 6px center}
+.input{width:100%;height:32px;border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface);padding:0 9px;font-size:12px}
+.ta{width:100%;min-height:72px;resize:vertical;border:1px solid var(--border-strong);border-radius:var(--r-sm);
+  background:var(--surface);padding:8px 9px;font-size:12px;line-height:1.6}
+.input:focus,.select:focus,.ta:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.14)}
+.checkbox{width:15px;height:15px;accent-color:var(--primary);cursor:pointer;flex:none}
+.checkbox:disabled{cursor:not-allowed;opacity:.55}
+
+/* ============ 页头 ============ */
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:14px}
+.page-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.page-head h1{font-size:22px;line-height:1.25;letter-spacing:-.015em}
+.page-sub{font-size:12px;color:var(--text-3);line-height:1.7;margin-top:6px}
+.page-sub b{color:var(--text-2);font-weight:620}
+.page-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;color:var(--text-3);
+  font-size:12.5px;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--primary-fg);font-weight:650;border-bottom-color:var(--primary)}
+.tab .count{font-family:var(--font-mono);font-size:10px;color:var(--text-4);background:var(--surface-sunken);
+  border:1px solid var(--border);border-radius:var(--r-pill);padding:1px 5px;line-height:1.2}
+.tab.on .count{color:var(--primary-fg);background:var(--primary-soft);border-color:var(--primary-border)}
+
+/* ============ 面板 ============ */
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);overflow:hidden}
+.panel-head{display:flex;align-items:center;gap:10px;padding:13px 15px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.panel-head h3{font-size:12.5px;font-weight:700;color:var(--text)}
+.panel-head .sub{font-size:10.8px;color:var(--text-3);line-height:1.5}
+.panel-head .sp{flex:1}
+.panel-foot{padding:10px 15px;background:var(--surface-sunken);border-top:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:10.8px;color:var(--text-3)}
+
+/* ============ AI 结论条（三屏共用语法） ============ */
+.ai-insight{position:relative;border:1px solid var(--plum-border);border-radius:var(--r-lg);
+  background:linear-gradient(180deg,var(--plum-soft),var(--surface) 58%);box-shadow:var(--shadow-xs);overflow:hidden}
+.ai-insight::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--plum)}
+.ai-insight-head{display:flex;align-items:center;gap:8px;padding:11px 14px 0;flex-wrap:wrap}
+.ai-badge{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:var(--r-pill);
+  background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);font-size:10.5px;font-weight:700;letter-spacing:.02em}
+.ai-badge svg{width:13px;height:13px}
+.ai-meta{margin-left:auto;font-size:10.5px;color:var(--text-4);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ai-body{padding:8px 14px 13px}
+.ai-verdict{font-size:15px;font-weight:720;letter-spacing:-.01em;color:var(--text);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ai-verdict .chip{position:relative;top:-1px}
+.ai-reason{margin-top:6px;font-size:11.5px;line-height:1.75;color:var(--text-2);max-width:78ch}
+.ai-reason b{color:var(--text);font-weight:650}
+.ai-acts{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
+.ai-note{margin-top:9px;font-size:10.5px;color:var(--text-4);line-height:1.6}
+.ai-degraded{display:flex;align-items:flex-start;gap:8px;margin-top:8px;padding:8px 10px;border:1px dashed var(--warning-border);
+  border-radius:var(--r-sm);background:var(--warning-soft);color:var(--warning-fg);font-size:11px;line-height:1.6}
+.ai-degraded svg{width:14px;height:14px;flex:none;margin-top:1px}
+
+/* ============ A 发布体检 ============ */
+.release-grid{display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:16px;align-items:start}
+.rel-main{min-width:0;display:flex;flex-direction:column;gap:14px}
+.rel-side{min-width:0;display:flex;flex-direction:column;gap:12px;position:sticky;top:16px}
+.checklist .panel-head{background:linear-gradient(180deg,#FFFFFF 0%,#FCFDFF 100%)}
+.check-row{display:grid;grid-template-columns:32px minmax(0,1fr) 88px 92px 108px;gap:14px;align-items:center;
+  padding:12px 15px;border-bottom:1px solid var(--border);position:relative;transition:background .15s var(--ease)}
+.check-row:last-child{border-bottom:0}
+.check-row:hover{background:#FCFCFD}
+.check-row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:transparent}
+.check-row.is-bad::before{background:var(--danger)}
+.check-row.is-warn::before{background:var(--warning)}
+.check-row.is-ok::before{background:var(--success)}
+.check-ic{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex:none;border:1px solid var(--border)}
+.check-ic svg{width:15px;height:15px}
+.check-row.is-ok .check-ic{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg)}
+.check-row.is-warn .check-ic{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg)}
+.check-row.is-bad .check-ic{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg)}
+.check-tx{min-width:0}
+.check-tx b{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:660;color:var(--text);flex-wrap:wrap}
+.check-tx span{display:block;margin-top:3px;font-size:11px;line-height:1.55;color:var(--text-3)}
+.check-tx em{font-style:normal;display:inline-flex;gap:5px;align-items:center;margin-top:4px;font-size:10.5px;
+  color:var(--plum-fg);background:var(--plum-soft);border:1px solid var(--plum-border);border-radius:var(--r-xs);padding:2px 6px;line-height:1.45}
+.check-tx em svg{width:11px;height:11px}
+.check-metric{text-align:right;white-space:nowrap}
+.check-metric b{font-family:var(--font-mono);font-size:17px;font-weight:720;letter-spacing:-.02em;color:var(--text)}
+.check-metric span{font-size:10px;color:var(--text-3);margin-left:3px}
+.check-row.is-bad .check-metric b{color:var(--danger-fg)}
+.check-row.is-warn .check-metric b{color:var(--warning-fg)}
+.check-chip{justify-self:start}
+.check-act{justify-self:end}
+.check-note{padding:9px 15px 11px;border-top:1px dashed var(--border);font-size:10.8px;color:var(--text-3);line-height:1.6;background:#FCFCFD}
+.check-note b{color:var(--text-2);font-weight:620}
+.verdict{padding:15px;border-radius:var(--r-lg);position:relative;overflow:hidden;border:1px solid var(--border)}
+.verdict::after{content:"";position:absolute;right:-28px;top:-34px;width:108px;height:108px;border-radius:50%;
+  background:currentColor;opacity:.055;pointer-events:none}
+.verdict.is-block{background:linear-gradient(180deg,var(--danger-soft),var(--surface) 62%);border-color:var(--danger-border);color:var(--danger-fg)}
+.verdict.is-ready{background:linear-gradient(180deg,var(--success-soft),var(--surface) 62%);border-color:var(--success-border);color:var(--success-fg)}
+.verdict-top{display:flex;align-items:flex-start;gap:10px;position:relative;z-index:1}
+.verdict-icon{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;color:#fff}
+.verdict.is-block .verdict-icon{background:var(--danger);box-shadow:0 3px 10px rgba(240,68,56,.24)}
+.verdict.is-ready .verdict-icon{background:var(--success);box-shadow:0 3px 10px rgba(18,183,106,.24)}
+.verdict-icon svg{width:18px;height:18px}
+.verdict-top b{display:block;font-size:14.5px;font-weight:740;letter-spacing:-.01em;color:var(--text)}
+.verdict-top span{display:block;margin-top:4px;font-size:11px;line-height:1.6;color:var(--text-3)}
+.verdict-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0;position:relative;z-index:1}
+.verdict-kpis div{padding:7px 8px;border-radius:var(--r-sm);background:rgba(255,255,255,.72);border:1px solid var(--border)}
+.verdict-kpis b{display:block;font-family:var(--font-mono);font-size:15px;font-weight:730;letter-spacing:-.02em;color:var(--text)}
+.verdict-kpis span{display:block;margin-top:2px;font-size:9.5px;color:var(--text-3);line-height:1.35}
+.verdict-acts{display:flex;flex-direction:column;gap:6px;position:relative;z-index:1}
+.verdict-acts .btn{width:100%}
+.verdict-note{margin-top:10px;font-size:10px;line-height:1.6;color:var(--text-3);position:relative;z-index:1}
+.mini-list{display:flex;flex-direction:column}
+.mini-row{display:flex;align-items:flex-start;gap:9px;padding:10px 14px;border-bottom:1px solid var(--border);font-size:11.5px;color:var(--text-2);line-height:1.6}
+.mini-row:last-child{border-bottom:0}
+.mini-num{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;flex:none;font-family:var(--font-mono);
+  font-size:9.5px;font-weight:700;background:var(--surface-sunken);border:1px solid var(--border);color:var(--text-3);margin-top:1px}
+.mini-row a{color:var(--primary-fg);text-decoration:none;font-weight:620;white-space:nowrap}
+.mini-row .tx{min-width:0;flex:1}
+.mini-row b{display:block;color:var(--text);font-size:11.8px;font-weight:650}
+.mini-row span{display:block;font-size:10.5px;color:var(--text-3);margin-top:1px}
+
+/* ============ B 测试计划 ============ */
+.plan-head-card{display:flex;align-items:center;gap:14px;padding:14px 16px;margin-bottom:14px}
+.plan-head-card .kpis{display:flex;gap:18px;margin-left:auto;flex-wrap:wrap}
+.plan-head-card .kpis div{text-align:right}
+.plan-head-card .kpis b{display:block;font-family:var(--font-mono);font-size:16px;font-weight:720;letter-spacing:-.02em}
+.plan-head-card .kpis span{font-size:10px;color:var(--text-3)}
+.toolbar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.toolbar .sp{flex:1}
+.toolbar .search{position:relative;width:220px}
+.toolbar .search svg{position:absolute;left:9px;top:8px;width:14px;height:14px;color:var(--text-4)}
+.toolbar .search .input{padding-left:28px;height:30px}
+.tbl{width:100%;border-collapse:separate;border-spacing:0}
+.tbl th{height:34px;padding:0 12px;text-align:left;background:var(--tbl-head);border-bottom:1px solid var(--head-border);
+  font-size:10.5px;font-weight:650;color:var(--text-3);white-space:nowrap}
+.tbl td{padding:10px 12px;border-bottom:1px solid var(--border);font-size:11.8px;color:var(--text-2);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td b{color:var(--text);font-weight:620}
+.tbl .r{text-align:right}
+.dot-result{display:inline-flex;align-items:center;gap:5px;font-size:11px}
+.dot-result i{width:6px;height:6px;border-radius:50%;background:var(--text-4)}
+.dot-result.ok i{background:var(--success)}
+.dot-result.bad i{background:var(--danger)}
+.dot-result.todo i{background:var(--border-strong)}
+.why{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--primary-fg);font-weight:620}
+.why svg{width:12px;height:12px;transition:transform .15s var(--ease)}
+.why.open svg{transform:rotate(180deg)}
+.why-detail{display:none;margin:6px 0 0;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-sunken);
+  font-size:10.5px;line-height:1.65;color:var(--text-3)}
+.why-detail b{color:var(--text-2)}
+.why-detail.show{display:block}
+
+/* ============ 抽屉 ============ */
+.scrim{position:fixed;inset:0;background:var(--scrim);z-index:60;backdrop-filter:blur(1px)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(720px,94vw);background:var(--surface);z-index:61;
+  display:flex;flex-direction:column;box-shadow:var(--shadow-xl);border-left:1px solid var(--border)}
+.drawer-head{display:flex;align-items:flex-start;gap:12px;padding:16px 18px 12px;border-bottom:1px solid var(--border)}
+.drawer-head .tx{min-width:0;flex:1}
+.drawer-head h2{font-size:16px;font-weight:720;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.drawer-head p{margin-top:5px;font-size:11px;line-height:1.6;color:var(--text-3)}
+.drawer-body{flex:1;overflow:auto;padding:14px 18px 20px}
+.drawer-foot{flex:none;padding:12px 18px;border-top:1px solid var(--border);background:var(--surface);
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;box-shadow:0 -6px 16px -6px rgba(16,24,40,.08)}
+.drawer-foot .sum{font-size:11.5px;color:var(--text-2);line-height:1.6}
+.drawer-foot .sum b{font-family:var(--font-mono);font-size:13px;color:var(--text)}
+.drawer-foot .sp{flex:1}
+
+/* 推荐分组 */
+.rec-group{border:1px solid var(--border);border-radius:var(--r-md);margin-bottom:12px;overflow:hidden}
+.rec-head{display:flex;align-items:center;gap:9px;padding:10px 12px;background:#FCFDFF;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.rec-head b{font-size:12px;font-weight:680;color:var(--text)}
+.rec-head .sub{font-size:10.5px;color:var(--text-3)}
+.rec-head .sp{flex:1}
+.rec-row{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 12px;border-bottom:1px solid var(--border)}
+.rec-row:last-child{border-bottom:0}
+.rec-row:hover{background:#FCFCFD}
+.rec-row.is-locked{background:var(--surface-sunken)}
+.rec-main{min-width:0}
+.rec-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;font-weight:620;color:var(--text)}
+.rec-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:3px;font-size:10.5px;color:var(--text-3)}
+.rec-meta .sep{color:var(--border-strong)}
+.rec-side{text-align:right;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.rec-side b{display:block;font-family:var(--font-mono);font-size:11px;color:var(--text-2)}
+.more-row{padding:9px 12px;border-top:1px dashed var(--border);font-size:10.5px;color:var(--text-3);text-align:center;cursor:pointer;background:#FCFCFD}
+.more-row:hover{color:var(--primary-fg)}
+
+/* ============ C 体检页 ============ */
+.health-grid{display:grid;grid-template-columns:236px minmax(0,1fr);gap:16px;align-items:start}
+.health-side{position:sticky;top:16px;display:flex;flex-direction:column;gap:8px}
+.cat{display:flex;align-items:center;gap:9px;width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface);text-align:left;font-size:11.8px;color:var(--text-2)}
+.cat:hover{background:var(--surface-hover)}
+.cat.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:650}
+.cat .n{margin-left:auto;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3)}
+.cat.on .n{color:var(--primary-fg)}
+.cat .sw{width:3px;height:18px;border-radius:2px;background:var(--border-strong);flex:none}
+.cat[data-filter-cat="no-task"] .sw{background:var(--warning)}
+.cat[data-filter-cat="no-case"] .sw{background:var(--info)}
+.cat[data-filter-cat="no-plan"] .sw{background:var(--plum)}
+.cat[data-filter-cat="no-evidence"] .sw{background:var(--danger)}
+.health-main{min-width:0;display:flex;flex-direction:column;gap:12px}
+.gap-group{overflow:hidden}
+.gap-head{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--border);background:#FCFDFF;flex-wrap:wrap}
+.gap-head b{font-size:12px;font-weight:680}
+.gap-head .sub{font-size:10.5px;color:var(--text-3)}
+.gap-head .sp{flex:1}
+.gap-row{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--border)}
+.gap-row:last-child{border-bottom:0}
+.gap-row:hover{background:#FCFCFD}
+.gap-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;font-weight:620;color:var(--text)}
+.gap-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:3px;font-size:10.5px;color:var(--text-3)}
+.gap-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.bulkbar{position:sticky;bottom:12px;display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--border);
+  border-radius:var(--r-md);background:rgba(255,255,255,.94);box-shadow:var(--shadow-md);backdrop-filter:blur(8px);flex-wrap:wrap;z-index:5}
+.bulkbar .sel{font-size:11.5px;color:var(--text-2)}
+.bulkbar .sel b{font-family:var(--font-mono);color:var(--text)}
+.bulkbar .sp{flex:1}
+.health-empty{padding:46px 20px;text-align:center}
+.health-empty .big{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;margin:0 auto 12px;
+  background:var(--success-soft);border:1px solid var(--success-border);color:var(--success-fg)}
+.health-empty .big svg{width:24px;height:24px}
+.health-empty b{display:block;font-size:14px;font-weight:700}
+.health-empty p{margin-top:5px;font-size:11.5px;color:var(--text-3);line-height:1.7}
+.health-empty .acts{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+
+/* ============ 骨架与状态 ============ */
+.skel{border-radius:var(--r-sm);background:linear-gradient(90deg,var(--surface-sunken) 25%,#EDF0F4 37%,var(--surface-sunken) 63%);
+  background-size:400% 100%;animation:shimmer 1.3s ease infinite}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:0 0}}
+.skel-line{height:10px;margin:8px 0}
+.skel-line.w60{width:60%}.skel-line.w80{width:80%}.skel-line.w40{width:40%}
+.loading-note{display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--text-3);margin-top:10px}
+.spin{width:12px;height:12px;border:2px solid var(--border-strong);border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* 状态切换：只影响对应场景的 AI 结果区 */
+.scene.is-st-loading .when-ready{display:none!important}
+.scene.is-st-loading .when-data{display:none!important}
+.scene.is-st-loading .when-loading{display:block!important}
+.scene.is-st-degraded .when-ai-only{display:none!important}
+.scene.is-st-degraded .when-degraded{display:flex!important}
+#scene-b.is-st-degraded .why{display:none}
+.scene.is-st-empty .when-data{display:none!important}
+.scene.is-st-empty .when-ready{display:none!important}
+.scene.is-st-empty .when-empty{display:block!important}
+/* C 空态：分类计数不再展示，主区占满 */
+#scene-c.is-st-empty .health-side,
+#scene-c.is-st-loading .health-side{display:none}
+#scene-c.is-st-empty .health-grid,
+#scene-c.is-st-loading .health-grid{grid-template-columns:minmax(0,1fr)}
+#scene-b.is-st-empty .drawer-foot,
+#scene-b.is-st-empty .drawer .ai-insight{display:none}
+.when-loading,.when-degraded,.when-empty{display:none}
+
+/* ============ 弹窗与 toast ============ */
+.modal{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:18px}
+.modal .scrim{position:absolute;inset:0;z-index:0;backdrop-filter:none}
+.modal-card{position:relative;z-index:1;width:min(520px,100%);background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-xl);box-shadow:var(--shadow-xl);overflow:hidden}
+.modal-head{display:flex;align-items:flex-start;gap:12px;padding:16px 18px 12px;border-bottom:1px solid var(--border)}
+.modal-head .tx{flex:1;min-width:0}
+.modal-head h3{font-size:15px;font-weight:720}
+.modal-head p{margin-top:4px;font-size:11px;color:var(--text-3);line-height:1.6}
+.modal-body{padding:14px 18px}
+.modal-foot{padding:12px 18px;border-top:1px solid var(--border);background:var(--surface-sunken);display:flex;justify-content:flex-end;gap:8px}
+.task-list{display:flex;flex-direction:column;gap:8px}
+.task-item{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);font-size:11.5px;line-height:1.6}
+.task-item .num{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:var(--surface-sunken);
+  border:1px solid var(--border);font-family:var(--font-mono);font-size:9.5px;color:var(--text-3);flex:none;margin-top:1px}
+.task-item b{display:block;color:var(--text);font-size:11.8px}
+.task-item span{display:block;color:var(--text-3);font-size:10.5px;margin-top:1px}
+.modal-alert{display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border-radius:var(--r-sm);margin-bottom:12px;
+  font-size:11px;line-height:1.6}
+.modal-alert.bad{background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--danger-fg)}
+.modal-alert svg{width:14px;height:14px;flex:none;margin-top:1px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.form-grid label,.form-row{display:block;font-size:10.8px;color:var(--text-3)}
+.form-grid .input,.form-grid .select{margin-top:5px}
+.form-row .ta{margin-top:5px}
+.inline-check{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;margin-bottom:12px}
+.inline-row{display:flex;align-items:center;gap:8px;padding:8px 11px;border-bottom:1px solid var(--border);font-size:11px}
+.inline-row:last-child{border-bottom:0}
+.inline-row .ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none}
+.inline-row .ic svg{width:12px;height:12px}
+.inline-row .ic.ok{background:var(--success-soft);color:var(--success-fg)}
+.inline-row .ic.bad{background:var(--danger-soft);color:var(--danger-fg)}
+.inline-row .ic.warn{background:var(--warning-soft);color:var(--warning-fg)}
+.inline-row b{flex:1;font-weight:620;color:var(--text-2)}
+.inline-row span{color:var(--text-3)}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);z-index:90;
+  display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:var(--r-pill);
+  background:#101828;color:#fff;font-size:11.8px;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;
+  transition:opacity .18s var(--ease),transform .18s var(--ease);max-width:min(560px,92vw)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast svg{width:14px;height:14px;color:#6CE9A6;flex:none}
+.toast button{margin-left:6px;color:#B2DDFF;font-size:11px;font-weight:650;white-space:nowrap}
+
+/* ============ 响应式 ============ */
+@media (max-width:1100px){
+  .release-grid{grid-template-columns:minmax(0,1fr) 280px}
+  .health-grid{grid-template-columns:200px minmax(0,1fr)}
+  .content{padding:18px 18px 56px}
+}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr;border-radius:0;border-left:0;border-right:0;margin-bottom:0;min-height:100vh}
+  .sidebar{display:none}
+  .topbar{padding:0 14px}
+  .content{padding:16px 14px 90px}
+  .release-grid,.health-grid{grid-template-columns:1fr}
+  .rel-side{position:static}
+  .health-side{position:static;flex-direction:row;overflow-x:auto;padding-bottom:2px}
+  .health-side .panel{display:none}
+  .cat{flex:none;width:auto;white-space:nowrap}
+  .cat .n{margin-left:0}
+  .drawer{width:100%;top:auto;height:min(86vh,760px);border-left:0;border-top:1px solid var(--border);
+    border-radius:16px 16px 0 0}
+  .plan-head-card .kpis{margin-left:0;width:100%}
+  .plan-head-card{flex-wrap:wrap}
+  .toolbar .search{width:100%}
+  .tbl-wrap{overflow-x:auto}
+  .tbl{min-width:640px}
+  .check-row{grid-template-columns:30px minmax(0,1fr);row-gap:7px}
+  .check-metric{grid-column:2;text-align:left}
+  .check-chip{grid-column:2}
+  .check-act{grid-column:2;justify-self:start}
+  .gap-row{grid-template-columns:18px minmax(0,1fr)}
+  .gap-acts{grid-column:2;justify-content:flex-start}
+  .rec-row{grid-template-columns:18px minmax(0,1fr)}
+  .rec-side{grid-column:2;text-align:left}
+  .ai-meta{margin-left:0;width:100%}
+}
+@media (max-width:560px){
+  .page-head{flex-direction:column;gap:10px}
+  .page-actions{justify-content:flex-start}
+  .page-head h1{font-size:20px}
+  .plan-head-card .kpis{gap:12px}
+  .plan-head-card .kpis div{text-align:left;min-width:72px}
+  .proto-bar{padding:0 12px}
+  .proto-bar .hint{display:none}
+  .drawer-foot{position:sticky;bottom:0}
+  .drawer-foot .sum{width:100%}
+  .bulkbar{bottom:8px}
+}
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <span class="proto-kicker"><i></i>AI 效率三件套 · 交互原型</span>
+  <b>2026-12-13 · v1</b>
+  <span class="hint">只出草稿与建议，不自动写入</span>
+  <span class="grow"></span>
+  <div class="scene-switch" role="group" aria-label="切换场景">
+    <button type="button" data-scene-btn="a" class="on">A 发布体检</button>
+    <button type="button" data-scene-btn="b">B 回归推荐</button>
+    <button type="button" data-scene-btn="c">C 链路体检</button>
+  </div>
+  <div class="state-switch" role="group" aria-label="切换结果状态" id="stateSwitch">
+    <button type="button" data-state-btn="default" class="on">默认</button>
+    <button type="button" data-state-btn="loading">加载中</button>
+    <button type="button" data-state-btn="degraded">降级</button>
+    <button type="button" data-state-btn="empty" data-empty-for="c">空态</button>
+  </div>
+</div>
+
+<div class="app">
+  <aside class="sidebar" aria-label="主导航">
+    <div class="side-brand"><span class="brand-mark">沙</span>沙漏</div>
+    <button class="ws-switch" type="button">
+      <span class="ws-avatar">湖</span>
+      <span class="ws-meta"><span class="ws-n">西湖科技</span><span class="ws-kind">共享空间 · 8 个项目</span></span>
+    </button>
+    <div class="nav-sec">工作</div>
+    <button class="nav-item" type="button"><span data-ic="home"></span>我的工作</button>
+    <button class="nav-item" type="button"><span data-ic="doc"></span>需求</button>
+    <button class="nav-item" type="button"><span data-ic="file"></span>文档</button>
+    <button class="nav-item" type="button"><span data-ic="list"></span>工作项</button>
+    <button class="nav-item" type="button"><span data-ic="flask"></span>测试</button>
+    <button class="nav-item" type="button"><span data-ic="flag"></span>版本</button>
+    <div class="nav-sec">洞察</div>
+    <button class="nav-item" type="button"><span data-ic="chart"></span>报表</button>
+    <button class="nav-item" type="button"><span data-ic="gear"></span>设置</button>
+    <div class="side-foot"><span class="avatar">金</span><span>孔祥金</span></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="crumb" id="crumb"><span>版本</span><span>/</span><b>1.4.0</b></div>
+      <span class="tb-grow"></span>
+      <div class="tb-actions">
+        <button class="icon-btn" type="button" aria-label="搜索"><span data-ic="search"></span></button>
+        <button class="icon-btn" type="button" aria-label="消息"><span data-ic="bell"></span></button>
+        <span class="avatar">金</span>
+      </div>
+    </div>
+
+    <!-- ==================== 场景 A：发布体检 ==================== -->
+    <main class="content scene" id="scene-a">
+      <div class="page-head">
+        <div>
+          <div class="page-title-row">
+            <h1>1.4.0</h1>
+            <span class="chip pri">进行中</span>
+            <span class="chip">生产</span>
+            <span class="chip warn">发布准备</span>
+          </div>
+          <p class="page-sub">2026-12-02 → 2026-12-15 · 覆盖 <b>1 个项目</b> · <b>42 个工作项</b> · 负责人 <b>孔祥金</b></p>
+        </div>
+        <div class="page-actions">
+          <button class="btn ghost" type="button" aria-label="更多"><span data-ic="more"></span></button>
+          <button class="btn" type="button">交付报告</button>
+          <button class="btn primary" type="button" data-act="record">记录发布</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="版本详情页签">
+        <button class="tab" type="button">概览</button>
+        <button class="tab" type="button">工作项 <span class="count">42</span></button>
+        <button class="tab" type="button">需求 <span class="count">12</span></button>
+        <button class="tab" type="button">测试 <span class="count">18</span></button>
+        <button class="tab on" type="button">发布</button>
+        <button class="tab" type="button">交付报告</button>
+      </div>
+
+      <div class="release-grid">
+        <div class="rel-main">
+          <!-- AI 体检结论 -->
+          <section class="ai-insight" aria-label="AI 体检结论">
+            <div class="ai-insight-head">
+              <span class="ai-badge"><span data-ic="spark"></span>AI 体检结论</span>
+              <span class="chip plum">只读汇总</span>
+              <span class="ai-meta"><span>数据截至 12-13 09:40</span><span>·</span><span>范围：本版本全部测试计划与工作项</span></span>
+            </div>
+            <div class="ai-body">
+              <div class="when-ready">
+                <div class="ai-verdict">暂不具备发布条件
+                  <span class="chip bad"><i></i>1 项阻断</span>
+                  <span class="chip warn"><i></i>4 项风险</span>
+                </div>
+                <p class="ai-reason">1 个 <b>P0 缺陷</b>未关闭；<b>2 条需求</b>没有用例、<b>1 个工作项</b>阻塞、<b>2 项</b>范围外新增。建议先关闭 P0 与补齐必测覆盖，其余可填写偏差原因放行。</p>
+                <div class="ai-acts">
+                  <button class="btn sm ai" type="button" data-act="plan-tasks"><span data-ic="spark"></span>生成处理清单（3 项）</button>
+                  <button class="btn sm" type="button" data-act="notice">生成发布通知草稿</button>
+                  <button class="btn sm ghost" type="button" data-act="recheck"><span data-ic="refresh"></span>重新体检</button>
+                </div>
+                <p class="ai-note">结论只汇总已存在的缺陷、用例、工作项与范围事实，不会修改任何状态；每项可在下方清单核对来源。</p>
+              </div>
+              <div class="when-loading">
+                <div class="skel skel-line w40" style="height:14px"></div>
+                <div class="skel skel-line w80"></div>
+                <div class="skel skel-line w60"></div>
+                <div class="loading-note"><span class="spin"></span>正在汇总缺陷、用例、工作项与版本范围…</div>
+              </div>
+              <div class="when-degraded">
+                <div class="ai-verdict">规则体检：1 项阻断
+                  <span class="chip warn"><i></i>AI 建议暂不可用</span>
+                </div>
+                <p class="ai-reason">已按发布检查规则汇总事实；处理顺序建议与通知草稿需要模型可用后再生成。</p>
+                <div class="ai-degraded"><span data-ic="alert"></span><span>模型暂时不可用，清单与阻断判断不受影响；可稍后重新体检。</span></div>
+                <div class="ai-acts">
+                  <button class="btn sm ghost" type="button" data-act="recheck"><span data-ic="refresh"></span>重新体检</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 清单 -->
+          <section class="panel checklist">
+            <div class="panel-head">
+              <div>
+                <h3>发布准备清单</h3>
+                <div class="sub">按本版本全部测试计划核对；阻断项处理完或填偏差原因后才能记录发布</div>
+              </div>
+              <span class="sp"></span>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:10.8px;color:var(--text-3)">策略
+                <select class="select" aria-label="发布检查策略"><option>标准</option><option>严格</option><option>宽松</option></select>
+              </label>
+              <span class="chip bad">1 项阻断</span>
+            </div>
+            <div>
+              <div class="check-row is-bad">
+                <span class="check-ic" data-ic="alert"></span>
+                <div class="check-tx">
+                  <b>阻断缺陷（P0 / P1）</b>
+                  <span>支付回调重复扣款 · P0 · 负责人 李四 · 逾期 1 天</span>
+                  <em><span data-ic="spark"></span>先关这条；修复后需重跑「支付回调重试幂等」再体检</em>
+                </div>
+                <div class="check-metric"><b>1</b><span>未关闭</span></div>
+                <span class="chip bad check-chip"><i></i>阻断</span>
+                <span class="check-act"><button class="btn sm" type="button">去处理</button></span>
+              </div>
+              <div class="check-row is-ok">
+                <span class="check-ic" data-ic="check"></span>
+                <div class="check-tx"><b>严重缺陷</b><span>无未关闭的严重缺陷</span></div>
+                <div class="check-metric"><b>0</b><span>未关闭</span></div>
+                <span class="chip ok check-chip">通过</span>
+                <span class="check-act"><button class="btn sm ghost" type="button">查看</button></span>
+              </div>
+              <div class="check-row is-ok">
+                <span class="check-ic" data-ic="check"></span>
+                <div class="check-tx"><b>必测用例</b><span>18 / 18 通过 · 跳过不计入分母</span></div>
+                <div class="check-metric"><b>100</b><span>%</span></div>
+                <span class="chip ok check-chip">通过</span>
+                <span class="check-act"><button class="btn sm ghost" type="button">查看</button></span>
+              </div>
+              <div class="check-row is-warn">
+                <span class="check-ic" data-ic="clock"></span>
+                <div class="check-tx">
+                  <b>阻塞工作项</b>
+                  <span>退款幂等校验 · 阻塞 2 天 · 负责人 王五</span>
+                  <em><span data-ic="spark"></span>与阻断缺陷同属退款链路；缺陷关闭后一并确认</em>
+                </div>
+                <div class="check-metric"><b>1</b><span>个</span></div>
+                <span class="chip warn check-chip"><i></i>风险</span>
+                <span class="check-act"><button class="btn sm" type="button">查看</button></span>
+              </div>
+              <div class="check-row is-warn">
+                <span class="check-ic" data-ic="flask"></span>
+                <div class="check-tx">
+                  <b>需求测试覆盖</b>
+                  <span>10 / 12 有用例 · 缺口：发票抬头管理、支付方式排序</span>
+                  <em><span data-ic="spark"></span>可先生成 2 份用例草稿；若本期不做，可在发布记录里写明偏差</em>
+                </div>
+                <div class="check-metric"><b>10</b><span>/ 12</span></div>
+                <span class="chip warn check-chip"><i></i>风险</span>
+                <span class="check-act"><button class="btn sm ai" type="button" data-act="fix-cases">补用例</button></span>
+              </div>
+              <div class="check-row is-warn">
+                <span class="check-ic" data-ic="target"></span>
+                <div class="check-tx">
+                  <b>范围冻结</b>
+                  <span>发布计划创建后新增 2 个工作项：优惠券叠加、账单差异告警</span>
+                  <em><span data-ic="spark"></span>两项都已在测试计划内；确认不扩大范围即可放行</em>
+                </div>
+                <div class="check-metric"><b>2</b><span>项新增</span></div>
+                <span class="chip warn check-chip"><i></i>风险</span>
+                <span class="check-act"><button class="btn sm" type="button">查看新增</button></span>
+              </div>
+              <div class="check-row is-ok">
+                <span class="check-ic" data-ic="check"></span>
+                <div class="check-tx"><b>发布计划</b><span>1.4.0 生产发布 · 窗口 12-12 20:00 · 执行人 孔祥金</span></div>
+                <div class="check-metric"><b>1</b><span>就绪</span></div>
+                <span class="chip ok check-chip">通过</span>
+                <span class="check-act"><button class="btn sm ghost" type="button">管理</button></span>
+              </div>
+            </div>
+            <div class="check-note"><b>与交付报告同一口径：</b>阻断 / 严重且未关闭的缺陷会卡发布；一般与轻微只提醒。发布检查只读汇总，不修改用例与工作项。</div>
+            <div class="panel-foot">
+              <span class="sp"></span>
+              <button class="btn sm ghost" type="button">打开测试计划</button>
+              <button class="btn sm primary" type="button" data-act="record">记录发布</button>
+            </div>
+          </section>
+        </div>
+
+        <aside class="rel-side">
+          <section class="panel verdict is-block" style="padding:15px">
+            <div class="verdict-top">
+              <span class="verdict-icon" data-ic="alert"></span>
+              <div>
+                <b>暂不可发布</b>
+                <span>阻断缺陷未关闭；处理完或填写偏差原因后可记录。</span>
+              </div>
+            </div>
+            <div class="verdict-kpis">
+              <div><b class="tnum">1</b><span>阻断项</span></div>
+              <div><b class="tnum">18/18</b><span>必测通过</span></div>
+              <div><b class="tnum">10/12</b><span>需求覆盖</span></div>
+            </div>
+            <div class="verdict-acts">
+              <button class="btn primary" type="button" data-act="record">记录发布</button>
+              <button class="btn ghost" type="button" data-act="reason">填写偏差原因放行</button>
+            </div>
+            <p class="verdict-note">策略：<b>标准</b> · 阻断 / 严重缺陷未关闭会卡发布</p>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><h3>AI 建议顺序</h3><span class="sp"></span><span class="chip plum">可调整</span></div>
+            <div class="mini-list">
+              <div class="mini-row"><span class="mini-num">1</span><span class="tx"><b>关闭 P0 支付回调重复扣款</b><span>修复后重跑 1 条用例</span></span><a href="#" data-toast="已打开缺陷详情">去处理</a></div>
+              <div class="mini-row"><span class="mini-num">2</span><span class="tx"><b>补 2 条需求用例</b><span>发票抬头管理、支付方式排序</span></span><a href="#" data-act="fix-cases">生成草稿</a></div>
+              <div class="mini-row"><span class="mini-num">3</span><span class="tx"><b>确认 2 项范围外新增</b><span>均已在测试计划内</span></span><a href="#" data-toast="已定位到 2 个新增工作项">查看</a></div>
+              <div class="mini-row"><span class="mini-num">4</span><span class="tx"><b>剩余风险填偏差原因</b><span>阻塞与覆盖缺口可放行</span></span><a href="#" data-toast="偏差原因输入已展开">填写</a></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><h3>交付报告</h3><span class="sp"></span><span class="chip warn">3 处待确认</span></div>
+            <div class="mini-row" style="border-bottom:0"><span class="tx"><b>草稿已生成</b><span>对外表述确认后进入导出件</span></span><a href="#" data-toast="已打开交付报告确认">去确认</a></div>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <!-- ==================== 场景 B：测试计划 + 回归推荐 ==================== -->
+    <main class="content scene" id="scene-b" hidden>
+      <div class="page-head">
+        <div>
+          <div class="page-title-row">
+            <h1>1.4.0 回归计划</h1>
+            <span class="chip pri">执行中</span>
+          </div>
+          <p class="page-sub">27 条用例 · 必测 18 · 执行人 周瑾 · 12-09 → 12-13 · 所属项目 <b>支付平台</b></p>
+        </div>
+        <div class="page-actions">
+          <button class="btn ghost" type="button" aria-label="更多"><span data-ic="more"></span></button>
+          <button class="btn" type="button">批量执行</button>
+          <button class="btn primary" type="button" data-open-drawer="regression"><span data-ic="spark"></span>智能圈选回归范围</button>
+        </div>
+      </div>
+
+      <section class="panel plan-head-card">
+        <div>
+          <div class="rec-title">本版本用例覆盖 <span class="chip warn">10 / 12 需求</span></div>
+          <p class="page-sub" style="margin-top:4px">最近推荐于 12-13 09:42；推荐只生成候选，不自动加入计划。</p>
+        </div>
+        <div class="kpis">
+          <div><b class="tnum">27</b><span>当前用例</span></div>
+          <div><b class="tnum">18</b><span>必测</span></div>
+          <div><b class="tnum">92.3%</b><span>通过率</span></div>
+          <div><b class="tnum">2</b><span>失败</span></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="toolbar">
+          <div class="search"><span data-ic="search"></span><input class="input" placeholder="搜索用例 / 关联需求" /></div>
+          <select class="select" aria-label="筛选模块"><option>全部模块</option><option>支付</option><option>退款</option><option>对账</option></select>
+          <select class="select" aria-label="筛选结果"><option>全部结果</option><option>未执行</option><option>失败</option></select>
+          <span class="sp"></span>
+          <button class="btn sm" type="button">添加用例</button>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th style="width:36px"><input class="checkbox" type="checkbox" aria-label="全选" /></th><th>用例</th><th>模块</th><th>关联需求</th><th>结果</th><th class="r">执行人</th></tr></thead>
+            <tbody>
+              <tr><td><input class="checkbox" type="checkbox" aria-label="选择用例" /></td><td><b>支付回调重试幂等</b></td><td>支付</td><td>支付回调重试</td><td><span class="dot-result ok"><i></i>通过</span></td><td class="r">周瑾</td></tr>
+              <tr><td><input class="checkbox" type="checkbox" aria-label="选择用例" /></td><td><b>重复支付拦截</b></td><td>支付</td><td>支付回调重试</td><td><span class="dot-result ok"><i></i>通过</span></td><td class="r">周瑾</td></tr>
+              <tr><td><input class="checkbox" type="checkbox" aria-label="选择用例" /></td><td><b>退款幂等校验</b></td><td>退款</td><td>退款幂等</td><td><span class="dot-result bad"><i></i>失败</span></td><td class="r">周瑾</td></tr>
+              <tr><td><input class="checkbox" type="checkbox" aria-label="选择用例" /></td><td><b>对账文件导出</b></td><td>对账</td><td>账单导出</td><td><span class="dot-result ok"><i></i>通过</span></td><td class="r">李四</td></tr>
+              <tr><td><input class="checkbox" type="checkbox" aria-label="选择用例" /></td><td><b>登录态失效回跳</b></td><td>账户</td><td>登录页改版</td><td><span class="dot-result todo"><i></i>未执行</span></td><td class="r">王五</td></tr>
+              <tr><td><input class="checkbox" type="checkbox" aria-label="选择用例" /></td><td><b>账单差异告警</b></td><td>对账</td><td>账单导出</td><td><span class="dot-result todo"><i></i>未执行</span></td><td class="r">李四</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 抽屉：智能回归范围 -->
+      <div class="scrim" id="regScrim" hidden></div>
+      <aside class="drawer" id="regDrawer" role="dialog" aria-modal="true" aria-labelledby="regTitle" data-base-demands="D6,D7,D8,D9,D10" hidden>
+        <div class="drawer-head">
+          <div class="tx">
+            <h2 id="regTitle"><span class="ai-badge"><span data-ic="spark"></span>AI 推荐</span>智能回归范围</h2>
+            <p>依据 1.4.0 的 12 个变更需求、42 个工作项与近 5 轮执行记录；只生成候选，不自动加入计划。</p>
+          </div>
+          <button class="icon-btn" type="button" data-close-drawer aria-label="关闭"><span data-ic="close"></span></button>
+        </div>
+
+        <div class="drawer-body">
+          <div class="ai-insight" style="margin-bottom:12px">
+            <div class="ai-body">
+              <div class="when-ready">
+                <div class="ai-verdict" style="font-size:13px">建议新增 20 条用例
+                  <span class="chip plum">变更直连 15</span>
+                  <span class="chip warn">历史失败 5</span>
+                </div>
+                <p class="ai-reason">覆盖 <b>10 / 12</b> 个变更需求，预计执行 <b>1 小时 50 分</b>。另有 <b>3 个新需求</b>没有用例，建议先补用例再执行。</p>
+                <p class="ai-note">已排除当前计划内的 4 条；去重按「用例 + 关联需求」判定。</p>
+              </div>
+              <div class="when-loading">
+                <div class="skel skel-line w60" style="height:13px"></div>
+                <div class="skel skel-line w80"></div>
+                <div class="loading-note"><span class="spin"></span>正在比对变更需求、历史失败与现有计划…</div>
+              </div>
+              <div class="when-degraded">
+                <div class="ai-verdict" style="font-size:13px">规则推荐 20 条
+                  <span class="chip plum">变更直连 15</span>
+                  <span class="chip warn">历史失败 5</span>
+                </div>
+                <p class="ai-reason">候选仍按变更直连与近 5 轮失败规则计算；每行的「为什么推荐」说明需要模型可用后再生成。</p>
+                <div class="ai-degraded"><span data-ic="alert"></span><span>模型暂时不可用，已退回规则推荐；勾选与加入计划不受影响。</span></div>
+              </div>
+              <div class="when-empty">
+                <div class="ai-verdict" style="font-size:13px">没有可推荐的变更</div>
+                <p class="ai-reason">本版本还没有变更需求或关联工作项，无法推导回归范围。</p>
+                <p class="ai-note">推荐只读汇总；可以手动添加用例，或先在工作项里补关联需求。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="when-data">
+            <!-- 组 1 -->
+            <section class="rec-group" data-base-key="direct" data-base-selected="10" data-base-minutes="36" data-base-total="18" data-base-active="1">
+              <div class="rec-head">
+                <input class="checkbox" type="checkbox" checked aria-label="全选变更直连" data-group="direct" />
+                <b>变更直连</b><span class="chip pri">必测</span>
+                <span class="sub">改动需求直接关联的用例</span>
+                <span class="sp"></span><span class="chip mono">18 条 · 已选 15</span>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked disabled aria-label="已在计划" />
+                <div class="rec-main">
+                  <div class="rec-title">支付回调重试幂等 <span class="chip">已在计划</span></div>
+                  <div class="rec-meta"><span>支付</span><span class="sep">·</span><span>关联 支付回调重试</span><span class="sep">·</span><button class="why" type="button" data-why>为什么推荐 <span data-ic="chevron"></span></button></div>
+                  <div class="why-detail">近 3 个版本都随该需求变更触发；上轮执行发现 1 次超时重试失败，本轮必须重跑。</div>
+                </div>
+                <div class="rec-side"><b>P0</b>8 分钟</div>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择重复支付拦截" data-case data-demand="D1" data-minutes="8" />
+                <div class="rec-main">
+                  <div class="rec-title">重复支付拦截 <span class="chip pri">必测</span></div>
+                  <div class="rec-meta"><span>支付</span><span class="sep">·</span><span>直连需求「支付回调重试」</span><span class="sep">·</span><button class="why" type="button" data-why>为什么推荐 <span data-ic="chevron"></span></button></div>
+                  <div class="why-detail">该需求本次改了回调幂等键；用例覆盖重复回调与并发回调两个入口。</div>
+                </div>
+                <div class="rec-side"><b>P0</b>10 分钟</div>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择退款幂等校验" data-case data-demand="D2" data-minutes="10" />
+                <div class="rec-main">
+                  <div class="rec-title">退款幂等校验 <span class="chip pri">必测</span></div>
+                  <div class="rec-meta"><span>退款</span><span class="sep">·</span><span>直连需求「退款幂等」</span><span class="sep">·</span><button class="why" type="button" data-why>为什么推荐 <span data-ic="chevron"></span></button></div>
+                  <div class="why-detail">工作项「退款幂等校验」已阻塞 2 天；缺陷关闭后需要按原步骤重跑。</div>
+                </div>
+                <div class="rec-side"><b>P1</b>10 分钟</div>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择对账文件导出" data-case data-demand="D3" data-minutes="6" />
+                <div class="rec-main">
+                  <div class="rec-title">对账文件导出 <span class="chip pri">必测</span></div>
+                  <div class="rec-meta"><span>对账</span><span class="sep">·</span><span>直连需求「账单导出」</span><span class="sep">·</span><button class="why" type="button" data-why>为什么推荐 <span data-ic="chevron"></span></button></div>
+                  <div class="why-detail">导出字段与金额格式本次有调整；与账单差异告警共用同一份对账文件。</div>
+                </div>
+                <div class="rec-side"><b>P1</b>6 分钟</div>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择账单差异告警" data-case data-demand="D3" data-minutes="6" />
+                <div class="rec-main">
+                  <div class="rec-title">账单差异告警</div>
+                  <div class="rec-meta"><span>对账</span><span class="sep">·</span><span>直连需求「账单导出」</span><span class="sep">·</span><span class="chip warn">范围外新增</span></div>
+                </div>
+                <div class="rec-side"><b>P1</b>6 分钟</div>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择登录态失效回跳" data-case data-demand="D4" data-minutes="6" />
+                <div class="rec-main">
+                  <div class="rec-title">登录态失效回跳</div>
+                  <div class="rec-meta"><span>账户</span><span class="sep">·</span><span>直连需求「登录页改版」</span></div>
+                </div>
+                <div class="rec-side"><b>P1</b>6 分钟</div>
+              </div>
+              <div class="more-row" data-toast="已展开其余 12 条变更直连用例">展开其余 12 条</div>
+            </section>
+
+            <!-- 组 2 -->
+            <section class="rec-group" data-base-key="failed" data-base-selected="1" data-base-minutes="6" data-base-total="6" data-base-active="1">
+              <div class="rec-head">
+                <input class="checkbox" type="checkbox" checked aria-label="全选历史失败" data-group="failed" />
+                <b>同模块历史失败</b><span class="chip warn">高优</span>
+                <span class="sub">近 5 轮执行失败过，且与本次改动同模块</span>
+                <span class="sp"></span><span class="chip mono">6 条 · 已选 5</span>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择支付回调超时重试" data-case data-demand="D1" data-minutes="8" />
+                <div class="rec-main">
+                  <div class="rec-title">支付回调超时重试 <span class="chip bad">近 5 轮失败 3 次</span></div>
+                  <div class="rec-meta"><span>支付</span><span class="sep">·</span><span>最近失败 12-10</span><span class="sep">·</span><span>与阻断缺陷同链路</span></div>
+                </div>
+                <div class="rec-side"><b>P1</b>8 分钟</div>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择退款状态机回滚" data-case data-demand="D2" data-minutes="8" />
+                <div class="rec-main">
+                  <div class="rec-title">退款状态机回滚 <span class="chip warn">近 5 轮失败 2 次</span></div>
+                  <div class="rec-meta"><span>退款</span><span class="sep">·</span><span>最近失败 12-09</span></div>
+                </div>
+                <div class="rec-side"><b>P1</b>8 分钟</div>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择对账批次断点续跑" data-case data-demand="D3" data-minutes="8" />
+                <div class="rec-main">
+                  <div class="rec-title">对账批次断点续跑 <span class="chip warn">近 5 轮失败 2 次</span></div>
+                  <div class="rec-meta"><span>对账</span><span class="sep">·</span><span>最近失败 12-08</span></div>
+                </div>
+                <div class="rec-side"><b>P2</b>8 分钟</div>
+              </div>
+              <div class="rec-row is-locked">
+                <input class="checkbox" type="checkbox" checked disabled aria-label="已在计划" />
+                <div class="rec-main">
+                  <div class="rec-title">优惠券叠加计算 <span class="chip">已在计划</span></div>
+                  <div class="rec-meta"><span>营销</span><span class="sep">·</span><span>近 5 轮失败 1 次</span></div>
+                </div>
+                <div class="rec-side"><b>P2</b>6 分钟</div>
+              </div>
+              <div class="rec-row">
+                <input class="checkbox" type="checkbox" checked aria-label="选择余额并发扣减" data-case data-demand="D5" data-minutes="8" />
+                <div class="rec-main">
+                  <div class="rec-title">余额并发扣减 <span class="chip warn">近 5 轮失败 1 次</span></div>
+                  <div class="rec-meta"><span>账户</span><span class="sep">·</span><span>最近失败 12-07</span></div>
+                </div>
+                <div class="rec-side"><b>P2</b>8 分钟</div>
+              </div>
+              <div class="more-row" data-toast="已展开其余 1 条历史失败用例">展开其余 1 条</div>
+            </section>
+
+            <!-- 组 3 -->
+            <section class="rec-group">
+              <div class="rec-head">
+                <span class="check-ic" style="width:26px;height:26px;background:var(--info-soft);border-color:var(--info-border);color:var(--info-fg)" data-ic="flask"></span>
+                <b>覆盖缺口</b><span class="chip">新需求无用例</span>
+                <span class="sub">不直接加入计划，先补用例</span>
+                <span class="sp"></span><span class="chip mono">3 个需求</span>
+              </div>
+              <div class="rec-row">
+                <span></span>
+                <div class="rec-main">
+                  <div class="rec-title">发票抬头管理 <span class="chip warn">无用例</span></div>
+                  <div class="rec-meta"><span>新功能</span><span class="sep">·</span><span>12-11 新增</span><span class="sep">·</span><span>负责人 王五</span></div>
+                </div>
+                <div class="rec-side"><button class="btn sm ai" type="button" data-toast="已生成 3 条用例草稿，待确认"><span data-ic="spark"></span>生成草稿</button></div>
+              </div>
+              <div class="rec-row">
+                <span></span>
+                <div class="rec-main">
+                  <div class="rec-title">支付方式排序 <span class="chip warn">无用例</span></div>
+                  <div class="rec-meta"><span>优化</span><span class="sep">·</span><span>12-12 新增</span><span class="sep">·</span><span>负责人 张三</span></div>
+                </div>
+                <div class="rec-side"><button class="btn sm ai" type="button" data-toast="已生成 2 条用例草稿，待确认"><span data-ic="spark"></span>生成草稿</button></div>
+              </div>
+              <div class="rec-row">
+                <span></span>
+                <div class="rec-main">
+                  <div class="rec-title">退款原因分类 <span class="chip warn">无用例</span></div>
+                  <div class="rec-meta"><span>新功能</span><span class="sep">·</span><span>12-12 新增</span><span class="sep">·</span><span>负责人 李四</span></div>
+                </div>
+                <div class="rec-side"><button class="btn sm ai" type="button" data-toast="已生成 3 条用例草稿，待确认"><span data-ic="spark"></span>生成草稿</button></div>
+              </div>
+            </section>
+          </div>
+
+          <div class="when-empty" style="padding:26px 10px;text-align:center">
+            <div class="health-empty" style="padding:0">
+              <span class="big" data-ic="check"></span>
+              <b>没有可推荐的变更</b>
+              <p>本版本还没有变更需求或关联工作项，无法推导回归范围。<br>可以先选择版本，或手动添加用例。</p>
+              <div class="acts"><button class="btn sm primary" type="button">手动添加用例</button><button class="btn sm ghost" type="button" data-close-drawer>取消</button></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-foot">
+          <div class="sum" id="regSummary">已选 <b>20</b> 条 · 覆盖 <b>10/12</b> 变更需求 · 预计 <b>1 小时 50 分</b></div>
+          <span class="sp"></span>
+          <span class="hint">加入后可调整必测标记与执行人</span>
+          <button class="btn sm" type="button" data-close-drawer>取消</button>
+          <button class="btn sm primary" type="button" data-act="join-plan" id="joinBtn">加入计划（20）</button>
+        </div>
+      </aside>
+    </main>
+
+    <!-- ==================== 场景 C：链路体检 ==================== -->
+    <main class="content scene" id="scene-c" hidden>
+      <div class="page-head">
+        <div>
+          <div class="page-title-row">
+            <h1>支付平台 · 链路体检</h1>
+            <span class="chip pri">进行中</span>
+          </div>
+          <p class="page-sub"><b>24</b> 需求 · <b>58</b> 工作项 · <b>96</b> 用例 · <b>3</b> 个版本 · 最近体检 12-13 09:40</p>
+        </div>
+        <div class="page-actions">
+          <button class="btn" type="button" data-act="recheck-c"><span data-ic="refresh"></span>重新体检</button>
+          <button class="btn ghost" type="button" data-act="weekly"><span data-ic="bell"></span>每周体检</button>
+        </div>
+      </div>
+
+      <section class="ai-insight" style="margin-bottom:14px">
+        <div class="ai-insight-head">
+          <span class="ai-badge"><span data-ic="spark"></span>AI 链路结论</span>
+          <span class="chip plum">只读汇总</span>
+          <span class="ai-meta"><span>数据截至 12-13 09:40</span><span>·</span><span>范围：支付平台全部可见对象</span></span>
+        </div>
+        <div class="ai-body">
+          <div class="when-ready">
+            <div class="ai-verdict">覆盖链完整度 81%
+              <span class="chip warn"><i></i>23 条待补</span>
+              <span class="chip">4 类缺口</span>
+            </div>
+            <p class="ai-reason">3 条需求没拆工作项、7 个工作项没挂用例、11 条用例不在任何计划、2 个发布范围没有测试证据。建议先补 3 条需求的拆解与 7 个工作项的用例，再处理计划与发布证据。</p>
+            <div class="ai-acts">
+              <button class="btn sm ai" type="button" data-act="handle-all"><span data-ic="spark"></span>按类生成处理草稿</button>
+              <button class="btn sm" type="button" data-toast="已导出 23 条缺口清单（CSV）">导出清单</button>
+              <button class="btn sm ghost" type="button" data-act="recheck-c"><span data-ic="refresh"></span>重新体检</button>
+            </div>
+            <p class="ai-note">完整度按「需求 → 工作项 → 用例 → 计划 → 发布证据」逐段计算；任一段缺失计入缺口，不评价需求质量。</p>
+          </div>
+          <div class="when-loading">
+            <div class="skel skel-line w40" style="height:14px"></div>
+            <div class="skel skel-line w80"></div>
+            <div class="skel skel-line w60"></div>
+            <div class="loading-note"><span class="spin"></span>正在核对需求、工作项、用例、计划与发布范围的关联…</div>
+          </div>
+          <div class="when-degraded">
+            <div class="ai-verdict">规则体检：23 条待补 <span class="chip warn"><i></i>AI 建议暂不可用</span></div>
+            <p class="ai-reason">缺口清单与完整度按规则计算；处理顺序建议需要模型可用后生成。</p>
+            <div class="ai-degraded"><span data-ic="alert"></span><span>模型暂时不可用，清单不受影响；可稍后重新体检。</span></div>
+            <div class="ai-acts"><button class="btn sm ghost" type="button" data-act="recheck-c"><span data-ic="refresh"></span>重新体检</button></div>
+          </div>
+          <div class="when-empty">
+            <div class="ai-verdict">覆盖链完整度 100% <span class="chip ok"><i></i>0 条待补</span></div>
+            <p class="ai-reason">需求都有工作项、工作项都挂了用例、用例都在计划内、发布范围都有测试证据。</p>
+            <p class="ai-note">上一轮发现的 3 项缺口已全部处理；下次体检按每周一 09:00 自动运行。</p>
+          </div>
+        </div>
+      </section>
+
+      <div class="health-grid">
+        <aside class="health-side">
+          <button class="cat on" type="button" data-filter-cat="all"><span class="sw" style="background:var(--text-3)"></span>全部缺口<span class="n">23</span></button>
+          <button class="cat" type="button" data-filter-cat="no-task"><span class="sw"></span>需求无工作项<span class="n">3</span></button>
+          <button class="cat" type="button" data-filter-cat="no-case"><span class="sw"></span>工作项无用例<span class="n">7</span></button>
+          <button class="cat" type="button" data-filter-cat="no-plan"><span class="sw"></span>用例不在计划<span class="n">11</span></button>
+          <button class="cat" type="button" data-filter-cat="no-evidence"><span class="sw"></span>发布无证据<span class="n">2</span></button>
+        </aside>
+
+        <div class="health-main">
+          <div class="when-loading">
+            <section class="panel" style="padding:16px 16px 8px">
+              <div class="skel skel-line w40" style="height:13px"></div>
+              <div class="skel skel-line w80"></div>
+              <div class="skel skel-line w60"></div>
+              <div class="skel skel-line w80"></div>
+              <div class="skel skel-line w40"></div>
+              <div class="loading-note"><span class="spin"></span>缺口按「需求 → 工作项 → 用例 → 计划 → 发布证据」逐段核对，约需 5 秒…</div>
+            </section>
+          </div>
+          <div class="when-data">
+            <section class="panel gap-group" data-group-cat="no-task">
+              <div class="gap-head">
+                <input class="checkbox" type="checkbox" aria-label="全选需求无工作项" data-group-c />
+                <b>需求无工作项</b><span class="chip warn">3 条</span>
+                <span class="sub">需求已进入评审或开发，但还没有关联工作项</span>
+                <span class="sp"></span>
+                <button class="btn sm ai" type="button" data-act="bulk-task"><span data-ic="spark"></span>生成拆解草稿</button>
+              </div>
+              <div class="gap-row" data-cat="no-task">
+                <input class="checkbox" type="checkbox" aria-label="选择发票抬头管理" data-gap data-cat="no-task" />
+                <div>
+                  <div class="gap-title">发票抬头管理 <span class="chip pri">新功能</span></div>
+                  <div class="gap-meta"><span>负责人 王五</span><span class="sep">·</span><span>12-11 创建</span><span class="sep">·</span><span>状态 开发中</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm ai" type="button" data-toast="已生成 4 个工作项草稿，待确认"><span data-ic="spark"></span>生成拆解草稿</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-task">
+                <input class="checkbox" type="checkbox" aria-label="选择支付方式排序" data-gap data-cat="no-task" />
+                <div>
+                  <div class="gap-title">支付方式排序 <span class="chip">优化</span></div>
+                  <div class="gap-meta"><span>负责人 张三</span><span class="sep">·</span><span>12-12 创建</span><span class="sep">·</span><span>状态 待评审</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm ai" type="button" data-toast="已生成 2 个工作项草稿，待确认"><span data-ic="spark"></span>生成拆解草稿</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-task">
+                <input class="checkbox" type="checkbox" aria-label="选择退款原因分类" data-gap data-cat="no-task" />
+                <div>
+                  <div class="gap-title">退款原因分类 <span class="chip pri">新功能</span></div>
+                  <div class="gap-meta"><span>负责人 李四</span><span class="sep">·</span><span>12-08 创建</span><span class="sep">·</span><span>状态 开发中</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm ai" type="button" data-toast="已生成 3 个工作项草稿，待确认"><span data-ic="spark"></span>生成拆解草稿</button></div>
+              </div>
+            </section>
+
+            <section class="panel gap-group" data-group-cat="no-case">
+              <div class="gap-head">
+                <input class="checkbox" type="checkbox" aria-label="全选工作项无用例" data-group-c />
+                <b>工作项无用例</b><span class="chip">7 条</span>
+                <span class="sub">本版本范围内已开始或已完成，但没有关联用例</span>
+                <span class="sp"></span>
+                <button class="btn sm ai" type="button" data-act="bulk-case"><span data-ic="spark"></span>生成用例草稿</button>
+              </div>
+              <div class="gap-row" data-cat="no-case">
+                <input class="checkbox" type="checkbox" aria-label="选择登录页表单缺失" data-gap data-cat="no-case" />
+                <div>
+                  <div class="gap-title">登录页表单缺失 <span class="chip pri">进行中</span></div>
+                  <div class="gap-meta"><span>账户</span><span class="sep">·</span><span>关联需求「登录页改版」</span><span class="sep">·</span><span>负责人 王五</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm ai" type="button" data-toast="已生成 3 条用例草稿，待确认"><span data-ic="spark"></span>生成用例草稿</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-case">
+                <input class="checkbox" type="checkbox" aria-label="选择支付回调重试" data-gap data-cat="no-case" />
+                <div>
+                  <div class="gap-title">支付回调重试 <span class="chip pri">待测试</span></div>
+                  <div class="gap-meta"><span>支付</span><span class="sep">·</span><span>负责人 李四</span><span class="sep">·</span><span>12-10 完成开发</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm ai" type="button" data-toast="已生成 4 条用例草稿，待确认"><span data-ic="spark"></span>生成用例草稿</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-case">
+                <input class="checkbox" type="checkbox" aria-label="选择对账导出" data-gap data-cat="no-case" />
+                <div>
+                  <div class="gap-title">对账导出 <span class="chip ok">已完成</span></div>
+                  <div class="gap-meta"><span>对账</span><span class="sep">·</span><span>负责人 张三</span><span class="sep">·</span><span>12-09 完成</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm ai" type="button" data-toast="已生成 2 条用例草稿，待确认"><span data-ic="spark"></span>生成用例草稿</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-case">
+                <input class="checkbox" type="checkbox" aria-label="选择优惠券叠加" data-gap data-cat="no-case" />
+                <div>
+                  <div class="gap-title">优惠券叠加 <span class="chip pri">进行中</span></div>
+                  <div class="gap-meta"><span>营销</span><span class="sep">·</span><span>负责人 赵六</span><span class="sep">·</span><span>12-12 更新</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm ai" type="button" data-toast="已生成 3 条用例草稿，待确认"><span data-ic="spark"></span>生成用例草稿</button></div>
+              </div>
+              <div class="more-row" data-toast="已展开其余 3 个工作项">展开其余 3 条</div>
+            </section>
+
+            <section class="panel gap-group" data-group-cat="no-plan">
+              <div class="gap-head">
+                <input class="checkbox" type="checkbox" aria-label="全选用例不在计划" data-group-c />
+                <b>用例不在计划</b><span class="chip plum">11 条</span>
+                <span class="sub">与本次版本变更相关，但没有进入任何测试计划</span>
+                <span class="sp"></span>
+                <button class="btn sm" type="button" data-act="bulk-plan">加入计划</button>
+              </div>
+              <div class="gap-row" data-cat="no-plan">
+                <input class="checkbox" type="checkbox" aria-label="选择重复支付拦截" data-gap data-cat="no-plan" />
+                <div>
+                  <div class="gap-title">重复支付拦截 <span class="chip">P0</span></div>
+                  <div class="gap-meta"><span>支付</span><span class="sep">·</span><span>关联需求「支付回调重试」</span><span class="sep">·</span><span>上次执行 11-20</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm" type="button" data-toast="已加入 1.4.0 回归计划，待确认">加入计划</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-plan">
+                <input class="checkbox" type="checkbox" aria-label="选择退款幂等校验" data-gap data-cat="no-plan" />
+                <div>
+                  <div class="gap-title">退款幂等校验 <span class="chip">P1</span></div>
+                  <div class="gap-meta"><span>退款</span><span class="sep">·</span><span>从未执行</span><span class="sep">·</span><span>关联需求「退款幂等」</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm" type="button" data-toast="已加入 1.4.0 回归计划，待确认">加入计划</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-plan">
+                <input class="checkbox" type="checkbox" aria-label="选择优惠券叠加计算" data-gap data-cat="no-plan" />
+                <div>
+                  <div class="gap-title">优惠券叠加计算 <span class="chip">P2</span></div>
+                  <div class="gap-meta"><span>营销</span><span class="sep">·</span><span>上次执行 11-18</span><span class="sep">·</span><span>历史失败 1 次</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm" type="button" data-toast="已加入 1.4.0 回归计划，待确认">加入计划</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-plan">
+                <input class="checkbox" type="checkbox" aria-label="选择余额并发扣减" data-gap data-cat="no-plan" />
+                <div>
+                  <div class="gap-title">余额并发扣减 <span class="chip">P2</span></div>
+                  <div class="gap-meta"><span>账户</span><span class="sep">·</span><span>从未执行</span><span class="sep">·</span><span>关联需求「登录页改版」</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm" type="button" data-toast="已加入 1.4.0 回归计划，待确认">加入计划</button></div>
+              </div>
+              <div class="more-row" data-toast="已展开其余 7 条用例">展开其余 7 条</div>
+            </section>
+
+            <section class="panel gap-group" data-group-cat="no-evidence">
+              <div class="gap-head">
+                <b>发布无测试证据</b><span class="chip bad">2 条</span>
+                <span class="sub">发布范围已记录，但没有关联测试计划或执行结果</span>
+                <span class="sp"></span>
+              </div>
+              <div class="gap-row" data-cat="no-evidence">
+                <span></span>
+                <div>
+                  <div class="gap-title">版本 1.3.0 · 生产发布 <span class="chip warn">22 个工作项</span></div>
+                  <div class="gap-meta"><span>11-28 已发布</span><span class="sep">·</span><span>测试计划存在但未关联执行结果</span><span class="sep">·</span><span>交付报告未附测试结果</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm" type="button" data-toast="已打开 1.3.0 交付报告">查看版本</button></div>
+              </div>
+              <div class="gap-row" data-cat="no-evidence">
+                <span></span>
+                <div>
+                  <div class="gap-title">版本 1.2.0 · 生产发布 <span class="chip warn">18 个工作项</span></div>
+                  <div class="gap-meta"><span>10-30 已发布</span><span class="sep">·</span><span>无测试计划关联</span><span class="sep">·</span><span>历史版本仅保留发布记录</span></div>
+                </div>
+                <div class="gap-acts"><button class="btn sm" type="button" data-toast="已打开 1.2.0 交付报告">查看版本</button></div>
+              </div>
+            </section>
+
+            <div class="bulkbar" id="gapBulk" hidden>
+              <span class="sel">已选 <b id="gapCount">0</b> 项</span>
+              <span class="sp"></span>
+              <button class="btn sm ai" type="button" id="bulkTaskBtn" disabled data-act="bulk-task"><span data-ic="spark"></span>为需求生成拆解草稿</button>
+              <button class="btn sm ai" type="button" id="bulkCaseBtn" disabled data-act="bulk-case"><span data-ic="spark"></span>为工作项生成用例草稿</button>
+              <button class="btn sm" type="button" id="bulkPlanBtn" disabled data-act="bulk-plan">加入计划</button>
+            </div>
+          </div>
+
+          <!-- 健康空态 -->
+          <div class="when-empty">
+            <section class="panel health-empty">
+              <span class="big" data-ic="check"></span>
+              <b>链路完整，没有发现缺口</b>
+              <p>最近体检 12-13 09:40 · 上轮发现 3 项已全部处理<br>体检只读汇总，不影响需求、工作项与用例状态。</p>
+              <div class="acts">
+                <button class="btn sm primary" type="button" data-act="recheck-c"><span data-ic="refresh"></span>重新体检</button>
+                <button class="btn sm" type="button" data-act="weekly"><span data-ic="bell"></span>订阅每周体检</button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- 处理清单弹窗 -->
+<div class="modal" id="taskModal" hidden>
+  <div class="scrim" data-close-modal></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="taskTitle">
+    <div class="modal-head">
+      <div class="tx">
+        <h3 id="taskTitle">发布前处理清单</h3>
+        <p>AI 按影响面排序；每项都指向已有对象，确认后只生成待办或草稿。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close-modal aria-label="关闭"><span data-ic="close"></span></button>
+    </div>
+    <div class="modal-body">
+      <div class="task-list">
+        <div class="task-item"><span class="num">1</span><span><b>关闭 P0 缺陷「支付回调重复扣款」</b><span>负责人 李四 · 逾期 1 天 · 修复后重跑 1 条用例</span></span></div>
+        <div class="task-item"><span class="num">2</span><span><b>为 2 条需求补用例草稿</b><span>发票抬头管理、支付方式排序 · 生成后需人工确认</span></span></div>
+        <div class="task-item"><span class="num">3</span><span><b>确认 2 项范围外新增</b><span>优惠券叠加、账单差异告警 · 均已在测试计划内</span></span></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn sm" type="button" data-close-modal>取消</button>
+      <button class="btn sm primary" type="button" data-act="confirm-plan-tasks">生成 3 项待办</button>
+    </div>
+  </div>
+</div>
+
+<!-- 记录发布弹窗：阻断项未关闭时必须填写偏差原因 -->
+<div class="modal" id="recordModal" hidden>
+  <div class="scrim" data-close-record></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="recordTitle">
+    <div class="modal-head">
+      <div class="tx">
+        <h3 id="recordTitle">记录生产发布</h3>
+        <p>记录只存事实；成功后交付报告草稿与本次测试证据一起冻结。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close-record aria-label="关闭"><span data-ic="close"></span></button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-alert bad"><span data-ic="alert"></span><span><b>1 项阻断未关闭：</b>P0「支付回调重复扣款」，负责人李四，已逾期 1 天。处理完可直接记录；确需放行请填写偏差原因，放行会留在操作记录里。</span></div>
+      <div class="form-grid">
+        <label>发布时间<input class="input" value="2026-12-12 20:00" /></label>
+        <label>执行人<input class="input" value="孔祥金" /></label>
+        <label>结果<select class="select"><option>成功</option><option>失败</option><option>回滚</option></select></label>
+        <label>环境<input class="input" value="生产" disabled /></label>
+      </div>
+      <div class="inline-check">
+        <div class="inline-row"><span class="ic ok" data-ic="check"></span><b>必测用例</b><span>18 / 18 通过</span></div>
+        <div class="inline-row"><span class="ic bad" data-ic="alert"></span><b>阻断缺陷</b><span>1 项未关闭</span></div>
+        <div class="inline-row"><span class="ic warn" data-ic="alert"></span><b>需求覆盖</b><span>10 / 12 · 2 条缺口可填偏差</span></div>
+        <div class="inline-row"><span class="ic ok" data-ic="check"></span><b>交付说明</b><span>草稿已生成，待确认</span></div>
+      </div>
+      <label class="form-row">偏差原因<span style="color:var(--text-4)">（阻断项放行时必填）</span>
+        <textarea class="ta" id="deviation" placeholder="例如：P0 已定位且修复在灰度验证，确认不影响本批资金链路，计划 12-14 补丁发布"></textarea>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn sm" type="button" data-close-record>取消</button>
+      <button class="btn sm primary" type="button" id="recordConfirm" disabled>确认记录</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span data-ic="check"></span><span id="toastText"></span><button type="button" id="toastUndo" hidden>撤销</button></div>
+
+<script>
+(function(){
+  var ICONS = {
+    spark:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.2l1.6 4.4 4.4 1.6-4.4 1.6L10 14.2 8.4 9.8 4 8.2l4.4-1.6L10 2.2z"/><path d="M15.6 13.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9z"/></svg>',
+    alert:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5l7.5 13.2H2.5L10 2.5z"/><path d="M10 7.4v3.4M10 13.4h.01"/></svg>',
+    check:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.4 3.4 7.6-7.8"/></svg>',
+    clock:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 5.8v4.6l3 1.8"/></svg>',
+    flask:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8h4M8.8 2.8v4.1L4.4 15a1.6 1.6 0 001.4 2.3h8.4a1.6 1.6 0 001.4-2.3L11.2 6.9V2.8"/><path d="M6.4 12.2h7.2"/></svg>',
+    target:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3.2"/><path d="M10 1.2v2.2M10 16.6v2.2M1.2 10h2.2M16.6 10h2.2"/></svg>',
+    refresh:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 8.3A6.8 6.8 0 004.2 6.2L2.8 7.8"/><path d="M3.2 11.7a6.8 6.8 0 0012.3 2.1l1.4-1.6"/><path d="M2.8 3.6v4.2H7M17.2 16.4v-4.2H13"/></svg>',
+    close:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5.2 5.2l9.6 9.6M14.8 5.2l-9.6 9.6"/></svg>',
+    chevron:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4 4 4-4"/></svg>',
+    search:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8.8" cy="8.8" r="5.4"/><path d="M12.8 12.8l3.8 3.8"/></svg>',
+    bell:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 8.4a4.8 4.8 0 019.6 0c0 4 1.6 5.2 1.6 5.2H3.6s1.6-1.2 1.6-5.2z"/><path d="M8.2 16.2a2 2 0 003.6 0"/></svg>',
+    more:'<svg viewBox="0 0 20 20" fill="currentColor"><circle cx="4.6" cy="10" r="1.3"/><circle cx="10" cy="10" r="1.3"/><circle cx="15.4" cy="10" r="1.3"/></svg>',
+    home:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.6L10 3.2l6.5 5.4v7.2a1.2 1.2 0 01-1.2 1.2H4.7a1.2 1.2 0 01-1.2-1.2V8.6z"/></svg>',
+    doc:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2.8" width="12" height="14.4" rx="1.6"/><path d="M7 6.6h6M7 9.8h6M7 13h3.6"/></svg>',
+    file:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.4 2.8H5.6a1.6 1.6 0 00-1.6 1.6v11.2a1.6 1.6 0 001.6 1.6h8.8a1.6 1.6 0 001.6-1.6V7.6l-4.6-4.8z"/><path d="M11.4 2.8v4.8H16"/></svg>',
+    list:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 5h9.4M6.8 10h9.4M6.8 15h9.4"/><path d="M3.6 5h.01M3.6 10h.01M3.6 15h.01"/></svg>',
+    flag:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 2.8v14.4"/><path d="M4.6 3.8h9.8l-1.8 3.6 1.8 3.6H4.6"/></svg>',
+    chart:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 16.8h13.6"/><path d="M5.6 13.6V9.2M10 13.6V4.4M14.4 13.6V7.2"/></svg>',
+    gear:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.6v2M10 15.4v2M2.6 10h2M15.4 10h2M4.8 4.8l1.4 1.4M13.8 13.8l1.4 1.4M15.2 4.8l-1.4 1.4M6.2 13.8l-1.4 1.4"/></svg>'
+  };
+  function paintIcons(root){
+    (root || document).querySelectorAll('[data-ic]').forEach(function(el){
+      if(el.dataset.icDone) return;
+      el.innerHTML = ICONS[el.dataset.ic] || "";
+      el.dataset.icDone = "1";
+    });
+  }
+  paintIcons(document);
+
+  var scene = "a";
+  var state = "default";
+  var sceneEls = { a: document.getElementById("scene-a"), b: document.getElementById("scene-b"), c: document.getElementById("scene-c") };
+  var crumbs = {
+    a: '<span>版本</span><span>/</span><b>1.4.0</b>',
+    b: '<span>测试</span><span>/</span><b>1.4.0 回归计划</b>',
+    c: '<span>项目</span><span>/</span><b>支付平台 · 链路体检</b>'
+  };
+
+  function applyState(){
+    Object.keys(sceneEls).forEach(function(k){
+      var el = sceneEls[k];
+      el.classList.remove("is-st-loading","is-st-degraded","is-st-empty");
+      if(k === scene && state !== "default") el.classList.add("is-st-" + state);
+    });
+    document.querySelectorAll("[data-state-btn]").forEach(function(b){
+      var isThis = b.getAttribute("data-state-btn") === state && (b.getAttribute("data-empty-for") || scene) === scene;
+      b.classList.toggle("on", isThis);
+      b.hidden = b.getAttribute("data-empty-for") ? b.getAttribute("data-empty-for") !== scene : false;
+    });
+  }
+  function setScene(next){
+    scene = next;
+    Object.keys(sceneEls).forEach(function(k){ sceneEls[k].hidden = k !== next; });
+    document.querySelectorAll("[data-scene-btn]").forEach(function(b){ b.classList.toggle("on", b.getAttribute("data-scene-btn") === next); });
+    document.getElementById("crumb").innerHTML = crumbs[next];
+    if(next !== "b") closeDrawer();
+    /* 空态只对 C/B 有意义；切到 A 时回默认 */
+    if(state === "empty" && next === "a") state = "default";
+    applyState();
+  }
+  document.querySelectorAll("[data-scene-btn]").forEach(function(b){
+    b.addEventListener("click", function(){ setScene(b.getAttribute("data-scene-btn")); });
+  });
+  document.querySelectorAll("[data-state-btn]").forEach(function(b){
+    b.addEventListener("click", function(){ state = b.getAttribute("data-state-btn"); applyState(); });
+  });
+
+  /* toast */
+  var toast = document.getElementById("toast"), toastText = document.getElementById("toastText"), toastUndo = document.getElementById("toastUndo");
+  var toastTimer = null;
+  function showToast(text, undo){
+    toastText.textContent = text;
+    toastUndo.hidden = !undo;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toast.classList.remove("show"); }, 2600);
+  }
+  toastUndo.addEventListener("click", function(){ toast.classList.remove("show"); showToast("已撤销"); });
+  document.addEventListener("click", function(e){
+    var t = e.target.closest("[data-toast]");
+    if(!t) return;
+    e.preventDefault();
+    showToast(t.getAttribute("data-toast"));
+  });
+
+  /* 抽屉 */
+  var drawer = document.getElementById("regDrawer"), scrim = document.getElementById("regScrim");
+  function openDrawer(){
+    drawer.hidden = false; scrim.hidden = false;
+    document.querySelector("[data-open-drawer]").setAttribute("aria-expanded","true");
+    recalc();
+    drawer.querySelector(".drawer-body").scrollTop = 0;
+  }
+  function closeDrawer(){
+    drawer.hidden = true; scrim.hidden = true;
+    document.querySelector("[data-open-drawer]").setAttribute("aria-expanded","false");
+  }
+  document.querySelectorAll("[data-open-drawer]").forEach(function(b){ b.addEventListener("click", openDrawer); });
+  document.querySelectorAll("[data-close-drawer]").forEach(function(b){ b.addEventListener("click", closeDrawer); });
+  scrim.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape" && !drawer.hidden) closeDrawer(); });
+
+  /* 为什么推荐 */
+  document.addEventListener("click", function(e){
+    var w = e.target.closest("[data-why]");
+    if(!w) return;
+    var d = w.closest(".rec-main").querySelector(".why-detail");
+    if(d) d.classList.toggle("show");
+    w.classList.toggle("open");
+  });
+
+  /* 推荐勾选统计 */
+  var joinBtn = document.getElementById("joinBtn");
+  var regSummary = document.getElementById("regSummary");
+  /* 折叠起来的「其余 N 条」按组汇总成基数：默认随组头勾选一起加入或移除。
+     这样抽屉摘要的 20 条 / 12-12 / 1 小时 50 分与列表里可见的 9 条不会打架。 */
+  function baseOf(group){
+    if(!group || group.getAttribute("data-base-active") === "0") return { n:0, min:0 };
+    return { n:Number(group.getAttribute("data-base-selected") || 0), min:Number(group.getAttribute("data-base-minutes") || 0) };
+  }
+  function recalc(){
+    var checked = Array.prototype.slice.call(drawer.querySelectorAll("[data-case]:checked"));
+    var baseN = 0, baseMin = 0;
+    drawer.querySelectorAll(".rec-group[data-base-key]").forEach(function(g){
+      var b = baseOf(g); baseN += b.n; baseMin += b.min;
+      /* 组头计数带上折叠基数，避免显示 18 条却只数到 5 条 */
+      var chip = g.querySelector(".rec-head .chip.mono");
+      if(chip){
+        var visible = g.querySelectorAll("[data-case]:checked").length;
+        chip.textContent = (g.getAttribute("data-base-total") || "0") + " 条 · 已选 " + (visible + b.n);
+      }
+    });
+    var n = checked.length + baseN;
+    var minutes = checked.reduce(function(sum, el){ return sum + Number(el.getAttribute("data-minutes") || 0); }, baseMin);
+    var demands = {};
+    checked.forEach(function(el){ if(el.getAttribute("data-demand")) demands[el.getAttribute("data-demand")] = 1; });
+    /* 折叠的直连用例覆盖 D6–D12；直连组整组取消时这部分覆盖一并移除 */
+    var direct = drawer.querySelector(".rec-group[data-base-key='direct']");
+    if(baseOf(direct).n > 0){
+      (drawer.getAttribute("data-base-demands") || "").split(",").forEach(function(id){ if(id) demands[id] = 1; });
+    }
+    var h = Math.floor(minutes / 60), m = minutes % 60;
+    var dur = (h ? h + " 小时" : "") + (m ? " " + m + " 分" : "");
+    if(!dur.trim()) dur = "0 分钟";
+    regSummary.innerHTML = "已选 <b>" + n + "</b> 条 · 覆盖 <b>" + Object.keys(demands).length + "/12</b> 变更需求 · 预计 <b>" + dur.trim() + "</b>";
+    joinBtn.textContent = "加入计划（" + n + "）";
+    joinBtn.disabled = n === 0;
+  }
+  drawer.addEventListener("change", function(e){
+    var g = e.target.closest("[data-group]");
+    if(g){
+      var group = g.closest(".rec-group");
+      group.setAttribute("data-base-active", g.checked ? "1" : "0");
+      group.querySelectorAll("[data-case]:not(:disabled)").forEach(function(cb){ cb.checked = g.checked; });
+    }
+    /* 组头勾选状态跟随：可见行全选且折叠基数仍在，才算整组已选 */
+    drawer.querySelectorAll(".rec-group").forEach(function(group){
+      var head = group.querySelector("[data-group]");
+      if(!head) return;
+      var all = Array.prototype.slice.call(group.querySelectorAll("[data-case]:not(:disabled)"));
+      var allOn = all.length > 0 && all.every(function(cb){ return cb.checked; });
+      var baseOn = group.hasAttribute("data-base-key") && group.getAttribute("data-base-active") !== "0";
+      head.checked = allOn && baseOn;
+      head.indeterminate = !head.checked && (baseOn || all.some(function(cb){ return cb.checked; }));
+    });
+    recalc();
+  });
+  joinBtn.addEventListener("click", function(){
+    var n = drawer.querySelectorAll("[data-case]:checked").length;
+    closeDrawer();
+    showToast("已加入 " + n + " 条用例到 1.4.0 回归计划", true);
+  });
+
+  /* 场景 C 勾选与筛选 */
+  var gapCount = document.getElementById("gapCount");
+  var gapBulk = document.getElementById("gapBulk");
+  var bulkTaskBtn = document.getElementById("bulkTaskBtn"), bulkCaseBtn = document.getElementById("bulkCaseBtn"), bulkPlanBtn = document.getElementById("bulkPlanBtn");
+  function recalcGaps(){
+    var checked = Array.prototype.slice.call(document.querySelectorAll("#scene-c [data-gap]:checked"));
+    gapCount.textContent = checked.length;
+    /* 批量条只在有勾选时出现，避免常驻遮挡列表；单条动作仍在每行右侧 */
+    gapBulk.hidden = checked.length === 0;
+    var hasTask = checked.some(function(el){ return el.getAttribute("data-cat") === "no-task"; });
+    var hasCase = checked.some(function(el){ return el.getAttribute("data-cat") === "no-case"; });
+    var hasPlan = checked.some(function(el){ return el.getAttribute("data-cat") === "no-plan"; });
+    bulkTaskBtn.disabled = !hasTask;
+    bulkCaseBtn.disabled = !hasCase;
+    bulkPlanBtn.disabled = !hasPlan;
+  }
+  document.getElementById("scene-c").addEventListener("change", function(e){
+    var group = e.target.closest("[data-group-c]");
+    if(group){
+      var section = group.closest(".gap-group");
+      section.querySelectorAll("[data-gap]").forEach(function(cb){ cb.checked = group.checked; });
+    }
+    recalcGaps();
+  });
+  document.querySelectorAll("#scene-c [data-filter-cat]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var cat = btn.getAttribute("data-filter-cat");
+      document.querySelectorAll("#scene-c [data-filter-cat]").forEach(function(b){ b.classList.toggle("on", b === btn); });
+      document.querySelectorAll("#scene-c .gap-group").forEach(function(g){
+        g.hidden = cat !== "all" && g.getAttribute("data-group-cat") !== cat;
+      });
+    });
+  });
+  document.querySelectorAll("[data-act='bulk-task']").forEach(function(b){
+    b.addEventListener("click", function(){
+      var n = document.querySelectorAll("#scene-c [data-gap][data-cat='no-task']:checked").length;
+      showToast("已生成 " + Math.max(n, 1) + " 份需求拆解草稿，待确认", true);
+    });
+  });
+  document.querySelectorAll("[data-act='bulk-case']").forEach(function(b){
+    b.addEventListener("click", function(){
+      var n = document.querySelectorAll("#scene-c [data-gap][data-cat='no-case']:checked").length;
+      showToast("已生成 " + Math.max(n, 1) + " 份用例草稿，待确认", true);
+    });
+  });
+  document.querySelectorAll("[data-act='bulk-plan']").forEach(function(b){
+    b.addEventListener("click", function(){
+      var n = document.querySelectorAll("#scene-c [data-gap][data-cat='no-plan']:checked").length;
+      showToast("已加入 " + Math.max(n, 1) + " 条用例到 1.4.0 回归计划", true);
+    });
+  });
+  document.querySelectorAll("[data-go-a]").forEach(function(b){ b.addEventListener("click", function(){ setScene("a"); }); });
+
+  /* 场景 A 动作 */
+  var taskModal = document.getElementById("taskModal");
+  function closeModal(){ taskModal.hidden = true; }
+  document.querySelectorAll("[data-close-modal]").forEach(function(b){ b.addEventListener("click", closeModal); });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape" && !taskModal.hidden) closeModal(); });
+  document.querySelector("[data-act='plan-tasks']").addEventListener("click", function(){ taskModal.hidden = false; });
+  document.querySelector("[data-act='confirm-plan-tasks']").addEventListener("click", function(){
+    closeModal();
+    showToast("已生成 3 项待办，可在「我的工作」查看", true);
+  });
+
+  /* 记录发布：阻断项未关闭时，确认按钮默认禁用，填偏差原因后才放行 */
+  var recordModal = document.getElementById("recordModal");
+  var deviation = document.getElementById("deviation");
+  var recordConfirm = document.getElementById("recordConfirm");
+  function openRecord(focusReason){
+    recordModal.hidden = false;
+    recordConfirm.disabled = !deviation.value.trim();
+    if(focusReason) setTimeout(function(){ deviation.focus(); }, 30);
+  }
+  function closeRecord(){ recordModal.hidden = true; }
+  document.querySelectorAll("[data-act='record']").forEach(function(b){
+    b.addEventListener("click", function(){ openRecord(false); });
+  });
+  document.querySelectorAll("[data-act='reason']").forEach(function(b){
+    b.addEventListener("click", function(){ openRecord(true); });
+  });
+  document.querySelectorAll("[data-close-record]").forEach(function(b){ b.addEventListener("click", closeRecord); });
+  recordModal.addEventListener("click", function(e){ if(e.target === recordModal) closeRecord(); });
+  deviation.addEventListener("input", function(){ recordConfirm.disabled = !deviation.value.trim(); });
+  recordConfirm.addEventListener("click", function(){
+    if(deviation.value.trim().length < 8){
+      deviation.focus();
+      showToast("偏差原因至少写 8 个字，方便事后追溯");
+      return;
+    }
+    closeRecord();
+    showToast("已记录发布 · 测试证据与交付报告已冻结", true);
+  });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape" && !recordModal.hidden) closeRecord(); });
+  document.querySelectorAll("[data-act='notice']").forEach(function(b){
+    b.addEventListener("click", function(){ showToast("发布通知草稿已生成，可在 AI 助手面板查看"); });
+  });
+  document.querySelectorAll("[data-act='fix-cases']").forEach(function(b){
+    b.addEventListener("click", function(){ showToast("已生成 2 份用例草稿，待确认", true); });
+  });
+  document.querySelectorAll("[data-act='handle-all']").forEach(function(b){
+    b.addEventListener("click", function(){ showToast("已按 4 类缺口生成处理草稿，待逐项确认", true); });
+  });
+  document.querySelectorAll("[data-act='weekly']").forEach(function(b){
+    b.addEventListener("click", function(){ showToast("已开启每周一体检，结果发到站内消息"); });
+  });
+  function simulateRecheck(scope){
+    var el = scope || document;
+    var insight = el.querySelector ? el.querySelector(".ai-insight") : null;
+    if(!insight) return;
+    var prev = state;
+    state = "loading"; applyState();
+    setTimeout(function(){
+      state = prev === "loading" ? "default" : prev;
+      applyState();
+      showToast("体检完成 · 数据已更新到 12-13 09:46");
+    }, 1100);
+  }
+  document.querySelectorAll("[data-act='recheck']").forEach(function(b){
+    b.addEventListener("click", function(){ simulateRecheck(document.getElementById("scene-a")); });
+  });
+  document.querySelectorAll("[data-act='recheck-c']").forEach(function(b){
+    b.addEventListener("click", function(){ simulateRecheck(document.getElementById("scene-c")); });
+  });
+
+  /* URL 参数：?scene=b&drawer=1&state=degraded */
+  var params = new URLSearchParams(location.search);
+  var qScene = params.get("scene");
+  var qState = params.get("state");
+  setScene(qScene === "b" || qScene === "c" ? qScene : "a");
+  if(qState && ["default","loading","degraded","empty"].indexOf(qState) >= 0){ state = qState; applyState(); }
+  if(params.get("drawer") === "1") setTimeout(openDrawer, 60);
+  if(params.get("record") === "1") setTimeout(function(){ openRecord(params.get("reason") === "1"); }, 60);
+})();
+</script>
+</body>
+</html>

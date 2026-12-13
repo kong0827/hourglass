@@ -97,6 +97,12 @@ public class Task {
     private LocalDateTime remindAt;
     private Boolean remindSent;
     private LocalDateTime deletedAt;
+    /** 删除人显示名快照（sql/203） */
+    private String deletedBy;
+    /** 删除人账号ID（sql/203） */
+    private String deletedByUserId;
+    /** 删除原因（sql/203，写入审计与回收站） */
+    private String deleteReason;
     private Integer sortOrder;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -143,6 +149,16 @@ public class Task {
      * 不落库，只在查询时由 mergeTaskExtras 填充。
      */
     private String searchExtra;
+    /** 搜索命中字段（非表字段）：标题/描述/备注/编号/项目/分类/需求/标签/附件 */
+    private List<String> matchFields;
+    /** 搜索命中摘要（非表字段）：描述或备注里围绕关键词截取的片段 */
+    private String searchSnippet;
+    /** 分类名（非表字段，mergeTaskExtras 填充） */
+    private String categoryName;
+    /** 附件文件名拼接（非表字段，mergeTaskExtras 填充） */
+    private String attachmentNames;
+    /** 回收站剩余可恢复天数（非表字段，回收站查询填充） */
+    private Integer remainDays;
 
     /** 工作项类型：story/task/bug/epic（sql/23；存量任务默认 task） */
     private String itemType;

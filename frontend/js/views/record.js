@@ -12,6 +12,7 @@ import {
   releasePlanNoText, releaseNoText, taskVersionIds, versionStatusTagHTML
 } from "../lib/format.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
+import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 import { openAssistantWith } from "../core/assistant.js";
 import { openReleaseFix } from "../core/release-ai-fix.js";
 
@@ -296,7 +297,8 @@ function loadMembers(projectIds){
   });
 }
 function memberEntry(m){
-  return { id:m.userId || m.id, name:m.displayName || m.username || m.userId || m.id };
+  var o = memberToOption(m);
+  return { id:o.id, name:o.name, company:o.company, dept:o.dept, role:o.role, secondary:o.secondary };
 }
 
 /* ==================== 渲染 ==================== */
@@ -335,13 +337,38 @@ function executorDefault(plan){
   if(me) return me;
   return (members[0] && members[0].id) || "";
 }
-function ownerOptionsHTML(){
+function executorList(){
   var list = members.slice();
   var me = rt.currentUser;
-  if(me && me.id && !list.some(function(m){ return m.id === me.id; })) list.unshift({ id:me.id, name:me.displayName || me.username || me.id });
-  return list.map(function(m){
-    return '<option value="' + esc(m.id) + '"' + (form.executorUserId === m.id ? " selected" : "") + '>' + esc(m.name) + '</option>';
-  }).join("");
+  if(me && me.id && !list.some(function(m){ return m.id === me.id; })){
+    var mine = (rt.wsMembersCache || []).filter(function(m){ return m && m.userId === me.id; })[0];
+    list.unshift(mine ? memberToOption(mine) : { id:me.id, name:me.displayName || me.username || me.id, company:"", dept:"", role:"", secondary:[] });
+  }
+  return list;
+}
+function executorOption(){
+  var hit = executorList().filter(function(m){ return m.id === form.executorUserId; })[0];
+  return hit || (form.executorUserId ? { id:form.executorUserId, name:form.executorUserId, subText:"原执行人 · 已不在候选范围" } : null);
+}
+function openExecutorPicker(anchor){
+  if(!anchor) return;
+  var cur = executorOption();
+  var found = cur && !cur.subText ? cur : null;
+  openPeoplePicker({
+    anchor:anchor, title:"实际执行人", options:executorList(),
+    currentId:found ? found.id : "", currentName:cur ? cur.name : "",
+    unavailable:(form.executorUserId && !found) ? { id:form.executorUserId, name:cur ? cur.name : form.executorUserId } : null,
+    allowClear:false,
+    emptyText:"覆盖项目的花名册里暂无可执行成员",
+    foot:"<b>岗位</b> = 空间默认岗位；执行人必须是当前空间成员，保存时服务端会再校验。",
+    onPick:function(o){
+      if(!o) return;
+      form.executorUserId = o.id;
+      anchor.innerHTML = peopleFieldHTML(o, "请选择执行人");
+      anchor.classList.remove("is-empty");
+      clearError();
+    }
+  });
 }
 function relatedOptionsHTML(){
   var list = relatedCandidates();
@@ -510,8 +537,9 @@ function render(){
     + '<div class="record-three">'
     + '<label class="record-fld"><span>发布时间<i class="req">*</i></span>'
     + '<input type="datetime-local" data-rec-time value="' + esc(form.occurredAt) + '" aria-label="发布发生时间"></label>'
-    + '<label class="record-fld"><span>执行人<i class="req">*</i></span>'
-    + '<select data-rec-owner aria-label="实际执行人">' + ownerOptionsHTML() + '</select></label>'
+    + '<div class="record-fld"><span>执行人<i class="req">*</i></span>'
+    + '<button type="button" class="people-field' + (executorOption() ? "" : " is-empty") + '" data-rec-owner-btn data-rec-owner aria-haspopup="dialog" aria-expanded="false" aria-label="实际执行人">'
+    + peopleFieldHTML(executorOption(), "请选择执行人") + '</button></div>'
     + '<label class="record-fld"><span>制品 / SHA <i class="opt">选填</i></span>'
     + '<input type="text" data-rec-artifact value="' + esc(form.artifactRef) + '" placeholder="例：build-486；没有制品信息可留空" maxlength="500" aria-label="制品标识"'
     + '></label>'
@@ -566,7 +594,6 @@ function readInputs(){
   var el;
   if((el = host.querySelector("[data-rec-plan]"))) form.planId = el.value || "";
   if((el = host.querySelector("[data-rec-time]"))) form.occurredAt = el.value || "";
-  if((el = host.querySelector("[data-rec-owner]"))) form.executorUserId = el.value || "";
   if((el = host.querySelector("[data-rec-artifact]"))) form.artifactRef = el.value || "";
   if((el = host.querySelector("[data-rec-failure]"))) form.failureReason = el.value || "";
   if((el = host.querySelector("[data-rec-deviation]"))) form.deviationReason = el.value || "";
@@ -843,6 +870,7 @@ function wire(){
       clearError();
       return;
     }
+    if(e.target.closest("[data-rec-owner-btn]")){ readInputs(); openExecutorPicker(e.target.closest("[data-rec-owner-btn]")); return; }
     if(e.target.closest("[data-rec-back]")){ leave(); return; }
     if(e.target.closest("[data-rec-newversion]")){ openNewVersion(); return; }
     if(e.target.closest("[data-rec-set-redeploy]")){

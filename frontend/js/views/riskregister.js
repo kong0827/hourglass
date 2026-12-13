@@ -7,6 +7,7 @@ import { rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { avatarHTML } from "../lib/format.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
+import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 import { icon } from "../core/icons.js";
 import { downloadCsv, fmtDate } from "./manager-shared.js";
 
@@ -194,10 +195,12 @@ function openRiskForm(risk){
       }).join("") + '</select></label>'
     + '<label class="rk-field"><span>关联版本</span><select class="select" data-rk-f="versionId"></select></label>'
     + '<label class="rk-field"><span>关联需求</span><select class="select" data-rk-f="demandId"></select></label>'
-    + '<label class="rk-field"><span>负责人</span><select class="select" data-rk-f="ownerUserId"><option value="">未指派</option>' + (rt.wsMembersCache || []).map(function(m){
-        var uid = m.userId || m.id || "";
-        return '<option value="' + esc(uid) + '"' + (uid === current.ownerUserId ? ' selected' : '') + '>' + esc(m.displayName || m.name || m.username || uid) + '</option>';
-      }).join("") + '</select></label>'
+    + '<div class="rk-field"><span>负责人</span>'
+      + '<button type="button" class="people-field' + (ownerOpt(current.ownerUserId) ? "" : " is-empty") + '" data-rk-owner-btn aria-haspopup="dialog" aria-expanded="false" aria-label="负责人">'
+      + peopleFieldHTML(ownerOpt(current.ownerUserId) || (current.ownerUserId ? { id:current.ownerUserId, name:current.ownerUserId, subText:"原负责人 · 已不在候选范围" } : null), "未指派")
+      + '</button>'
+      + '<input type="hidden" data-rk-f="ownerUserId" value="' + esc(ownerOpt(current.ownerUserId) ? ownerOpt(current.ownerUserId).id : (current.ownerUserId || "")) + '">'
+    + '</div>'
     + '<label class="rk-field"><span>概率</span><select class="select" data-rk-f="probability">' + levelOptions(current.probability) + '</select></label>'
     + '<label class="rk-field"><span>影响</span><select class="select" data-rk-f="impact">' + levelOptions(current.impact) + '</select></label>'
     + '<label class="rk-field"><span>复盘日期</span><input class="input" type="date" data-rk-f="reviewDate" value="' + esc(current.reviewDate || "") + '"></label>'
@@ -216,6 +219,28 @@ function openRiskForm(risk){
   document.body.appendChild(layer);
   UI.openModal(layer, "[data-rk-f=title]");
 
+  var memberList = rt.wsMembersCache || [];
+  function ownerOpt(id){
+    if(!id) return null;
+    return memberList.map(memberToOption).filter(function(o){ return o.id === id; })[0] || null;
+  }
+  function openOwnerPicker(anchor){
+    var hidden = layer.querySelector('[data-rk-f="ownerUserId"]');
+    if(!hidden) return;
+    var chosen = hidden.value || "", m = ownerOpt(chosen);
+    openPeoplePicker({
+      anchor:anchor, title:"负责人",
+      options:memberList.map(memberToOption), currentId:m ? m.id : "", currentName:m ? m.name : chosen,
+      unavailable:(chosen && !m) ? { id:chosen, name:chosen } : null,
+      allowClear:true, clearLabel:"未指派",
+      foot:"<b>岗位</b> = 空间默认岗位；负责人仅用于跟进与展示，不改变项目权限。",
+      onPick:function(o){
+        hidden.value = o ? o.id : "";
+        anchor.innerHTML = peopleFieldHTML(o || null, "未指派");
+        anchor.classList.toggle("is-empty", !o);
+      }
+    });
+  }
   var formReq = layer.querySelector("[data-rk-project-form]");
   function refreshOptions(){
     var reqId = formReq.value;
@@ -235,6 +260,8 @@ function openRiskForm(risk){
   });
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-rk-cancel]")){ UI.closeModal(layer); return; }
+    var ownerBtn = e.target.closest("[data-rk-owner-btn]");
+    if(ownerBtn){ openOwnerPicker(ownerBtn); return; }
     if(e.target.closest("[data-rk-save]")) saveRiskForm(layer, current, isEdit);
   });
 }

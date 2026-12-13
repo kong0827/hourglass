@@ -1739,6 +1739,9 @@ function memberPeople(slot){
   return out;
 }
 function memberName(r){ return r.userName || r.userId || "未知成员"; }
+function memberOrg(r){
+  return [r.companyName, r.department, r.jobTitle].filter(Boolean).join(" · ");
+}
 function memberStackHTML(people){
   if(!people.length) return "";
   return '<span class="vd-avatar-stack">'
@@ -1792,11 +1795,14 @@ function memberGroupHTML(title, hint, rows, kind, canManage){
   }else{
     inner = '<div class="vd-member-list">' + rows.map(function(r){
       var name = memberName(r);
+      var org = memberOrg(r);
       var sub = kind === "manual"
         ? "由 " + (r.addedByName || "—") + " 添加" + (r.createdAt ? " · " + dateText(r.createdAt) : "")
         : kind === "owners" ? "工作项负责人" : "提测收件人";
       return '<div class="vd-member-row">' + avatarHTML(name)
-        + '<span class="vd-member-tx"><b>' + esc(name) + '</b><i>' + esc(sub) + '</i></span>'
+        + '<span class="vd-member-tx"><b>' + esc(name) + '</b>'
+        + (org ? '<i class="vd-member-org">' + esc(org) + '</i>' : '')
+        + '<i>' + esc(sub) + '</i></span>'
         + (kind === "manual" && canManage && r.userId
           ? '<button class="icon-btn sm" type="button" data-vd-member-remove="' + esc(r.userId) + '" title="移出名单" aria-label="移出 ' + esc(name) + '">' + icon("close", 13) + '</button>'
           : "")
@@ -4141,10 +4147,11 @@ function openTestSubmit(){
       + '</i></span>' + testColTag(t.boardColumn) + '</label>';
   }
   function memberRow(m){
+    var org = memberOrg(m);
     return '<label class="vd-pick-row"><input type="checkbox" data-sub-user="' + esc(m.userId) + '"'
       + (state.users[m.userId] ? " checked" : "") + '>'
       + '<span class="tx"><b>' + esc(m.userName || m.userId) + (m.isSelf ? '<span class="vd-muted"> · 你</span>' : '') + '</b>'
-      + '<i>' + esc((TEST_ROLE_NAME[m.role] || m.role || "成员") + (m.canTest ? " · 可测试" : " · 无测试权限")) + '</i></span>'
+      + '<i>' + (org ? esc(org) + ' · ' : '') + esc((TEST_ROLE_NAME[m.role] || m.role || "成员") + (m.canTest ? " · 可测试" : " · 无测试权限")) + '</i></span>'
       + (m.canTest ? '<span class="tag tag-info">可测试</span>' : '<span class="tag ghost">其他成员</span>') + '</label>';
   }
   layer.innerHTML = '<div class="sheet vd-test-sheet">'

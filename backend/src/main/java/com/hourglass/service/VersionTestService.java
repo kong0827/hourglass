@@ -155,6 +155,9 @@ public class VersionTestService {
             VersionTestMemberOption option = new VersionTestMemberOption();
             option.setUserId(m.getUserId());
             option.setUserName(displayName(m));
+            option.setCompanyName(m.getCompanyName());
+            option.setDepartment(m.getDepartment());
+            option.setJobTitle(m.getJobTitle());
             option.setRole(m.getRole());
             option.setCanTest(canTestAny(workspaceId, m.getUserId(), coverageProjects));
             option.setIsSelf(m.getUserId().equals(userId));

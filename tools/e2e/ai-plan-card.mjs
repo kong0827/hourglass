@@ -1044,6 +1044,7 @@ try {
       types: [].map.call(dep.querySelectorAll('[data-ai-plan-edit="dependencyType"] option'), function(o){ return o.value; }),
       mentionMulti: comment.querySelector('[data-ai-plan-edit="mentionUserIds"]').multiple,
       mentionSelected: [].map.call(comment.querySelectorAll('[data-ai-plan-edit="mentionUserIds"] option:checked'), function(o){ return o.value; }),
+      mentionButton: (comment.querySelector('[data-ai-plan-people="mentionUserIds"] .pf-name') || {}).textContent || "",
       commentTargetLocked: comment.querySelector('[data-ai-plan-edit="commentTargetType"]').disabled,
       commentTargetInjected: !!comment.querySelector('[data-ai-plan-injected="taskId"]'),
       timeBlocked: !!time.querySelector('[data-ai-plan-edit="timeDate"]') && document.querySelector('[data-ai-plan-confirm]').disabled
@@ -1055,6 +1056,7 @@ try {
   check(dailyRender.injected && dailyRender.injectedDisabled, "Q4 前驱注入目标可见且禁用编辑");
   check(JSON.stringify(dailyRender.types) === '["","FS","SS","FF","SF"]', "Q5 依赖类型提供 FS/SS/FF/SF");
   check(dailyRender.mentionMulti && JSON.stringify(dailyRender.mentionSelected) === '["U2"]', "Q6 评论成员多选回显服务端选项");
+  check(dailyRender.mentionButton.indexOf("张三") >= 0, "Q6c 评论成员按钮回显已选成员");
   check(dailyRender.commentTargetLocked && dailyRender.commentTargetInjected, "Q6b 前序注入的评论目标锁定类型且不可改");
   check(dailyRender.timeBlocked, "Q7 工时未填写时计划不可执行");
   await evaluate(`(function(){ var el = document.querySelector('[data-ai-plan-edit="timeDate"][data-ai-plan-index="5"]'); el.value = "2099-01-01"; el.dispatchEvent(new Event("input", { bubbles:true })); return true; })()`);
@@ -1134,8 +1136,11 @@ try {
   await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
   await sendChat("add_comment 添加评论");
   await waitFor(`!!document.querySelector("[data-ai-comment-target-type]")`, "评论目标类型下拉");
-  check(await evaluate(`JSON.stringify([].map.call(document.querySelectorAll("[data-ai-mentions] option:checked"), function(o){ return o.value; })) === '["U2"]' && document.querySelector("[data-ai-mention-chips]").textContent.indexOf("张三") >= 0`), "R5a 单步评论回显已有 @ 成员与 chips");
-  await evaluate(`(function(){ var type = document.querySelector("[data-ai-comment-target-type]"); type.value = "demand"; type.dispatchEvent(new Event("change", { bubbles:true })); var target = document.querySelector("[data-ai-comment-demand]"); target.value = "D1"; target.dispatchEvent(new Event("change", { bubbles:true })); var mention = document.querySelector("[data-ai-mentions]"); mention.options[1].selected = true; mention.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+  check(await evaluate(`document.querySelector('[data-ai-people-multi="comment-mentions"] .pf-name').textContent.indexOf("张三") >= 0 && document.querySelector("[data-ai-mention-chips]").textContent.indexOf("张三") >= 0`), "R5a 单步评论回显已有 @ 成员与 chips");
+  await evaluate(`(function(){ var type = document.querySelector("[data-ai-comment-target-type]"); type.value = "demand"; type.dispatchEvent(new Event("change", { bubbles:true })); var target = document.querySelector("[data-ai-comment-demand]"); target.value = "D1"; target.dispatchEvent(new Event("change", { bubbles:true })); document.querySelector('[data-ai-people-multi="comment-mentions"]').click(); return true; })()`);
+  await waitFor(`!!document.querySelector(".people-picker.is-multi .pp-opt[data-pick='U3']")`, "提醒成员统一浮层");
+  await evaluate(`(function(){ document.querySelector(".people-picker.is-multi .pp-opt[data-pick='U3']").click(); document.querySelector(".people-picker.is-multi [data-pp-ok]").click(); return true; })()`);
+  await waitFor(`document.querySelector('[data-ai-people-multi="comment-mentions"] .pf-name').textContent.indexOf("等 2 人") >= 0`, "浮层确定后按钮回显新增成员与人数");
   check(await evaluate(`document.querySelector("[data-ai-mention-chips]").textContent.indexOf("张三") >= 0 && document.querySelector("[data-ai-mention-chips]").textContent.indexOf("李四") >= 0`), "R5b 改选 @ 成员后 chips 同步更新");
   await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
   await waitFor(`window.__aiMock.taskConfirmCalls.length === ${singleBase + 4}`, "评论单步确认");

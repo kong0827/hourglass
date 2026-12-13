@@ -573,6 +573,14 @@ body.mob-sheet-open{overflow:hidden;}
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
   letter-spacing:-.01em;word-break:break-word;
 }
+/* 搜索态命中说明：标题已标黄，这里补一行「命中字段：摘要」 */
+[data-layout="mobile"] .mtc-why{
+  display:block;margin-top:2px;font-size:12px;line-height:18px;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+[data-layout="mobile"] .mtc-title mark,[data-layout="mobile"] .mtc-why mark{
+  background:var(--warning-soft);color:var(--warning-fg);border-radius:var(--r-micro);padding:0 1px;font-weight:600;
+}
 [data-layout="mobile"] .mtc-meta{
   display:flex;align-items:center;gap:var(--space-2);margin-top:5px;min-width:0;
 }
@@ -1353,3 +1361,18 @@ html[data-theme="dark"] [data-layout="mobile"] .team-hero{
 [data-layout="mobile"] .cf-nest #cModule{flex:1 1 140px;min-width:0;max-width:100%;}
 [data-layout="mobile"] .cf-attr{flex:1 1 100%;}
 [data-layout="mobile"] .cf-ctx{font-size:12px;}
+
+/* 回收站：窄屏工具栏与行操作换行，不横向撑破 */
+[data-layout="mobile"] .trash-page{gap:10px;}
+[data-layout="mobile"] .trash-toolbar{gap:8px;}
+[data-layout="mobile"] .trash-toolbar .global-search{flex:1 1 100%;min-width:0;}
+[data-layout="mobile"] .trash-toolbar .mini-select{flex:1 1 calc(50% - 4px);min-width:0;}
+[data-layout="mobile"] .trash-toolbar .trash-mine-chip{flex:1 1 calc(50% - 4px);}
+[data-layout="mobile"] .trash-meta{display:none;}
+[data-layout="mobile"] .tv-row{flex-wrap:wrap;padding:11px 12px;}
+[data-layout="mobile"] .tv-head{flex-wrap:wrap;}
+[data-layout="mobile"] .tv-acts{flex:1 1 100%;justify-content:flex-start;padding-left:25px;}
+
+/* 工作项时间线：窄屏变更前后值改为上下两行 */
+[data-layout="mobile"] .tl-diff-row{grid-template-columns:1fr;gap:2px;}
+[data-layout="mobile"] .tl-diff{max-height:220px;}

@@ -11,8 +11,8 @@ import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, populateReqSelect } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
-import { CAT_DEFAULT_COLOR, colName, docTypeName, fmtMinutesShort, fmtTs, reqStatusName, typeBadgeHTML, taskPublicationHTML } from "../lib/format.js";
-import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
+import { CAT_DEFAULT_COLOR, avatarHTML, colName, docTypeName, fmtMinutesShort, fmtTs, reqStatusName, typeBadgeHTML, taskPublicationHTML } from "../lib/format.js";
+import { memberToOption, openPeoplePicker, peopleFieldHTML, peopleNameHTML, peopleSubHTML } from "../lib/people-picker.js";
 import * as activityUI from "../core/activity-ui.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { loadBoard, loadReqs } from "./board.js";
@@ -378,11 +378,15 @@ function renderProjectMembers(){
     var picked = Object.prototype.hasOwnProperty.call(projMemberSel, m.userId);
     /* 查看者只能只读：服务端也会把越权提交收敛为 read，这里直接锁死选项，避免界面与保存结果不一致 */
     var access = picked ? (viewer ? "read" : projMemberSel[m.userId]) : (viewer ? "read" : "write");
+    var o = memberToOption(m);
     return '<div class="proj-member-row" data-member-id="' + esc(m.userId) + '">' +
       '<label class="proj-member-pick">' +
         '<input type="checkbox" data-member-toggle' + (picked ? " checked" : "") + ' />' +
-        '<span class="proj-member-name">' + esc(memberLabel(m)) + '</span>' +
-        (viewer ? '<span class="proj-member-role">查看者</span>' : '') +
+        avatarHTML(o.name) +
+        '<span class="pp-opt-main">' +
+          peopleNameHTML(o, viewer ? '<span class="proj-member-role">查看者</span>' : '') +
+          peopleSubHTML(o) +
+        '</span>' +
       '</label>' +
       '<select data-member-access aria-label="' + esc(memberLabel(m)) + ' 的项目权限"' +
         (picked && !viewer ? "" : " disabled") + '>' +

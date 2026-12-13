@@ -14,7 +14,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
 import { bindRetry } from "../core/utils.js";
 import { openReminderModal } from "../core/reminders.js";
-import { assocLinkHTML, versionLinkHTML, normalizedIds, taskVersionIds, taskVersionsText, sameIds, taskPublicationHTML, taskHref, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, itemNoText, releaseNoText, releasePlanNoText, COLUMNS, colName, dayKey, dayDiff, parseDate, fmtMinute, fmtMinutesShort, versionPhaseInfoHTML, VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusName } from "../lib/format.js";
+import { assocLinkHTML, versionLinkHTML, normalizedIds, taskVersionIds, taskVersionsText, sameIds, taskPublicationHTML, taskHref, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, itemNoText, releaseNoText, releasePlanNoText, COLUMNS, colName, dayKey, dayDiff, parseDate, fmtMinute, fmtMinutesShort, versionPhaseInfoHTML, VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusName, avatarHTML } from "../lib/format.js";
 import { loadReqs } from "./board.js";
 import { branchMetaById, branchNameById, loadBranches, openBranchById, requestBranchStatus } from "./branches.js";
 import { openDemandDetailById, openDemandVersionBackfill } from "./demands.js";
@@ -22,7 +22,7 @@ import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { openReleaseFix } from "../core/release-ai-fix.js";
 import { STAGE_META, stageActualOf, summarizeStages } from "../lib/stage-hours.js";
 import { stagePanelHTML, stageRowHTML, stageDrillRows, stageHoursText, openStageDrill } from "../lib/stage-panel.js";
-import { openPeoplePicker, peopleFieldHTML, memberToOption } from "../lib/people-picker.js";
+import { openPeoplePicker, peopleFieldHTML, memberToOption, peopleNameHTML, peopleSubHTML } from "../lib/people-picker.js";
 import { buildUnitIndex, emptyUnitIndex, loadRepos } from "../lib/release-units.js";
 import { versionSetChipHTML } from "../lib/version-chips.js";
 import { blockingDefectChipsHTML, blockingDefectTotal } from "../lib/blocking-defects.js";
@@ -5487,11 +5487,13 @@ export function mountReleaseWorkspace(pageHost, opts){
         var reach = (it.inAppEnabled ? "站内" : "站内未开") + " · "
           + (st.emailAvailable === false ? "邮件未启用"
             : it.emailEnabled && it.hasEmail ? "邮件" : it.hasEmail ? "邮件未开" : "无邮箱");
+        var o = { name: it.name || "—", company: it.company, dept: it.department, role: it.role };
+        var progress = (Number(it.taskCount) ? '负责 ' + esc(it.taskCount) + ' 项' : '未负责计划内工作项')
+          + (Number(it.unconfirmedCount) ? ' · 未确认 ' + esc(it.unconfirmedCount) : ' · 已确认');
         return '<label class="prep-member-row"><input type="checkbox" data-prep-pick="' + esc(it.userId) + '"' + (st.sel[it.userId] ? " checked" : "") + '>'
-          + '<span class="nm">' + esc(it.name || "—") + (it.isOwner ? ' <span class="tag">负责人</span>' : '') + '</span>'
-          + '<span class="mt">' + (Number(it.taskCount) ? '负责 ' + esc(it.taskCount) + ' 项' : '未负责计划内工作项')
-          + (Number(it.unconfirmedCount) ? ' · 未确认 ' + esc(it.unconfirmedCount) : ' · 已确认') + '</span>'
-          + '<span class="meta">' + reach + '</span></label>';
+          + avatarHTML(o.name)
+          + '<span class="pp-opt-main">' + peopleNameHTML(o, it.isOwner ? '<span class="tag">负责人</span>' : "") + peopleSubHTML(o) + '</span>'
+          + '<span class="meta">' + progress + '<br>' + reach + '</span></label>';
       }).join("");
     }
     function renderPush(){
@@ -5672,8 +5674,10 @@ export function mountReleaseWorkspace(pageHost, opts){
             body += '<div class="prep-pick"><div class="prep-pick-tools"><input type="search" class="input" data-prep-watch-search placeholder="搜索成员" value="' + esc(st.q) + '" aria-label="搜索成员">'
               + '<button class="btn sm" type="button" data-prep-watch-all>全选</button><button class="btn sm" type="button" data-prep-watch-clear>清空</button></div>'
               + '<div class="prep-member-list">' + (cands.length ? cands.map(function(it){
+                  var o = { name: it.name || "—", company: it.company, dept: it.department, role: it.role };
                   return '<label class="prep-member-row"><input type="checkbox" data-prep-watch-pick="' + esc(it.userId) + '"' + (st.sel[it.userId] ? " checked" : "") + '>'
-                    + '<span class="nm">' + esc(it.name || "—") + (it.isOwner ? ' <span class="tag">计划负责人</span>' : '') + '</span></label>';
+                    + avatarHTML(o.name)
+                    + '<span class="pp-opt-main">' + peopleNameHTML(o, it.isOwner ? '<span class="tag">计划负责人</span>' : "") + peopleSubHTML(o) + '</span></label>';
                 }).join("") : '<p class="hint">没有匹配的成员。</p>') + '</div></div>';
           }else{
             body += '<p class="hint">计划版本的相关人员都已在关注名单中。</p>';

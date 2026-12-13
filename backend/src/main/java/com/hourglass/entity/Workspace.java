@@ -46,6 +46,9 @@ public class Workspace {
     /** 上次周扫三类缺口计数（JSON） */
     private String govScanLastCounts;
 
+    /** 全空间文档页签显示与名称（JSON；NULL=全部显示并用默认名） */
+    private String docTabsJson;
+
     /** 非表字段：当前用户在该空间的角色 owner/member */
     private String myRole;
     /** 非表字段：成员数 */

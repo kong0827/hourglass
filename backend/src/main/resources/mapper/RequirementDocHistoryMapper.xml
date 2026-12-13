@@ -26,6 +26,17 @@
     WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
   </select>
 
+  <select id="countRecentByAuthor" resultType="int">
+    SELECT COUNT(*) FROM (
+      SELECT saved_by_user_id, created_at FROM requirement_doc_history
+      WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
+      ORDER BY version_no DESC, id DESC
+      LIMIT 1
+    ) t
+    WHERE t.saved_by_user_id = #{userId}
+      AND t.created_at &gt;= DATE_SUB(NOW(), INTERVAL #{minutes} MINUTE)
+  </select>
+
   <select id="selectById" resultType="com.hourglass.entity.RequirementDocHistory">
     SELECT <include refid="listCols"/>, content, sheet_content
     FROM requirement_doc_history WHERE id = #{id}

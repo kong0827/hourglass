@@ -24,7 +24,7 @@ import { PRIORITIES, COLUMNS, assocLinkHTML, avatarHTML, fmtTs, priName, priTagH
 import { createMentionPicker } from "../core/mention-picker.js";
 import { openReminderModal } from "../core/reminders.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
-import { memberToOption, optionSubText, openPeoplePicker, peopleFieldHTML, defaultDraftOwnerOptions, loadDraftOwnerOptions } from "../lib/people-picker.js";
+import { memberToOption, optionSubText, openPeoplePicker, peopleFieldHTML, defaultDraftOwnerOptions, loadDraftOwnerOptions, peopleNameHTML, peopleSubHTML } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
 import { openDemandDetailById } from "./demands.js";
 import { downloadCsv } from "./manager-shared.js";
@@ -68,6 +68,7 @@ var caseSetNoneTotal = 0;   /* 未加入任何可见分组的用例数（项目�
 var caseSets = [];
 var caseSetSeq = 0;
 var caseSetOpen = {};       /* 分组折叠态：分组 id -> false 表示折叠，缺省即展开 */
+var caseSetSecOpen = {};    /* 可见范围分区折叠态：team/members/personal -> false 表示收起；缺省只展开当前分组所在分区 */
 /* 全部项目壳内的收窄态：空=概览；有项目=只看该项目；再有分组=项目 + 分组。
    只负责浏览与筛选，写操作仍要求进入项目。 */
 var caseAllProj = "";
@@ -2139,12 +2140,12 @@ function openDefectBatchEditDialog(){
     + '<div class="panel-head"><h3>批量修改缺陷</h3><span class="sp"></span>'
     + '<button class="icon-btn sm" type="button" data-def-batch-close aria-label="关闭">×</button></div>'
     + '<p class="foot-note">已选 ' + rows.length + ' 条可编辑缺陷；只修改选择了的字段，「保持原值」不变。</p>'
-    + '<label class="bulkv-field"><span>负责人</span><select data-def-batch-owner>'
-    + '<option value="">保持原值</option><option value="__clear">清除负责人</option>'
-    + members.map(function(m){
-        return '<option value="' + esc(m.userId) + '">' + esc(m.displayName || m.userId) + '</option>';
-      }).join("")
-    + '</select></label>'
+    + '<div class="bulkv-field"><span>负责人</span>'
+    + '<button type="button" class="people-field is-empty" data-def-batch-owner-btn aria-haspopup="dialog" aria-expanded="false">'
+    + peopleFieldHTML(null, "保持原值", "不修改负责人") + '</button>'
+    + '<input type="hidden" data-def-batch-owner value="">'
+    + '<button type="button" class="btn sm ghost" data-def-batch-owner-clear hidden>清除负责人</button>'
+    + '</div>'
     + '<label class="bulkv-field"><span>优先级</span><select data-def-batch-pri>'
     + '<option value="">保持原值</option><option value="__clear">不设置</option>'
     + PRIORITIES.map(function(p){ return '<option value="' + p + '">' + p + ' · ' + esc(priName(p)) + '</option>'; }).join("")
@@ -2155,7 +2156,39 @@ function openDefectBatchEditDialog(){
   document.body.appendChild(layer);
   function close(){ UI.closeModal(layer); setTimeout(function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); }, 180); }
   layer.querySelectorAll("[data-def-batch-close]").forEach(function(b){ b.addEventListener("click", close); });
-  UI.openModal(layer, "[data-def-batch-owner]");
+  var ownerField = layer.querySelector("[data-def-batch-owner-btn]");
+  var ownerHidden = layer.querySelector("[data-def-batch-owner]");
+  var ownerClear = layer.querySelector("[data-def-batch-owner-clear]");
+  function paintOwner(){
+    var v = ownerHidden.value;
+    if(v === "__clear"){
+      ownerField.innerHTML = '<span class="avatar none" aria-hidden="true">' + icon("user", 15) + '</span>'
+        + '<span class="pf-main"><span class="pf-name"><span class="nm">清除负责人</span></span>'
+        + '<span class="pf-sub">改为未指派</span></span>'
+        + '<span class="pf-chev" aria-hidden="true">' + icon("caretDown", 14) + '</span>';
+      ownerField.classList.remove("is-empty");
+    }else{
+      var cur = v ? members.map(memberToOption).filter(function(o){ return o.id === v; })[0] : null;
+      ownerField.innerHTML = peopleFieldHTML(cur, "保持原值", "不修改负责人");
+      ownerField.classList.toggle("is-empty", !cur);
+    }
+    ownerClear.hidden = v === "__clear";
+  }
+  ownerField.addEventListener("click", function(){
+    var v = ownerHidden.value, cur = (v && v !== "__clear") ? members.map(memberToOption).filter(function(o){ return o.id === v; })[0] : null;
+    openPeoplePicker({
+      anchor:ownerField, title:"负责人",
+      options:members.map(memberToOption),
+      currentId:cur ? cur.id : "", currentName:cur ? cur.name : "",
+      unavailable:(v && v !== "__clear" && !cur) ? { id:v, name:v } : null,
+      allowClear:true, clearLabel:"保持原值（不修改）",
+      foot:"<b>岗位</b> = 空间默认岗位；只修改你确认的字段，其余保持原值。",
+      onPick:function(o){ ownerHidden.value = o ? o.id : ""; paintOwner(); }
+    });
+  });
+  ownerClear.addEventListener("click", function(){ ownerHidden.value = "__clear"; paintOwner(); });
+  paintOwner();
+  UI.openModal(layer, "[data-def-batch-owner-btn]");
   layer.querySelector("[data-def-batch-apply]").addEventListener("click", function(){
     var ownerVal = layer.querySelector("[data-def-batch-owner]").value;
     var priVal = layer.querySelector("[data-def-batch-pri]").value;
@@ -5551,6 +5584,8 @@ function setTcMode(mode){
   if(mode !== "bench" && mode !== "cases" && mode !== "defects" && mode !== "plans" && mode !== "coverage" && mode !== "report") return;
   if(mode === tcMode){ UI.closeAllPops(); syncModeUI(); return; }
   tcMode = mode;
+  /* 每次进入计划页签重新取版本候选，避免在别处新建版本后筛选缺项 */
+  if(mode === "plans") planVersionAllKey = "";
   if(mode === "bench" || mode === "cases"){ try{ localStorage.setItem(TC_MODE_KEY, mode); }catch(e){} }
   /* 测试报告只做单项目：切进来时把当前范围收窄到一个项目；覆盖矩阵保留用例/计划的全部项目概览 */
   if(mode === "report"){
@@ -10081,8 +10116,14 @@ var pickingPlan = false;
 var planGroupErrors = {};     /* 全部项目下记录拉取失败的项目，渲染时逐项目提示 */
 var planSearch = "";          /* 计划搜索：名称 / 版本 / 备注 / 项目名 */
 var planStatus = "all";       /* 计划状态：all / draft / running / done */
-var planVersion = "";         /* 计划版本筛选：空=全部；版本属于项目内对象，只在单项目范围可用 */
+var planVersion = "";         /* 计划版本筛选：空=全部；全部项目下从版本库取候选跨项目筛 */
+var planVersionName = "";     /* 当前版本筛选的显示名：版本已不在候选里时兜底展示 */
 var planVersionCache = {};    /* reqId -> [{id,name}]：切换项目时复用，避免每次展开工具栏都请求 */
+var planVersionAll = [];      /* 全部项目候选：/api/versions/options 返回的版本库版本（含集级覆盖版本） */
+var planVersionAllKey = "";   /* 候选缓存键：当前可见项目集合；范围变化才重新请求 */
+var planVersionAllLoading = false;
+var planVersionAllFailed = false; /* 接口不可用（如后端未升级）时回落到按已加载计划归纳 */
+var planVersionAllSeq = 0;
 var planSearchTimer = null;
 
 var PLAN_STATUS = { draft: ["草稿", "mute"], running: ["执行中", "warn"], done: ["已完成", "ok"] };
@@ -10129,30 +10170,130 @@ function syncPlanBar(){
     st.value = planStatus;
     UI.markFiltered(st, planStatus === "all");
   }
-  fillPlanVersionFilter();
+  /* 只在计划列表可见时取候选，避免其它页签首屏多发一次版本接口 */
+  if(tcMode === "plans" && !planDetail) fillPlanVersionFilter();
   var clr = $("tcPlanClearFilter");
   if(clr) clr.hidden = !planHasFilter();
 }
-/* 版本筛选只在单项目范围出现：全部项目下版本来自不同项目，一个下拉表达不了 */
+/* 兜底：全部项目下按已加载计划归纳版本。接口不可用时沿用，保证筛选不失效 */
+function allScopePlanVersions(){
+  var seen = {}, byName = {};
+  plans.forEach(function(p){
+    if(!p.versionId) return;
+    var name = p.versionName || p.versionId;
+    if(!seen[p.versionId]){
+      seen[p.versionId] = { id: p.versionId, name: name, reqId: p.reqId };
+      (byName[name] = byName[name] || []).push(p.versionId);
+    }
+  });
+  var list = Object.keys(seen).map(function(id){ return seen[id]; });
+  list.sort(function(a, b){
+    return String(b.name).localeCompare(String(a.name), "zh-CN") || String(a.id).localeCompare(String(b.id));
+  });
+  list.forEach(function(v){
+    if(byName[v.name].length > 1 && v.reqId){
+      v.label = v.name + " · " + reqNameOf(v.reqId);
+    }else{
+      v.label = v.name;
+    }
+  });
+  return list;
+}
+/* 版本库候选按名称倒序，重名时补「 · 宿主项目名」区分（同名跨项目才加） */
+function allScopeServerVersions(){
+  var byName = {};
+  planVersionAll.forEach(function(v){
+    var name = v.name || v.id;
+    (byName[name] = byName[name] || []).push(v);
+  });
+  var list = planVersionAll.map(function(v){
+    var name = v.name || v.id;
+    return {
+      id: v.id, name: name, reqId: v.reqId,
+      label: byName[name].length > 1 && v.reqName ? name + " · " + v.reqName : name
+    };
+  });
+  list.sort(function(a, b){
+    return String(b.name).localeCompare(String(a.name), "zh-CN") || String(a.id).localeCompare(String(b.id));
+  });
+  return list;
+}
+/* 从版本库取跨项目候选：一次请求覆盖可见项目自己的版本 + 覆盖这些项目的集级版本。
+   缓存键是可见项目集合，范围变化才重新请求；进入计划页签时清空以拿到最新版本。 */
+function fetchAllScopeVersions(){
+  if(!caseScopeAll) return;
+  var projectIds = caseScopeVisibleProjects().map(function(r){ return r.id; });
+  var key = projectIds.slice().sort().join(",");
+  if(!key){
+    planVersionAllSeq++;
+    planVersionAll = [];
+    planVersionAllKey = "";
+    planVersionAllLoading = false;
+    planVersionAllFailed = false;
+    return;
+  }
+  if(key === planVersionAllKey) return;
+  planVersionAllKey = key;
+  planVersionAllLoading = true;
+  var seq = ++planVersionAllSeq;
+  API.get("/api/versions/options", { reqIds: projectIds.join(",") }).then(function(rows){
+    if(seq !== planVersionAllSeq) return;
+    planVersionAll = rows || [];
+    planVersionAllLoading = false;
+    planVersionAllFailed = false;
+    refreshPlanVersionOptions();
+  }).catch(function(){
+    if(seq !== planVersionAllSeq) return;
+    planVersionAll = [];
+    planVersionAllLoading = false;
+    planVersionAllFailed = true;
+    refreshPlanVersionOptions();
+  });
+}
+function refreshPlanVersionOptions(){
+  var sel = $("tcPlanVersion");
+  if(!sel || !caseScopeAll) return;
+  var list = planVersionAllFailed ? allScopePlanVersions() : allScopeServerVersions();
+  var hint = planVersionAllLoading ? "版本加载中…" : "";
+  paintPlanVersionOptions(sel, list, hint);
+}
+function paintPlanVersionOptions(sel, list, hint){
+  var html = '<option value="">版本：全部</option>', found = false;
+  if(!planVersion) planVersionName = "";
+  (list || []).forEach(function(v){
+    if(v.id === planVersion){
+      found = true;
+      planVersionName = v.name;
+    }
+    html += '<option value="' + esc(v.id) + '">' + esc(v.label || v.name) + '</option>';
+  });
+  if(planVersion && !found){
+    html += '<option value="' + esc(planVersion) + '">' + esc((planVersionName || "当前筛选版本") + "（不在列表中）") + '</option>';
+  }
+  if(hint) html += '<option value="" disabled>' + esc(hint) + '</option>';
+  sel.innerHTML = html;
+  sel.value = planVersion;
+  UI.markFiltered(sel, !planVersion);
+}
 function fillPlanVersionFilter(){
   var sel = $("tcPlanVersion");
   if(!sel) return;
-  if(caseScopeAll || !caseReqId){
+  if(caseScopeAll){
+    sel.hidden = false;
+    fetchAllScopeVersions();
+    refreshPlanVersionOptions();
+    return;
+  }
+  if(!caseReqId){
     sel.hidden = true;
-    if(planVersion){ planVersion = ""; }
+    if(planVersion){ planVersion = ""; planVersionName = ""; }
     return;
   }
   sel.hidden = false;
   function apply(list){
-    var html = '<option value="">版本：全部</option>', found = false;
-    (list || []).forEach(function(v){
-      if(v.id === planVersion) found = true;
-      html += '<option value="' + esc(v.id) + '">' + esc(v.name) + '</option>';
-    });
-    if(planVersion && !found) html += '<option value="' + esc(planVersion) + '">当前筛选版本（不在列表中）</option>';
-    sel.innerHTML = html;
-    sel.value = planVersion;
-    UI.markFiltered(sel, !planVersion);
+    paintPlanVersionOptions(sel, (list || []).map(function(v){
+      return { id: v.id, name: v.name, label: v.name };
+    }));
   }
   var cached = planVersionCache[caseReqId];
   if(cached){ apply(cached); return; }
@@ -10170,6 +10311,7 @@ function clearPlanFilters(){
   planSearch = "";
   planStatus = "all";
   planVersion = "";
+  planVersionName = "";
   var s = $("tcPlanSearch");
   if(s) s.value = "";
   syncPlanBar();
@@ -12814,6 +12956,18 @@ function setSpecialRowHTML(id, name, iconName, count, hint){
     + (count === undefined ? "" : '<span class="tc-set-n">' + count + '</span>')
     + '</button></div>';
 }
+function setSecOf(s){
+  return s && s.visibility === "members" ? "members" : (s && s.visibility === "personal" ? "personal" : "team");
+}
+/* 分区折叠态与文档目录一致：默认只展开当前分组所在分区，搜索命中时强制展开；
+   空分区默认收起，不占版面 */
+function setSecOpen(key, rows, searching){
+  if(searching) return true;
+  if(caseSetSecOpen[key] !== undefined) return !!caseSetSecOpen[key];
+  if(!rows.length) return false;
+  var cur = setFilter !== "all" && setFilter !== "__none" ? setById(setFilter) : null;
+  return cur ? setSecOf(cur) === key : true;
+}
 function renderSetPanel(){
   var body = $("tcSideBody"), foot = $("tcSideFoot");
   if(!body) return;
@@ -12846,8 +13000,13 @@ function renderSetPanel(){
       var rows = [];
       bucketSetRows(b[0], rows, !!keep, keep);
       any += rows.length;
-      html += '<div class="tc-set-label">' + esc(b[1]) + '（' + rows.length + '）</div>';
-      html += rows.map(function(r){ return setItemHTML(r.s, r.level); }).join("");
+      var secOpen = setSecOpen(b[0], rows, !!keep);
+      html += '<button class="tc-set-label" type="button" data-tc-set-sec="' + b[0] + '"'
+        + ' aria-expanded="' + (secOpen ? "true" : "false") + '"'
+        + ' aria-label="' + (secOpen ? "收起" : "展开") + esc(b[1]) + '">'
+        + '<span class="tc-set-label-caret" aria-hidden="true">' + icon("chevronRight", 12) + '</span>'
+        + '<span>' + esc(b[1]) + '（' + rows.length + '）</span></button>';
+      if(secOpen) html += rows.map(function(r){ return setItemHTML(r.s, r.level); }).join("");
     });
     if(!any){
       html += '<p class="tc-side-empty">' + (q
@@ -12996,6 +13155,7 @@ function pickSetNode(id){
   setFilter = setFilter === id ? "all" : id;
   if(setFilter !== "all" && setFilter !== "__none"){
     setAncestorIds(setFilter).forEach(function(aid){ caseSetOpen[aid] = true; });
+    caseSetSecOpen[setSecOf(setById(setFilter))] = true;
   }
   if(caseSide === "set") renderSetPanel();
   loadCases();
@@ -13665,8 +13825,7 @@ function renderWhoList(){
     return '<label class="cs-who-row" data-sub="' + esc(sub) + '" title="' + esc(sub) + '">'
       + '<input type="checkbox" data-cs-who="' + esc(o.id) + '" />'
       + avatarHTML(o.name)
-      + '<span class="cs-who-name">' + esc(o.name) + '</span>'
-      + '<span class="cs-who-role">' + esc(sub) + '</span></label>';
+      + '<span class="pp-opt-main">' + peopleNameHTML(o) + peopleSubHTML(o) + '</span></label>';
   }).join("");
   syncWhoRows();
 }
@@ -14680,6 +14839,8 @@ function resetCaseProjectFilters(){
   setFilter = "all";
   caseGroupBy = "";
   planVersion = "";
+  planVersionName = "";
+  planVersionAllKey = "";
   caseSetQuery = "";
   caseSetNoneTotal = 0;
   stats = null;
@@ -15421,8 +15582,15 @@ if($("tcPlanStatus")){
 if($("tcPlanVersion")){
   $("tcPlanVersion").addEventListener("change", function(){
     planVersion = this.value || "";
+    if(planVersion){
+      var served = planVersionAll.filter(function(v){ return v.id === planVersion; })[0];
+      var hit = served || plans.filter(function(p){ return p.versionId === planVersion; })[0];
+      planVersionName = hit ? (hit.name || hit.versionName || "") : planVersionName;
+    }else{
+      planVersionName = "";
+    }
     syncPlanBar();
-    renderPlans();
+    renderPlansAfterFilter();
   });
 }
 if($("tcPlanClearFilter")) $("tcPlanClearFilter").addEventListener("click", clearPlanFilters);
@@ -15899,6 +16067,12 @@ if($("tcSidePanel")){
       return;
     }
     if((b = e.target.closest("[data-tc-set-new]"))){ openSetDialog(null); return; }
+    if((b = e.target.closest("[data-tc-set-sec]"))){
+      var sec = b.dataset.tcSetSec;
+      caseSetSecOpen[sec] = b.getAttribute("aria-expanded") !== "true";
+      renderSetPanel();
+      return;
+    }
     if((b = e.target.closest("[data-tc-set-toggle]"))){
       caseSetOpen[b.dataset.tcSetToggle] = !setNodeOpen({ id: b.dataset.tcSetToggle });
       renderSetPanel();
@@ -17105,6 +17279,8 @@ function setTcProject(reqId){
     setFilter = "all";
     /* 版本筛选与项目绑定：换项目就失效，避免下个项目误筛 */
     planVersion = "";
+    planVersionName = "";
+    planVersionAllKey = "";
     /* 换项目才清计数：同一项目从「全部项目」进入时，收窄期间取的统计可直接沿用 */
     stats = null;
   }

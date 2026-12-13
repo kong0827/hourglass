@@ -8,6 +8,7 @@ import { UI } from "./ui.js";
 import { openImageElementPreview } from "./att-preview.js";
 import { htmlToMarkdownRich } from "../lib/doc-markdown.js";
 import { CODE_LANGS, normalizeCodeLang, codeLangName } from "./code-view.js";
+import { TABLE_FILTER_OPS, tablePlainText, tableSortOrder, tableMatchText, tableFilterNeedsValue } from "./doc-table-ops.js";
 const VD_BASE = new URL("../../vendor/vditor", import.meta.url).href;
 const VD_CONTENT_THEME_PATH = VD_BASE + "/dist/css/content-theme";
 /* Vditor 把内联 HTML 显示成「标签芯片」：芯片里装的是标签源码，不是正文文字 */
@@ -1590,6 +1591,18 @@ function vdTableSignature(table) {
     + String(table.textContent || "").replace(/\s+/g, " ").trim();
 }
 
+/* 阅读正文可带 CSS zoom（阅读页「正文缩放」）：rect 给的是缩放后的屏幕像素，
+   浮层却挂在缩放容器里、left/width 还会再被缩放一次；按祖先 zoom 换算回局部像素 */
+function vdZoomOf(el) {
+  let n = el;
+  while (n && n.nodeType === 1) {
+    const z = parseFloat(window.getComputedStyle(n).zoom || "1");
+    if (Number.isFinite(z) && z > 0 && Math.abs(z - 1) > 0.001) return z;
+    n = n.parentElement;
+  }
+  return 1;
+}
+
 function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   const states = new WeakMap();
   let records = [];
@@ -1634,6 +1647,348 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     menu.appendChild(button);
     buttons[item[0]] = button;
   });
+
+  /* ---- 表格右键菜单：单格、多格都能操作，插入多行多列可填数量 ---- */
+  const ctx = document.createElement("div");
+  ctx.className = "hg-vd-table-ctx tc-ctx";
+  ctx.hidden = true;
+  ctx.setAttribute("role", "menu");
+  ctx.setAttribute("aria-label", "表格操作菜单");
+  document.body.appendChild(ctx);
+  let ctxMode = "";
+  let ctxSide = "";
+  let ctxCount = 3;
+  let ctxOp = "eq";
+  let ctxValue = "";
+  function ctxBtn(act, ico, label, disabled, danger) {
+    return '<button type="button" role="menuitem" data-hg-tc="' + act + '"'
+      + (disabled ? " disabled" : "") + (danger ? ' class="danger"' : "") + ">"
+      + '<span class="ic">' + icon(ico, 14) + "</span>" + label + "</button>";
+  }
+  function ctxSep() { return '<div class="sep"></div>'; }
+  function ctxHead(text) { return '<div class="ctx-head">' + text + "</div>"; }
+  function ctxHTML() {
+    const rowCount = vdTableRows(selected.table).length;
+    const colCount = vdTableColumnCount(selected.table);
+    const rSpan = selected.r1 - selected.r0 + 1;
+    const cSpan = selected.c1 - selected.c0 + 1;
+    const area = rSpan * cSpan;
+    const merged = !!exactMerge();
+    return ctxHead("第 " + (selected.r0 + 1) + " 行 · 第 " + (selected.c0 + 1) + " 列"
+        + (area > 1 ? " · 已选 " + area + " 格" : ""))
+      + ctxBtn("copy", "copy", "复制单元格", false)
+      + ctxBtn("cut", "edit", "剪切单元格", false)
+      + ctxBtn("paste", "clip", "粘贴到所选格", false)
+      + ctxSep()
+      + ctxBtn("clear", "eraser", area > 1 ? "清空所选 " + area + " 格" : "清空内容", false)
+      + ctxSep()
+      + ctxBtn("sort-asc", "up", "按此列升序", false)
+      + ctxBtn("sort-desc", "down", "按此列降序", false)
+      + ctxBtn("filter", "filter", "按此列筛选…", false)
+      + ctxSep()
+      + ctxBtn("row-above", "plus", "上方插入行", false)
+      + ctxBtn("row-below", "plus", "下方插入行", false)
+      + ctxBtn("rows-more", "plus", "插入多行…", false)
+      + ctxBtn("col-left", "plus", "左侧插入列", false)
+      + ctxBtn("col-right", "plus", "右侧插入列", false)
+      + ctxBtn("cols-more", "plus", "插入多列…", false)
+      + ctxSep()
+      + ctxBtn("row-delete", "trash", rSpan > 1 ? "删除所选 " + rSpan + " 行" : "删除本行",
+        rowCount - rSpan < 2, true)
+      + ctxBtn("col-delete", "trash", cSpan > 1 ? "删除所选 " + cSpan + " 列" : "删除本列",
+        colCount - cSpan < 1, true)
+      + ctxBtn("table-delete", "table", "删除表格", false, true)
+      + ctxSep()
+      + ctxBtn("merge", "mergeCell", "合并单元格", area <= 1 || merged)
+      + ctxBtn("split", "splitCell", "拆分单元格", !merged)
+      + ctxBtn("equal", "colEven", "均分列宽", false);
+  }
+  function ctxCountHTML(kind) {
+    const isRow = kind === "rows";
+    return ctxHead(isRow ? "插入多行" : "插入多列")
+      + '<div class="hg-tc-form">'
+      + '<label class="hg-tc-field">' + (isRow ? "行数" : "列数")
+      + '<input type="number" min="1" max="50" step="1" value="' + ctxCount + '" data-hg-tc-in="count"'
+      + ' aria-label="' + (isRow ? "行数" : "列数") + '"></label>'
+      + '<div class="hg-tc-seg">'
+      + (isRow
+        ? '<button type="button" data-hg-tc-side="above" class="' + (ctxSide === "above" ? "is-on" : "") + '">上方</button>'
+          + '<button type="button" data-hg-tc-side="below" class="' + (ctxSide === "below" ? "is-on" : "") + '">下方</button>'
+        : '<button type="button" data-hg-tc-side="left" class="' + (ctxSide === "left" ? "is-on" : "") + '">左侧</button>'
+          + '<button type="button" data-hg-tc-side="right" class="' + (ctxSide === "right" ? "is-on" : "") + '">右侧</button>')
+      + "</div>"
+      + '<div class="hg-tc-foot"><button type="button" data-hg-tc="back">返回</button>'
+      + '<button type="button" data-hg-tc="insert-count" class="primary">插入</button></div>'
+      + "</div>";
+  }
+  function ctxFilterHTML() {
+    const col = selected ? selected.c0 + 1 : 1;
+    let chips = "";
+    TABLE_FILTER_OPS.forEach(function(op) {
+      chips += '<button type="button" data-hg-tc-op="' + op.k + '"'
+        + (ctxOp === op.k ? ' class="is-on"' : "") + ">" + op.t + "</button>";
+    });
+    return ctxHead("按第 " + col + " 列筛选")
+      + '<div class="hg-tc-form">'
+      + '<div class="hg-tc-seg wrap">' + chips + "</div>"
+      + '<label class="hg-tc-field">筛选值'
+      + '<input type="text" data-hg-tc-in="value" value="' + escAttr(ctxValue) + '"'
+      + (tableFilterNeedsValue(ctxOp) ? "" : " disabled") + ' aria-label="筛选值"></label>'
+      + '<div class="hg-tc-foot"><button type="button" data-hg-tc="back">返回</button>'
+      + '<button type="button" data-hg-tc="apply-filter" class="primary">筛选</button></div>'
+      + "</div>";
+  }
+  function renderCtx() {
+    if(!selected) { closeCtx(); return; }
+    ctx.innerHTML = ctxMode === "rows" ? ctxCountHTML("rows")
+      : ctxMode === "cols" ? ctxCountHTML("cols")
+      : ctxMode === "filter" ? ctxFilterHTML() : ctxHTML();
+    ctx.hidden = false;
+    ctx.classList.add("open");
+    placeCtx(ctxX, ctxY);
+  }
+  function placeCtx(x, y) {
+    const vw = window.innerWidth || 1200;
+    const vh = window.innerHeight || 800;
+    const w = ctx.offsetWidth || 220;
+    const h = ctx.offsetHeight || 240;
+    ctx.style.left = Math.round(Math.max(8, Math.min(x, vw - w - 8))) + "px";
+    ctx.style.top = Math.round(Math.max(8, Math.min(y, vh - h - 8))) + "px";
+  }
+  function closeCtx() {
+    ctx.hidden = true;
+    ctx.classList.remove("open");
+    ctxMode = "";
+    ctxSide = "";
+  }
+  let ctxX = 0;
+  let ctxY = 0;
+  function openCtxMenu(x, y) {
+    ctxX = x;
+    ctxY = y;
+    /* 重新右键 = 重新开菜单，之前的子面板（插入/筛选）不再延续 */
+    ctxMode = "";
+    renderCtx();
+  }
+  /* 选区里的文字：按行分列、制表符分隔，粘到 Excel / 表格文档能直接对上 */
+  function selectedText() {
+    if(!selected) return "";
+    const rows = vdTableRows(selected.table);
+    const lines = [];
+    for(let r = selected.r0; r <= selected.r1; r++) {
+      const cells = vdTableCells(rows[r]);
+      const line = [];
+      for(let c = selected.c0; c <= selected.c1; c++) {
+        const cell = cells[c];
+        line.push(cell ? String(cell.textContent || "").replace(/\s*\n\s*/g, " ").trim() : "");
+      }
+      lines.push(line.join("\t"));
+    }
+    return lines.join("\n");
+  }
+  function clearCells() {
+    if(!selected) return;
+    const rows = vdTableRows(selected.table);
+    for(let r = selected.r0; r <= selected.r1; r++) {
+      const cells = vdTableCells(rows[r]);
+      for(let c = selected.c0; c <= selected.c1; c++) {
+        const cell = cells[c];
+        if(!cell || cell.hasAttribute("data-hg-covered")) continue;
+        cell.innerHTML = "";
+      }
+    }
+    if(onChange) onChange();
+  }
+  function copyCells(cut) {
+    const text = selectedText();
+    if(!text) { UI.toast("所选格子里没有内容", "warn"); return; }
+    const rows = selected.r1 - selected.r0 + 1;
+    const cols = selected.c1 - selected.c0 + 1;
+    UI.copyText(text, "已复制 " + rows + "×" + cols + " 个单元格", "复制失败，请检查剪贴板权限");
+    if(cut) clearCells();
+  }
+  async function pasteCells() {
+    if(!selected) return;
+    let text = "";
+    try { text = await navigator.clipboard.readText(); }
+    catch (e) { UI.toast("浏览器未授权读取剪贴板，请用 Ctrl/⌘+V 粘贴", "warn"); return; }
+    if(!text) { UI.toast("剪贴板里没有内容", "warn"); return; }
+    const grid = String(text).replace(/\r\n?/g, "\n").split("\n")
+      .map(function(line) { return line.split("\t"); });
+    const needCols = grid.reduce(function(n, line) { return Math.max(n, line.length); }, 0);
+    const table = selected.table;
+    const rowCount = vdTableRows(table).length;
+    const colCount = vdTableColumnCount(table);
+    if(selected.r0 + grid.length > rowCount) insertRows(table, rowCount, selected.r0 + grid.length - rowCount);
+    if(selected.c0 + needCols > colCount) insertCols(table, colCount, selected.c0 + needCols - colCount);
+    const rows = vdTableRows(table);
+    for(let r = 0; r < grid.length; r++) {
+      const cells = vdTableCells(rows[selected.r0 + r]);
+      for(let c = 0; c < grid[r].length; c++) {
+        const cell = cells[selected.c0 + c];
+        if(!cell) continue;
+        cell.innerHTML = escHtml(grid[r][c]);
+      }
+    }
+    if(onChange) onChange();
+  }
+  function escHtml(text) {
+    return String(text == null ? "" : text)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function escAttr(text) {
+    return escHtml(text).replace(/"/g, "&quot;");
+  }
+  /* 行高按行号取：缺省行高补 0，重排后跟着行一起走 */
+  function rowHeights(meta, count) {
+    const list = Array.isArray(meta && meta.rows) ? meta.rows : [];
+    const out = [];
+    for(let i = 0; i < count; i++) out.push(Number(list[i]) || 0);
+    return out;
+  }
+  function columnTexts(data) {
+    return data.map(function(cells) {
+      return cells.map(function(cell) {
+        return cell ? tablePlainText(cell.html) : "";
+      });
+    });
+  }
+  /* 排序：按右键所在列重排数据行，首行是表头不参与排序 */
+  function sortTableRows(dir) {
+    if(!selected) return;
+    const table = selected.table;
+    const meta = vdTableState(states.get(table));
+    if(meta.merges.length) { UI.toast("含合并单元格的表格暂不支持排序", "warn"); return; }
+    const data = tableData(table);
+    if(data.length < 2) { UI.toast("表格没有可排序的数据行", "warn"); return; }
+    const col = selected.c0;
+    const heights = rowHeights(meta, data.length);
+    const body = data.slice(1);
+    const order = tableSortOrder(columnTexts(body), col, dir);
+    const next = [data[0]].concat(order.map(function(i) { return body[i]; }));
+    meta.rows = [heights[0]].concat(order.map(function(i) { return heights[i + 1] || 0; }));
+    states.set(table, meta);
+    rebuildTable(table, next);
+    vdTableApply(table, meta);
+    if(onChange) onChange();
+  }
+  /* 筛选：按右键所在列只保留命中的数据行（表头保留），未命中的行从表里去掉 */
+  function filterTableRows(op, value) {
+    if(!selected) return;
+    const table = selected.table;
+    const meta = vdTableState(states.get(table));
+    if(meta.merges.length) { UI.toast("含合并单元格的表格暂不支持筛选", "warn"); return; }
+    const data = tableData(table);
+    if(data.length < 2) { UI.toast("表格没有可筛选的数据行", "warn"); return; }
+    if(tableFilterNeedsValue(op) && !String(value || "").trim()) {
+      UI.toast("请填写筛选值", "warn");
+      return;
+    }
+    const col = selected.c0;
+    const heights = rowHeights(meta, data.length);
+    const body = data.slice(1);
+    const keep = [];
+    body.forEach(function(cells, i) {
+      const cell = cells[col];
+      const text = cell ? tablePlainText(cell.html) : "";
+      if(tableMatchText(text, op, value)) keep.push({ cells: cells, h: heights[i + 1] || 0 });
+    });
+    if(!keep.length) { UI.toast("没有符合条件的数据行", "warn"); return; }
+    meta.rows = [heights[0]].concat(keep.map(function(k) { return k.h; }));
+    states.set(table, meta);
+    rebuildTable(table, [data[0]].concat(keep.map(function(k) { return k.cells; })));
+    vdTableApply(table, meta);
+    if(onChange) onChange();
+  }
+  function deleteWholeTable() {
+    if(!selected) return;
+    const table = selected.table;
+    states.delete(table);
+    clearSelection();
+    if(table.parentNode) table.parentNode.removeChild(table);
+    if(onChange) onChange();
+  }
+  function ctxRun(act) {
+    if(act === "back") { ctxMode = ""; renderCtx(); return; }
+    if(act === "rows-more") { ctxMode = "rows"; if(!ctxSide) ctxSide = "above"; renderCtx(); return; }
+    if(act === "cols-more") { ctxMode = "cols"; if(!ctxSide) ctxSide = "left"; renderCtx(); return; }
+    if(act === "filter") { ctxMode = "filter"; renderCtx(); return; }
+    if(act === "apply-filter") {
+      const input = ctx.querySelector('[data-hg-tc-in="value"]');
+      const value = input ? input.value : "";
+      const op = ctxOp;
+      closeCtx();
+      filterTableRows(op, value);
+      return;
+    }
+    if(act === "sort-asc") { sortTableRows("asc"); closeCtx(); return; }
+    if(act === "sort-desc") { sortTableRows("desc"); closeCtx(); return; }
+    if(act === "insert-count") {
+      const input = ctx.querySelector('[data-hg-tc-in="count"]');
+      const n = Math.max(1, Math.min(50, Math.round(Number(input && input.value) || 0)));
+      if(ctxMode === "rows") changeStructure(ctxSide === "below" ? "row-below" : "row-above", n);
+      else changeStructure(ctxSide === "right" ? "col-right" : "col-left", n);
+      closeCtx();
+      return;
+    }
+    if(act === "copy") { copyCells(false); closeCtx(); return; }
+    if(act === "cut") { copyCells(true); closeCtx(); return; }
+    if(act === "paste") { pasteCells(); closeCtx(); return; }
+    if(act === "clear") { clearCells(); closeCtx(); return; }
+    if(act === "merge") { doMerge(); closeCtx(); return; }
+    if(act === "split") { doSplit(); closeCtx(); return; }
+    if(act === "equal") { doEqual(); closeCtx(); return; }
+    if(act === "table-delete") { deleteWholeTable(); closeCtx(); return; }
+    changeStructure(act, 1);
+    closeCtx();
+  }
+  ctx.addEventListener("mousedown", function(e) {
+    /* 数量输入框要能拿到焦点，其余区域按下时不抢正文选区 */
+    if(e.target && e.target.closest && e.target.closest("input")) return;
+    e.preventDefault();
+  });
+  ctx.addEventListener("input", function(e) {
+    /* 数量输入框的值留到下一次开面板时用，别被重画冲掉 */
+    const input = e.target && e.target.closest ? e.target.closest('[data-hg-tc-in="count"]') : null;
+    if(input) {
+      const n = Math.round(Number(input.value) || 0);
+      if(n >= 1 && n <= 50) ctxCount = n;
+      return;
+    }
+    const value = e.target && e.target.closest ? e.target.closest('[data-hg-tc-in="value"]') : null;
+    if(value) ctxValue = value.value;
+  });
+  ctx.addEventListener("click", function(e) {
+    const opBtn = e.target && e.target.closest ? e.target.closest("[data-hg-tc-op]") : null;
+    if(opBtn) {
+      const input = ctx.querySelector('[data-hg-tc-in="value"]');
+      if(input) ctxValue = input.value;
+      ctxOp = opBtn.getAttribute("data-hg-tc-op");
+      renderCtx();
+      return;
+    }
+    const side = e.target && e.target.closest ? e.target.closest("[data-hg-tc-side]") : null;
+    if(side) {
+      ctxSide = side.getAttribute("data-hg-tc-side");
+      ctx.querySelectorAll("[data-hg-tc-side]").forEach(function(b) {
+        b.classList.toggle("is-on", b === side);
+      });
+      return;
+    }
+    const btn = e.target && e.target.closest ? e.target.closest("[data-hg-tc]") : null;
+    if(!btn || btn.disabled) return;
+    ctxRun(btn.getAttribute("data-hg-tc"));
+  });
+  function onCtxOutside(e) {
+    if(ctx.hidden) return;
+    if(ctx.contains(e.target)) return;
+    closeCtx();
+  }
+  function onCtxKey(e) {
+    if(e.key === "Escape" && !ctx.hidden) closeCtx();
+  }
+  document.addEventListener("mousedown", onCtxOutside, true);
+  document.addEventListener("keydown", onCtxKey, true);
 
   function tables(el) {
     return Array.prototype.filter.call(el ? el.querySelectorAll("table") : [], function(table) {
@@ -1795,8 +2150,11 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     const area = (selected.r1 - selected.r0 + 1) * (selected.c1 - selected.c0 + 1);
     buttons.merge.disabled = area <= 1 || !!exactMerge();
     buttons.split.disabled = !exactMerge();
-    buttons["row-delete"].disabled = vdTableRows(selected.table).length <= 2;
-    buttons["col-delete"].disabled = vdTableColumnCount(selected.table) <= 1;
+    /* 多选时删的是整段行/列：剩不足两行（表头 + 一行）或一列时不给删 */
+    const rSpan = selected.r1 - selected.r0 + 1;
+    const cSpan = selected.c1 - selected.c0 + 1;
+    buttons["row-delete"].disabled = vdTableRows(selected.table).length - rSpan < 2;
+    buttons["col-delete"].disabled = vdTableColumnCount(selected.table) - cSpan < 1;
   }
   function placeMenu() {
     if (!enabled || !selected || !selected.table.isConnected) { menu.hidden = true; return; }
@@ -1819,11 +2177,12 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     if (!box) { menu.hidden = true; return; }
     menu.hidden = false;
     updateMenu();
+    const z = vdZoomOf(root);
     const width = menu.offsetWidth;
     const height = menu.offsetHeight;
-    const left = Math.max(4, Math.min(root.clientWidth - width - 4, box.left - rr.left));
-    let top = box.top - rr.top - height - 8;
-    if (top < 0) top = box.bottom - rr.top + 8;
+    const left = Math.max(4, Math.min(root.clientWidth - width - 4, (box.left - rr.left) / z));
+    let top = (box.top - rr.top) / z - height - 8;
+    if (top < 0) top = (box.bottom - rr.top) / z + 8;
     menu.style.left = Math.round(left) + "px";
     menu.style.top = Math.round(top) + "px";
   }
@@ -1871,35 +2230,36 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     if (!hit || !hit.table.isConnected) { hideGuide(true); return; }
     const rr = root.getBoundingClientRect();
     const tr = hit.table.getBoundingClientRect();
+    const z = vdZoomOf(root);
     guide.style.width = "0";
     guide.style.height = "0";
     if (hit.type === "col") {
       const edges = columnEdges(hit.table);
       const real = edges[hit.index + 1];
       let x = null;
-      if (real !== undefined) x = real - rr.left;
+      if (real !== undefined) x = (real - rr.left) / z;
       else {
         const widths = vdTableWidths(states.get(hit.table), vdTableColumnCount(hit.table));
         let sum = 0;
         for (let i = 0; i <= hit.index; i++) sum += widths[i] || 0;
-        x = tr.left - rr.left + tr.width * sum / 100;
+        x = ((tr.left - rr.left) + tr.width * sum / 100) / z;
       }
       guide.style.left = (x - 1) + "px";
-      guide.style.top = (tr.top - rr.top) + "px";
+      guide.style.top = ((tr.top - rr.top) / z) + "px";
       guide.style.width = "2px";
-      guide.style.height = tr.height + "px";
+      guide.style.height = (tr.height / z) + "px";
       tip.style.left = (x + 7) + "px";
-      tip.style.top = (tr.top - rr.top + 5) + "px";
+      tip.style.top = ((tr.top - rr.top) / z + 5) + "px";
     } else {
       const row = vdTableRows(hit.table)[hit.index];
       if (!row) return;
       const br = row.getBoundingClientRect();
-      guide.style.left = (tr.left - rr.left) + "px";
-      guide.style.top = (br.bottom - rr.top - 1) + "px";
-      guide.style.width = tr.width + "px";
+      guide.style.left = ((tr.left - rr.left) / z) + "px";
+      guide.style.top = ((br.bottom - rr.top) / z - 1) + "px";
+      guide.style.width = (tr.width / z) + "px";
       guide.style.height = "2px";
-      tip.style.left = (tr.left - rr.left + 7) + "px";
-      tip.style.top = (br.bottom - rr.top + 5) + "px";
+      tip.style.left = ((tr.left - rr.left) / z + 7) + "px";
+      tip.style.top = ((br.bottom - rr.top) / z + 5) + "px";
     }
     tip.textContent = label || (hit.type === "col" ? "拖动调整列宽" : "拖动调整行高");
     guide.hidden = false;
@@ -1976,75 +2336,128 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     if (data.length) table.appendChild(head);
     if (data.length > 1) table.appendChild(body);
   }
-  function mergeInsert(meta, axis, at) {
+  /* 插入 count 行/列：合并块整体后移，跨过插入点的合并块把跨度撑大 */
+  function mergeInsert(meta, axis, at, count) {
+    const n = Math.max(1, count || 1);
     meta.merges.forEach(function(m) {
       if (axis === "row") {
-        if (m.r >= at) m.r++;
-        else if (m.r + m.rs > at) m.rs++;
+        if (m.r >= at) m.r += n;
+        else if (m.r + m.rs > at) m.rs += n;
       } else {
-        if (m.c >= at) m.c++;
-        else if (m.c + m.cs > at) m.cs++;
+        if (m.c >= at) m.c += n;
+        else if (m.c + m.cs > at) m.cs += n;
       }
     });
   }
-  function mergeDelete(meta, axis, at) {
-    meta.merges.forEach(function(m) {
-      if (axis === "row") {
-        const start = m.r > at ? m.r - 1 : m.r;
-        const end = m.r + m.rs - (m.r + m.rs > at ? 1 : 0);
-        m.r = start;
-        m.rs = end - start;
-      } else {
-        const start = m.c > at ? m.c - 1 : m.c;
-        const end = m.c + m.cs - (m.c + m.cs > at ? 1 : 0);
-        m.c = start;
-        m.cs = end - start;
+  /* 删除 [from, to] 区间：整块在区间后的前移，跨区间被截短，整块在区间内的丢弃 */
+  function mergeDeleteRange(meta, axis, from, to) {
+    const n = to - from + 1;
+    meta.merges = meta.merges.map(function(m) {
+      const s = axis === "row" ? m.r : m.c;
+      const len = axis === "row" ? m.rs : m.cs;
+      const e = s + len - 1;
+      const copy = { r: m.r, c: m.c, rs: m.rs, cs: m.cs };
+      if (e < from) return copy;
+      if (s > to) {
+        if (axis === "row") copy.r = s - n; else copy.c = s - n;
+        return copy;
       }
-    });
-    meta.merges = meta.merges.filter(function(m) { return m.rs >= 1 && m.cs >= 1 && m.rs * m.cs > 1; });
+      const keep = (from - s) + (e - to);
+      if (axis === "row") copy.rs = keep; else copy.cs = keep;
+      return copy;
+    }).filter(function(m) { return m.rs >= 1 && m.cs >= 1 && m.rs * m.cs > 1; });
   }
-  function changeStructure(action) {
+  /* 在 at 处插入 count 行：表体、行高、合并跨度一起动 */
+  function insertRows(table, at, count) {
+    const n = Math.max(1, count || 1);
+    const meta = vdTableState(states.get(table));
+    const data = tableData(table);
+    const colCount = vdTableColumnCount(table);
+    const heights = Array.from({ length: data.length }, function(_, i) { return Number(meta.rows && meta.rows[i]) || 0; });
+    const blank = [];
+    for (let i = 0; i < n; i++) {
+      blank.push(Array.from({ length: colCount }, function() { return { html: "" }; }));
+    }
+    data.splice.apply(data, [at, 0].concat(blank));
+    for (let i = 0; i < n; i++) heights.splice(at, 0, 0);
+    meta.rows = heights;
+    mergeInsert(meta, "row", at, n);
+    states.set(table, meta);
+    rebuildTable(table, data);
+    vdTableApply(table, meta);
+  }
+  /* 在 at 处插入 count 列：总宽不变，新列各分一份，原列按比例收窄 */
+  function insertCols(table, at, count) {
+    const n = Math.max(1, count || 1);
+    const meta = vdTableState(states.get(table));
+    const data = tableData(table);
+    const colCount = vdTableColumnCount(table);
+    const each = 100 / (colCount + n);
+    const widths = vdTableWidths(meta, colCount).map(function(v) { return v * (100 - each * n) / 100; });
+    for (let i = 0; i < n; i++) widths.splice(at, 0, each);
+    meta.cols = roundWidths(widths);
+    data.forEach(function(cells) {
+      for (let i = 0; i < n; i++) cells.splice(at, 0, { html: "" });
+    });
+    mergeInsert(meta, "col", at, n);
+    states.set(table, meta);
+    rebuildTable(table, data);
+    vdTableApply(table, meta);
+  }
+  function changeStructure(action, count) {
     if (!selected || !enabled) return;
     const table = selected.table;
     const meta = vdTableState(states.get(table));
     const data = tableData(table);
     const rowCount = data.length;
     const colCount = vdTableColumnCount(table);
+    const n = Math.max(1, Math.min(50, Number(count) || 1));
     let r = selected.r0;
     let c = selected.c0;
     if (action === "row-above" || action === "row-below") {
       const at = action === "row-above" ? selected.r0 : selected.r1 + 1;
-      data.splice(at, 0, Array.from({ length: colCount }, function() { return { html: "" }; }));
       const heights = Array.from({ length: rowCount }, function(_, i) { return Number(meta.rows && meta.rows[i]) || 0; });
-      heights.splice(at, 0, 0);
+      const blank = [];
+      for (let i = 0; i < n; i++) {
+        blank.push(Array.from({ length: colCount }, function() { return { html: "" }; }));
+      }
+      data.splice.apply(data, [at, 0].concat(blank));
+      for (let i = 0; i < n; i++) heights.splice(at, 0, 0);
       meta.rows = heights;
-      mergeInsert(meta, "row", at);
+      mergeInsert(meta, "row", at, n);
       r = at;
     } else if (action === "col-left" || action === "col-right") {
       const at = action === "col-left" ? selected.c0 : selected.c1 + 1;
-      data.forEach(function(cells) { cells.splice(at, 0, { html: "" }); });
-      const added = 100 / (colCount + 1);
-      const widths = vdTableWidths(meta, colCount).map(function(v) { return v * (100 - added) / 100; });
-      widths.splice(at, 0, added);
+      const each = 100 / (colCount + n);
+      const widths = vdTableWidths(meta, colCount).map(function(v) { return v * (100 - each * n) / 100; });
+      for (let i = 0; i < n; i++) widths.splice(at, 0, each);
       meta.cols = roundWidths(widths);
-      mergeInsert(meta, "col", at);
+      data.forEach(function(cells) {
+        for (let i = 0; i < n; i++) cells.splice(at, 0, { html: "" });
+      });
+      mergeInsert(meta, "col", at, n);
       c = at;
     } else if (action === "row-delete") {
-      if (rowCount <= 2) return;
-      data.splice(selected.r0, 1);
+      /* 多选时删掉选区覆盖的整段行，剩不足两行（表头 + 一行）时不动 */
+      const from = selected.r0;
+      const to = selected.r1;
+      if (rowCount - (to - from + 1) < 2) return;
+      data.splice(from, to - from + 1);
       const heights = Array.from({ length: rowCount }, function(_, i) { return Number(meta.rows && meta.rows[i]) || 0; });
-      heights.splice(selected.r0, 1);
+      heights.splice(from, to - from + 1);
       meta.rows = heights;
-      mergeDelete(meta, "row", selected.r0);
-      r = Math.min(selected.r0, data.length - 1);
+      mergeDeleteRange(meta, "row", from, to);
+      r = Math.min(from, data.length - 1);
     } else if (action === "col-delete") {
-      if (colCount <= 1) return;
-      data.forEach(function(cells) { cells.splice(selected.c0, 1); });
+      const from = selected.c0;
+      const to = selected.c1;
+      if (colCount - (to - from + 1) < 1) return;
+      data.forEach(function(cells) { cells.splice(from, to - from + 1); });
       const widths = vdTableWidths(meta, colCount);
-      widths.splice(selected.c0, 1);
+      widths.splice(from, to - from + 1);
       meta.cols = roundWidths(vdTableWidths({ cols: widths }, widths.length));
-      mergeDelete(meta, "col", selected.c0);
-      c = Math.min(selected.c0, colCount - 2);
+      mergeDeleteRange(meta, "col", from, to);
+      c = Math.min(from, colCount - 2);
     } else return;
     states.set(table, meta);
     rebuildTable(table, data);
@@ -2109,7 +2522,8 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       vdTableApply(drag.table, meta);
       placeGuide(drag, Math.round(cols[i]) + "% / " + Math.round(cols[i + 1]) + "%");
     } else {
-      const height = Math.max(28, Math.min(1000, drag.startHeight + e.clientY - drag.startY));
+      const z = drag.zoom || 1;
+      const height = Math.max(28, Math.min(1000, drag.startHeight + (e.clientY - drag.startY) / z));
       const rows = Array.isArray(meta.rows) ? meta.rows.slice() : [];
       while (rows.length <= drag.index) rows.push(0);
       rows[drag.index] = height;
@@ -2137,9 +2551,10 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       start.push(w > 0 ? w : 100 / Math.max(1, count));
     }
     const boundary = edges[hit.index + 1] !== undefined ? edges[hit.index + 1] : e.clientX;
+    const z = vdZoomOf(hit.table);
     drag = { type: hit.type, table: hit.table, index: hit.index, startX: e.clientX, startY: e.clientY,
-      start: start, before: before, grabOffset: e.clientX - boundary,
-      startHeight: vdTableRows(hit.table)[hit.index].getBoundingClientRect().height };
+      start: start, before: before, grabOffset: e.clientX - boundary, zoom: z,
+      startHeight: vdTableRows(hit.table)[hit.index].getBoundingClientRect().height / z };
     hover = hit;
     root.classList.add("is-table-resizing");
     document.addEventListener("mousemove", dragMove);
@@ -2185,7 +2600,28 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     }
   }
   function outsideDown(e) {
+    /* 右键菜单挂在正文外：按它不算点外面，选区要留着 */
+    if(ctx.contains(e.target)) return;
     if (!root.contains(e.target)) { clearSelection(); hideGuide(true); }
+  }
+  /* 表格内右键：接管成站内菜单。落在既有选区外时先把选区收到该格，
+     落在选区内则保持原选区（Word / 飞书口径：多选后右键删的是整段） */
+  function onContextMenu(e) {
+    if(!enabled) return;
+    const cell = e.target && e.target.closest ? e.target.closest("td,th") : null;
+    const table = cell && cell.closest("table");
+    const el = getEl();
+    if(!cell || !table || !el || !el.contains(table) || tables(el).indexOf(table) < 0
+      || cell.hasAttribute("data-hg-covered")) return;
+    const at = coord(table, cell);
+    if(!at) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const inSelection = selected && selected.table === table
+      && at.r >= selected.r0 && at.r <= selected.r1
+      && at.c >= selected.c0 && at.c <= selected.c1;
+    if(!inSelection) choose(table, at, at);
+    openCtxMenu(e.clientX, e.clientY);
   }
   function onMove(e) {
     if (!enabled || down || drag) return;
@@ -2243,8 +2679,8 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       hideGuide(true);
     }
   }
-  buttons.merge.addEventListener("click", function() {
-    if (!selected || buttons.merge.disabled) return;
+  function doMerge() {
+    if (!selected) return;
     const meta = states.get(selected.table);
     const rect = { r: selected.r0, c: selected.c0, rs: selected.r1 - selected.r0 + 1, cs: selected.c1 - selected.c0 + 1 };
     meta.merges = meta.merges.filter(function(m) {
@@ -2255,8 +2691,8 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     paintSelection();
     updateMenu();
     if (onChange) onChange();
-  });
-  buttons.split.addEventListener("click", function() {
+  }
+  function doSplit() {
     const merge = exactMerge();
     if (!selected || !merge) return;
     const meta = states.get(selected.table);
@@ -2265,14 +2701,25 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     paintSelection();
     updateMenu();
     if (onChange) onChange();
-  });
-  buttons.equal.addEventListener("click", function() {
+  }
+  function doEqual() {
     if (!selected) return;
     const meta = states.get(selected.table);
     meta.cols = [];
     vdTableApply(selected.table, meta);
     placeMenu();
     if (onChange) onChange();
+  }
+  buttons.merge.addEventListener("click", function() {
+    if (!selected || buttons.merge.disabled) return;
+    doMerge();
+  });
+  buttons.split.addEventListener("click", function() {
+    if (!selected || buttons.split.disabled) return;
+    doSplit();
+  });
+  buttons.equal.addEventListener("click", function() {
+    doEqual();
   });
   ["row-above", "row-below", "col-left", "col-right", "row-delete", "col-delete"].forEach(function(action) {
     buttons[action].addEventListener("click", function() { changeStructure(action); });
@@ -2284,6 +2731,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     el.addEventListener("mouseleave", onLeave);
     el.addEventListener("click", onClick, true);
     el.addEventListener("keydown", onKey);
+    el.addEventListener("contextmenu", onContextMenu);
   }
   document.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onScroll);
@@ -2311,11 +2759,14 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
         el.removeEventListener("mouseleave", onLeave);
         el.removeEventListener("click", onClick, true);
         el.removeEventListener("keydown", onKey);
+        el.removeEventListener("contextmenu", onContextMenu);
       }
       document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onScroll);
+      document.removeEventListener("mousedown", onCtxOutside, true);
+      document.removeEventListener("keydown", onCtxKey, true);
       if (sizeObserver) { sizeObserver.disconnect(); sizeObserver = null; }
-      guide.remove(); tip.remove(); menu.remove();
+      guide.remove(); tip.remove(); menu.remove(); ctx.remove();
       records = [];
     }
   };
@@ -2475,12 +2926,13 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     }
     const rr = root.getBoundingClientRect();
     const ir = active.getBoundingClientRect();
+    const z = vdZoomOf(root);
     if (!ir.width || !ir.height) { frame.hidden = true; return; }
     /* 不取整：根容器位置带小数，取整会让框和图片差半个到一像素 */
-    frame.style.left = (ir.left - rr.left) + "px";
-    frame.style.top = (ir.top - rr.top) + "px";
-    frame.style.width = ir.width + "px";
-    frame.style.height = ir.height + "px";
+    frame.style.left = ((ir.left - rr.left) / z) + "px";
+    frame.style.top = ((ir.top - rr.top) / z) + "px";
+    frame.style.width = (ir.width / z) + "px";
+    frame.style.height = (ir.height / z) + "px";
     frame.hidden = false;
     watchImage(active);
   }
@@ -2495,7 +2947,8 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   function applyWidth(w) {
     const el = getEl();
     if (!el || !active) return;
-    const contentWidth = Math.floor(el.getBoundingClientRect().width);
+    const z = vdZoomOf(root);
+    const contentWidth = Math.floor(el.getBoundingClientRect().width / z);
     const maxWidth = contentWidth > 0 ? contentWidth : 4000;
     const width = Math.max(40, Math.min(maxWidth, 4000, Math.round(w)));
     const key = vdImageKeyOf(el, active);
@@ -2508,8 +2961,8 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     tip.textContent = width + " px";
     const rr = root.getBoundingClientRect();
     const ir = active.getBoundingClientRect();
-    tip.style.left = Math.round(ir.right - rr.left + 10) + "px";
-    tip.style.top = Math.round(ir.bottom - rr.top + 10) + "px";
+    tip.style.left = Math.round((ir.right - rr.left) / z + 10) + "px";
+    tip.style.top = Math.round((ir.bottom - rr.top) / z + 10) + "px";
     tip.hidden = false;
   }
 
@@ -2525,12 +2978,13 @@ function vdBindImageResize(root, getEl, widths, onChange) {
       corner = handle.getAttribute("data-hg-img");
       startX = e.clientX;
       startY = e.clientY;
-      startWidth = active.getBoundingClientRect().width;
-      startHeight = active.getBoundingClientRect().height;
+      const z = vdZoomOf(root);
+      startWidth = active.getBoundingClientRect().width / z;
+      startHeight = active.getBoundingClientRect().height / z;
       dragMove = function(ev) {
         if (!dragging || dead) return;
-        const dx = corner.charAt(1) === "e" ? ev.clientX - startX : startX - ev.clientX;
-        const dy = corner.charAt(0) === "s" ? ev.clientY - startY : startY - ev.clientY;
+        const dx = (corner.charAt(1) === "e" ? ev.clientX - startX : startX - ev.clientX) / z;
+        const dy = (corner.charAt(0) === "s" ? ev.clientY - startY : startY - ev.clientY) / z;
         const ratio = startHeight > 0 ? startHeight / startWidth : 1;
         const dyWidth = dy / ratio;
         applyWidth(startWidth + (Math.abs(dx) >= Math.abs(dyWidth) ? dx : dyWidth));
@@ -3132,6 +3586,31 @@ export async function openVditorDocView(opts) {
       if (start < 0 || end < 0) return null;
       caretBlock = block;
       return { start: Math.min(start, end), end: Math.max(start, end), collapsed: start === end };
+    },
+    /* 右击落点：浏览器不一定把光标挪到右键处，按鼠标位置反查正文偏移 */
+    caretAtPoint: function(x, y) {
+      const el = contentEl();
+      if (!el) return null;
+      let range = null;
+      try {
+        if (typeof document.caretRangeFromPoint === "function") {
+          range = document.caretRangeFromPoint(x, y);
+        } else if (typeof document.caretPositionFromPoint === "function") {
+          const pos = document.caretPositionFromPoint(x, y);
+          if (pos) { range = document.createRange(); range.setStart(pos.offsetNode, pos.offset); range.collapse(true); }
+        }
+      } catch (e) { range = null; }
+      if (!range || !el.contains(range.startContainer)) return null;
+      const nodes = textNodes(el);
+      let start = offsetAt(nodes, range.startContainer, range.startOffset);
+      if (start < 0) {
+        /* 落在没有文字的块里：按这个块的位置算 */
+        const block = vdBlockOf(range.startContainer, el);
+        if (!block) return null;
+        start = vdBlockOffset(block, nodes);
+        if (start < 0) return null;
+      }
+      return { start: start, end: start, collapsed: true };
     },
     setCaretAt: function(start) {
       const el = contentEl();

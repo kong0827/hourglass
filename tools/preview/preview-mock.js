@@ -172,6 +172,34 @@
   })();
 
   /* /api/tasks/list 的筛选在预览里也照做：筛选/分组/清除的界面效果才可验证 */
+  /* 回收站演示数据：三条覆盖「原因 / 即将清理 / 无原因」三种形态 */
+  var trashItems = [
+    T({ id: "X1", title: "旧的定时任务配置", description: "调度中心改造前遗留的定时任务，已由新调度任务替代。",
+      reqId: "R1", boardColumn: "backlog", owner: "周劲松", deletedAt: ts(-1, 16, 20),
+      deletedBy: "周劲松", deletedByUserId: "U2", deleteReason: "重复创建，已由新调度任务替代", remainDays: 29 }),
+    T({ id: "X2", title: "旧版导出入口", description: "列表页旧导出按钮后端接口，需求取消后随前端入口一起下线。",
+      reqId: "R2", boardColumn: "done", owner: "我", deletedAt: ts(-5, 10, 5),
+      deletedBy: "我", deletedByUserId: "U1", deleteReason: "需求已取消", remainDays: 25 }),
+    T({ id: "X3", title: "结算对账脚本（临时）", description: "一次性补数脚本，执行完成后清理。",
+      reqId: "R1", boardColumn: "doing", owner: "陈晨", deletedAt: ts(-29, 9, 30),
+      deletedBy: "陈晨", deletedByUserId: "U3", deleteReason: "", remainDays: 1 })
+  ];
+  function mockTrash(url) {
+    var p = new URLSearchParams(url.split("?")[1] || "");
+    var q = (p.get("q") || "").trim().toLowerCase();
+    var reqId = p.get("reqId") || "", deletedBy = p.get("deletedBy") || "", days = Number(p.get("days") || 0);
+    var offset = Number(p.get("offset") || 0), limit = Number(p.get("limit") || 20);
+    var rows = trashItems.filter(function (t) {
+      if (reqId && t.reqId !== reqId) return false;
+      if (deletedBy && t.deletedByUserId !== deletedBy) return false;
+      if (days > 0 && (30 - t.remainDays) >= days) return false;
+      if (q && (String(t.title) + String(t.deleteReason || "")).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    return { items: rows.slice(offset, offset + limit), total: rows.length,
+      offset: offset, limit: limit, hasMore: offset + limit < rows.length };
+  }
+
   function mockTaskList(url) {
     var p = new URLSearchParams(url.split("?")[1] || "");
     function list(name) { var v = p.get(name); return v ? v.split(",") : []; }
@@ -668,7 +696,7 @@
       { id: "C2", name: "前端", color: "#7C3AED", sortOrder: 1, projectId: "R1" },
       { id: "C3", name: "数据", color: "#0E9384", sortOrder: 2, projectId: "R2" }
     ],
-    "/api/trash": [T({ id: "X1", title: "旧的定时任务配置", deletedAt: ts(-29, 10, 0) })],
+    "/api/trash": { items: trashItems, total: trashItems.length, offset: 0, limit: 20, hasMore: false },
     "/api/notifications/unread": { unread: 2 },
     "/api/notifications": {
       items: [
@@ -1231,6 +1259,13 @@
       data = mockTaskList(u);
     } else if (clean === "/api/tasks/canceled") {
       data = canceledRoute(u);
+    } else if (clean === "/api/trash" && method === "GET") {
+      data = mockTrash(u);
+    } else if (method === "GET" && /^\/api\/tasks\/[A-Za-z0-9_-]+\/delete-preview$/.test(clean)) {
+      /* 删除确认的关联规模：给一组正数，预览里能看到「会带走什么」 */
+      data = { title: "重构权限校验中间件", reqId: "R1", subtaskCount: 3, attachCount: 2,
+        commentCount: 5, depCount: 1, caseCount: 2, watcherCount: 2, timeMinutes: 240,
+        canDelete: true, canPurge: true };
     } else if (method === "POST" && /^\/api\/tasks\/[A-Za-z0-9_-]+\/cancel$/.test(clean)) {
       data = mockCancel(clean.split("/")[3], reqBody);
     } else if (method === "POST" && /^\/api\/tasks\/[A-Za-z0-9_-]+\/uncancel$/.test(clean)) {

@@ -20,10 +20,14 @@ public class SearchQuery {
     /** yyyy-MM-dd，按各实体的时间口径过滤 */
     private String from;
     private String to;
+    /** 单类型加载更多：当前类型已展示的条数，服务端按同类偏移继续取 */
+    private int offset = 0;
+    /** 工作项快捷范围：mine / blocked / overdue，只作用于 type=task */
+    private String taskScope;
     private int limit = 8;
 
     public boolean hasScope() {
         return type != null || reqId != null || versionId != null || status != null
-                || owner != null || from != null || to != null;
+                || owner != null || from != null || to != null || taskScope != null;
     }
 }

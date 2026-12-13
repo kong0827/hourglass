@@ -62,7 +62,8 @@ public interface RequirementDocMapper {
                                                      @Param("owner") String owner,
                                                      @Param("from") String from,
                                                      @Param("to") String to,
-                                                     @Param("limit") int limit);
+                                                     @Param("limit") int limit,
+                                                     @Param("offset") int offset);
 
     /** 账号删除后清理文档负责人引用 */
     int clearOwnerUser(@Param("userId") String userId);

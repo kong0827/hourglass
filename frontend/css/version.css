@@ -558,6 +558,9 @@ body[data-view="record"] #pageHead{display:none;}
 .record-fld .req{color:var(--danger-fg);font-style:normal;}
 .record-fld .opt{font-size:11px;font-weight:400;color:var(--text-3);font-style:normal;}
 .record-fld select,.record-fld input,.record-fld textarea{width:100%;}
+.record-fld .people-field{min-height:38px;padding:4px 9px;}
+.record-fld .people-field .pf-name{font-size:12.5px;}
+.record-fld .people-field .pf-sub{font-size:10.5px;}
 .record-fld textarea{min-height:64px;}
 .record-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 .record-three{display:grid;grid-template-columns:1.05fr 1fr 1.35fr;gap:12px;}
@@ -919,6 +922,7 @@ button.vd-link-v:hover{color:var(--primary-fg);}
 .vd-member-tx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}
 .vd-member-tx b{font-size:12.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .vd-member-tx i{font-style:normal;font-size:11.5px;color:var(--text-3);}
+.vd-member-tx .vd-member-org{color:var(--text-2);}
 .vd-member-empty{margin:0;padding:12px;border:1px dashed var(--border);border-radius:var(--r-sm);
   font-size:12px;color:var(--text-3);line-height:1.6;background:var(--surface);}
 .vd-pick-row[hidden]{display:none;}

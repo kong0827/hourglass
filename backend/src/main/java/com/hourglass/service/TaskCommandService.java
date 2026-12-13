@@ -473,7 +473,9 @@ public class TaskCommandService {
         workflow.afterEditColumnChange(userId, workspaceId, t, old.getBoardColumn(), moveSuffix);
         if (!changes.isEmpty()) {
             String detail = Texts.cut("更新任务「" + t.getTitle() + "」：" + String.join("；", changes), 250);
-            audit.log(userId, workspaceId, id, "update", detail);
+            if (!audit.logUpdateChange(userId, workspaceId, id, detail, old, t, oldTags, req.getTags())) {
+                audit.log(userId, workspaceId, id, "update", detail);
+            }
         }
         boolean ownerChanged = !Objects.equals(old.getOwnerUserId(), t.getOwnerUserId());
         if (ownerChanged && t.getOwnerUserId() != null && !t.getOwnerUserId().equals(userId)) {

@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -209,6 +210,53 @@ public class ProjectVersionService {
         }
         enrichCoverage(workspaceId, versions, userId);
         return versions;
+    }
+
+    /**
+     * 跨项目版本候选（测试计划「全部项目」筛选用）：从版本库取候选，而不是按已加载计划归纳。
+     * 只取 id / 名称 / 宿主项目；逐项目按查看者判定可见性（含 assigned 模式未分配项目），
+     * 宿主项目不可见时清空项目名，避免暴露项目存在。
+     */
+    public List<com.hourglass.dto.VersionOptionView> options(String workspaceId, String userId, List<String> projectIds) {
+        List<com.hourglass.dto.VersionOptionView> empty = new ArrayList<com.hourglass.dto.VersionOptionView>();
+        if (projectIds == null || projectIds.isEmpty()) {
+            return empty;
+        }
+        Map<String, Boolean> viewable = new HashMap<String, Boolean>();
+        List<String> visible = new ArrayList<String>();
+        Set<String> seen = new HashSet<String>();
+        for (String raw : projectIds) {
+            String id = Texts.trimToNull(raw);
+            if (id == null || !seen.add(id)) {
+                continue;
+            }
+            Boolean ok = viewable.get(id);
+            if (ok == null) {
+                ok = projectAccess.canView(workspaceId, userId, id);
+                viewable.put(id, ok);
+            }
+            if (Boolean.TRUE.equals(ok)) {
+                visible.add(id);
+            }
+        }
+        if (visible.isEmpty()) {
+            return empty;
+        }
+        List<com.hourglass.dto.VersionOptionView> rows = versionMapper.selectOptionsByProjects(workspaceId, visible);
+        for (com.hourglass.dto.VersionOptionView row : rows) {
+            if (row.getReqId() == null) {
+                continue;
+            }
+            Boolean ok = viewable.get(row.getReqId());
+            if (ok == null) {
+                ok = projectAccess.canView(workspaceId, userId, row.getReqId());
+                viewable.put(row.getReqId(), ok);
+            }
+            if (!Boolean.TRUE.equals(ok)) {
+                row.setReqName(null);
+            }
+        }
+        return rows;
     }
 
     /** 一次批量补齐覆盖项目与逐项目就绪事实，避免 N+1；覆盖行与发布范围可见性都按查看者过滤。 */

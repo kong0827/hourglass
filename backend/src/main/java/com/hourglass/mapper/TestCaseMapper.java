@@ -206,7 +206,8 @@ public interface TestCaseMapper {
                                                      @Param("owner") String owner,
                                                      @Param("from") String from,
                                                      @Param("to") String to,
-                                                     @Param("limit") int limit);
+                                                     @Param("limit") int limit,
+                                                     @Param("offset") int offset);
 
     int deleteByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 

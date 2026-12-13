@@ -642,7 +642,11 @@
   <!-- 带范围的全局搜索：可见口径与 searchVisible 一致，额外叠加项目 / 执行结果 / 执行人 / 日期 -->
   <select id="searchFiltered" resultType="com.hourglass.dto.SearchHit">
     SELECT 'case' AS type, c.id, c.title, c.req_id AS reqId, r.name AS reqName,
-           c.latest_status AS status, c.module AS extra, c.case_no AS caseNo, c.updated_at AS updatedAt
+           c.latest_status AS status, c.module AS extra, c.case_no AS caseNo,
+           CASE WHEN #{q} IS NOT NULL AND #{q} != ''
+                      AND LOCATE(LOWER(#{q}), LOWER(c.precondition)) > 0
+                THEN c.precondition ELSE NULL END AS snippet,
+           c.updated_at AS updatedAt
     FROM test_case c
     LEFT JOIN requirement r ON r.id = c.req_id AND r.workspace_id = c.workspace_id
     WHERE c.workspace_id = #{workspaceId}
@@ -672,7 +676,7 @@
                           AND pm.access = 'none')
       </if>
     ORDER BY c.updated_at DESC
-    LIMIT #{limit}
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectOwners" resultType="string">

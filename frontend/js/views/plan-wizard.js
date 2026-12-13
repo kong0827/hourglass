@@ -10,6 +10,7 @@ import { rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { loadView } from "../core/view-loader.js";
 import { versionStatusTagHTML, priTagHTML, colName, taskVersionsText } from "../lib/format.js";
+import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 import { versionSetChipHTML } from "../lib/version-chips.js";
 import { blockingDefectChipsHTML, blockingDefectTotal } from "../lib/blocking-defects.js";
 
@@ -612,12 +613,11 @@ function step3HTML(){
   }else if(W.membersError){
     ownerControl = '<span class="pw-error-s">' + esc(W.membersError) + '</span>';
   }else{
-    ownerControl = '<select class="select" id="pwfOwner" data-pw-field="owner"><option value="">请选择执行人</option>'
-      + members.map(function(m){
-        var id = m.userId || m.id || "";
-        var name = m.displayName || m.username || id;
-        return '<option value="' + esc(id) + '"' + (W.owner === id ? " selected" : "") + '>' + esc(name) + '</option>';
-      }).join("") + '</select>';
+    var ownerList = members.map(memberToOption);
+    var ownerCur = ownerList.filter(function(o){ return o.id === W.owner; })[0]
+      || (W.owner ? { id:W.owner, name:W.owner, subText:"原执行人 · 已不在候选范围" } : null);
+    ownerControl = '<button type="button" class="people-field' + (ownerCur ? "" : " is-empty") + '" id="pwfOwner" data-pw-owner-btn data-pw-field="owner" aria-haspopup="dialog" aria-expanded="false">'
+      + peopleFieldHTML(ownerCur, "请选择执行人") + '</button>';
   }
   return '<div class="pw-pane"><div class="pw-hd"><h2>谁来执行、发布范围怎么核对？</h2>'
     + '<p>执行人负责到窗口执行并回来记录发布；覆盖范围与部署目标会和实际发布逐项比对，不一致时需要说明偏差。</p></div>'
@@ -818,6 +818,24 @@ function render(){
   syncSelectAll();
 }
 
+/* 执行人：与全站统一人员浮层一致（公司分组 + 主岗位 / 兼岗）；候选来自空间成员。 */
+function openWizardOwnerPicker(anchor){
+  if(!W || !Array.isArray(W.members) || !anchor) return;
+  var list = W.members.map(memberToOption);
+  var cur = list.filter(function(o){ return o.id === W.owner; })[0] || null;
+  openPeoplePicker({
+    anchor:anchor, title:"执行人", options:list,
+    currentId:cur ? cur.id : "", currentName:cur ? cur.name : W.owner,
+    unavailable:(W.owner && !cur) ? { id:W.owner, name:W.owner } : null,
+    foot:"<b>岗位</b> = 空间默认岗位；执行人负责窗口内执行并回来记录发布。",
+    onPick:function(o){
+      if(!o) return;
+      W.owner = o.id; W.dirty = true;
+      render();
+      refocus("#pwfOwner");
+    }
+  });
+}
 function refocus(sel){
   var el = host && host.querySelector(sel);
   if(!el) return;
@@ -1116,6 +1134,7 @@ function bind(){
       goVersion(dvid, drow ? drow.reqId : W.reqId, "demands");
       return;
     }
+    if(t.hasAttribute("data-pw-owner-btn")){ openWizardOwnerPicker(t); return; }
     if(t.hasAttribute("data-pw-gap")){ focusGap(t.getAttribute("data-pw-gap")); return; }
     if(t.hasAttribute("data-pw-step")){ gotoStep(Number(t.getAttribute("data-pw-step"))); return; }
     if(t.hasAttribute("data-pw-env")){

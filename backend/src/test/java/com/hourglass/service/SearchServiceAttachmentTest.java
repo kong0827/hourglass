@@ -133,8 +133,8 @@ class SearchServiceAttachmentTest {
         when(tasks.list(eq(WS), eq(USER), any(), eq("updated"), eq(0), anyInt())).thenReturn(new TaskListResponse());
         when(demands.page(eq(WS), eq(USER), any())).thenReturn(new DemandPage());
         when(docs.searchFiltered(anyString(), any(), anyString(), anyBoolean(), any(),
-                any(), any(), any(), any(), any(), anyInt())).thenReturn(Collections.emptyList());
+                any(), any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
         when(cases.searchFiltered(anyString(), any(), anyString(), any(), any(),
-                any(), any(), any(), any(), anyInt())).thenReturn(Collections.emptyList());
+                any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
     }
 }

@@ -72,6 +72,7 @@ public class SearchService {
             return Collections.emptyList();
         }
         int per = Math.max(1, Math.min(query.getLimit(), 10));
+        int offset = Math.max(0, query.getOffset());
         String needle = q == null ? null : q.toLowerCase();
         List<SearchHit> hits = new ArrayList<SearchHit>();
 
@@ -81,7 +82,7 @@ public class SearchService {
             projectNames.put(p.getId(), p.getName());
         }
         if (wants(query, "project")) {
-            hits.addAll(projectHits(projects, query, needle, per));
+            hits.addAll(projectHits(projects, query, needle, per, offset));
         }
 
         if (wants(query, "task")) {
@@ -91,9 +92,13 @@ public class SearchService {
             if (query.getVersionId() != null) tq.getVersions().add(query.getVersionId());
             if (query.getStatus() != null) tq.getColumns().add(query.getStatus());
             if (query.getOwner() != null) tq.getOwners().add(query.getOwner());
+            /* 快捷范围（我负责 / 阻塞 / 逾期）只作用于工作项，复用列表同一套下推条件 */
+            if ("mine".equals(query.getTaskScope())) tq.getOwners().add(userId);
+            if ("blocked".equals(query.getTaskScope())) tq.setBlocked(true);
+            if ("overdue".equals(query.getTaskScope())) tq.setDue("over");
             tq.setDueFrom(parseDate(query.getFrom()));
             tq.setDueTo(parseDate(query.getTo()));
-            TaskListResponse tasks = taskQueryService.list(workspaceId, userId, tq, "updated", 0, per);
+            TaskListResponse tasks = taskQueryService.list(workspaceId, userId, tq, "updated", offset, per);
             for (Task t : tasks.getItems()) {
                 SearchHit h = new SearchHit();
                 h.setType("task");
@@ -103,6 +108,9 @@ public class SearchService {
                 h.setReqName(projectNames.get(t.getReqId()));
                 h.setStatus(t.getBoardColumn());
                 h.setExtra(taskExtra(t));
+                h.setSnippet(t.getSearchSnippet());
+                h.setMatchFields(t.getMatchFields() == null
+                        ? new ArrayList<String>() : t.getMatchFields());
                 h.setUpdatedAt(t.getUpdatedAt());
                 hits.add(h);
             }
@@ -114,14 +122,16 @@ public class SearchService {
         if (wants(query, "doc")) {
             List<SearchHit> docHits = docMapper.searchFiltered(workspaceId, viewerId, userId, seeAllDrafts,
                     q, query.getReqId(), query.getStatus(), query.getOwner(),
-                    query.getFrom(), query.getTo(), per);
+                    query.getFrom(), query.getTo(), per, offset);
             for (SearchHit h : docHits) {
                 h.setSnippet(snippetAround(h.getSnippet(), q));
+                annotateDocHit(h, needle);
             }
             hits.addAll(docHits);
             /* 章节级命中：在命中文档的标题里再找一轮，给全局搜索「文档 > 章节」直达入口。
-               只覆盖 html / markdown；在线文档快照与表格不提取（口径见 DocHeadings）。 */
-            if (needle != null) {
+               只覆盖 html / markdown；在线文档快照与表格不提取（口径见 DocHeadings）。
+               分页续取时不再重复追加章节入口。 */
+            if (needle != null && offset == 0) {
                 hits.addAll(docSectionHits(docHits, needle));
             }
         }
@@ -135,7 +145,7 @@ public class SearchService {
             dq.setOwner(query.getOwner());
             dq.setExpectFrom(parseDate(query.getFrom()));
             dq.setExpectTo(parseDate(query.getTo()));
-            dq.setOffset(0);
+            dq.setOffset(offset);
             dq.setLimit(per);
             DemandPage demands = demandService.page(workspaceId, userId, dq);
             for (Demand d : demands.getItems()) {
@@ -147,6 +157,7 @@ public class SearchService {
                 h.setReqName(projectNames.get(d.getReqId()));
                 h.setStatus(d.getStatus());
                 h.setExtra(d.getItemKind());
+                annotateDemandHit(h, d, q);
                 h.setUpdatedAt(d.getUpdatedAt());
                 hits.add(h);
             }
@@ -155,15 +166,16 @@ public class SearchService {
         if (wants(query, "case")) {
             String caseStatus = "untested".equals(query.getStatus()) ? "__untested" : query.getStatus();
             List<SearchHit> caseHits = caseMapper.searchFiltered(workspaceId, viewerId, q, Nos.parseCase(q),
-                    query.getReqId(), caseStatus, query.getOwner(), query.getFrom(), query.getTo(), per);
+                    query.getReqId(), caseStatus, query.getOwner(), query.getFrom(), query.getTo(), per, offset);
             for (SearchHit h : caseHits) {
                 h.setExtra(caseExtra(h));
+                annotateCaseHit(h, q, needle);
             }
             hits.addAll(caseHits);
         }
 
         if (wants(query, "attachment") && q != null) {
-            hits.addAll(attachmentHits(workspaceId, userId, query, q, projectNames, per));
+            hits.addAll(attachmentHits(workspaceId, userId, query, q, projectNames, per, offset));
         }
 
         Collections.sort(hits, new Comparator<SearchHit>() {
@@ -193,12 +205,15 @@ public class SearchService {
      * 不可见 / 目标在回收站 / 不属于请求项目的直接丢弃，保证越权数为 0。
      */
     private List<SearchHit> attachmentHits(String workspaceId, String userId, SearchQuery query, String q,
-                                           Map<String, String> projectNames, int per) {
+                                           Map<String, String> projectNames, int per, int offset) {
         List<SearchHit> out = new ArrayList<SearchHit>();
+        /* 文件名与正文是两个来源，合并后可见性逐条判定；按可见结果计数跳过已展示部分 */
+        int fetch = Math.max(per * 3, per + offset * 2);
         List<AttachmentService.SearchCandidate> candidates =
-                attachmentService.searchCandidates(workspaceId, q, Math.max(per * 3, per));
+                attachmentService.searchCandidates(workspaceId, q, Math.min(400, fetch));
         LocalDate from = parseDate(query.getFrom());
         LocalDate to = parseDate(query.getTo());
+        int accepted = 0;
         for (AttachmentService.SearchCandidate c : candidates) {
             if (out.size() >= per) {
                 break;
@@ -215,7 +230,14 @@ public class SearchService {
             if (!within(created, from, to)) {
                 continue;
             }
+            if (accepted++ < offset) {
+                continue;
+            }
             SearchHit h = new SearchHit();
+            String filename = c.attachment.getFilename();
+            boolean nameHit = filename != null && !filename.isEmpty()
+                    && filename.toLowerCase().contains(q.toLowerCase());
+            h.getMatchFields().add(nameHit ? "文件名" : "附件内容");
             h.setType("attachment");
             /* id 用所属对象 id：点击直接打开该任务/需求/文档/用例，最近访问也能复用 */
             h.setId(ref.id);
@@ -293,6 +315,8 @@ public class SearchService {
             q.setOwner(Texts.trimToNull(raw.getOwner()));
             q.setFrom(Texts.trimToNull(raw.getFrom()));
             q.setTo(Texts.trimToNull(raw.getTo()));
+            q.setTaskScope(oneOf(raw.getTaskScope(), "mine", "blocked", "overdue"));
+            q.setOffset(Math.max(0, raw.getOffset()));
             q.setLimit(raw.getLimit());
         }
         /* 起止填反时按同一维度对调，避免得到空结果却看不出原因 */
@@ -330,16 +354,19 @@ public class SearchService {
     }
 
     private static List<SearchHit> projectHits(List<ReqProgress> projects, SearchQuery query,
-                                               String needle, int per) {
+                                               String needle, int per, int offset) {
         List<SearchHit> out = new ArrayList<SearchHit>();
         LocalDate from = parseDate(query.getFrom());
         LocalDate to = parseDate(query.getTo());
+        int matched = 0;
         for (ReqProgress p : projects) {
             if (out.size() >= per) {
                 break;
             }
-            if (needle != null && !contains(p.getName(), needle) && !contains(p.getDescription(), needle)
-                    && !contains(p.getObjective(), needle)) {
+            boolean titleHit = contains(p.getName(), needle);
+            boolean descHit = contains(p.getDescription(), needle);
+            boolean goalHit = contains(p.getObjective(), needle);
+            if (needle != null && !titleHit && !descHit && !goalHit) {
                 continue;
             }
             if (query.getReqId() != null && !query.getReqId().equals(p.getId())) {
@@ -355,12 +382,21 @@ public class SearchService {
             if (!within(p.getPlannedEnd(), from, to)) {
                 continue;
             }
+            if (matched++ < offset) {
+                continue;
+            }
             SearchHit h = new SearchHit();
             h.setType("project");
             h.setId(p.getId());
             h.setTitle(p.getName());
             h.setStatus(p.getStatus());
             h.setExtra(p.getArchivedAt() == null ? "项目" : "项目 · 已归档");
+            if (titleHit) h.getMatchFields().add("项目名");
+            if (descHit) {
+                h.getMatchFields().add("项目描述");
+                if (h.getSnippet() == null) h.setSnippet(snippetAround(p.getDescription(), query.getQ()));
+            }
+            if (goalHit) h.getMatchFields().add("项目目标");
             h.setUpdatedAt(p.getUpdatedAt());
             out.add(h);
         }
@@ -388,6 +424,53 @@ public class SearchService {
         }
         String owner = Texts.trimToNull(t.getOwner());
         return owner == null ? no : no + " · " + owner;
+    }
+
+    /** 文档命中字段：标题 / 正文；正文摘要已在 SQL 截好窗口 */
+    private static void annotateDocHit(SearchHit h, String needle) {
+        if (needle == null) {
+            return;
+        }
+        if (contains(h.getTitle(), needle)) {
+            h.getMatchFields().add("标题");
+        }
+        if (contains(h.getSnippet(), needle)) {
+            h.getMatchFields().add("正文");
+        } else if (!h.getMatchFields().contains("标题")) {
+            /* 全文检索可能同义命中（摘要窗口里未必保留关键词），仍按正文解释 */
+            h.getMatchFields().add("正文");
+        }
+    }
+
+    private static void annotateDemandHit(SearchHit h, Demand d, String q) {
+        String needle = q == null ? null : q.toLowerCase();
+        if (needle == null) {
+            return;
+        }
+        if (contains(d.getTitle(), needle)) h.getMatchFields().add("标题");
+        if (contains(d.getDescription(), needle)) {
+            h.getMatchFields().add("描述");
+            h.setSnippet(snippetAround(d.getDescription(), q));
+        }
+        if (contains(d.getSource(), needle)) {
+            h.getMatchFields().add("来源");
+            if (h.getSnippet() == null) h.setSnippet(snippetAround(d.getSource(), q));
+        }
+        Integer no = Nos.parseDemand(q);
+        if (no != null && no.equals(d.getDemandNo())) h.getMatchFields().add("编号");
+    }
+
+    private static void annotateCaseHit(SearchHit h, String q, String needle) {
+        if (needle == null) {
+            return;
+        }
+        if (contains(h.getTitle(), needle)) h.getMatchFields().add("标题");
+        if (contains(h.getExtra(), needle)) h.getMatchFields().add("模块");
+        if (h.getSnippet() != null) {
+            h.getMatchFields().add("前置条件");
+            h.setSnippet(snippetAround(h.getSnippet(), q));
+        }
+        if (h.getCaseNo() != null && h.getCaseNo().equals(Nos.parseCase(q))) h.getMatchFields().add("编号");
     }
 
     /** 用例命中理由与工作项同口径：编号在前、模块在后；未取号保持原样 */

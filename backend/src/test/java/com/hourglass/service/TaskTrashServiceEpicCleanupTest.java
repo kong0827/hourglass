@@ -43,9 +43,9 @@ class TaskTrashServiceEpicCleanupTest {
         when(support.require("W1", "K1")).thenReturn(epic);
         when(scopeLock.lockTask("W1", "K1")).thenReturn(epic);
 
-        service.delete("U1", "W1", "K1");
+        service.delete("U1", "W1", "K1", null);
 
-        verify(tasks).softDelete("K1");
+        verify(tasks).softDelete(eq("K1"), anyString(), anyString(), isNull());
         verify(tasks).clearEpicChildren("W1", "K1");
         verify(timeLog).closeRunningForTask("W1", "K1", "U1", "任务已移入回收站");
         verify(audit).log("U1", "W1", "K1", "delete", "移入回收站「Epic」（30 天后自动清理）");

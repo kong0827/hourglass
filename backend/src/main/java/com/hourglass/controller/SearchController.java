@@ -38,6 +38,8 @@ public class SearchController {
                                              @RequestParam(required = false) String owner,
                                              @RequestParam(required = false) String from,
                                              @RequestParam(required = false) String to,
+                                             @RequestParam(required = false) String taskScope,
+                                             @RequestParam(required = false) Integer offset,
                                              @RequestParam(required = false) Integer limit,
                                              @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
@@ -51,6 +53,8 @@ public class SearchController {
         query.setOwner(owner);
         query.setFrom(from);
         query.setTo(to);
+        query.setTaskScope(taskScope);
+        query.setOffset(offset == null ? 0 : offset);
         query.setLimit(limit == null ? 5 : limit);
         return ApiResult.ok(searchService.search(ws.getId(), userId, query));
     }

@@ -85,8 +85,8 @@
 .rm-member:hover{background:var(--surface-hover)}
 .rm-member.is-disabled{cursor:not-allowed;color:var(--text-4);background:transparent}
 .rm-member input{margin:0;flex:none}
-.rm-member-name{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rm-member-name em{font-style:normal;font-size:10.5px;color:var(--primary-fg);background:var(--primary-soft);border-radius:var(--r-micro);padding:1px 5px}
+.rm-member .avatar{width:24px;height:24px;font-size:11px;flex:none}
+.rm-me{font-style:normal;font-size:10.5px;color:var(--primary-fg);background:var(--primary-soft);border-radius:var(--r-micro);padding:1px 5px}
 .rm-member-why{margin-left:auto;font-size:11px;color:var(--text-4);white-space:nowrap}
 
 @media (max-width:760px){

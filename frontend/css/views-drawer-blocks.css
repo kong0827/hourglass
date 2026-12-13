@@ -94,6 +94,24 @@
 .tl-detail{font-size:13px;color:var(--text-2);line-height:19px;}
 .tl-reason{white-space:pre-line;}
 .tl-empty{font-size:13px;color:var(--text-3);padding:var(--space-1) 0;}
+.tl-tools{display:flex;justify-content:flex-end;margin-bottom:4px;}
+.tl-tools .link-btn{font-size:12px;}
+.tl-src{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:var(--r-micro);
+  background:var(--primary-soft);color:var(--primary);font-size:10px;font-weight:700;
+  margin-right:4px;vertical-align:1px;}
+.tl-src-system{background:var(--border);color:var(--text-2);}
+.tl-diff-toggle{display:inline-block;margin:2px 0 0 6px;font-size:12px;}
+.tl-diff{margin-top:6px;border:1px solid var(--border);border-radius:var(--r-sm);
+  max-height:240px;overflow:auto;}
+.tl-diff-row{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px;padding:6px 8px;
+  border-top:1px solid var(--border);font-size:12px;line-height:18px;}
+.tl-diff-row:first-child{border-top:0;}
+.tl-diff-k{color:var(--text-3);}
+.tl-diff-v{display:flex;flex-wrap:wrap;gap:5px;min-width:0;}
+.tl-diff-old,.tl-diff-new{white-space:pre-wrap;word-break:break-word;min-width:0;}
+.tl-diff-old{color:var(--text-3);}
+.tl-diff-new{color:var(--text);}
+.tl-diff-arrow{color:var(--text-3);}
 
 /* 实体变更记录：用例编辑框与计划详情底部，复用 .timeline 的行式时间线 */
 .entity-log{margin-top:18px;border-top:1px solid var(--border);padding-top:10px;}

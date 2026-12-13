@@ -23,6 +23,22 @@
     ORDER BY FIELD(pv.status, 'active', 'planned', 'released', 'closed', 'canceled'), pv.created_at DESC, pv.id
   </select>
 
+  <!-- 跨项目版本候选（轻量）：只取筛选需要的字段，不做工作项与覆盖聚合 -->
+  <select id="selectOptionsByProjects" resultType="com.hourglass.dto.VersionOptionView">
+    SELECT pv.id, pv.name, pv.req_id AS reqId, r.name AS reqName
+    FROM project_version pv
+    LEFT JOIN requirement r ON r.workspace_id = pv.workspace_id AND r.id = pv.req_id
+    WHERE pv.workspace_id = #{workspaceId}
+      AND (pv.req_id IN
+        <foreach collection="reqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>
+        OR EXISTS (
+          SELECT 1 FROM version_project vp
+          WHERE vp.workspace_id = pv.workspace_id AND vp.version_id = pv.id
+            AND vp.project_id IN
+            <foreach collection="reqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>))
+    ORDER BY FIELD(pv.status, 'active', 'planned', 'released', 'closed', 'canceled'), pv.created_at DESC, pv.id
+  </select>
+
   <select id="selectById" resultType="ProjectVersion">
     SELECT <include refid="cols"/> FROM project_version WHERE id = #{id}
   </select>

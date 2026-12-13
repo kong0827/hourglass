@@ -39,6 +39,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -136,6 +137,51 @@ class ProjectVersionServiceTest {
 
         assertTrue(ex.getMessage().contains("版本不存在"));
         verify(access, never()).assertView(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void optionsQueriesOnlyVisibleProjectsAndMasksHiddenHost() {
+        com.hourglass.dto.VersionOptionView own = versionOption("V1", "v1.0", "R1", "项目一");
+        com.hourglass.dto.VersionOptionView covering = versionOption("V2", "v2.0", "R9", "隐藏项目");
+        when(access.canView(WS, USER, "R1")).thenReturn(true);
+        when(access.canView(WS, USER, "R2")).thenReturn(true);
+        when(access.canView(WS, USER, "R9")).thenReturn(false);
+        when(versions.selectOptionsByProjects(WS, Arrays.asList("R1", "R2")))
+                .thenReturn(Arrays.asList(own, covering));
+
+        List<com.hourglass.dto.VersionOptionView> rows =
+                service.options(WS, USER, Arrays.asList("R1", "R2", "R9", "R1", " "));
+
+        assertEquals(2, rows.size());
+        assertEquals("项目一", own.getReqName());
+        assertNull(covering.getReqName());
+        verify(versions).selectOptionsByProjects(WS, Arrays.asList("R1", "R2"));
+    }
+
+    @Test
+    void optionsReturnsEmptyWhenNoProjectIsVisible() {
+        when(access.canView(WS, USER, "R1")).thenReturn(false);
+
+        List<com.hourglass.dto.VersionOptionView> rows = service.options(WS, USER, Arrays.asList("R1"));
+
+        assertTrue(rows.isEmpty());
+        verify(versions, never()).selectOptionsByProjects(anyString(), anyList());
+    }
+
+    @Test
+    void versionOptionsQueryCoversOwnAndCoveringProjects() throws Exception {
+        Configuration configuration = mapperConfiguration();
+        MappedStatement statement = configuration
+                .getMappedStatement("com.hourglass.mapper.ProjectVersionMapper.selectOptionsByProjects");
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("workspaceId", WS);
+        params.put("reqIds", Arrays.asList("R1", "R2"));
+        String sql = statement.getBoundSql(params).getSql().replaceAll("\\s+", " ").trim();
+
+        assertTrue(sql.contains("pv.req_id IN ( ? , ? )"));
+        assertTrue(sql.contains("EXISTS ( SELECT 1 FROM version_project vp"));
+        assertTrue(sql.contains("vp.project_id IN ( ? , ? )"));
+        assertTrue(sql.contains("LEFT JOIN requirement r"));
     }
 
     @Test
@@ -1094,7 +1140,8 @@ class ProjectVersionServiceTest {
         Configuration configuration = new Configuration();
         configuration.getTypeAliasRegistry().registerAliases("com.hourglass.entity");
         configuration.getTypeAliasRegistry().registerAliases("com.hourglass.dto");
-        for (String resource : Arrays.asList("mapper/TaskMapper.xml", "mapper/ReleaseMapper.xml", "mapper/VersionTaskMapper.xml")) {
+        for (String resource : Arrays.asList("mapper/TaskMapper.xml", "mapper/ReleaseMapper.xml",
+                "mapper/VersionTaskMapper.xml", "mapper/ProjectVersionMapper.xml")) {
             try (InputStream input = getClass().getClassLoader().getResourceAsStream(resource)) {
                 assertNotNull(input);
                 new XMLMapperBuilder(input, configuration, resource, configuration.getSqlFragments()).parse();
@@ -1135,6 +1182,15 @@ class ProjectVersionServiceTest {
         v.setStatus("active");
         v.setRevision(0L);
         return v;
+    }
+
+    private com.hourglass.dto.VersionOptionView versionOption(String id, String name, String reqId, String reqName) {
+        com.hourglass.dto.VersionOptionView row = new com.hourglass.dto.VersionOptionView();
+        row.setId(id);
+        row.setName(name);
+        row.setReqId(reqId);
+        row.setReqName(reqName);
+        return row;
     }
 
     private Requirement requirement(String id) {

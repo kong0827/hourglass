@@ -121,7 +121,7 @@ const LAZY_VIEWS = ["gantt", "projects", "requirements", "review", "analysis", "
   /* 这些也是 router 里的懒加载视图，必须各自包一层作用域：delivery 顶层有 function $(sel,root)
      （querySelector 版），平铺会覆盖 core/dom 的 $(id)（getElementById 版），整包按 id 取元素全变 null；
      investment 顶层的 state / cache 也会与别的平铺模块重名。真实 ESM 各文件独立作用域，没有这个问题。 */
-  "delivery", "investment", "workcolumn", "canceled", "tree", "chain",
+  "delivery", "investment", "workcolumn", "canceled", "tree", "chain", "trash",
   /* 周五补记顶层有 function bodyEl()，与 core/sheet-viewer 的 var bodyEl 同名；
      团队周回顾顶层有 render 等通用名。真实 ESM 各自独立作用域，平铺会互相覆盖 */
   "catchup", "review-team", "mine",
@@ -184,7 +184,9 @@ const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js
     "core/ai-case.js",
     /* ai-actions 的 apply/ready 在平铺作用域里会被其它模块的同名实现遮住，
        用例页顶层的 apply(...) 实际调用到别的函数（root 不是元素）而抛错。真实 ESM 独立作用域 */
-    "core/ai-actions.js"]));
+    "core/ai-actions.js",
+    /* 删除确认的 openDialog 与 core/ui 同名：平铺后会被后者覆盖，删除弹窗打不开 */
+    "core/delete-task-dialog.js"]));
 
 /** 收集模块的导出表：外部名 → 本地标识符（export { open as openSearchPalette }） */
 function collectExports(code) {

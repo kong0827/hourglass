@@ -691,17 +691,17 @@ try{
       return true;
     })()`);
     const menu = await waitFor(`(() => {
-      const el = document.getElementById("rrdTableMenu");
+      const el = document.getElementById("rdeCtxMenu");
       if(!el || el.hidden) return null;
-      return { acts: Array.from(el.querySelectorAll("[data-rrd-tm]")).map(b => b.getAttribute("data-rrd-tm")) };
+      return { acts: Array.from(el.querySelectorAll("[data-rde-cm]")).map(b => b.getAttribute("data-rde-cm")) };
     })()`, "阅读页表格右键菜单出现", 6000);
-    assert(["merge", "split", "tabletools", "rowAbove", "rowDel", "align:2", "colEven", "header"].every(a => menu.acts.indexOf(a) !== -1),
+    assert(["merge", "split", "tabletools", "rowAbove", "rowDel", "talign:2", "colEven", "header"].every(a => menu.acts.indexOf(a) !== -1),
       "阅读页菜单含合并/拆分/插入删除/对齐/列宽/表头：" + JSON.stringify(menu.acts));
     await sleep(200);
     assert(await evaluate(`(() => { const el = document.querySelector("#reqDocReaderBody .hg-tablequick"); return !el || el.hidden; })()`),
       "阅读页右键菜单打开时浮条收起");
     await shot("/tmp/hg-table-reader-menu.png");
-    await evaluate(`document.querySelector('#rrdTableMenu [data-rrd-tm="merge"]').click(); true`);
+    await evaluate(`document.querySelector('#rdeCtxMenu [data-rde-cm="merge"]').click(); true`);
     await sleep(500);
     await evaluate(`document.querySelector('[data-rrd-inline="done"]').click(); true`);
     await waitFor(`!document.querySelector('[data-rrd-inline="done"]')`, "「完成」已提交并退出编辑", 20000);

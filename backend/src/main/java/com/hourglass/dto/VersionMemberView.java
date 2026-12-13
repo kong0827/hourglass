@@ -10,6 +10,9 @@ public class VersionMemberView {
 
     private String userId;
     private String userName;
+    private String companyName;
+    private String department;
+    private String jobTitle;
     private String addedBy;
     private String addedByName;
     private LocalDateTime createdAt;

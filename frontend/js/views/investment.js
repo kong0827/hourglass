@@ -11,6 +11,7 @@ import { aiReqBoxHTML, aiReqValue, bindAiReq } from "../core/ai-req.js";
 import { labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
 import { triggerDownload } from "../lib/download.js";
 import { avatarHTML, colName, mdLite } from "../lib/format.js";
+import { peopleNameHTML, peopleSubHTML } from "../lib/people-picker.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { loadReqs } from "./board.js";
 import { downloadCsv, fmtDate, fmtHours, openTaskTable } from "./manager-shared.js";
@@ -468,11 +469,11 @@ function memberPopHTML(){
   var selected = {};
   (filters.memberUserIds || []).forEach(function(id){ selected[id] = 1; });
   var items = list.length ? list.map(function(m){
-    var sub = [m.companyName || "未设公司", m.jobTitle || "未设岗位"].join(" · ");
+    var o = { name: m.name || m.userId, company: m.companyName, dept: m.department, role: m.jobTitle };
     return '<label class="mp-item"><input type="checkbox" data-inv-member-check="' + esc(m.userId) + '"'
       + (selected[m.userId] ? ' checked' : '') + '>'
-      + avatarHTML(m.name || m.userId, "sm")
-      + '<span class="mp-who"><b>' + esc(m.name || m.userId) + '</b><span>' + esc(sub) + '</span></span></label>';
+      + avatarHTML(o.name)
+      + '<span class="pp-opt-main">' + peopleNameHTML(o) + peopleSubHTML(o) + '</span></label>';
   }).join("") : '<div class="mp-empty">本期暂无可圈选的成员（需有结束计时或预估归属到账号成员）</div>';
   return '<div class="mp-pop-head">圈选成员<span>不选 = 全部成员</span></div>'
     + '<input type="search" class="mp-search" placeholder="搜索成员 / 公司 / 岗位…" aria-label="搜索成员">'

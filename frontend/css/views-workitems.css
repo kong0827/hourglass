@@ -245,6 +245,9 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
 .list-row:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--primary);}
 .list-row .lr-task{min-width:0;display:flex;flex-direction:column;gap:var(--space-1);}
 .list-row .lr-t{font-size:12.5px;font-weight:600;letter-spacing:-.01em;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+/* 搜索态：标题与命中摘要标黄，副行说明命中了哪个字段 */
+.list-row .lr-why{font-size:11.5px;line-height:1.45;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.list-row .lr-t mark,.list-row .lr-why mark{background:var(--warning-soft);color:var(--warning-fg);border-radius:var(--r-micro);padding:0 1px;font-weight:600;}
 .list-row .lr-tags{display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap;}
 /* 提出人列：头像 + 显示名；可点看工作台时做成无边框按钮，仅悬停提色 */
 .list-row .lr-creator{display:flex;align-items:center;}
@@ -506,3 +509,54 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
 .ver-edit-lock{flex:0 0 auto;padding:0 5px;border:1px solid var(--border);border-radius:var(--r-pill);
   font-size:10.5px;line-height:15px;color:var(--text-3);}
 .ver-edit-menu .plan-ver-detail{align-self:center;}
+
+/* ===== 工作项回收站 ===== */
+.trash-page{display:flex;flex-direction:column;gap:var(--space-3);max-width:1280px;margin:0 auto;width:100%;}
+.trash-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);}
+.trash-toolbar .global-search{flex:0 1 300px;min-width:220px;}
+.trash-toolbar .mini-select{height:30px;}
+.trash-mine-chip[aria-pressed="true"]{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);font-weight:600;}
+.trash-meta{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.trash-bulk{display:flex;align-items:center;gap:var(--space-3);padding:8px 12px;
+  border:1px solid var(--primary-border);background:var(--primary-soft);border-radius:var(--r-sm);
+  font-size:12px;color:var(--text-2);}
+.trash-bulk[hidden]{display:none;}
+.trash-checkall{display:inline-flex;align-items:center;gap:6px;cursor:pointer;}
+.trash-view-list{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);overflow:hidden;}
+.trash-view-list .empty-state{padding:32px 16px;}
+.tv-row{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-top:1px solid var(--border);}
+.tv-row:first-child{border-top:0;}
+.tv-row:hover{background:var(--surface-hover);}
+.tv-check{padding-top:1px;flex:0 0 auto;}
+.tv-check input{width:15px;height:15px;cursor:pointer;}
+.tv-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:5px;}
+.tv-head{display:flex;align-items:center;gap:8px;min-width:0;}
+.tv-no{flex:0 0 auto;font-family:var(--font-mono);font-size:11px;color:var(--text-3);}
+.tv-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tv-status{flex:0 0 auto;}
+.tv-meta{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11.5px;line-height:1.5;color:var(--text-3);}
+.tv-rem.urgent{color:var(--danger-fg);font-weight:600;}
+.tv-reason{font-size:12px;line-height:1.5;color:var(--text-2);background:var(--surface-sunken);
+  border-radius:var(--r-xs);padding:5px 8px;}
+.tv-reason>span{color:var(--text-3);margin-right:6px;font-size:11px;}
+.tv-detail{border-top:1px dashed var(--border);margin-top:2px;padding-top:8px;display:flex;flex-direction:column;gap:6px;}
+.tv-desc{font-size:12px;line-height:1.6;color:var(--text-2);white-space:pre-wrap;word-break:break-word;}
+.tv-detail-meta,.tv-detail-audit{font-size:11.5px;line-height:1.5;color:var(--text-3);}
+.tv-acts{flex:0 0 auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
+.trash-more{display:flex;justify-content:center;}
+.trash-more[hidden]{display:none;}
+
+/* ===== 删除确认：先看关联影响，再记删除原因 ===== */
+.del-task-sheet .sheet-body{display:flex;flex-direction:column;gap:var(--space-3);}
+.del-task-target{font-size:12.5px;line-height:1.6;color:var(--text-2);}
+.del-task-target b{color:var(--text);}
+.del-task-impact{border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface-sunken);padding:10px 12px;}
+.dti-loading,.dti-none{font-size:12px;color:var(--text-3);line-height:1.6;}
+.dti-head{font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:6px;}
+.dti-grid{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--text-2);}
+.dti-grid b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;}
+.dti-note{margin-top:6px;font-size:11px;line-height:1.5;color:var(--text-3);}
+.del-task-reason textarea{width:100%;resize:vertical;}
+.del-task-sheet .sheet-foot{gap:var(--space-2);}

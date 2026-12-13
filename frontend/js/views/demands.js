@@ -8586,8 +8586,8 @@ function openDemandWatchPop(anchor, layer, id){
       menu.innerHTML = '<div class="menu-title">提醒人</div>'
         + '<div class="dem-watch-list">' + rowsHTML() + '</div>'
         + (res.canManage
-          ? '<div class="dem-watch-add"><select class="input" id="demWatchPick" aria-label="选择要添加的提醒人"><option value="">加载成员…</option></select>'
-            + '<button class="btn sm soft" type="button" data-dem-watch-add>' + icon("plus", 12) + ' 添加</button></div>'
+          ? '<div class="dem-watch-add"><button type="button" class="people-field is-empty" data-dem-watch-pick aria-haspopup="dialog" aria-expanded="false">'
+            + peopleFieldHTML(null, "添加提醒人", "从项目成员里选择") + '</button></div>'
           : '')
         + '<div class="menu-foot">'
         + (isCreator
@@ -8596,25 +8596,29 @@ function openDemandWatchPop(anchor, layer, id){
             + (res.watching ? '取消关注' : '关注这个需求') + '</button>'
             + '<span class="foot-note">关注后状态流转、内容编辑、行内优先级/期望交付调整与新评论都会通知你</span>')
         + '</div>';
-      if(res.canManage) fillPicker();
     }
-    function fillPicker(){
-      var sel = menu.querySelector("#demWatchPick");
-      if(!sel) return;
+    /* 添加提醒人走全站统一人员浮层（公司分组 + 主岗位 / 兼岗）；选中即加入名单。
+       打开浮层会先收起本菜单，添加成功后按最新名单重开。 */
+    function openAddPicker(){
+      var taken = {};
+      (res.watchers || []).forEach(function(w){ taken[w.userId] = 1; });
+      if(res.creatorId) taken[res.creatorId] = 1;
       API.get("/api/demands/" + encodeURIComponent(id) + "/mention-candidates").then(function(members){
-        if(!menu.isConnected || !sel.isConnected) return;
-        var taken = {};
-        (res.watchers || []).forEach(function(w){ taken[w.userId] = 1; });
-        if(res.creatorId) taken[res.creatorId] = 1;
-        var opts = (members || []).filter(function(m){ return m.userId && !taken[m.userId]; });
-        sel.innerHTML = opts.length
-          ? '<option value="">选择成员…</option>' + opts.map(function(m){
-              return '<option value="' + esc(m.userId) + '">' + esc(m.displayName || m.username || m.userId) + '</option>';
-            }).join("")
-          : '<option value="">没有可添加的成员</option>';
-      }).catch(function(){
-        if(sel && sel.isConnected) sel.innerHTML = '<option value="">成员加载失败</option>';
-      });
+        var opts = (members || []).filter(function(m){ return m.userId && !taken[m.userId]; }).map(memberToOption);
+        openPeoplePicker({
+          anchor:anchor, title:"添加提醒人", options:opts,
+          emptyText:"没有可添加的成员",
+          foot:"<b>岗位</b> = 空间默认岗位；选中后立即加入提醒名单。",
+          onPick:function(o){
+            if(!o) return;
+            API.post("/api/demands/" + encodeURIComponent(id) + "/watchers", { userId:o.id }).then(function(next){
+              toast("已添加提醒人", "fs");
+              apply(next);
+              if(layer.isConnected) openDemandWatchPop(anchor, layer, id);
+            }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
+          }
+        });
+      }).catch(function(ex){ toast(ex.message || "成员加载失败", "warn"); });
     }
     function apply(next){
       if(!next) return;
@@ -8643,16 +8647,7 @@ function openDemandWatchPop(anchor, layer, id){
           .catch(function(ex){ rm.disabled = false; toast(ex.message || "移除失败", "bad"); });
         return;
       }
-      var add = e.target.closest("[data-dem-watch-add]");
-      if(add){
-        var sel = menu.querySelector("#demWatchPick");
-        var uid = sel && sel.value;
-        if(!uid){ toast("先选择要添加的成员", "warn"); return; }
-        add.disabled = true;
-        API.post("/api/demands/" + encodeURIComponent(id) + "/watchers", { userId: uid })
-          .then(function(next){ apply(next); toast("已添加提醒人", "fs"); })
-          .catch(function(ex){ add.disabled = false; toast(ex.message || "添加失败", "bad"); });
-      }
+      if(e.target.closest("[data-dem-watch-pick]")){ openAddPicker(); return; }
     });
     UI.openPop(menu, anchor, { align:"right", width:320, onClose:function(){ menu.remove(); } });
     render();

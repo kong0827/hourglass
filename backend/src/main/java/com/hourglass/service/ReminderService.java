@@ -360,7 +360,9 @@ public class ReminderService {
         ReminderTargetProvider provider = TYPE_PERSONAL.equals(type) ? null : providers.get(type);
         if (provider == null) {
             WorkspaceMember me = memberMapper.selectMember(workspaceId, userId);
-            return Collections.singletonList(new ReminderCandidateView(userId, memberName(me), false, null, true));
+            ReminderCandidateView only = new ReminderCandidateView(userId, memberName(me), false, null, true);
+            applyCandidateOrg(only, me);
+            return Collections.singletonList(only);
         }
         Target target = requireTarget(provider, workspaceId, Texts.trimToNull(objectId));
         requireVisible(provider, workspaceId, userId, target);
@@ -374,8 +376,10 @@ public class ReminderService {
             }
             boolean can = provider.canView(workspaceId, id, target);
             String name = memberName(member);
-            out.add(new ReminderCandidateView(id, name, !can,
-                    can ? null : "无该项目查看权限", id.equals(userId)));
+            ReminderCandidateView view = new ReminderCandidateView(id, name, !can,
+                    can ? null : "无该项目查看权限", id.equals(userId));
+            applyCandidateOrg(view, member);
+            out.add(view);
         }
         Collections.sort(out, new Comparator<ReminderCandidateView>() {
             @Override
@@ -1296,6 +1300,16 @@ public class ReminderService {
             name = Texts.trimToNull(member.getUsername());
         }
         return name == null ? member.getUserId() : name;
+    }
+
+    /** 公司与岗位只是展示属性；前端统一按「姓名 + 岗位 + 公司·部门」渲染候选。 */
+    private static void applyCandidateOrg(ReminderCandidateView view, WorkspaceMember member) {
+        if (view == null || member == null) {
+            return;
+        }
+        view.setCompany(Texts.trimToNull(member.getCompanyName()));
+        view.setDepartment(Texts.trimToNull(member.getDepartment()));
+        view.setRole(Texts.trimToNull(member.getJobTitle()));
     }
 
     private String objectTypeName(String type) {

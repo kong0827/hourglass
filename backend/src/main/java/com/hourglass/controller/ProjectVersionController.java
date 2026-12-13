@@ -69,6 +69,21 @@ public class ProjectVersionController {
                 Boolean.TRUE.equals(includeCovering)));
     }
 
+    /** 跨项目版本候选（轻量）：测试计划「全部项目」版本筛选用；只取 id/名称/宿主项目，不做任务与覆盖聚合 */
+    @GetMapping("/api/versions/options")
+    public ApiResult<List<com.hourglass.dto.VersionOptionView>> options(@RequestParam(required = false) String reqIds,
+                                                                        @CurrentWorkspace WorkspaceCtx ctx) {
+        List<String> ids = new java.util.ArrayList<String>();
+        if (reqIds != null) {
+            for (String id : reqIds.split(",")) {
+                if (!id.trim().isEmpty()) {
+                    ids.add(id.trim());
+                }
+            }
+        }
+        return ApiResult.ok(versionService.options(ctx.getWsId(), ctx.getUserId(), ids));
+    }
+
     /** 跨项目发布日程：from/to 为计划时间区间（yyyy-MM-dd），project 为项目 ID，env/status 可选。 */
     @GetMapping("/api/release-plans")
     public ApiResult<List<ReleasePlanRow>> planSchedule(@RequestParam(required = false) String from,

@@ -270,6 +270,9 @@
 .plan-bulk-hint{font-size:11px;color:var(--text-3);white-space:nowrap;}
 .bulkv-field{display:flex;flex-direction:column;gap:6px;margin:10px 0 14px;font-size:12px;color:var(--text-3);}
 .bulkv-field select{height:34px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:13px;}
+.bulkv-field .people-field{min-height:36px;padding:4px 9px;}
+.bulkv-field .people-field .pf-name{font-size:12.5px;}
+.bulkv-field .people-field .pf-sub{font-size:10.5px;}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;}
 @media (max-width:640px){
   .plan-bulk-hint{display:none;}
@@ -1052,7 +1055,14 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 
 /* 自定义分组：多归属，拖入＝加入 */
 .tc-set-list{display:flex;flex-direction:column;gap:2px;}
-.tc-set-label{margin:8px 2px 3px;font-size:11px;font-weight:700;letter-spacing:.03em;color:var(--text-3);}
+.tc-set-label{display:flex;align-items:center;gap:4px;margin:8px 2px 3px;padding:2px 4px;
+  border:0;border-radius:var(--r-xs);background:none;font:inherit;font-size:11px;font-weight:700;
+  letter-spacing:.03em;color:var(--text-3);text-align:left;cursor:pointer;}
+.tc-set-label:hover{background:var(--surface-hover);color:var(--text-2);}
+.tc-set-label:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.tc-set-label-caret{display:inline-flex;flex:0 0 auto;color:var(--text-3);}
+.tc-set-label-caret svg{transition:transform var(--dur-fast) var(--ease-out);}
+.tc-set-label[aria-expanded="true"] .tc-set-label-caret svg{transform:rotate(90deg);}
 .tc-set-label:first-child{margin-top:0;}
 .tc-set-item{display:flex;align-items:center;gap:2px;min-width:0;border:1px solid transparent;border-radius:var(--r-sm);}
 .tc-set-item:hover{background:var(--surface-hover);}
@@ -1301,9 +1311,9 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .cs-who-row.on{background:var(--primary-soft);color:var(--primary-fg);}
 .cs-who-row input{flex:0 0 auto;margin:0;accent-color:var(--primary);}
 .cs-who-row input[disabled]{cursor:not-allowed;}
-.cs-who-name{flex:1 1 auto;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.cs-who-role{flex:0 1 auto;max-width:48%;font-size:11px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.cs-who-row.on .cs-who-role{color:var(--primary-fg);opacity:.8;}
+.cs-who-row .avatar{width:24px;height:24px;font-size:11px;flex:0 0 auto;}
+.cs-who-row .pp-opt-main{flex:1 1 auto;min-width:0;}
+.cs-who-row.on .pp-opt-name{color:var(--primary-fg);}
 .cs-rule{padding:10px 11px;border:1px solid var(--primary-border);border-radius:var(--r-md);background:var(--surface);}
 .cs-rule-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px;color:var(--text);}
 .cs-rule-head > svg{flex:0 0 auto;color:var(--primary-fg);}

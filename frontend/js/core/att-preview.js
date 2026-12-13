@@ -1,5 +1,6 @@
 /* core/att-preview · 附件在线预览弹框
-   图片：灯箱舞台，支持放大缩小（按钮/滚轮/双击）、左右旋转 90°、复位、放大后拖拽平移；
+   图片：灯箱舞台，默认按可用区域适配大小，右下角可拖拽调整、双击恢复自适应（尺寸本机记忆），
+   支持放大缩小（按钮/滚轮/双击）、左右旋转 90°、复位、放大后拖拽平移；
    PDF：浏览器内置查看器（沙箱 iframe 里插件不渲染，所以单独用无 sandbox 的 frame）；
    md/txt/doc/docx：marked + DOMPurify / 纯文本 / 服务端转 HTML 放入沙箱 iframe；
    xlsx/xls 不在此处，走 core/sheet-viewer.js 的 Univer 表格。 */
@@ -10,7 +11,13 @@ import { decodeHtmlBytes } from "./html-import.js";
 
 var rootEl = null, headName = null, headMeta = null, bodyEl = null, toolsEl = null, zoomEl = null;
 var frameEl = null, pdfEl = null, imgEl = null, stageEl = null, textEl = null, statusEl = null;
+var gripEl = null;
 var current = null; /* { attachment, kind } */
+var cardEl = null;
+var customSize = null; /* 用户拖拽过的卡片尺寸 {w,h}，本机记忆；null = 跟随图片自适应 */
+var cardPinned = null; /* 拖拽后固定的左上角（相对弹框内容区），重开/复位时清空回居中 */
+var SIZE_KEY = "hg.attImgSize.v1";
+var MIN_CARD_W = 280, MIN_CARD_H = 200;
 var mdLibPromise = null;
 var localUrl = null; /* 本地待上传文件的 objectURL，关闭预览时释放 */
 var scopeEl = null; /* 正文弹框的范围容器：正文里的图只在正文区域弹框，不遮整屏 */
@@ -112,27 +119,41 @@ function ensureDom(){
     ".att-modal[hidden]{display:none;}",
     /* 预览卡片：居中、有上限尺寸，四周留出遮罩；小屏再退回整屏 */
     ".att-modal-card{display:flex;flex-direction:column;width:min(1120px,100%);height:min(820px,100%);min-height:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xl);overflow:hidden;animation:ds-sheet-in var(--dur-slow) var(--ease-out) both;}",
-    /* 图片预览：卡片宽度跟随图片。头部绝对定位不参与撑宽，放不下一行时换行 */
-    ".att-modal.is-image .att-modal-card{position:relative;width:auto;height:auto;min-width:min(240px,100%);padding-top:48px;}",
-    ".att-modal.is-image .att-modal-head{position:absolute;inset:0 0 auto 0;height:auto;min-height:48px;flex-wrap:wrap;row-gap:6px;box-sizing:border-box;}",
+    /* 图片预览：卡片宽高由 JS 按图片比例与可用区域算，右下角可拖拽调整 */
+    ".att-modal.is-image .att-modal-card{position:relative;min-width:min(280px,100%);min-height:200px;}",
+    ".att-modal.is-image .att-modal-head{flex-wrap:wrap;row-gap:6px;min-height:48px;box-sizing:border-box;}",
     ".att-modal.is-image .att-modal-head .ap-meta,.att-modal.is-image .att-modal-head .ap-sp{display:none;}",
     ".att-modal.is-image .att-modal-head .ap-name{flex:1 1 auto;min-width:0;}",
     ".att-modal.is-image .att-modal-head .ap-dl{margin-left:auto;}",
-    ".att-modal.is-image .att-modal-body{flex:0 0 auto;min-height:0;}",
-    ".att-modal.is-image .att-img-stage{position:relative;inset:auto;padding:12px;}",
-    ".att-modal.is-image .att-img-stage img{width:auto;height:auto;max-width:min(1094px,calc(100vw - 74px));max-height:min(746px,calc(100vh - 140px));}",
-    /* 加载中/加载失败时先给个占位高度，卡片不会只剩一条头部 */
+    ".att-modal.is-image .att-modal-body{flex:1 1 auto;min-height:0;}",
+    ".att-modal.is-image .att-img-stage{position:absolute;inset:0;padding:12px;}",
+    ".att-modal.is-image .att-img-stage img{width:100%;height:100%;object-fit:contain;}",
+    /* 右下角拖拽把手：拖动改弹框大小，双击回到自适应 */
+    ".att-resize-grip{display:none;}",
+    ".att-modal.is-image .att-resize-grip{display:block;position:absolute;right:0;bottom:0;width:22px;height:22px;z-index:6;cursor:nwse-resize;touch-action:none;}",
+    ".att-resize-grip::after,.att-resize-grip::before{content:'';position:absolute;right:5px;bottom:5px;border-right:2px solid var(--text-3);border-bottom:2px solid var(--text-3);border-radius:0 0 2px 0;opacity:.55;}",
+    ".att-resize-grip::after{width:10px;height:10px;}",
+    ".att-resize-grip::before{right:9px;bottom:9px;width:4px;height:4px;}",
+    ".att-resize-grip:hover::after,.att-resize-grip:hover::before,.att-resize-grip.dragging::after,.att-resize-grip.dragging::before{opacity:.95;}",
+    ".att-resize-grip:hover{background:var(--surface-hover);}",
+    ".att-modal.is-image.is-loading .att-resize-grip,.att-modal.is-image.is-img-error .att-resize-grip{display:none;}",
+    ".att-modal.is-resizing,.att-modal.is-resizing *{cursor:nwse-resize;user-select:none;}",
+    /* 拖拽时卡片固定左上角，只改宽高；否则居中布局会让把手跑离光标 */
+    ".att-modal.is-image .att-modal-card.is-pinned{position:absolute;margin:0;}",
+    /* 加载中/加载失败时用一块小卡片占位，不要先撑出整屏空卡片 */
+    ".att-modal.is-image.is-loading .att-modal-card,.att-modal.is-image.is-img-error .att-modal-card{width:min(520px,100%);height:auto;}",
     ".att-modal.is-image.is-loading .att-modal-body,.att-modal.is-image.is-img-error .att-modal-body{height:160px;}",
     /* 正文弹框：贴在正文区域上（left/top/width/height 由 JS 按正文可见区给），
        遮罩只盖正文，目录树与工具条照常可见可用 */
     ".att-modal.is-scoped{position:fixed;inset:auto;padding:20px;background:var(--scrim);}",
     ".att-modal.is-scoped .att-modal-card{max-width:100%;max-height:100%;}",
-    ".att-modal.is-scoped.is-image .att-modal-card{width:auto;max-width:100%;min-width:min(340px,100%);}",
     ".att-modal.is-scoped .att-img-stage img{max-width:100%;max-height:100%;}",
     /* 头部在窄卡片里换行会折成三行，这里保持单行；正文图片的文件名意义不大，直接不显示 */
     ".att-modal.is-scoped .att-modal-head{flex-wrap:nowrap;}",
+    /* 图片卡片可以拖窄：工具条放不下时允许换行，不要裁掉按钮 */
+    ".att-modal.is-scoped.is-image .att-modal-head{flex-wrap:wrap;}",
     ".att-modal.is-scoped .att-modal-head .ap-name{display:none;}",
-    "@media (max-width:700px){.att-modal{padding:12px;}.att-modal-card{max-width:100%;max-height:100%;}.att-modal.is-image .att-modal-card{width:auto;height:auto;min-width:min(240px,100%);}.att-modal.is-image .att-img-stage img{max-width:calc(100vw - 50px);max-height:calc(100vh - 100px);}.att-modal-head .ap-meta{display:none;}}",
+    "@media (max-width:700px){.att-modal{padding:12px;}.att-modal-card{max-width:100%;max-height:100%;}.att-modal-head .ap-meta{display:none;}.att-modal.is-image .att-resize-grip{display:none;}}",
     ".att-modal-head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--surface);}",
     ".att-modal-head .ap-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
     ".att-modal-head .ap-meta{font-size:12px;color:var(--text-2);white-space:nowrap;}",
@@ -204,6 +225,7 @@ function ensureDom(){
       '<div class="att-plain-body" hidden></div>' +
       '<div class="att-modal-status" hidden></div>' +
     '</div>' +
+    '<span class="att-resize-grip" title="拖动调整预览大小，双击恢复自适应" aria-hidden="true"></span>' +
     '</div>';
   document.body.appendChild(rootEl);
 
@@ -218,6 +240,9 @@ function ensureDom(){
   imgEl = stageEl.querySelector("img");
   textEl = rootEl.querySelector(".att-md-body");
   statusEl = rootEl.querySelector(".att-modal-status");
+  cardEl = rootEl.querySelector(".att-modal-card");
+  gripEl = rootEl.querySelector(".att-resize-grip");
+  customSize = readSavedSize();
 
   rootEl.querySelector(".ap-dl").innerHTML = icon("download", 14) + " 下载";
   rootEl.querySelector(".ap-close").innerHTML = icon("close", 14) + " 关闭";
@@ -253,6 +278,7 @@ function ensureDom(){
     toggleActual();
   });
   bindPan();
+  bindResize();
 
   document.addEventListener("keydown", function(e){
     if(rootEl.hidden) return;
@@ -426,41 +452,143 @@ function resetSilently(){
   rootEl.querySelector(".ap-zoom-in").disabled = false;
 }
 
+function clampNum(v, min, max){ return Math.max(min, Math.min(max, v)); }
+
+function readSavedSize(){
+  try{
+    var raw = window.localStorage.getItem(SIZE_KEY);
+    if(!raw) return null;
+    var o = JSON.parse(raw);
+    var w = Number(o && o.w), h = Number(o && o.h);
+    if(w >= MIN_CARD_W && h >= MIN_CARD_H) return { w: w, h: h };
+  }catch(e){ /* 存储不可用或内容损坏：按自适应处理 */ }
+  return null;
+}
+
+function saveSize(w, h){
+  try{ window.localStorage.setItem(SIZE_KEY, JSON.stringify({ w: Math.round(w), h: Math.round(h) })); }
+  catch(e){ /* 隐私模式等不允许写入：本次会话内仍然生效 */ }
+}
+
+function clearSavedSize(){
+  try{ window.localStorage.removeItem(SIZE_KEY); }catch(e){ /* 同上 */ }
+}
+
+/** 弹框里去掉内边距后真正能放卡片的区域（正文弹框按正文区域算，全屏弹框按视口算） */
+function contentBox(){
+  var r = rootEl.getBoundingClientRect();
+  var cs = getComputedStyle(rootEl);
+  var w = r.width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  var h = r.height - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+  return { w: Math.max(0, w), h: Math.max(0, h) };
+}
+
 function resetImageFit(){
   if(!rootEl) return;
-  rootEl.querySelector(".att-modal-card").style.paddingTop = "";
+  cardPinned = null;
+  cardEl.classList.remove("is-pinned");
+  cardEl.style.left = "";
+  cardEl.style.top = "";
+  cardEl.style.width = "";
+  cardEl.style.height = "";
   imgEl.style.maxHeight = "";
   imgEl.style.maxWidth = "";
 }
 
-/** 图片模式：卡片宽度由图片显示宽度决定；头部换行后同步顶部留白与图片可用高度 */
+/** 图片模式：默认按图片比例适配可用区域（不再按原始尺寸收缩）；用户拖拽过则沿用记忆尺寸 */
 function fitImageCard(){
   if(!current || current.kind !== "image" || !rootEl || rootEl.hidden) return;
   resetImageFit();
   if(!imgEl.naturalWidth) return;
-  var card = rootEl.querySelector(".att-modal-card");
   var head = rootEl.querySelector(".att-modal-head");
-  /* 卡片大图封顶 820；正文弹框按正文区域算，小屏只留 12px 遮罩边，直接按视口算 */
-  var mobile = window.innerWidth <= 700;
-  var box = scopeBox();
-  var availW = box ? box.width : window.innerWidth;
-  var availH = box ? box.height : window.innerHeight;
-  var maxCardH = Math.min(820, availH - (mobile ? 24 : 64));
-  for(var i = 0; i < 4; i++){
-    var headH = head.offsetHeight || 48;
-    card.style.paddingTop = headH + "px";
-    imgEl.style.maxHeight = Math.max(100, maxCardH - headH - 26) + "px";
-    if(box) imgEl.style.maxWidth = Math.max(120, availW - 74) + "px";
-    head.offsetHeight; /* 触发重排，下一轮按新宽度重新量头部 */
+  var avail = contentBox();
+  if(!avail.w || !avail.h) return;
+  if(customSize){
+    cardEl.style.width = Math.round(clampNum(customSize.w, MIN_CARD_W, avail.w)) + "px";
+    cardEl.style.height = Math.round(clampNum(customSize.h, MIN_CARD_H, avail.h)) + "px";
+    return;
   }
-  card.style.paddingTop = (head.offsetHeight || 48) + "px";
+  /* 图片舞台 padding 12px、卡片边框 1px，去掉后才是图片能占的宽高 */
+  var stagePad = 24, border = 2;
+  var imgW = Math.max(80, avail.w - stagePad - border);
+  var headH = head.offsetHeight || 48;
+  var imgH = Math.max(80, avail.h - headH - stagePad - border);
+  /* 小图最多放大到 2 倍，避免一张小图标铺满整屏 */
+  var scale = Math.min(imgW / imgEl.naturalWidth, imgH / imgEl.naturalHeight, 2);
+  var w = Math.round(imgEl.naturalWidth * scale) + stagePad + border;
+  cardEl.style.width = Math.max(MIN_CARD_W, Math.min(avail.w, w)) + "px";
+  head.offsetHeight; /* 先按宽度重排一次，头部换行后高度才是准的 */
+  headH = head.offsetHeight || 48;
+  var h = Math.round(imgEl.naturalHeight * scale) + stagePad + headH + border;
+  cardEl.style.height = Math.max(MIN_CARD_H, Math.min(avail.h, h)) + "px";
 }
 
-/** 双击：适配窗口与实际像素切换（实际倍率按图片未缩放时的显示宽度换算） */
+/** 右下角拖拽调整卡片大小；双击把手恢复自适应 */
+function bindResize(){
+  var dragging = false, sx = 0, sy = 0, bw = 0, bh = 0;
+  gripEl.addEventListener("pointerdown", function(e){
+    if(!isImageMode() || e.button !== 0) return;
+    e.stopPropagation();
+    var r = cardEl.getBoundingClientRect();
+    dragging = true; sx = e.clientX; sy = e.clientY; bw = r.width; bh = r.height;
+    /* 先把卡片钉在当前位置再改尺寸：居中布局下拖右下角，左右两边会一起动、把手跟不上光标。
+       绝对定位的 left/top 以弹框的 padding 外沿为原点，所以用 border 边距换算，别减 padding */
+    var rootRect = rootEl.getBoundingClientRect();
+    var cs = getComputedStyle(rootEl);
+    var padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
+    var padT = parseFloat(cs.paddingTop) || 0, padB = parseFloat(cs.paddingBottom) || 0;
+    var left = clampNum(r.left - rootRect.left, padL, Math.max(padL, rootRect.width - padR - r.width));
+    var top = clampNum(r.top - rootRect.top, padT, Math.max(padT, rootRect.height - padB - r.height));
+    cardPinned = { left: left, top: top,
+      availW: Math.max(1, rootRect.width - padR - left),
+      availH: Math.max(1, rootRect.height - padB - top) };
+    cardEl.style.left = left + "px";
+    cardEl.style.top = top + "px";
+    cardEl.classList.add("is-pinned");
+    gripEl.classList.add("dragging");
+    rootEl.classList.add("is-resizing");
+    try{ gripEl.setPointerCapture(e.pointerId); }catch(err){ /* 不支持指针捕获时降级 */ }
+  });
+  gripEl.addEventListener("pointermove", function(e){
+    if(!dragging) return;
+    var maxW = cardPinned ? cardPinned.availW : bw;
+    var maxH = cardPinned ? cardPinned.availH : bh;
+    var w = clampNum(bw + e.clientX - sx, Math.min(MIN_CARD_W, maxW), maxW);
+    var h = clampNum(bh + e.clientY - sy, Math.min(MIN_CARD_H, maxH), maxH);
+    cardEl.style.width = Math.round(w) + "px";
+    cardEl.style.height = Math.round(h) + "px";
+  });
+  function end(e){
+    if(!dragging) return;
+    dragging = false;
+    gripEl.classList.remove("dragging");
+    rootEl.classList.remove("is-resizing");
+    try{ gripEl.releasePointerCapture(e.pointerId); }catch(err){ /* 同上 */ }
+    var r = cardEl.getBoundingClientRect();
+    customSize = { w: r.width, h: r.height };
+    saveSize(r.width, r.height);
+  }
+  gripEl.addEventListener("pointerup", end);
+  gripEl.addEventListener("pointercancel", end);
+  gripEl.addEventListener("dblclick", function(e){
+    e.preventDefault();
+    e.stopPropagation();
+    customSize = null;
+    clearSavedSize();
+    fitImageCard();
+  });
+}
+
+/** 双击：适配窗口与实际像素切换。
+    舞台里的图片是 contain 铺满，clientWidth 不一定等于图片实际显示宽度，
+    先按短边换算出当前适配倍率，再取其倒数得到「实际像素」需要的缩放。 */
 function toggleActual(){
   if(view.scale > 1.001 || view.rot !== 0){ resetView(); return; }
-  var laid = imgEl.clientWidth || imgEl.offsetWidth;
-  var actual = laid > 0 ? imgEl.naturalWidth / laid : 1;
+  var boxW = imgEl.clientWidth || 0, boxH = imgEl.clientHeight || 0;
+  var natW = imgEl.naturalWidth || 0, natH = imgEl.naturalHeight || 0;
+  if(!boxW || !boxH || !natW || !natH) return;
+  var fitScale = Math.min(boxW / natW, boxH / natH);
+  var actual = fitScale > 0 ? 1 / fitScale : 1;
   view.scale = Math.min(MAX_ZOOM, Math.max(1.05, actual));
   applyView(true);
 }

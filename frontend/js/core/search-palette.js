@@ -28,6 +28,7 @@ var DOC_TYPE = { requirement: "需求文档", technical: "技术方案", accepta
 var DEMAND_STATUS = { review: "待评审", pass: "已通过", plan: "已排期", done: "已完成", closed: "已关闭", rej: "已拒绝", canceled: "已取消", cancelled: "已取消" };
 var CASE_STATUS = { passed: "通过", failed: "失败", blocked: "阻塞" };
 var PROJECT_STATUS = { active: "进行中", done: "已完成", hold: "已搁置" };
+var TASK_SCOPE_LABEL = { mine: "我负责", blocked: "仅阻塞", overdue: "已逾期" };
 /* 状态取值跨实体，按类型切换候选；未选类型时状态不可用，避免「已通过」被拿去筛工作项 */
 var STATUS_OPTIONS = {
   project: [["active", "进行中"], ["done", "已完成"], ["hold", "已搁置"]],
@@ -37,7 +38,8 @@ var STATUS_OPTIONS = {
 };
 
 var inputEl, resultsEl, scopeEl, filtersEl;
-var typeEl, projectEl, versionEl, statusEl, ownerEl, fromEl, toEl, clearBtn, saveBtn;
+var typeEl, projectEl, versionEl, statusEl, ownerEl, fromEl, toEl, clearBtn, saveBtn, quickEl;
+var taskScope = "";
 var modeEls, modeRowEl, captureWrap, parseBarEl, capPreviewEl, capExamplesEl, capSuccessEl, capClearEl;
 var footSearchEl, footCaptureEl, capSaveEl;
 var captureMode = false;
@@ -45,6 +47,8 @@ var capBusy = false;
 var timer = null;
 var seq = 0;
 var hits = [];
+var hitsMore = false;
+var loadingMore = false;
 var active = -1;
 var recent = [];
 var saved = [];
@@ -93,19 +97,23 @@ function filtersFromEls(){
     status: statusEl ? statusEl.value : "",
     owner: ownerEl ? ownerEl.value : "",
     from: fromEl ? fromEl.value : "",
-    to: toEl ? toEl.value : ""
+    to: toEl ? toEl.value : "",
+    taskScope: taskScope
   };
 }
 function hasScope(f){
   f = f || filtersFromEls();
-  return !!(f.type || f.reqId || f.versionId || f.status || f.owner || f.from || f.to);
+  return !!(f.type || f.reqId || f.versionId || f.status || f.owner || f.from || f.to || f.taskScope);
 }
-function queryParams(q){
+var PER = 6;
+
+function queryParams(q, offset){
   var f = filtersFromEls();
-  var p = { q: q, limit: 6 };
-  ["type", "reqId", "versionId", "status", "owner", "from", "to"].forEach(function(k){
+  var p = { q: q, limit: PER };
+  ["type", "reqId", "versionId", "status", "owner", "from", "to", "taskScope"].forEach(function(k){
     if(f[k]) p[k] = f[k];
   });
+  if(offset > 0) p.offset = offset;
   return p;
 }
 function fillSelect(sel, rows, placeholder, keep){
@@ -186,12 +194,27 @@ function updateFilterUI(){
   if(clearBtn) clearBtn.hidden = !hasScope();
   if(saveBtn) saveBtn.disabled = false;
 }
+/* 快捷范围与类型下拉同源：选中「我负责 / 仅阻塞 / 已逾期」会自动切到工作项 */
+function syncQuickChips(){
+  if(!quickEl) return;
+  Array.prototype.slice.call(quickEl.querySelectorAll("[data-task-scope]")).forEach(function(b){
+    var on = b.getAttribute("data-task-scope") === taskScope;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+function setTaskScope(next){
+  taskScope = next || "";
+  syncQuickChips();
+  updateFilterUI();
+}
 function resetFilters(){
   [typeEl, projectEl, versionEl, statusEl, ownerEl, fromEl, toEl].forEach(function(el){ if(el) el.value = ""; });
   versionSeq++;
   if(versionEl) versionEl.disabled = true;
   fillSelect(versionEl, [], "全部版本");
   syncStatusOptions("", "");
+  setTaskScope("");
   updateFilterUI();
 }
 function filterSummary(f){
@@ -216,6 +239,7 @@ function filterSummary(f){
     parts.push(m ? (m.displayName || m.username || m.userId) : f.owner);
   }
   if(f.from || f.to) parts.push((f.from || "…") + " 至 " + (f.to || "…"));
+  if(f.taskScope && TASK_SCOPE_LABEL[f.taskScope]) parts.push(TASK_SCOPE_LABEL[f.taskScope]);
   return parts;
 }
 
@@ -242,7 +266,7 @@ function saveSearch(){
   if(!q && !hasScope(f)){ toast("先输入关键词或选择筛选条件", "warn"); return; }
   var params = { scope: "search" };
   if(q) params.q = q;
-  ["type", "reqId", "versionId", "status", "owner", "from", "to"].forEach(function(k){ if(f[k]) params[k] = f[k]; });
+  ["type", "reqId", "versionId", "status", "owner", "from", "to", "taskScope"].forEach(function(k){ if(f[k]) params[k] = f[k]; });
   var parts = filterSummary(f);
   var suggest = q || parts.join(" ") || "搜索";
   UI.showPrompt({
@@ -267,6 +291,7 @@ function applySaved(item){
   if(ownerEl) ownerEl.value = p.owner || "";
   if(fromEl) fromEl.value = p.from || "";
   if(toEl) toEl.value = p.to || "";
+  setTaskScope(p.taskScope || "");
   updateFilterUI();
   /* 版本下拉是异步加载的：等候选就位再查，否则第一次查询会丢掉版本条件 */
   Promise.resolve(loadVersions(projectEl ? projectEl.value : "", p.versionId || "")).then(function(){
@@ -334,19 +359,22 @@ function readableSnippet(snippet){
 }
 
 /* 先分段转义再包 mark：关键词含 & < > 等字符时也不会破坏转义或注入标签 */
-function snippetHTML(snippet, q){
-  snippet = readableSnippet(snippet);
+function highlightHTML(text, q){
+  text = String(text == null ? "" : text);
   var kw = String(q || "").trim();
-  if(!kw) return esc(snippet);
-  var lower = snippet.toLowerCase(), needle = kw.toLowerCase();
+  if(!kw) return esc(text);
+  var lower = text.toLowerCase(), needle = kw.toLowerCase();
   var out = "", i = 0;
   for(;;){
     var idx = lower.indexOf(needle, i);
-    if(idx < 0){ out += esc(snippet.slice(i)); break; }
-    out += esc(snippet.slice(i, idx)) + "<mark>" + esc(snippet.slice(idx, idx + kw.length)) + "</mark>";
+    if(idx < 0){ out += esc(text.slice(i)); break; }
+    out += esc(text.slice(i, idx)) + "<mark>" + esc(text.slice(idx, idx + kw.length)) + "</mark>";
     i = idx + kw.length;
   }
   return out;
+}
+function snippetHTML(snippet, q){
+  return highlightHTML(readableSnippet(snippet), q);
 }
 
 function idleHTML(){
@@ -416,6 +444,7 @@ function render(){
     active = -1;
     return;
   }
+  var kw = inputEl ? String(inputEl.value || "").trim() : "";
   var html = "";
   var lastType = "";
   hits.forEach(function(h, i){
@@ -426,17 +455,27 @@ function render(){
     }
     var m = TYPE_META[h.type] || { label: "结果", icon: "•" };
     var hitTitle = (h.type === "doc" && h.section) ? h.section : (h.title || "未命名");
+    var why = (h.matchFields && h.matchFields.length)
+      ? '<span class="palette-why">命中 ' + h.matchFields.map(esc).join(" · ") + '</span>'
+      : "";
     html += '<button class="palette-item' + (i === active ? " on" : "") + '" type="button" role="option"'
       + ' aria-selected="' + (i === active ? "true" : "false") + '" data-hit="' + i + '">'
       + '<span class="palette-ic">' + m.icon + '</span>'
-      + '<span class="palette-body"><span class="palette-title">' + esc(hitTitle) + '</span>'
+      + '<span class="palette-body"><span class="palette-title">' + highlightHTML(hitTitle, kw) + '</span>'
       + '<span class="palette-meta">' + esc(metaText(h)) + '</span>'
-      + ((h.type === "doc" || h.type === "attachment") && h.snippet
-          ? '<span class="palette-snippet">' + snippetHTML(h.snippet, inputEl ? inputEl.value : "") + '</span>' : '')
+      + why
+      + (h.snippet ? '<span class="palette-snippet">' + snippetHTML(h.snippet, kw) + '</span>' : '')
       + '</span>'
       + '</button>';
   });
+  html += renderMore();
   resultsEl.innerHTML = html;
+}
+
+function renderMore(){
+  if(!hitsMore) return "";
+  return '<div class="palette-more"><button type="button" data-more' + (loadingMore ? " disabled" : "") + '>'
+    + (loadingMore ? "加载中…" : "加载更多") + '</button></div>';
 }
 
 function move(delta){
@@ -465,23 +504,35 @@ function branchHits(kw){
   });
 }
 
-function query(value){
+function query(value, append){
   var kw = String(value || "").trim();
   var f = filtersFromEls();
   if(!kw && !hasScope(f)){
     seq++;
     hits = [];
+    hitsMore = false;
+    loadingMore = false;
     active = -1;
     renderIdle();
     return;
   }
   var my = ++seq;
-  resultsEl.innerHTML = '<div class="palette-empty">搜索中…</div>';
+  var offset = append ? hits.length : 0;
+  if(!append){
+    hits = [];
+    hitsMore = false;
+    loadingMore = false;
+    active = -1;
+    resultsEl.innerHTML = '<div class="palette-empty">搜索中…</div>';
+  } else {
+    loadingMore = true;
+    render();
+  }
   var err = null;
-  var main = API.get("/api/search", queryParams(kw)).catch(function(ex){ err = err || ex; return []; });
+  var main = API.get("/api/search", queryParams(kw, offset)).catch(function(ex){ err = err || ex; return []; });
   /* 分支接口只支持关键词：一旦收了类型/项目/状态等范围就不再混入分支，避免出现「筛选后仍有分支」的错觉 */
-  var branchable = kw && !f.type && !f.reqId && !f.versionId && !f.status && !f.owner && !f.from && !f.to;
-  var br = branchable ? branchHits(kw).catch(function(ex){ err = err || ex; return []; }) : Promise.resolve([]);
+  var branchable = kw && !f.type && !f.reqId && !f.versionId && !f.status && !f.owner && !f.from && !f.to && !f.taskScope;
+  var br = (branchable && !append) ? branchHits(kw).catch(function(ex){ err = err || ex; return []; }) : Promise.resolve([]);
   Promise.all([main, br]).then(function(res){
     if(my !== seq) return;
     var rows = (res[0] || []).concat(res[1] || []);
@@ -492,15 +543,44 @@ function query(value){
       var db = TYPE_ORDER[b.type] == null ? 9 : TYPE_ORDER[b.type];
       return da - db;
     });
+    var pageLen = rows.length;
+    if(append){
+      /* 续取期间数据可能有增删：按「类型+id」去重，避免同一条出现两次 */
+      var seen = {};
+      hits.forEach(function(h){ seen[h.type + ":" + h.id + ":" + (h.head == null ? "" : h.head)] = 1; });
+      rows = rows.filter(function(h){
+        var k = h.type + ":" + h.id + ":" + (h.head == null ? "" : h.head);
+        if(seen[k]) return false;
+        seen[k] = 1;
+        return true;
+      });
+      rows = hits.concat(rows);
+    } else {
+      active = rows.length ? 0 : -1;
+    }
     hits = rows;
-    active = hits.length ? 0 : -1;
+    loadingMore = false;
+    /* 分页只在单一类型下开放：混合类型时 offset 会按类型各自偏移，拼起来没有稳定语义 */
+    hitsMore = !!f.type && pageLen >= PER;
     render();
   }).catch(function(ex){
     if(my !== seq) return;
+    loadingMore = false;
+    if(append){
+      render();
+      toast(ex.message || "加载失败，请稍后重试", "bad");
+      return;
+    }
     hits = [];
+    hitsMore = false;
     active = -1;
     resultsEl.innerHTML = '<div class="palette-empty">' + esc(ex.message || "搜索失败，请稍后重试") + '</div>';
   });
+}
+
+function loadMore(){
+  if(loadingMore || !hitsMore) return;
+  query(inputEl ? inputEl.value : "", true);
 }
 
 /* ---------- 快速记录：一句话 → 个人提醒 ----------
@@ -851,6 +931,7 @@ function init(){
   toEl = $("pfTo");
   clearBtn = $("pfClear");
   saveBtn = $("pfSave");
+  quickEl = $("pfQuick");
   modeRowEl = $("paletteModes");
   modeEls = Array.prototype.slice.call(document.querySelectorAll("#paletteModes [data-pmode]"));
   captureWrap = $("paletteCapture");
@@ -900,6 +981,8 @@ function init(){
     query(inputEl.value);
   }
   if(typeEl) typeEl.addEventListener("change", function(){
+    /* 快捷范围只对工作项有意义：切到别的类型时收起，避免「我负责」看起来也在筛文档 */
+    if(typeEl.value && typeEl.value !== "task" && taskScope) setTaskScope("");
     syncStatusOptions(typeEl.value, "");
     runFilters();
   });
@@ -917,6 +1000,21 @@ function init(){
     try{ inputEl.focus(); }catch(err){ /* noop */ }
   });
   if(saveBtn) saveBtn.addEventListener("click", saveSearch);
+  if(quickEl) quickEl.addEventListener("click", function(e){
+    var chip = e.target.closest("[data-task-scope]");
+    if(!chip) return;
+    var next = chip.getAttribute("data-task-scope");
+    if(taskScope === next) next = "";
+    setTaskScope(next);
+    /* 选了「我负责 / 仅阻塞 / 已逾期」就是按工作项找，类型跟着切过去 */
+    if(next && typeEl && typeEl.value !== "task"){
+      typeEl.value = "task";
+      syncStatusOptions("task", statusEl ? statusEl.value : "");
+    }
+    if(timer){ clearTimeout(timer); timer = null; }
+    query(inputEl.value);
+    try{ inputEl.focus(); }catch(err){ /* noop */ }
+  });
   inputEl.addEventListener("keydown", function(e){
     if(e.isComposing || e.keyCode === 229) return;
     if(captureMode){
@@ -935,6 +1033,8 @@ function init(){
     if(e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); close(); }
   });
   resultsEl.addEventListener("click", function(e){
+    var more = e.target.closest("[data-more]");
+    if(more){ loadMore(); return; }
     var askAi = e.target.closest("[data-ask-ai]");
     if(askAi){
       var kw = inputEl ? String(inputEl.value || "").trim() : "";

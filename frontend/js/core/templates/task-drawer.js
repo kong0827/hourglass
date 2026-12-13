@@ -815,6 +815,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
               <span class="caret"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4 4 4-4"/></svg></span>
             </div>
             <div class="drawer-sect-body">
+              <div class="tl-tools"><button class="link-btn" type="button" id="tlExportBtn">导出 CSV</button></div>
               <div class="timeline" id="timelineBox"></div>
             </div>
           </div>

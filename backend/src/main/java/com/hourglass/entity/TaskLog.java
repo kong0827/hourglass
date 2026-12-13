@@ -12,6 +12,8 @@ public class TaskLog {
     private String workspaceId;
     /** 操作人用户ID（历史数据可空） */
     private String actorId;
+    /** 写入来源：user / ai / system（历史数据默认 user） */
+    private String actorType;
     /** create/update/move/delete/restore/version_change/demand_change/release（随版本发布）/config（配置类 task_id=CFG） */
     private String action;
     private String detail;

@@ -7,7 +7,7 @@
     progress, is_milestone, estimate_minutes, test_estimate_minutes, is_blocked AS blocked, blocked_reason, blocked_by_task_id, note, completed_at,
     canceled_at, cancel_reason, cancel_from,
     test_owner_user_id, test_owner, test_requested_at, test_round_requested_at, test_started_at, test_finished_at, recur_type, recur_next_id,
-    remind_at, remind_target, remind_sent, deleted_at, sort_order, created_at, updated_at,
+    remind_at, remind_target, remind_sent, deleted_at, deleted_by, deleted_by_user_id, delete_reason, sort_order, created_at, updated_at,
     item_type AS itemType, item_no AS itemNo, epic_id AS epicId, demand_id AS demandId,
     severity, environment, reproduce_steps, found_version_id, regression_status
   </sql>
@@ -120,18 +120,59 @@
     ORDER BY deleted_at DESC
   </select>
 
-  <select id="selectDeletedPage" resultType="Task">
-    SELECT <include refid="cols"/> FROM task t
+  <!-- 回收站筛选：默认只看未归属筛选；q 覆盖标题 / 编号 / 删除原因 / 删除人 -->
+  <sql id="recycleWhere">
     WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NOT NULL
     <include refid="visibleProject"/>
+    <if test="reqId != null and reqId != '__none'"> AND t.req_id = #{reqId} </if>
+    <if test="reqId != null and reqId == '__none'"> AND t.req_id IS NULL </if>
+    <if test="deletedByUserId != null"> AND t.deleted_by_user_id = #{deletedByUserId} </if>
+    <if test="days != null and days > 0">
+      AND t.deleted_at &gt;= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+    </if>
+    <if test="q != null">
+      AND (t.title LIKE CONCAT('%', #{q}, '%')
+           OR t.delete_reason LIKE CONCAT('%', #{q}, '%')
+           OR t.deleted_by LIKE CONCAT('%', #{q}, '%')
+           <if test="itemNo != null">OR t.item_no = #{itemNo}</if>)
+    </if>
+  </sql>
+
+  <select id="selectDeletedPage" resultType="Task">
+    <!-- 项目名用子查询取：requirement 与 task 有大量同名列，JOIN 会让 cols 里的 id 歧义 -->
+    SELECT <include refid="cols"/>,
+           (SELECT r.name FROM requirement r
+             WHERE r.id = t.req_id AND r.workspace_id = t.workspace_id) AS reqName
+    FROM task t
+    <include refid="recycleWhere"/>
     ORDER BY t.deleted_at DESC, t.id
     LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="countDeletedVisible" resultType="int">
     SELECT COUNT(*) FROM task t
-    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NOT NULL
-    <include refid="visibleProject"/>
+    <include refid="recycleWhere"/>
+  </select>
+
+  <!-- 删除确认：读删除后会丢失的关联规模；未删除任务才返回 -->
+  <select id="selectDeletePreview" resultType="map">
+    SELECT t.title AS title, t.req_id AS reqId,
+           (SELECT COUNT(*) FROM subtask s
+             WHERE s.workspace_id = t.workspace_id AND s.task_id = t.id) AS subtaskCount,
+           (SELECT COUNT(*) FROM attachment a
+             WHERE a.workspace_id = t.workspace_id AND a.target_kind = 'task' AND a.target_id = t.id) AS attachCount,
+           (SELECT COUNT(*) FROM task_comment c
+             WHERE c.workspace_id = t.workspace_id AND c.task_id = t.id) AS commentCount,
+           (SELECT COALESCE(SUM(l.minutes), 0) FROM time_log l
+             WHERE l.workspace_id = t.workspace_id AND l.task_id = t.id) AS timeMinutes,
+           (SELECT COUNT(*) FROM task_dependency d
+             WHERE d.workspace_id = t.workspace_id AND (d.from_task_id = t.id OR d.to_task_id = t.id)) AS depCount,
+           (SELECT COUNT(*) FROM test_case_task ct
+             WHERE ct.workspace_id = t.workspace_id AND ct.task_id = t.id) AS caseCount,
+           (SELECT COUNT(*) FROM task_watch w
+             WHERE w.workspace_id = t.workspace_id AND w.task_id = t.id) AS watcherCount
+    FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.id = #{id} AND t.deleted_at IS NULL
   </select>
 
   <select id="selectById" resultType="Task">
@@ -660,11 +701,16 @@
   </update>
 
   <update id="softDelete">
-    UPDATE task SET deleted_at = NOW(), updated_at = GREATEST(NOW(), DATE_ADD(updated_at, INTERVAL 1 SECOND)) WHERE id = #{id}
+    UPDATE task SET deleted_at = NOW(), deleted_by = #{userName}, deleted_by_user_id = #{userId},
+                    delete_reason = #{reason},
+                    updated_at = GREATEST(NOW(), DATE_ADD(updated_at, INTERVAL 1 SECOND))
+    WHERE id = #{id}
   </update>
 
   <update id="restore">
-    UPDATE task SET deleted_at = NULL, updated_at = GREATEST(NOW(), DATE_ADD(updated_at, INTERVAL 1 SECOND)) WHERE id = #{id}
+    UPDATE task SET deleted_at = NULL, deleted_by = NULL, deleted_by_user_id = NULL, delete_reason = NULL,
+                    updated_at = GREATEST(NOW(), DATE_ADD(updated_at, INTERVAL 1 SECOND))
+    WHERE id = #{id}
   </update>
 
   <delete id="deleteById">

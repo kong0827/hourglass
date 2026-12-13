@@ -8,6 +8,10 @@ public class ReminderCandidateView {
 
     private String userId;
     private String name;
+    /** 空间级公司与部门 / 岗位只用于展示，和人员选择浮层同一口径 */
+    private String company;
+    private String department;
+    private String role;
     private boolean disabled;
     private String reason;
     private boolean me;

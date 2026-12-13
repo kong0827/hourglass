@@ -6,6 +6,8 @@ import { icon } from "./icons.js";
 import { UI, esc, toast } from "./ui.js";
 import { createAttachKit, uploadAttachment, attachmentChipHTML, openAttachment, downloadUrl } from "./attach-kit.js";
 import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
+import { avatarHTML } from "../lib/format.js";
+import { peopleNameHTML, peopleSubHTML } from "../lib/people-picker.js";
 
 var TYPE_NAME = { personal: "个人", demand: "需求", task: "工作项", doc: "文档", version: "版本", test_plan: "测试计划", release_plan: "发布计划" };
 var PERSONAL = "personal";
@@ -119,11 +121,22 @@ function weekdayOfToday() {
   return ((new Date().getDay() + 6) % 7) + 1;
 }
 
+/* 与人员选择浮层同一行式：头像 + 姓名 + 岗位，副行公司 · 部门；不可选时注明原因 */
 function candidateRow(c) {
   var reason = c.disabled ? (c.reason || "无权查看该对象") : "";
+  var o = {
+    name: c.name || c.userId,
+    company: c.company,
+    dept: c.department,
+    role: c.role
+  };
   return '<label class="rm-member' + (c.disabled ? " is-disabled" : "") + '"' + (c.me ? ' data-me="1"' : "") + '>'
     + '<input type="checkbox" value="' + esc(c.userId) + '"' + (c.disabled ? " disabled" : "") + ' />'
-    + '<span class="rm-member-name">' + esc(c.name || c.userId) + (c.me ? '<em>我</em>' : "") + '</span>'
+    + avatarHTML(o.name)
+    + '<span class="pp-opt-main">'
+    + peopleNameHTML(o, c.me ? '<em class="rm-me">我</em>' : "")
+    + peopleSubHTML(o)
+    + '</span>'
     + (reason ? '<span class="rm-member-why">' + esc(reason) + '</span>' : "")
     + '</label>';
 }

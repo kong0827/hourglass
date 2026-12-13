@@ -131,9 +131,8 @@
 .mp-item{display:flex;align-items:center;gap:var(--space-2);padding:6px 8px;border-radius:var(--r-sm);cursor:pointer;}
 .mp-item:hover{background:var(--surface-hover);}
 .mp-item input{flex:0 0 auto;width:15px;height:15px;accent-color:var(--primary);}
-.mp-who{display:flex;flex-direction:column;gap:1px;min-width:0;}
-.mp-who b{font-size:13px;font-weight:650;color:var(--text);}
-.mp-who span{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.mp-item .avatar{width:24px;height:24px;font-size:11px;flex:0 0 auto;}
+.mp-item .pp-opt-main{flex:1 1 auto;min-width:0;}
 .mp-empty{padding:18px 12px;font-size:12px;color:var(--text-3);line-height:1.6;text-align:center;}
 .mp-foot{display:flex;align-items:center;gap:6px;padding:var(--space-2) 12px;border-top:1px solid var(--border);}
 

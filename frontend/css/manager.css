@@ -1114,6 +1114,9 @@ button.manager-overload-note:hover{border-color:var(--warning);}
 .rk-field{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:12px;color:var(--text-2);}
 .rk-field>span{font-weight:550;}
 .rk-field em{font-style:normal;font-size:11px;color:var(--text-3);font-weight:400;}
+.rk-field .people-field{min-height:38px;padding:4px 9px;}
+.rk-field .people-field .pf-name{font-size:12px;}
+.rk-field .people-field .pf-sub{font-size:10.5px;}
 .rk-span2{grid-column:1/-1;}
 .rk-form-hint{flex:1 1 auto;min-width:0;font-size:12px;color:var(--danger-fg);}
 @media(max-width:1100px){

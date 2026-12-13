@@ -48,7 +48,7 @@ class SearchServiceSectionTest {
         docHit.setId("D1");
         docHit.setTitle("结算方案");
         when(docs.searchFiltered(anyString(), any(), anyString(), anyBoolean(), eq("结算"),
-                any(), any(), any(), any(), any(), anyInt()))
+                any(), any(), any(), any(), any(), anyInt(), anyInt()))
                 .thenReturn(Collections.singletonList(docHit));
 
         RequirementDoc doc = new RequirementDoc();
@@ -90,9 +90,9 @@ class SearchServiceSectionTest {
                 .thenReturn(new TaskListResponse());
         when(demands.page(eq(WS), eq(USER), any())).thenReturn(new DemandPage());
         when(docs.searchFiltered(anyString(), any(), anyString(), anyBoolean(), any(),
-                any(), any(), any(), any(), any(), anyInt())).thenReturn(Collections.emptyList());
+                any(), any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
         when(cases.searchFiltered(anyString(), any(), anyString(), any(), any(),
-                any(), any(), any(), any(), anyInt())).thenReturn(Collections.emptyList());
+                any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
         when(attachments.searchCandidates(anyString(), anyString(), anyInt()))
                 .thenReturn(Collections.emptyList());
     }

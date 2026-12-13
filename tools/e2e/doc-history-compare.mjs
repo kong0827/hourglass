@@ -1,6 +1,7 @@
 /* 文档历史与对比 E2E
    覆盖：
      A 历史快照：快照存的是「改前正文」，版本号连续递增；
+     A1 默认阅读态：不带 mode 进入时展示排版后的正文，对比区不出现；
      B 同格式对比：真实正文改动能被识别，行号与差异计数正确；
      C 跨格式对比：Markdown 文档升级成在线文档后，排版记号变化不算正文改动
        （统一摊平成纯文字再比），并给出「正文格式不同」提示；
@@ -160,8 +161,8 @@ try{
       console.log("  ERROR " + name + "：" + e.message + where);
     }
   };
-  /* 打开历史与对比页并等差异渲染完成 */
-  const openHistory = async (docId, params = "") => {
+  /* 打开历史与对比页并等差异渲染完成（默认阅读态，对比用例显式带 mode=compare） */
+  const openHistory = async (docId, params = "&mode=compare") => {
     await call("Page.navigate", { url: BASE + "/#/dochistory?doc=" + encodeURIComponent(docId) + params });
     await waitFor(`document.body.dataset.view === "dochistory"`, "历史页打开", 20000);
     await waitFor(`(() => {
@@ -218,6 +219,24 @@ try{
     const crossLines = crossRows.split("\n").filter(Boolean);
     assert(crossLines.length === 1, "跨格式文档有 1 版快照（实际 " + crossLines.length + "）");
     assert(crossLines[0].indexOf("\tmarkdown\t") !== -1, "跨格式文档的快照仍是升级前的 Markdown：" + crossLines[0].slice(0, 60));
+  });
+
+  await section("[A1] 默认以阅读态打开", async () => {
+    await call("Page.navigate", { url: BASE + "/#/dochistory?doc=" + encodeURIComponent(ids.same) });
+    await waitFor(`document.body.dataset.view === "dochistory"`, "历史页打开", 20000);
+    await waitFor(`(() => {
+      const read = document.getElementById("reqDocHistoryRead");
+      return read && !read.hidden && !!document.querySelector("#reqDocHistoryReadBody h1");
+    })()`, "默认阅读态渲染", 20000);
+    const mode = await evaluate(`[...document.querySelectorAll("#reqDocHistoryModeSeg button")]
+      .map(b => b.dataset.rhMode + ":" + b.getAttribute("aria-pressed")).join(",")`);
+    assert(mode === "read:true,compare:false", "默认选中阅读：" + mode);
+    const heading = await evaluate(`(document.querySelector("#reqDocHistoryReadBody h1") || {}).textContent || ""`);
+    assert(heading === "标题", "阅读态按 Markdown 渲染标题：" + heading);
+    const diffHidden = await evaluate(`(document.getElementById("reqDocHistoryDiffShell") || {}).hidden`);
+    assert(diffHidden === true, "默认不展示源码对比区");
+    const hashMode = await evaluate(`location.hash.indexOf("mode=compare") === -1`);
+    assert(hashMode === true, "默认地址不写 mode=compare");
   });
 
   await section("[B] 同格式对比：真实改动能被识别", async () => {

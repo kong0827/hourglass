@@ -98,6 +98,9 @@ public class RequirementDocService {
     /** 每篇文档保留的历史快照版数上限 */
     private static final int HISTORY_KEEP = 20;
 
+    /** 同一作者的连续保存合并窗口（分钟）：窗口内最新快照仍是本人留的，再存不再新增版本 */
+    private static final int HISTORY_MERGE_MINUTES = 10;
+
     /** 正文里对文档图片的引用：/api/attachments/{id}/(download|thumb|preview|view) */
     private static final Pattern DOC_IMAGE_REF = Pattern.compile(
             "/api/attachments/([A-Za-z0-9_-]{1,32})/(download|thumb|preview|view)");
@@ -875,12 +878,18 @@ public class RequirementDocService {
                文档一份历史都没有时若直接跳过，这份正文就再也找不回来了。
                前端本就会把一次编辑会话的首存按普通保存提交，这里只兜住直接调接口的情况。 */
             boolean noHistoryYet = historyMapper.countByDoc(workspaceId, id) == 0;
-            if (!quietAutosave || noHistoryYet) {
+            /* 同一作者 10 分钟内的连续保存合并成一版：反复「打开→小改→离开」时每次会话首存都会
+               非静默提交，若逐次留版，历史会被碎片工作刷满。窗口内最新快照仍是本人留的，
+               这次就按静默处理——不再留版、不重复记「更新了正文」动态。手动保存与首存都算。
+               时间窗口在库内比较（created_at 由数据库写入），不受应用与数据库时区/时钟差异影响。 */
+            boolean mergeIntoRecent = !quietAutosave && !noHistoryYet
+                    && historyMapper.countRecentByAuthor(workspaceId, id, userId, HISTORY_MERGE_MINUTES) > 0;
+            if ((!quietAutosave && !mergeIntoRecent) || noHistoryYet) {
                 /* 快照的是修改前正文：历史版本用来恢复旧内容，不能存成修改后的新版本 */
                 if (Texts.trimToNull(oldContent) != null || Texts.trimToNull(oldSheetContent) != null) {
                     snapshot(userId, d, oldTitle, oldContent, oldSheetContent, oldFormat);
                 }
-                if (!quietAutosave) {
+                if (!quietAutosave && !mergeIntoRecent) {
                     workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
                             "update", "更新了正文");
                 }

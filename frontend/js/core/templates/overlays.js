@@ -459,6 +459,12 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
         <select id="pfStatus" aria-label="状态" disabled><option value="">全部状态</option></select>
         <select id="pfOwner" aria-label="负责人"><option value="">全部负责人</option></select>
       </div>
+      <div class="pf-row pf-row-quick" id="pfQuick" aria-label="工作项快捷筛选">
+        <span class="pf-quick-label">工作项</span>
+        <button class="pf-chip" type="button" data-task-scope="mine">我负责</button>
+        <button class="pf-chip" type="button" data-task-scope="blocked">仅阻塞</button>
+        <button class="pf-chip" type="button" data-task-scope="overdue">已逾期</button>
+      </div>
       <div class="pf-row pf-row-sub">
         <span class="pf-dates">
           <input id="pfFrom" type="date" aria-label="起始日期" title="起始日期" />

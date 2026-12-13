@@ -193,6 +193,9 @@ public class ReleasePrepService {
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("userId", m.getUserId());
             item.put("name", m.getDisplayName());
+            item.put("company", Texts.trimToNull(m.getCompanyName()));
+            item.put("department", Texts.trimToNull(m.getDepartment()));
+            item.put("role", Texts.trimToNull(m.getJobTitle()));
             item.put("isOwner", ownerIds.contains(m.getUserId()));
             item.put("taskCount", mine);
             item.put("unconfirmedCount", pending);
@@ -651,6 +654,9 @@ public class ReleasePrepService {
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("userId", target);
             item.put("name", displayName(member));
+            item.put("company", Texts.trimToNull(member.getCompanyName()));
+            item.put("department", Texts.trimToNull(member.getDepartment()));
+            item.put("role", Texts.trimToNull(member.getJobTitle()));
             item.put("isOwner", target.equals(owner));
             items.add(item);
         }

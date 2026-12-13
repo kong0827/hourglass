@@ -44,7 +44,7 @@ class SearchServiceDraftVisibilityTest {
 
         service.search(WS, USER, "结算", 5);
 
-        verify(docs).searchFiltered(WS, USER, USER, false, "结算", null, null, null, null, null, 5);
+        verify(docs).searchFiltered(WS, USER, USER, false, "结算", null, null, null, null, null, 5, 0);
     }
 
     @Test
@@ -55,7 +55,7 @@ class SearchServiceDraftVisibilityTest {
 
         service.search(WS, USER, "结算", 5);
 
-        verify(docs).searchFiltered(WS, null, USER, true, "结算", null, null, null, null, null, 5);
+        verify(docs).searchFiltered(WS, null, USER, true, "结算", null, null, null, null, null, 5, 0);
     }
 
     @Test
@@ -68,7 +68,7 @@ class SearchServiceDraftVisibilityTest {
         hit.setId("C1");
         hit.setCaseNo(12);
         hit.setExtra("结算");
-        when(cases.searchFiltered(WS, USER, "TC-012", 12, null, null, null, null, null, 5))
+        when(cases.searchFiltered(WS, USER, "TC-012", 12, null, null, null, null, null, 5, 0))
                 .thenReturn(Collections.singletonList(hit));
 
         List<SearchHit> hits = service.search(WS, USER, "TC-012", 5);
@@ -81,9 +81,9 @@ class SearchServiceDraftVisibilityTest {
         when(tasks.list(eq(WS), eq(USER), any(), eq("updated"), eq(0), anyInt())).thenReturn(new TaskListResponse());
         when(demands.page(eq(WS), eq(USER), any())).thenReturn(new DemandPage());
         when(docs.searchFiltered(anyString(), any(), anyString(), anyBoolean(), anyString(),
-                any(), any(), any(), any(), any(), anyInt())).thenReturn(Collections.emptyList());
+                any(), any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
         when(cases.searchFiltered(anyString(), any(), anyString(), any(), any(),
-                any(), any(), any(), any(), anyInt())).thenReturn(Collections.emptyList());
+                any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(Collections.emptyList());
         when(attachments.searchCandidates(anyString(), anyString(), anyInt()))
                 .thenReturn(Collections.emptyList());
     }

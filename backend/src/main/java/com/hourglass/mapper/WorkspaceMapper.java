@@ -44,6 +44,11 @@ public interface WorkspaceMapper {
 
     int updateAccessPolicy(@Param("id") String id, @Param("policy") String policy);
 
+    /** 全空间文档页签（JSON；NULL=全部显示并用默认名） */
+    String selectDocTabs(@Param("id") String id);
+
+    int updateDocTabs(@Param("id") String id, @Param("json") String json);
+
     /** 更新周扫开关与下次执行时间（关：nextAt 传 null） */
     int updateGovScan(@Param("id") String id, @Param("enabled") boolean enabled,
                       @Param("nextAt") java.time.LocalDateTime nextAt);

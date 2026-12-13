@@ -950,6 +950,8 @@ button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:
 .dem-pool-table .dem-col-source,
 .dem-pool-table .dem-col-reviewer{min-width:96px;}
 .dem-pool-table .dem-acts-col{min-width:104px;white-space:nowrap;}
+/* 行操作按钮右对齐，列头也跟着靠右，别让「操作」两个字悬在按钮左侧一大截 */
+.dem-pool-table thead th.dem-acts-col{text-align:right;}
 .dem-pool-table .dem-col-expectDate .dem-inline-menu,
 .dem-pool-table .dem-col-proposedDate .dem-inline-menu{max-width:none;white-space:nowrap;}
 /* 仅靠 min-width 仍不够：自动布局会按内容把「目标版本」「操作」撑开，1440 下总宽
@@ -1388,9 +1390,9 @@ button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:
 .prep-member-row:last-child{border-bottom:0;}
 .prep-member-row:hover{background:var(--surface-hover);}
 .prep-member-row input{width:15px;height:15px;flex:0 0 auto;}
-.prep-member-row .nm{font-weight:550;color:var(--text);display:inline-flex;align-items:center;gap:5px;}
-.prep-member-row .mt{font-size:10.5px;color:var(--text-3);}
-.prep-member-row .meta{margin-left:auto;font-size:10.5px;color:var(--text-3);text-align:right;line-height:1.4;max-width:44%;}
+.prep-member-row .avatar{width:24px;height:24px;font-size:11px;flex:0 0 auto;}
+.prep-member-row .pp-opt-main{flex:1 1 auto;min-width:0;}
+.prep-member-row .meta{margin-left:auto;font-size:10.5px;color:var(--text-3);text-align:right;line-height:1.4;max-width:46%;flex:0 0 auto;}
 /* 关注成员 */
 .prep-watch-sheet{width:min(520px,calc(100vw - 32px));max-width:min(520px,calc(100vw - 32px));}
 .prep-watch-body{display:flex;flex-direction:column;gap:9px;}
@@ -1996,6 +1998,7 @@ button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:
 .dem-rec-panel{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);overflow:hidden;}
 .dem-rec-tbl{min-width:760px;}
 .dem-rec-tbl td,.dem-rec-tbl th{vertical-align:middle;}
+.dem-rec-tbl th:last-child{text-align:right;}
 .dem-rec-name{font-weight:600;color:var(--text);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere;}
 .dem-rec-sub{font-size:12px;color:var(--text-3);margin-top:2px;line-height:1.5;}
 .dem-rec-remain{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;background:var(--primary-soft);color:var(--primary-fg);font-size:12px;font-weight:600;white-space:nowrap;}

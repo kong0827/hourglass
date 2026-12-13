@@ -2,10 +2,14 @@
    原生 <select> 的选项弹层由系统绘制，字号 / 行高 / 高亮都不受控；
    这里在桌面端接管点击、键盘与输入首字母，弹出自绘列表，
    选中后仍写回原 select 并派发 input/change，既有读取 .value 的逻辑无需改动。
-   移动端保留原生控件（系统选择器体验更好）。
-   不接管：multiple / size>1 / disabled，以及浮层内的 select（浮层会被 UI.openPop 连带关闭）。 */
+   人员下拉（负责人 / 执行人 / 创建人等）改走 lib/people-picker，选项带头像、岗位与公司/部门；
+   非人员下拉在移动端保留原生控件。
+   不接管：multiple / size>1 / disabled、浮层内的 select（浮层会被 UI.openPop 连带关闭），
+   以及标了 data-people-native="1" 的下拉（名字像人员但实际不是，例如版归属项目）。 */
 import { UI } from "./ui.js";
 import { icon } from "./icons.js";
+import { rt } from "./state.js";
+import { openPeoplePicker, memberToOption } from "../lib/people-picker.js";
 
 var SEARCH_MIN = 9;      // 选项多于该数量才给搜索框，短列表直接点更顺手
 var PANEL_MIN_W = 180;
@@ -227,10 +231,88 @@ function commit(sel, value) {
   closeActive();
 }
 
+/* 人员下拉统一走 lib/people-picker：选项带头像、岗位与「公司 · 部门」。
+   判据看 id / name / aria-label / data-*，角色、状态、项目等非人员下拉排除。 */
+var PERSON_HINT_RE = /(owner|executor|assignee|recipient|watcher|creator|deleter)|user(?![a-z])/i;
+var NON_PERSON_HINT_RE = /(role|status|type|scope|priority|severity|project|version|demand|module|column|color|template|access|grant|bulk)/i;
+function selectHints(sel) {
+  var bits = [sel.id || "", sel.name || "", sel.getAttribute("aria-label") || ""];
+  for (var k in sel.dataset) {
+    if (Object.prototype.hasOwnProperty.call(sel.dataset, k)) bits.push(k, sel.dataset[k]);
+  }
+  return bits.join(" ");
+}
+function isPersonSelect(sel) {
+  if (!sel || sel.tagName !== "SELECT" || sel.multiple || (sel.size && sel.size > 1) || sel.disabled) return false;
+  if (sel.getAttribute("data-people-native") === "1") return false;
+  var hint = selectHints(sel);
+  if (NON_PERSON_HINT_RE.test(hint)) return false;
+  return PERSON_HINT_RE.test(hint);
+}
+function stripOptionCount(text) {
+  return String(text || "").replace(/[（(]\d+[）)]\s*$/, "").trim();
+}
+function memberById(userId) {
+  var list = rt.wsMembersCache || [];
+  for (var i = 0; i < list.length; i++) {
+    if (list[i] && list[i].userId === userId) return list[i];
+  }
+  return null;
+}
+function personPickerData(sel) {
+  var options = [], seen = Object.create(null), clearLabel = "";
+  Array.prototype.forEach.call(sel.options, function (o) {
+    if (o.disabled) return;
+    var value = o.value, text = stripOptionCount(o.label || o.textContent);
+    if (value === "" || value === "all") {
+      if (text && !clearLabel) clearLabel = text;
+      return;
+    }
+    if (value === "__text__") return;
+    if (/^(全部|不修改|保持|暂不|未选择)/.test(text)) {
+      if (!clearLabel) clearLabel = text;
+      return;
+    }
+    if (seen[value]) return;
+    seen[value] = 1;
+    if (value === "__none" || value === "__none__" || value === "__unset__") {
+      options.push({ id: value, name: text || "未指派", plain: true });
+      return;
+    }
+    var member = memberById(value);
+    if (member) options.push(memberToOption(member));
+    else options.push({ id: value, name: o.dataset.name || text, plain: true });
+  });
+  var currentId = sel.value && sel.value !== "all" ? sel.value : "";
+  var currentOpt = null;
+  for (var i = 0; i < options.length; i++) if (options[i].id === currentId) currentOpt = options[i];
+  var unavailable = null;
+  if (currentId && !currentOpt) {
+    var chosen = sel.options[sel.selectedIndex];
+    unavailable = { id: currentId, name: stripOptionCount(chosen && chosen.textContent) || currentId };
+  }
+  return { options: options, clearLabel: clearLabel, currentId: currentId, currentOpt: currentOpt, unavailable: unavailable };
+}
 function open(sel) {
   if (active && active.select === sel) return;
   if (!sel.options.length) return;       // 选项还没加载：交给原生 / 等下次点击
   closeActive();
+  if (isPersonSelect(sel)) {
+    var data = personPickerData(sel);
+    openPeoplePicker({
+      anchor: sel,
+      title: (sel.getAttribute("aria-label") || "选择成员").replace(/^按/, "").replace(/筛选.*$/, "") || "选择成员",
+      options: data.options,
+      currentId: data.currentId,
+      currentName: data.currentOpt ? data.currentOpt.name : (data.unavailable ? data.unavailable.name : ""),
+      allowClear: !!data.clearLabel,
+      clearLabel: data.clearLabel || "未指定",
+      unavailable: data.unavailable,
+      foot: "公司、部门与岗位仅用于展示；选择后按该成员生效。",
+      onPick: function (o) { commit(sel, o ? o.id : ""); }
+    });
+    return;
+  }
   var built = buildPanel(sel, function (v) { commit(sel, v); });
   var rect = sel.getBoundingClientRect();
   var width = Math.max(PANEL_MIN_W, Math.min(PANEL_MAX_W, Math.round(rect.width)));
@@ -248,7 +330,9 @@ function open(sel) {
 /* 鼠标：阻止系统下拉，改开自绘面板 */
 document.addEventListener("mousedown", function (e) {
   var sel = e.target.closest ? e.target.closest("select") : null;
-  if (!isSelect(sel) || shouldUseNative() || insidePopover(sel)) return;
+  if (!isSelect(sel) || insidePopover(sel)) return;
+  /* 人员下拉统一走统一浮层，移动端也用它（底部弹层），不再落回系统选择器 */
+  if (shouldUseNative() && !isPersonSelect(sel)) return;
   e.preventDefault();
   open(sel);
 }, true);
@@ -256,7 +340,8 @@ document.addEventListener("mousedown", function (e) {
 /* 键盘：聚焦 select 时回车 / 空格 / 方向键打开面板 */
 document.addEventListener("keydown", function (e) {
   var sel = document.activeElement;
-  if (!isSelect(sel) || shouldUseNative() || insidePopover(sel)) return;
+  if (!isSelect(sel) || insidePopover(sel)) return;
+  if (shouldUseNative() && !isPersonSelect(sel)) return;
   if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     open(sel);

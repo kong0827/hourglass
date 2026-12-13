@@ -5,6 +5,9 @@
   <select id="selectManual" resultType="com.hourglass.dto.VersionMemberView">
     SELECT vm.user_id AS userId,
            u.display_name AS userName,
+           m.company_name AS companyName,
+           m.department AS department,
+           m.job_title AS jobTitle,
            vm.added_by AS addedBy,
            a.display_name AS addedByName,
            vm.created_at AS createdAt
@@ -18,10 +21,14 @@
 
   <select id="selectOwners" resultType="com.hourglass.dto.VersionMemberView">
     SELECT DISTINCT t.owner_user_id AS userId,
-           COALESCE(NULLIF(u.display_name, ''), t.owner) AS userName
+           COALESCE(NULLIF(u.display_name, ''), t.owner) AS userName,
+           m.company_name AS companyName,
+           m.department AS department,
+           m.job_title AS jobTitle
     FROM version_task vt
     JOIN task t ON t.id = vt.task_id AND t.workspace_id = vt.workspace_id
     LEFT JOIN app_user u ON u.id = t.owner_user_id
+    LEFT JOIN workspace_member m ON m.workspace_id = vt.workspace_id AND m.user_id = t.owner_user_id
     WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
       AND t.deleted_at IS NULL
       AND (
@@ -35,7 +42,10 @@
 
   <select id="selectTesters" resultType="com.hourglass.dto.VersionMemberView">
     SELECT DISTINCT r.user_id AS userId,
-           COALESCE(NULLIF(u.display_name, ''), r.user_name) AS userName
+           COALESCE(NULLIF(u.display_name, ''), r.user_name) AS userName,
+           m.company_name AS companyName,
+           m.department AS department,
+           m.job_title AS jobTitle
     FROM version_test_submission_recipient r
     JOIN version_test_submission s ON s.id = r.submission_id AND s.workspace_id = r.workspace_id
     JOIN workspace_member m ON m.workspace_id = s.workspace_id AND m.user_id = r.user_id

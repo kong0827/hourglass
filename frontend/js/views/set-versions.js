@@ -1336,7 +1336,7 @@ function renderNewSheet(){
     + '</div>';
   var ownerEdit = canSwitch && nv.ownerOpen
     ? '<div class="field"><label for="svNvOwner">版本归属项目 <span class="sv-sub">集内有多条版本线，选择这条版本的编号与发布记录记在哪个项目下</span></label>'
-      + '<select id="svNvOwner" data-sv-nv-owner>' + ownerOptsHTML + '</select></div>'
+      + '<select id="svNvOwner" data-sv-nv-owner data-people-native="1">' + ownerOptsHTML + '</select></div>'
     : '';
   var rows = deliverables.map(function(p){
     var checked = !!nv.cov[p.id] || (!isContainer(owner) && p.id === nv.ownerId);
@@ -1496,7 +1496,11 @@ function detailMembersHTML(){
       var key = r.userId || ("n:" + (r.userName || ""));
       if(seen[key]) return;
       seen[key] = 1;
-      people.push({ name: r.userName || r.userId || "未知成员", kind: k });
+      people.push({
+        name: r.userName || r.userId || "未知成员",
+        org: [r.companyName, r.department, r.jobTitle].filter(Boolean).join(" · "),
+        kind: k
+      });
     });
   });
   var total = m.totalCount != null ? Number(m.totalCount) : people.length;
@@ -1506,7 +1510,8 @@ function detailMembersHTML(){
   }
   var chips = people.map(function(p){
     var tag = p.kind === "owners" ? "负责人" : p.kind === "testers" ? "测试" : "";
-    return '<span class="sv-member-chip' + (p.kind === "owners" ? " owner" : "") + '" title="' + esc(p.name) + '">'
+    var title = p.name + (p.org ? " · " + p.org : "");
+    return '<span class="sv-member-chip' + (p.kind === "owners" ? " owner" : "") + '" title="' + esc(title) + '" aria-label="' + esc(title) + '">'
       + esc(p.name) + (tag ? '<span class="sv-member-tag">' + tag + '</span>' : '') + '</span>';
   }).join("");
   var more = people.length > 20 ? '<span class="sv-sub">等 ' + people.length + ' 人</span>' : "";

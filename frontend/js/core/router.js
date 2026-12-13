@@ -66,6 +66,7 @@ var VIEWS = {
   board:    { title:"工作项", sub:"按状态分列，拖拽卡片流转", enter:null },
   workcolumn: { title:"工作项", sub:"单列聚焦，逐条推进状态", enter:lazyEnter("workcolumn", "enterWorkColumn") },
   canceled: { title:"工作项", sub:"已取消的终态工作项归档", enter:lazyEnter("canceled", "enterCanceledView") },
+  trash:    { title:"回收站", sub:"已删除的工作项：筛选、批量恢复与彻底删除", enter:lazyEnter("trash", "enterTrashView") },
   list:     { title:"工作项", sub:"表格字段、分组排序与批量操作", enter:enterListView },
   tree:     { title:"工作项", sub:"按项目 / 版本 / 分类缩进查看层级", enter:lazyEnter("tree", "enterTreeView") },
   chain:    { title:"工作项", sub:"沿依赖关系查看影响链", enter:lazyEnter("chain", "enterChainView") },
@@ -103,7 +104,7 @@ var VIEWS = {
 var NAV_OF = {
   mine:"mine", reminders:"reminders", catchup:"mine", review:"review", messages:"messages",
   demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", "release-feed":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
-  board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems",
+  board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems", trash:"workitems",
   requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"branches",
   analysis:"insight", report:"insight", investment:"insight",
   workload:"insight", risks:"insight", riskregister:"insight", settings:"settings"
@@ -123,7 +124,8 @@ var SUBNAV = {
     { view:"calendar", label:"日历", title:"按日期铺开，格子可新建" },
     { view:"gantt", label:"甘特", title:"依赖、里程碑与基线" },
     { view:"tree", group:"分析", label:"层级", title:"按项目/版本/分类缩进，父级进度自动聚合" },
-    { view:"chain", group:"分析", label:"影响链", title:"沿前置/后继依赖展开，动一个看一串" }
+    { view:"chain", group:"分析", label:"影响链", title:"沿前置/后继依赖展开，动一个看一串" },
+    { view:"trash", group:"管理", label:"回收站", title:"已删除的工作项：筛选、批量恢复与彻底删除" }
   ],
   testcases: [
     { view:"testcases", tab:"bench", label:"工作台", title:"新手引导与测试全景： checklist、待办与进行中的计划" },
@@ -160,7 +162,7 @@ var NAV_GROUPS = [
 ];
 var TAB_OF = {
   mine: "mine", reminders: "mine", catchup: "mine", review: "mine",
-  board: "board", list: "board", calendar: "board", gantt: "board", branches: "projects", workcolumn: "board", canceled: "board",
+  board: "board", list: "board", calendar: "board", gantt: "board", branches: "projects", workcolumn: "board", canceled: "board", trash: "board",
   projects: "projects", requirements: "projects", dochistory: "projects", demands: "projects", testcases: "projects",
   portfolio: "projects", project: "projects", phase: "projects", "set-versions": "projects", "release-feed": "projects", "version-guide": "projects", version: "projects", delivery: "projects",
   messages: "messages",
@@ -300,8 +302,7 @@ function showViewError(name, err){
   sec.appendChild(box);
 }
 function showView(name){
-  /* 兼容旧入口：回收站→数据与审计、用户管理→平台 */
-  if(name === "trash"){ settingsTabPending = "data"; showView("settings"); return; }
+  /* 兼容旧入口：用户管理→平台 */
   if(name === "users"){ settingsTabPending = "account"; showView("settings"); return; }
   /* 兼容旧入口：分析页的三个页签 */
   if(name === "stats" || name === "completions" || name === "flow"){
@@ -483,7 +484,7 @@ function viewFromHash(){
   var raw = String(window.location.hash || "").replace(/^#\/?/, "");
   var q = raw.indexOf("?");
   var name = q >= 0 ? raw.substring(0, q) : raw;
-  var legacy = {trash:1, users:1, stats:1, completions:1, flow:1};
+  var legacy = {users:1, stats:1, completions:1, flow:1};
   if(VIEWS[name] || legacy[name] || name === "go") return name;
   /* 无 hash 时固定落「我的工作」：登录首屏对所有角色一致 */
   return "mine";
@@ -629,9 +630,10 @@ function refreshActiveView(opts){
   else if(activeView === "report") loadView("report").then(function(m){ m.loadReport({silent:true}); });
   else if(activeView === "investment") loadView("investment").then(function(m){ m.loadInvestment({silent:true}); });
   else if(activeView === "messages") loadView("messages").then(function(m){ m.enterMessagesView(); });
+  /* 回收站不做实时补数据：SSE 高频重载会打断筛选与滚动，只在手动刷新时重取 */
+  else if(activeView === "trash"){ if(opts && opts.manual) loadView("trash").then(function(m){ m.loadTrashPage({silent:true}); }); }
   else if(activeView === "settings"){
     loadView("settings").then(function(m){
-      if(m.settingsTab === "data") m.loadTrash({silent:true});
       if(m.settingsTab === "platform") m.refreshPlatformTab();
     });
   }

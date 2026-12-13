@@ -257,6 +257,10 @@
 }
 .ai-field > span em{font-style:normal;font-weight:500;color:var(--text-3);}
 .ai-field > span em.req{color:var(--danger-fg);}
+/* AI 草稿里的人员字段与输入框同高：统一浮层负责选择，按钮只展示已选摘要 */
+.ai-field .people-field{min-height:36px;padding:4px 9px;gap:8px;}
+.ai-field .people-field .pf-name{font-size:12.5px;}
+.ai-field .people-field .pf-sub{font-size:10.5px;margin-top:0;}
 .ai-target{
   margin-top:10px;padding:8px 10px;border-radius:var(--r-sm);
   background:var(--surface-sunken);font-size:13.5px;line-height:19px;color:var(--text);

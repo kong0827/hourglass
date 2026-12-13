@@ -31,6 +31,8 @@ function loadWorkspaces(meUser){
     if(target){
       rt.currentWs = target;
       window.CURRENT_WORKSPACE = target.id;
+      /* 文档页签的空间统一配置：读不到就回落到内置默认，不阻塞首屏 */
+      import("./doc-tabs.js").then(function(m){ m.loadDocTabsGlobal().catch(function(){}); }).catch(function(){});
       var nameEl = $("wsName");
       if(nameEl) nameEl.textContent = target.name;
       var av = $("wsAvatar");

@@ -142,9 +142,9 @@ class TaskPurgeTest {
         when(taskMapper.selectById("K1")).thenReturn(epic);
         when(scopeLock.lockTask("W1", "K1")).thenReturn(epic);
 
-        service.delete("U1", "W1", "K1");
+        service.delete("U1", "W1", "K1", null);
 
-        verify(taskMapper).softDelete("K1");
+        verify(taskMapper).softDelete(eq("K1"), any(), any(), any());
         verify(taskMapper).clearEpicChildren("W1", "K1");
     }
 

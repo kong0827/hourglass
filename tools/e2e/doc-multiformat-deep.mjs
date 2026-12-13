@@ -12,6 +12,7 @@
      H     在线文档 Univer：行内编辑画布渲染、选中图片有把手、无脚本错误
      I     页面正确性：1440 下表格不溢出正文、弹框不遮目录树；390 窄屏正文与工具条不溢出
      L     右键菜单：阅读页图片 / 只读正文 / 就地画布 / 整页编辑，Univer 原生菜单不重复
+     M     保存交互：Ctrl/⌘+S 立即保存、连续输入 12s 强制落库、状态条常驻工具条
      J     汇总：脚本错误与图片 / 附件请求 4xx-5xx
    运行：node tools/e2e/doc-multiformat-deep.mjs
    前置：8081 预览 + 8080 后端 + 3307 MySQL 在线（deploy/local/stack.sh）。 */
@@ -280,19 +281,38 @@ try{
       method: "POST", credentials: "same-origin", headers: { "X-XSRF-TOKEN": csrfCookie() }, body: fd });
     return await res.json();
   })()`);
-  /* 打开「新阅读」页签并渲染正文（Markdown 走 Vditor） */
-  const openNewRead = async id => {
+  /* 打开「新阅读」页签并渲染正文（Markdown 走 Vditor）；expectText 传空只要求正文非空 */
+  const openNewRead = async (id, opts) => {
+    const expectText = (opts && opts.expectText !== undefined) ? opts.expectText : "第一段";
+    /* 整页编辑是独立路由（?doc=），编辑页开着时阅读页是隐藏的，
+       直接开文档会渲染出一个零尺寸的 Vditor，点不到也量不出位置 */
+    const inEdit = await evaluate(`(() => { const p = document.getElementById("reqDocEditPage"); return !!(p && !p.hidden); })()`);
+    if(inEdit){
+      await call("Page.navigate", { url: BASE + "/?e2e=" + Date.now() + "#/requirements" });
+      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "刷新后应用就绪", 20000);
+      /* 路由会恢复上次打开的文档：等这次首屏挂载收尾，紧接着点页签会打断在途渲染 */
+      await sleep(1500);
+    }
     await evaluate(`import("./js/views/requirements.js").then(m => m.loadReqDocs(true)).then(() => true)`);
     await evaluate(`(() => { const b = document.querySelector('#reqDocListPage [data-rdmode="newread"]');
       if(b && b.getAttribute("aria-selected") !== "true") b.click(); return true; })()`);
     await sleep(500);
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(id)}, -1)); true`);
+    const textCheck = expectText
+      ? `if(el.textContent.indexOf(${JSON.stringify(expectText)}) < 0) return false;`
+      : `if(!(el.textContent || "").trim()) return false;`;
+    const mdReady = `(() => { const el = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+      if(!el) return false;
+      ${textCheck}
+      const r = el.getBoundingClientRect(); return r.width > 100 && r.height > 20; })()`;
     try{
-      await waitFor(`(() => { const el = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
-        return !!el && el.textContent.indexOf("第一段") >= 0; })()`, "Markdown 正文渲染", 30000);
+      await waitFor(mdReady, "Markdown 正文渲染", 30000);
     }catch(e){
+      /* 转换页签与路由恢复的渲染可能互相打断：直达阅读深链再开一次 */
       console.log("  诊断：" + JSON.stringify(await readerDiag()));
-      throw e;
+      await call("Page.navigate", { url: BASE + "/?e2e=" + Date.now() + "#/requirements?doc=" + encodeURIComponent(id) + "&view=newread" });
+      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "直达阅读页", 20000);
+      await waitFor(mdReady, "Markdown 正文渲染（重试）", 30000);
     }
     await sleep(600);
   };
@@ -1476,7 +1496,7 @@ try{
       await shot("L-fullpage-canvas");
     }
 
-    /* ---- L5 可编辑正文保留浏览器原生菜单（粘贴等原生能力不能丢） ---- */
+    /* ---- L5 可编辑正文（live Markdown）：站内右键接管，选中 / 空白两种菜单 ---- */
     await openNewRead(fx.mdId);
     await waitFor(`!!document.querySelector("#reqDocReaderBody .vditor")`, "Markdown 正文", 30000);
     await sleep(1200);
@@ -1486,7 +1506,7 @@ try{
     })()`);
     console.log("  INFO Markdown 正文形态：" + JSON.stringify(mdState));
     const vditorCtx = await evaluate(`(() => {
-      const el = document.querySelector("#reqDocReaderBody .vditor .vditor-reset");
+      const el = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
       if(!el) return null;
       const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
       el.dispatchEvent(ev);
@@ -1494,13 +1514,261 @@ try{
       return { dp: ev.defaultPrevented, menu: !!(m && !m.hidden) };
     })()`);
     console.log("  INFO Markdown 正文右键：" + JSON.stringify(vditorCtx));
-    if(mdState && mdState.editing){
-      assert(!!vditorCtx && vditorCtx.dp === false, "可编辑正文保留浏览器原生右键菜单");
-      assert(!!vditorCtx && !vditorCtx.menu, "可编辑正文不弹站内菜单");
-    }else{
-      assert(!!vditorCtx && vditorCtx.dp === true, "只读正文被站内菜单接管");
-      assert(!!vditorCtx && vditorCtx.menu, "只读正文弹出站内菜单");
+    assert(!!vditorCtx && vditorCtx.dp === true, "正文右键被站内菜单接管");
+    assert(!!vditorCtx && vditorCtx.menu, "正文右键弹出站内菜单");
+
+    /* 选中一段文字再右击：菜单给复制 / 剪切 / 粘贴 + 格式类 + 评论引用 */
+    const selectText = await evaluate(`(() => {
+      const root = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+      if(!root) return null;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node = null;
+      while(walker.nextNode()){
+        const cur = walker.currentNode;
+        if((cur.textContent || "").indexOf("第一段文字") >= 0){ node = cur; break; }
+      }
+      if(!node) return null;
+      /* 先把段落滚进视口，否则量到的坐标在视口外，右击落不到选区上 */
+      node.parentElement.scrollIntoView({ block: "center" });
+      const range = document.createRange();
+      const idx = node.textContent.indexOf("第一段");
+      range.setStart(node, idx);
+      range.setEnd(node, idx + 5);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      const r = range.getBoundingClientRect();
+      return { text: sel.toString(), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+    assert(!!selectText && selectText.text.indexOf("第一段") >= 0, "正文里选中了「第一段」：" + JSON.stringify(selectText));
+    if(selectText){
+      await rightClick(selectText.x, selectText.y);
+      const mSel = await rrdMenu();
+      console.log("  INFO 选中右键菜单：" + JSON.stringify(mSel));
+      assert(!!mSel && !mSel.hidden, "选中文字右击弹出站内菜单");
+      const acts = (mSel && mSel.items || []).map(i => i.split(":")[0]);
+      ["copy", "cut", "paste", "fmt-bold", "fmt-italic", "fmt-underline", "fmt-strike", "fmt-code",
+        "fmt-clear", "link", "comment", "quote"].forEach(a => {
+        assert(acts.indexOf(a) >= 0, "选中菜单有「" + a + "」");
+      });
+      /* 复制：剪贴板里就是选中的文字 */
+      assert(await clickMenuItem("rrdCtxMenu", "copy"), "选中菜单可点「复制」");
+      await waitFor(`(async () => (await navigator.clipboard.readText()).indexOf("第一段") >= 0)()`, "复制选中文字", 8000);
+      console.log("  INFO 剪贴板：" + JSON.stringify(await evaluate(`navigator.clipboard.readText()`)));
+
+      /* 后面几项都要重新选一次：点完菜单项浏览器会收起选区 */
+      const selectFirst = async () => await evaluate(`(() => {
+        const root = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+        if(!root) return null;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let node = null;
+        while(walker.nextNode()){
+          const cur = walker.currentNode;
+          if((cur.textContent || "").indexOf("第一段") >= 0){ node = cur; break; }
+        }
+        if(!node) return null;
+        node.parentElement.scrollIntoView({ block: "center" });
+        const range = document.createRange();
+        const idx = node.textContent.indexOf("第一段");
+        range.setStart(node, idx);
+        range.setEnd(node, idx + 3);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        const r = range.getBoundingClientRect();
+        return { text: sel.toString(), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      })()`);
+
+      /* 加粗：选区真的变成粗体 */
+      const s1 = await selectFirst();
+      if(s1){
+        await rightClick(s1.x, s1.y);
+        assert(await clickMenuItem("rrdCtxMenu", "fmt-bold"), "选中菜单可点「加粗」");
+        await waitFor(`(() => { const r = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+          if(!r) return false;
+          const b = r.querySelector("strong, b");
+          return !!b && (b.textContent || "").indexOf("第一段") >= 0; })()`, "加粗进正文", 8000);
+        console.log("  INFO 加粗结果：" + JSON.stringify(await evaluate(`(() => {
+          const r = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+          const b = r ? r.querySelector("strong, b") : null;
+          return b ? b.outerHTML.slice(0, 80) : ""; })()`)));
+      }
+
+      /* 引用转发：剪贴板里是带引用块的转发文本 */
+      const s2 = await selectFirst();
+      if(s2){
+        await rightClick(s2.x, s2.y);
+        assert(await clickMenuItem("rrdCtxMenu", "quote"), "选中菜单可点「引用转发」");
+        await waitFor(`(async () => (await navigator.clipboard.readText()).indexOf("> 第一段") >= 0)()`, "引用转发进剪贴板", 8000);
+        console.log("  INFO 引用内容：" + JSON.stringify(await evaluate(`navigator.clipboard.readText()`)));
+      }
+
+      /* 评论选中文字：评论面板打开且带上选区 */
+      const s3 = await selectFirst();
+      if(s3){
+        await rightClick(s3.x, s3.y);
+        assert(await clickMenuItem("rrdCtxMenu", "comment"), "选中菜单可点「评论选中文字」");
+        await waitFor(`(() => { const p = document.getElementById("rrdComments");
+          const c = document.getElementById("rrdQuoteChip");
+          const t = document.getElementById("rrdQuoteText");
+          return !!(p && !p.hidden) && !!(c && !c.hidden) && !!(t && (t.textContent || "").indexOf("第一段") >= 0); })()`,
+          "评论面板带上选区", 8000);
+      }
+
+      /* 剪切：选区文字从正文消失 */
+      const s4 = await selectFirst();
+      if(s4){
+        await rightClick(s4.x, s4.y);
+        assert(await clickMenuItem("rrdCtxMenu", "cut"), "选中菜单可点「剪切」");
+        await waitFor(`(() => { const r = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+          return !!r && r.textContent.indexOf("第一段") < 0; })()`, "剪切后选区消失", 8000);
+      }
     }
+
+    /* 空白处右击：菜单给插入类 + 查找 / 打印 */
+    const blankPos = await evaluate(`(() => {
+      const root = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+      if(!root) return null;
+      const ps = Array.prototype.filter.call(root.querySelectorAll("p"), p => (p.textContent || "").trim());
+      const el = ps[0];
+      if(!el) return null;
+      el.scrollIntoView({ block: "center" });
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width - 24), y: Math.round(r.top + r.height / 2),
+        text: (el.textContent || "").trim().slice(0, 12) };
+    })()`);
+    assert(!!blankPos, "定位到正文段落");
+    if(blankPos){
+      await evaluate(`(() => { const s = window.getSelection(); if(s) s.removeAllRanges(); return true; })()`);
+      await rightClick(blankPos.x, blankPos.y);
+      const mBlk = await rrdMenu();
+      console.log("  INFO 空白右键菜单：" + JSON.stringify(mBlk));
+      assert(!!mBlk && !mBlk.hidden, "空白处右击弹出站内菜单");
+      const bActs = (mBlk && mBlk.items || []).map(i => i.split(":")[0]);
+      ["paste", "paste-plain", "ins-table", "ins-code", "ins-image", "ins-hr", "ins-ul", "ins-ol",
+        "ins-h1", "ins-h2", "ins-h3", "find", "print"].forEach(a => {
+        assert(bActs.indexOf(a) >= 0, "空白菜单有「" + a + "」");
+      });
+      /* 粘贴：剪贴板内容写进正文 */
+      await evaluate(`navigator.clipboard.writeText("粘贴验证文本XYZ")`);
+      await rightClick(blankPos.x, blankPos.y);
+      assert(await clickMenuItem("rrdCtxMenu", "paste"), "空白菜单可点「粘贴」");
+      await waitFor(`(() => { const root = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+        return !!root && root.textContent.indexOf("粘贴验证文本XYZ") >= 0; })()`, "粘贴进正文", 8000);
+      console.log("  INFO 粘贴后正文片段：" + JSON.stringify(await evaluate(`(() => {
+        const root = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+        const t = root ? root.textContent : "";
+        const i = t.indexOf("粘贴验证文本XYZ");
+        return t.slice(Math.max(0, i - 30), i + 30); })()`)));
+    }
+
+    /* 插入类：分割线 / 表格 / 代码块真的进正文 */
+    const insertCheck = async (act, matcher, label) => {
+      const before = await evaluate(`(() => { const r = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+        return r ? r.innerHTML.length : 0; })()`);
+      await rightClick(blankPos.x, blankPos.y);
+      assert(await clickMenuItem("rrdCtxMenu", act), "空白菜单可点「" + act + "」");
+      let ok = false;
+      try{
+        await waitFor(`(() => { const r = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+          return !!r && ${matcher}; })()`, label, 8000);
+        ok = true;
+      }catch(e){ console.log("  WARN " + label + "：" + e.message); }
+      assert(ok, label);
+      const after = await evaluate(`(() => { const r = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+        return r ? r.innerHTML.length : 0; })()`);
+      console.log("  INFO " + label + " 正文长度 " + before + " → " + after);
+    };
+    await insertCheck("ins-hr", `!!r.querySelector("hr")`, "插入分割线进正文");
+    await insertCheck("ins-table", `!!r.querySelector("table")`, "插入表格进正文");
+    await insertCheck("ins-code", `!!r.querySelector("pre")`, "插入代码块进正文");
+    await insertCheck("ins-ul", `!!r.querySelector("ul li")`, "插入无序列表进正文");
+  });
+
+  await section("[M] 保存交互：Ctrl/⌘+S 立即保存 + 连续输入 12s 强制落库 + 状态条常驻工具条", async () => {
+    const readRemoteTitle = `(async () => {
+      const { API } = await import("./js/core/api.js");
+      const d = await API.get("/api/req-docs/" + ${JSON.stringify(fx.mdId)});
+      return String((d && d.title) || ""); })()`;
+    const pressSave = mod => evaluate(`(() => {
+      const ev = new KeyboardEvent("keydown", { key: "s", code: "KeyS",
+        ${mod === "meta" ? "metaKey" : "ctrlKey"}: true, bubbles: true, cancelable: true });
+      document.dispatchEvent(ev);
+      return ev.defaultPrevented; })()`);
+
+    /* L 段结尾改过正文（可能已没有「第一段」），只要求正文渲染出来 */
+    await openNewRead(fx.mdId, { expectText: "深度验证标题" });
+    /* 状态条在粘性工具条里：滚到正文深处也看得见 */
+    const chip = await evaluate(`(() => {
+      const el = document.getElementById("rrdInlineState");
+      const bar = document.getElementById("rrdBar");
+      if(!el || !bar) return null;
+      const r = el.getBoundingClientRect();
+      return { inBar: bar.contains(el), visible: r.width > 0 && r.height > 0, text: el.textContent || "" };
+    })()`);
+    console.log("  INFO live 状态条：" + JSON.stringify(chip));
+    assert(!!chip && chip.inBar, "live 保存状态挂在粘性工具条上");
+    assert(!!chip && chip.visible, "保存状态在视口内可见");
+
+    /* 改标题后立刻 Ctrl+S：不等 2.5s 防抖 */
+    const origTitle = await evaluate(`(() => document.getElementById("rrdLiveTitle").value)()`);
+    const suffix = "-键" + Date.now().toString().slice(-5);
+    await evaluate(`(() => { const el = document.getElementById("rrdLiveTitle");
+      el.value = ${JSON.stringify(origTitle)} + ${JSON.stringify(suffix)};
+      el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    assert(await pressSave("ctrl"), "Ctrl+S 被接住（浏览器的网页另存为不弹）");
+    const t0 = Date.now();
+    await waitFor(`(async () => (${readRemoteTitle}).then(t => t.indexOf(${JSON.stringify(suffix)}) >= 0))()`, "Ctrl+S 立即落库", 2200);
+    console.log("  INFO Ctrl+S 落库耗时 " + (Date.now() - t0) + "ms（防抖是 2500ms）");
+    const chip2 = await evaluate(`(document.getElementById("rrdInlineState") || {}).textContent || ""`);
+    assert(/^已保存 · \d{2}:\d{2}$/.test(chip2.trim()), "状态条回「已保存 · HH:MM」：" + chip2);
+
+    /* 每 1.2s 改一次标题、持续 13s：防抖一直被推迟，最长等待到点仍要落库 */
+    const tag = "-续" + Date.now().toString().slice(-4);
+    let syncedAt = 0;
+    const tStart = Date.now();
+    for(let i = 1; i <= 11; i++){
+      await evaluate(`(() => { const el = document.getElementById("rrdLiveTitle");
+        el.value = ${JSON.stringify(origTitle)} + ${JSON.stringify(suffix + "-")} + ${JSON.stringify(tag)} + ${i};
+        el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+      if(!syncedAt){
+        const remote = await evaluate(readRemoteTitle);
+        if(remote.indexOf(tag) >= 0) syncedAt = Date.now() - tStart;
+      }
+      await sleep(1200);
+    }
+    console.log("  INFO 连续输入期间首次落库：" + (syncedAt ? syncedAt + "ms" : "13s 内没有落库"));
+    assert(!!syncedAt && syncedAt <= 14000, "连续输入时最长等待 12s 内仍会落库");
+    /* 停手后让防抖补最后一版，别把脏状态留给后面的段落 */
+    await waitFor(`(async () => (${readRemoteTitle}).then(t => t.indexOf(${JSON.stringify(tag)} + "11") >= 0))()`, "停止输入后补存最后一版", 8000);
+
+    /* 阅读态：Ctrl+S 也不弹浏览器另存为，只给一句说明 */
+    try{
+      await evaluate(`(() => { const b = document.querySelector("#rrdBar [data-rrd-lock]"); if(b) b.click(); return true; })()`);
+      await waitFor(`(() => { const el = document.getElementById("rrdInlineState"); return !el; })()`, "锁定阅读后退出编辑面", 8000);
+      assert(await pressSave("meta"), "阅读态 ⌘+S 也被接住");
+      const hint = await waitFor(`(() => { const t = Array.prototype.find.call(document.querySelectorAll(".toast .tmsg"),
+        n => (n.textContent || "").indexOf("阅读模式") >= 0); return t ? t.textContent : ""; })()`, "阅读态保存提示", 3000);
+      assert(!!hint, "阅读态提示「没有需要保存的修改」：" + hint);
+    }finally{
+      await evaluate(`(() => { const b = document.querySelector("#rrdBar [data-rrd-lock]"); if(b) b.click(); return true; })()`);
+      await sleep(600);
+    }
+
+    /* 整页编辑器：Ctrl+S 走 saveReqDoc */
+    await openEditPage(fx.mdId);
+    await waitFor(`(() => !!document.getElementById("reqDocMdCanvas")
+      || !!document.querySelector(".sun-editor-editable")
+      || !!document.querySelector("#reqDocEditPage canvas"))()`, "整页编辑器就绪", 20000);
+    const pageSuffix = "-页" + Date.now().toString().slice(-4);
+    await evaluate(`(() => { const el = document.getElementById("reqDocTitle");
+      el.value = el.value + ${JSON.stringify(pageSuffix)};
+      el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    assert(await pressSave("meta"), "整页编辑 ⌘+S 被接住");
+    await waitFor(`(async () => (${readRemoteTitle}).then(t => t.indexOf(${JSON.stringify(pageSuffix)}) >= 0))()`, "整页编辑立即落库", 2200);
+    const pageState = await evaluate(`(document.getElementById("reqDocSaved") || {}).textContent || ""`);
+    assert(pageState.indexOf("保存") >= 0, "整页编辑保存状态有回执：" + pageState);
+    await shot("M-save-keys");
   });
 
   await section("[J] 汇总：脚本错误与图片 / 附件请求", async () => {    const errs = cdpRef.errors || [];

@@ -97,30 +97,70 @@ public class TaskTrashService {
                 : platformSettings.getInt(PlatformSettingKey.TRASH_RETAIN_DAYS);
     }
 
-    public com.hourglass.dto.PageResult<Task> trash(String workspaceId, String userId, int offset, int limit) {
-        int safeOffset = Math.max(0, offset);
-        int safeLimit = Math.max(1, Math.min(100, limit));
+    public com.hourglass.dto.PageResult<Task> trash(String workspaceId, String userId,
+                                                    com.hourglass.dto.TaskRecycleQuery query) {
+        query.setWorkspaceId(workspaceId);
+        query.setQ(Texts.trimToNull(query.getQ()));
+        query.setReqId(Texts.trimToNull(query.getReqId()));
+        query.setDeletedByUserId(Texts.trimToNull(query.getDeletedByUserId()));
+        query.setOffset(Math.max(0, query.getOffset()));
+        query.setLimit(Math.max(1, Math.min(100, query.getLimit())));
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
-        int total = taskMapper.countDeletedVisible(workspaceId, viewerId);
-        List<Task> items = total <= safeOffset ? new ArrayList<Task>()
-                : taskMapper.selectDeletedPage(workspaceId, viewerId, safeOffset, safeLimit);
+        int total = taskMapper.countDeletedVisible(workspaceId, viewerId, query.getQ(), query.getItemNo(),
+                query.getReqId(), query.getDeletedByUserId(), query.getDays());
+        List<Task> items = total <= query.getOffset() ? new ArrayList<Task>()
+                : taskMapper.selectDeletedPage(workspaceId, viewerId, query.getQ(), query.getItemNo(),
+                query.getReqId(), query.getDeletedByUserId(), query.getDays(),
+                query.getOffset(), query.getLimit());
+        int keep = keepDays();
+        for (Task t : items) {
+            t.setRemainDays(remainDays(t.getDeletedAt(), keep));
+        }
         versionTaskMapper.enrichTasks(workspaceId, items);
         publications.enrichTasks(workspaceId, items);
-        return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
+        return com.hourglass.dto.PageResult.of(items, total, query.getOffset(), query.getLimit());
+    }
+
+    /** 删除确认：先让人看清「删掉后会带走什么」，再决定是否移入回收站。 */
+    public java.util.Map<String, Object> deletePreview(String workspaceId, String userId, String id) {
+        Task t = support.require(workspaceId, id);
+        projectAccess.assertViewTask(workspaceId, userId, t);
+        java.util.Map<String, Object> row = taskMapper.selectDeletePreview(workspaceId, id);
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
+        out.put("title", t.getTitle());
+        out.put("reqId", t.getReqId());
+        String[] keys = {"subtaskCount", "attachCount", "commentCount", "timeMinutes", "depCount",
+                "caseCount", "watcherCount"};
+        for (String key : keys) {
+            Object v = row == null ? null : row.get(key);
+            out.put(key, v == null ? 0 : ((Number) v).intValue());
+        }
+        out.put("canDelete", projectAccess.canWrite(workspaceId, userId, t.getReqId()));
+        out.put("canPurge", isPrivileged(workspaceId, userId));
+        return out;
     }
 
     /** 软删除：进回收站，保留期由 app.trash.retain-days 决定，到期由定时任务清理 */
     @Transactional
-    public void delete(String userId, String workspaceId, String id) {
+    public void delete(String userId, String workspaceId, String id, String reason) {
         Task t = lockTask(workspaceId, id, false);
         projectAccess.assertViewTask(workspaceId, userId, t);
         projectAccess.assertWriteForUpdate(workspaceId, userId, t.getReqId());
-        taskMapper.softDelete(id);
+        String safeReason = Texts.trimToNull(reason);
+        if (safeReason != null && safeReason.length() > 200) {
+            safeReason = safeReason.substring(0, 200);
+        }
+        AppUser actor = userMapper.selectById(userId);
+        String actorName = actor == null || Texts.trimToNull(actor.getDisplayName()) == null
+                ? userId : actor.getDisplayName();
+        taskMapper.softDelete(id, actorName, userId, safeReason);
         mailDeliveryMapper.deleteByReferenceIds(java.util.Collections.singletonList(id));
         /* Epic 进回收站后其子任务立即解除归属，避免指向已删除的任务 */
         taskMapper.clearEpicChildren(workspaceId, id);
         timeLogService.closeRunningForTask(workspaceId, id, userId, "任务已移入回收站");
-        audit.log(userId, workspaceId, id, "delete", "移入回收站「" + t.getTitle() + "」（" + keepDays() + " 天后自动清理）");
+        audit.log(userId, workspaceId, id, "delete", "移入回收站「" + t.getTitle() + "」"
+                + (safeReason == null ? "" : "：" + safeReason)
+                + "（" + keepDays() + " 天后自动清理）");
         /* 软删除后任务已不可打开，通知不带任务引用，避免通知中心点进去 404 */
         notifyParticipants(workspaceId, userId, t, "任务移入回收站：「" + t.getTitle() + "」",
                 "任务已被移入回收站，" + keepDays() + " 天后自动清理；可由空间成员在回收站恢复", null);
@@ -158,6 +198,18 @@ public class TaskTrashService {
                         + "；不可恢复，时间线与评论等一并清理）", null);
         cascade.purgeTasks(workspaceId, Collections.singletonList(id));
         demandCompletion.refreshCompletion(workspaceId, task.getDemandId());
+    }
+
+    private boolean isPrivileged(String workspaceId, String userId) {
+        return ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+    }
+
+    private static int remainDays(LocalDateTime deletedAt, int keepDays) {
+        if (deletedAt == null) {
+            return keepDays;
+        }
+        long used = ChronoUnit.DAYS.between(deletedAt.toLocalDate(), java.time.LocalDate.now());
+        return (int) Math.max(0, keepDays - used);
     }
 
     private Task lockTask(String workspaceId, String id, boolean deleted) {
