@@ -33,6 +33,9 @@ public interface DemandMapper {
     /** 看板筛选项计数：按 优先级 × 类型 × 模块 一次分组，由调用方聚合成三个维度 */
     List<Map<String, Object>> countGroupByFacets(@Param("q") DemandQuery query);
 
+    /** 搜索页项目筛选项计数：与当前搜索/状态/优先级条件同口径 */
+    List<Map<String, Object>> countGroupByReqScoped(@Param("q") DemandQuery query);
+
     /** 已排期交付阶段计数：使用与工作项、用例、发布明细相同的证据口径 */
     List<Map<String, Object>> countGroupByDeliveryStage(@Param("q") DemandQuery query);
 
@@ -136,6 +139,34 @@ public interface DemandMapper {
     int updateSortRank(@Param("workspaceId") String workspaceId, @Param("id") String id, @Param("rank") int rank);
 
     int deleteById(@Param("workspaceId") String workspaceId, @Param("id") String id);
+
+    /* ---------------- 回收站（P0-1） ---------------- */
+
+    List<com.hourglass.dto.DemandRecycleRow> selectRecyclePage(
+            @Param("q") com.hourglass.dto.DemandRecycleQuery query);
+
+    int countRecyclePage(@Param("q") com.hourglass.dto.DemandRecycleQuery query);
+
+    /** 删除前预览：关联工作项 / 用例 / 文档 / 关注人数量，只读。 */
+    Map<String, Object> selectDeletePreview(@Param("workspaceId") String workspaceId,
+                                            @Param("id") String id);
+
+    /** 软删除：只写删除标记，关联数据全部保留；重复删除返回 0。 */
+    int markDeleted(@Param("workspaceId") String workspaceId, @Param("id") String id,
+                    @Param("userId") String userId, @Param("userName") String userName,
+                    @Param("reason") String reason);
+
+    /** 从回收站恢复：清空删除标记，其余字段保持删除前原样。 */
+    int restoreDeleted(@Param("workspaceId") String workspaceId, @Param("id") String id);
+
+    /** 彻底删除：物理删除，仅对已在回收站的记录生效。 */
+    int purgeDeletedById(@Param("workspaceId") String workspaceId, @Param("id") String id);
+
+    /** 到期自动清理：返回超过 30 天仍留在回收站的需求 ID（由调用方逐条物理清理）。 */
+    List<String> selectExpiredDeletedIds();
+
+    Demand selectDeletedByIdForUpdate(@Param("workspaceId") String workspaceId,
+                                      @Param("id") String id);
 
     int deleteByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 

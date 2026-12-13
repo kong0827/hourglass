@@ -3291,9 +3291,10 @@ function renderWatchStatus(res){
   renderWatchButton(res);
   renderWatchCard(res);
 }
-function loadWatchStatus(taskId){
+function loadWatchStatus(taskId, task){
   watchTaskId = taskId || null;
   renderWatchStatus(null);
+  loadRemindSuggestion(watchTaskId, task);
   if(!watchTaskId) return;
   API.get("/api/tasks/" + encodeURIComponent(watchTaskId) + "/watch").then(function(res){
     if(watchTaskId === taskId) renderWatchStatus(res);
@@ -3305,6 +3306,21 @@ function loadWatchStatus(taskId){
       if(btnTaskRemind) btnTaskRemind.hidden = !watchTaskId;
       renderWatchCard(null);
     }
+  });
+}
+/* 临期/逾期工作项在抽屉顶部给一条提醒建议：只提示，点「设为提醒」才落库 */
+var remindSuggestSeq = 0;
+function loadRemindSuggestion(taskId, task){
+  var box = $("taskRemindSuggest");
+  if(!box) return;
+  var seq = ++remindSuggestSeq;
+  box.hidden = true;
+  box.innerHTML = "";
+  if(!taskId) return;
+  var extra = task || taskCacheExtra[taskId] || {};
+  import("./reminders.js").then(function(m){
+    if(seq !== remindSuggestSeq || watchTaskId !== taskId) return;
+    m.offerReminderSuggestion(box, { objectType: "task", objectId: taskId, dueDate: extra.dueDate || null });
   });
 }
 /* 抽屉内的「返回上一层」：只记录抽屉自己走过的关联跳转，外部打开仍从零开始 */
@@ -3493,7 +3509,7 @@ function openTaskDrawer(colId, task, defaults){
     commentEditingId = null;
     commentEditDraft = "";
     loadComments(task.id);
-    loadWatchStatus(task.id);
+    loadWatchStatus(task.id, task);
     loadTimeline(task.id);
   }else{
     taskDrawerTitle.textContent = "新建工作项";
@@ -5020,13 +5036,13 @@ function sendComment(){
       if(!ask){ toast("在 @AI助手 后面写下要它做的事，例如「两小时后提醒我」", "warn"); return; }
       import("./assistant.js").then(function(a){
         if(!a.isAssistantEnabled()){ postComment(text, files); return; }
-        if(a.isAssistantBusy()){ toast("AI 助手正在处理上一条，稍后再发；内容已保留", "warn"); return; }
+        if(a.isAssistantBusy()){ toast("问沙漏正在处理上一条，稍后再发；内容已保留", "warn"); return; }
         if(rt.editingId !== taskId) return;
         a.openAssistantWith(ask, { send: true });
         iComment.value = "";
         discardCommentDraft(taskId);
         syncDrawerDirty();
-        toast("已交给 AI 助手，请在助手面板里确认", "fs");
+        toast("已交给问沙漏，请在面板里确认", "fs");
       }).catch(function(){ postComment(text, files); });
     }).catch(function(){ postComment(text, files); });
     return;
@@ -5294,7 +5310,8 @@ if(commentList){
       var remExtra = taskCacheExtra[remId] || {};
       var remTitle = (taskDrawerTitle && taskDrawerTitle.textContent) || remExtra.title || "这个工作项";
       import("./reminders.js").then(function(m){
-        m.openReminderModal({ objectType: "task", objectId: remId, objectTitle: remTitle });
+        m.openReminderModal({ objectType: "task", objectId: remId, objectTitle: remTitle,
+          dueDate: remExtra.dueDate || null });
       });
       return;
     }
@@ -5546,7 +5563,8 @@ if(btnTaskRemind) btnTaskRemind.addEventListener("click", function(){
   var extra = taskCacheExtra[watchTaskId] || {};
   var title = (taskDrawerTitle && taskDrawerTitle.textContent) || extra.title || "这个工作项";
   import("./reminders.js").then(function(m){
-    m.openReminderModal({ objectType: "task", objectId: watchTaskId, objectTitle: title });
+    m.openReminderModal({ objectType: "task", objectId: watchTaskId, objectTitle: title,
+      dueDate: extra.dueDate || null });
   });
 });
 /* 终态动作：取消 / 恢复复用卡片菜单里的同一套弹层，成功后收起抽屉，避免停留在旧列事实 */
@@ -6037,7 +6055,7 @@ if(btnDrawerEdit) btnDrawerEdit.addEventListener("click", function(){ enterDrawe
 /* 动态导入避免 assistant ⇄ task-drawer 的顶层循环依赖 */
 if(btnDrawerAi) btnDrawerAi.addEventListener("click", function(){
   import("./assistant.js").then(function(m){
-    if(!m.isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭"); return; }
+    if(!m.isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭"); return; }
     m.openAssistantWith("");
   }).catch(function(){ /* 助手模块加载失败时保持静默，不阻塞抽屉 */ });
 });

@@ -5,6 +5,7 @@ import com.hourglass.entity.ReminderRecipient;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -45,7 +46,11 @@ public interface ReminderMapper {
     List<ReminderRecipient> selectRecipientsByReminderIds(@Param("ids") List<String> ids);
 
     int updateSchedule(@Param("id") String id, @Param("creatorId") String creatorId,
-                       @Param("fireAt") LocalDateTime fireAt, @Param("note") String note);
+                       @Param("fireAt") LocalDateTime fireAt, @Param("note") String note,
+                       @Param("repeatRule") String repeatRule, @Param("ruleBase") LocalDate ruleBase);
+
+    int updateAnchor(@Param("id") String id, @Param("fireAt") LocalDateTime fireAt,
+                     @Param("ruleBase") LocalDate ruleBase, @Param("now") LocalDateTime now);
 
     int cancel(@Param("id") String id, @Param("creatorId") String creatorId);
 
@@ -61,6 +66,10 @@ public interface ReminderMapper {
 
     int countPendingObject(@Param("workspaceId") String workspaceId,
                            @Param("objectType") String objectType, @Param("objectId") String objectId);
+
+    /** 当前用户在该对象上已有未触发的提醒（自己设置或被列为收件人）。用于临期建议去重。 */
+    int countPendingMine(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                         @Param("objectType") String objectType, @Param("objectId") String objectId);
 
     List<Reminder> selectDue(@Param("now") LocalDateTime now, @Param("limit") int limit);
 

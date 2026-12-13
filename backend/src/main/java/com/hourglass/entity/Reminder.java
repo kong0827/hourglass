@@ -2,6 +2,7 @@ package com.hourglass.entity;
 
 import lombok.Data;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /** 对象级定时提醒计划；收件人与投递状态见 {@link ReminderRecipient}。 */
@@ -19,6 +20,10 @@ public class Reminder {
     private String reqId;
     private String creatorId;
     private String note;
+    /** 相对/重复规则：weekly:1@09:00 / due:1@09:00 / expect:3@09:00；NULL 为一次性绝对时间 */
+    private String repeatRule;
+    /** 相对规则创建/上次重算时的基准日（截止或期望交付日期） */
+    private LocalDate ruleBase;
     private LocalDateTime fireAt;
     /** scheduled | sending | sent | canceled */
     private String status;

@@ -296,7 +296,7 @@ function markButtons(){
     entry.classList.toggle("is-off", off);
     entry.title = off
       ? "还没有可用的 AI：先在「个人设置 → AI 设置」里配置"
-      : "AI 助手：一句话填表、写描述、补验收标准";
+      : "问沙漏：一句话填表、写描述、补验收标准";
     entry.setAttribute("aria-disabled", off ? "true" : "false");
   }
   var taskEntry = document.querySelector("[data-ai-task-entry]");
@@ -306,7 +306,7 @@ function markButtons(){
     taskEntry.classList.toggle("is-off", off);
     taskEntry.title = off
       ? "还没有可用的 AI：先在「个人设置 → AI 设置」里配置"
-      : "AI 助手：一句话填写、写描述、补完成标准";
+      : "问沙漏：一句话填写、写描述、补完成标准";
     taskEntry.setAttribute("aria-disabled", off ? "true" : "false");
   }
   markDrawerEntries();
@@ -1181,10 +1181,10 @@ function injectDemandEntry(){
   entry.type = "button";
   entry.className = "ai-demand-entry";
   entry.setAttribute("data-ai-demand-entry", "1");
-  entry.setAttribute("aria-label", "AI 助手");
+  entry.setAttribute("aria-label", "问沙漏");
   entry.setAttribute("aria-haspopup", "dialog");
   entry.setAttribute("aria-expanded", "false");
-  entry.title = "AI 助手：一句话填表、写描述、补验收标准";
+  entry.title = "问沙漏：一句话填表、写描述、补验收标准";
   entry.innerHTML = icon("ai", 16);
   var close = head.querySelector("#dlgDemandX");
   head.insertBefore(entry, close || null);
@@ -1202,7 +1202,7 @@ function demandAiState(){
     pop.className = "ai-demand-pop";
     pop.hidden = true;
     pop.setAttribute("role", "dialog");
-    pop.setAttribute("aria-label", "AI 助手");
+    pop.setAttribute("aria-label", "问沙漏");
     pop.innerHTML = demandPopHTML();
     dlg.appendChild(pop);
   }
@@ -1225,7 +1225,7 @@ function demandPopHTML(){
       + '" title="' + esc(q.h) + '"><b>' + esc(q.n) + '</b><span>' + esc(q.h) + '</span></button>';
   }).join("");
   return '<div class="ai-demand-pop-head">'
-    + '<span class="ai-demand-brand">' + icon("ai", 15) + 'AI 助手</span>'
+    + '<span class="ai-demand-brand">' + icon("ai", 15) + '问沙漏</span>'
     + '<span class="ai-demand-status" data-demand-status aria-live="polite"></span>'
     + '<button class="icon-btn sm" type="button" data-demand-close aria-label="收起">'
     + '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>'
@@ -1888,10 +1888,10 @@ function injectTaskEntry(){
   entry.type = "button";
   entry.className = "ai-demand-entry";
   entry.setAttribute("data-ai-task-entry", "1");
-  entry.setAttribute("aria-label", "AI 助手");
+  entry.setAttribute("aria-label", "问沙漏");
   entry.setAttribute("aria-haspopup", "dialog");
   entry.setAttribute("aria-expanded", "false");
-  entry.title = "AI 助手：一句话填写、写描述、补完成标准";
+  entry.title = "问沙漏：一句话填写、写描述、补完成标准";
   entry.innerHTML = icon("ai", 16);
   var close = head.querySelector("#btnCloseTask");
   head.insertBefore(entry, close || null);
@@ -1913,7 +1913,7 @@ function taskAiState(){
     pop.className = "ai-demand-pop ai-task-pop";
     pop.hidden = true;
     pop.setAttribute("role", "dialog");
-    pop.setAttribute("aria-label", "AI 助手");
+    pop.setAttribute("aria-label", "问沙漏");
     pop.innerHTML = taskPopHTML();
     layer.appendChild(pop);
   }
@@ -1936,7 +1936,7 @@ function taskPopHTML(){
       + '" title="' + esc(q.h) + '"><b>' + esc(q.n) + '</b><span>' + esc(q.h) + '</span></button>';
   }).join("");
   return '<div class="ai-demand-pop-head">'
-    + '<span class="ai-demand-brand">' + icon("ai", 15) + 'AI 助手</span>'
+    + '<span class="ai-demand-brand">' + icon("ai", 15) + '问沙漏</span>'
     + '<span class="ai-demand-status" data-task-status aria-live="polite"></span>'
     + '<button class="icon-btn sm" type="button" data-task-close aria-label="收起">'
     + '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>'
@@ -2494,7 +2494,7 @@ function focusTaskField(key){
 var DAI = {
   doc: {
     label: "文档",
-    entryTitle: "AI 助手：一句话填文档信息",
+    entryTitle: "问沙漏：一句话填文档信息",
     intent: "/api/ai/drafts/doc-intent",
     placeholder: "一句话说清要写什么文档，例如：回款对账技术方案，放在财务项目",
     tip: "AI 只填写表单，不会创建文档；已有内容会先对比再写入。",
@@ -2507,7 +2507,7 @@ var DAI = {
   },
   version: {
     label: "版本",
-    entryTitle: "AI 助手：一句话填版本信息、润色说明",
+    entryTitle: "问沙漏：一句话填版本信息、润色说明",
     intent: "/api/ai/drafts/version-intent",
     placeholder: "一句话说明这一版，例如：12 月做回款对账，12-08 开始、12-31 发布",
     tip: "AI 只填写表单，不会保存；日期只在你明确给出时填写。",
@@ -2522,7 +2522,7 @@ var DAI = {
   },
   case: {
     label: "用例",
-    entryTitle: "AI 助手：一句话写用例、生成步骤",
+    entryTitle: "问沙漏：一句话写用例、生成步骤",
     intent: "/api/ai/drafts/case-intent",
     placeholder: "一句话描述要验证什么，例如：验证回款汇总能按月生成并导出",
     tip: "AI 只填写表单，不会保存；已有步骤会先给对照再替换。",
@@ -2577,7 +2577,7 @@ function drawerEntryButton(kind){
   entry.type = "button";
   entry.className = "ai-demand-entry";
   entry.setAttribute("data-ai-drawer-entry", kind);
-  entry.setAttribute("aria-label", "AI 助手");
+  entry.setAttribute("aria-label", "问沙漏");
   entry.setAttribute("aria-haspopup", "dialog");
   entry.setAttribute("aria-expanded", "false");
   entry.title = DAI[kind].entryTitle;
@@ -2620,7 +2620,7 @@ function daiState(kind){
     pop.className = "ai-demand-pop ai-drawer-pop is-" + kind;
     pop.hidden = true;
     pop.setAttribute("role", "dialog");
-    pop.setAttribute("aria-label", DAI[kind].label + " AI 助手");
+    pop.setAttribute("aria-label", "问沙漏 · " + DAI[kind].label);
     pop.setAttribute("data-dai-kind", kind);
     pop.innerHTML = daiPopHTML(kind);
     layer.appendChild(pop);
@@ -2647,7 +2647,7 @@ function daiPopHTML(kind){
       + '" title="' + esc(q.h) + '"><b>' + esc(q.n) + '</b><span>' + esc(q.h) + '</span></button>';
   }).join("");
   return '<div class="ai-demand-pop-head">'
-    + '<span class="ai-demand-brand">' + icon("ai", 15) + 'AI 助手</span>'
+    + '<span class="ai-demand-brand">' + icon("ai", 15) + '问沙漏</span>'
     + '<span class="ai-demand-status" data-dai-status aria-live="polite"></span>'
     + '<button class="icon-btn sm" type="button" data-dai-close aria-label="收起">'
     + '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>'

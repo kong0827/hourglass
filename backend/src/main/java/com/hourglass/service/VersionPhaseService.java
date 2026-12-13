@@ -77,6 +77,9 @@ public class VersionPhaseService {
     /** 版本列表的测试计划摘要：可缺省（手工构造服务实例的单测），为空时按提测与否回退阶段。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.TestPlanMapper testPlans;
+    /** 版本关注关系：列表批量回填星标状态，缺省时 watching 留空。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionWatchMapper versionWatchMapper;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskPublicationService publications;
 
@@ -422,6 +425,13 @@ public class VersionPhaseService {
                 row.setTestExecutedCount(plan == null || plan.getExecutedCount() == null ? 0 : plan.getExecutedCount());
                 row.setTestFailedCount(plan == null || plan.getFailedCount() == null ? 0 : plan.getFailedCount());
                 row.setTestBlockedCount(plan == null || plan.getBlockedCount() == null ? 0 : plan.getBlockedCount());
+            }
+        }
+        if (userId != null && versionWatchMapper != null && !rows.isEmpty()) {
+            java.util.Set<String> watched = new java.util.HashSet<String>(
+                    versionWatchMapper.selectWatchedVersionIds(workspaceId, userId));
+            for (CrossProjectVersionRow row : rows) {
+                row.setWatching(watched.contains(row.getVersionId()));
             }
         }
         return rows;

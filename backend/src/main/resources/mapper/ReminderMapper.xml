@@ -4,9 +4,9 @@
 
   <insert id="insert">
     INSERT INTO reminder (id, workspace_id, object_type, object_id, object_title, req_id,
-                          creator_id, note, fire_at, status, attempts)
+                          creator_id, note, repeat_rule, rule_base, fire_at, status, attempts)
     VALUES (#{id}, #{workspaceId}, #{objectType}, #{objectId}, #{objectTitle}, #{reqId},
-            #{creatorId}, #{note}, #{fireAt}, 'scheduled', 0)
+            #{creatorId}, #{note}, #{repeatRule}, #{ruleBase}, #{fireAt}, 'scheduled', 0)
   </insert>
 
   <insert id="insertRecipient">
@@ -115,9 +115,16 @@
 
   <update id="updateSchedule">
     UPDATE reminder
-    SET fire_at = #{fireAt}, note = #{note}, claim_token = NULL, claim_until = NULL,
-        updated_at = CURRENT_TIMESTAMP
+    SET fire_at = #{fireAt}, note = #{note}, repeat_rule = #{repeatRule}, rule_base = #{ruleBase},
+        claim_token = NULL, claim_until = NULL, updated_at = CURRENT_TIMESTAMP
     WHERE id = #{id} AND creator_id = #{creatorId} AND status = 'scheduled'
+  </update>
+
+  <!-- 扫描时发现对象截止/期望交付日期变了：改穿到新日期，不重置投递状态 -->
+  <update id="updateAnchor">
+    UPDATE reminder
+    SET fire_at = #{fireAt}, rule_base = #{ruleBase}, updated_at = #{now}
+    WHERE id = #{id} AND status = 'scheduled'
   </update>
 
   <update id="cancel">
@@ -155,6 +162,15 @@
     SELECT COUNT(*) FROM reminder
     WHERE workspace_id = #{workspaceId} AND object_type = #{objectType}
       AND object_id = #{objectId} AND status = 'scheduled'
+  </select>
+
+  <select id="countPendingMine" resultType="int">
+    SELECT COUNT(*) FROM reminder r
+    WHERE r.workspace_id = #{workspaceId} AND r.object_type = #{objectType}
+      AND r.object_id = #{objectId} AND r.status = 'scheduled'
+      AND (r.creator_id = #{userId}
+           OR EXISTS (SELECT 1 FROM reminder_recipient rr
+                      WHERE rr.reminder_id = r.id AND rr.user_id = #{userId}))
   </select>
 
   <select id="selectDue" resultType="com.hourglass.entity.Reminder">

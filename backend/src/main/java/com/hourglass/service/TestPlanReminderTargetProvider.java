@@ -32,7 +32,8 @@ public class TestPlanReminderTargetProvider implements ReminderTargetProvider {
         if (plan == null || !workspaceId.equals(plan.getWorkspaceId())) {
             return null;
         }
-        return new ReminderService.Target(objectId, plan.getName(), plan.getReqId());
+        return new ReminderService.Target(objectId, plan.getName(), plan.getReqId(),
+                plan.getPlannedEnd(), null, "done".equals(plan.getStatus()));
     }
 
     @Override

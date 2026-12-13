@@ -781,6 +781,8 @@ window.addEventListener("ds:tab", function(e){
   var tab = e.detail && e.detail.tab;
   if(!tab) return;
   if(tab === "me"){ showView("profile"); return; }
+  /* 底部「问沙漏」页签不是路由页：交给助手面板开合，当前页面保持不变 */
+  if(tab === "ai"){ window.dispatchEvent(new CustomEvent("ds:ai-toggle")); return; }
   if(tab === "board"){ showView(navMemo.workitems || "board"); return; }
   showView(tab);
 });

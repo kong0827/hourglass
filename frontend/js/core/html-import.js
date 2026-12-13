@@ -309,7 +309,8 @@ function imgDeclaredDataSize(img){
   };
   var w = read(img.style && img.style.width);
   var h = read(img.style && img.style.height);
-  return w && h ? w + "," + h : "";
+  /* 单边声明也要保留：另一边写 0px，转换时只输出有值的一边 */
+  return w || h ? (w || "0px") + "," + (h || "0px") : "";
 }
 
 function cleanLinksAndImages(body){
@@ -342,11 +343,13 @@ function cleanLinksAndImages(body){
     var w = img.getAttribute("width") || "";
     var h = img.getAttribute("height") || "";
     var dataSize = imgDeclaredDataSize(img);
+    var wOk = /^\d{1,5}$/.test(w);
+    var hOk = /^\d{1,5}$/.test(h);
     while(img.attributes.length) img.removeAttribute(img.attributes[0].name);
     img.setAttribute("src", src);
     if(alt) img.setAttribute("alt", alt);
-    if(!dataSize && /^\d{1,5}$/.test(w) && /^\d{1,5}$/.test(h)){
-      dataSize = w + "px," + h + "px";
+    if(!dataSize && (wOk || hOk)){
+      dataSize = (wOk ? w + "px" : "0px") + "," + (hOk ? h + "px" : "0px");
     }
     if(dataSize) img.setAttribute("data-size", dataSize);
   }
@@ -431,6 +434,33 @@ function decodeHtmlBytes(buffer){
   }
 }
 
+/* 归一化会清掉所有 class，代码块的语言标记（<code class="language-js">）跟着丢：
+   先按原文记下顺序，产出后再补回去，否则 Markdown 里只剩无语言的围栏 */
+function codeBlockLanguages(root){
+  var out = [];
+  var blocks = root.querySelectorAll("pre");
+  for(var i = 0; i < blocks.length; i += 1){
+    var pre = blocks[i];
+    var code = pre.querySelector("code") || pre;
+    var m = /(?:^|\s)(?:language|lang)-([A-Za-z0-9_+#.-]+)/.exec(code.getAttribute("class") || "")
+      || /(?:^|\s)(?:language|lang)-([A-Za-z0-9_+#.-]+)/.exec(pre.getAttribute("class") || "");
+    out.push(m ? m[1] : "");
+  }
+  return out;
+}
+function restoreCodeLanguages(html, langs){
+  if(!html || !langs || !langs.length) return html;
+  var box = document.createElement("div");
+  box.innerHTML = html;
+  var codes = box.querySelectorAll("pre code");
+  if(!codes.length) codes = box.querySelectorAll("pre");
+  for(var i = 0; i < codes.length && i < langs.length; i += 1){
+    if(!langs[i] || /(?:^|\s)language-/.test(codes[i].getAttribute("class") || "")) continue;
+    codes[i].classList.add("language-" + langs[i]);
+  }
+  return box.innerHTML;
+}
+
 /**
  * 把上传的 .html/.htm 归一化成可入库的正文 HTML。
  * 返回 Promise<string>，任何解析异常都会降级为「结构 + 内联样式」而不是中断导入。
@@ -444,12 +474,12 @@ function normalizeImportedHtml(raw){
     return Promise.resolve("");
   }
   var body = src.body;
-  if(!body) return Promise.resolve("");
-  var css = [];
+  if(!body) return Promise.resolve("");  var css = [];
   var styleNodes = src.querySelectorAll("style");
   for(var i = 0; i < styleNodes.length; i += 1){
     css.push(styleNodes[i].textContent || "");
   }
+  var codeLangs = codeBlockLanguages(body);
   cleanSeed(body);
   var seed = body.innerHTML;
   var fallback;
@@ -465,7 +495,7 @@ function normalizeImportedHtml(raw){
       clearTimeout(timer);
       frame.onload = null;
       if(frame.parentNode) frame.parentNode.removeChild(frame);
-      resolve(result == null ? fallback : result);
+      resolve(restoreCodeLanguages(result == null ? fallback : result, codeLangs));
     }
     frame.setAttribute("sandbox", "allow-same-origin");
     frame.setAttribute("aria-hidden", "true");

@@ -24,6 +24,8 @@ public class AppNotification {
     /** 通知对应业务对象所属项目：项目被设为不可见后，历史通知随之隐藏；空=不按项目过滤 */
     private String reqId;
     private LocalDateTime readAt;
+    /** 稍后提醒到点时间：非空且未到点时不在列表与未读计数中出现，到点后原样浮回 */
+    private LocalDateTime snoozeUntil;
     private LocalDateTime createdAt;
     /** 聚合条数：0=普通通知，N>=2=窗口内合并的文档评论数（首条写 1） */
     private Integer aggCount;

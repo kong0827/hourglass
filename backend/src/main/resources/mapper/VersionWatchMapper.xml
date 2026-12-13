@@ -27,6 +27,11 @@
     WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
   </select>
 
+  <select id="selectWatchedVersionIds" resultType="string">
+    SELECT version_id FROM version_watch
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+  </select>
+
   <!-- 可见性：覆盖项目中至少一个对 viewer 未隐藏；没有覆盖行时回落到所属项目 -->
   <sql id="watchVisibility">
     <if test="viewerId != null">

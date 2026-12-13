@@ -1,5 +1,6 @@
 package com.hourglass.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.util.ArrayList;
@@ -45,6 +46,10 @@ public class DemandQuery {
     private List<String> cats = new ArrayList<String>();
     /** 项目ID列表 */
     private List<String> reqs = new ArrayList<String>();
+    /** 只看冻结中的需求（正交标记，不改变状态筛选） */
+    private boolean held;
+    /** 只看我关注的（按当前登录人的 demand_watch） */
+    private boolean watchingOnly;
     /** default/priority/expect/wsjf/created */
     private String sort = "default";
     private int offset;
@@ -53,8 +58,11 @@ public class DemandQuery {
     private String viewerId;
     /** 当前登录人：待确认队列按人记录「稍后提醒」 */
     private String userId;
+    /** 轻量分页：导出等批量读取跳过 counts/facets，避免每页重复聚合 */
+    private boolean lite;
 
     /** 搜索词里的需求编号（DM-001 / dm1 / 纯数字）；不是编号形态返回 null，走文本匹配 */
+    @JsonIgnore
     public Integer getItemNo() {
         return com.hourglass.common.Nos.parseDemand(q);
     }

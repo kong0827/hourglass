@@ -304,6 +304,10 @@
   <select id="selectPlanScheduleBySet" resultType="com.hourglass.dto.ReleasePlanRow">
     <include refid="planScheduleRows"/>
   </select>
+  <select id="selectWatchedPlanIds" resultType="string">
+    SELECT plan_id FROM version_release_plan_watch
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+  </select>
   <insert id="insertPlan">
     INSERT INTO version_release_plan
       (id, workspace_id, version_id, plan_no, name, planned_at, owner_user_id, notes, risks, status, revision, scope_token, environment, target_keys, coverage)

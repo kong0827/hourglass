@@ -52,7 +52,13 @@ public class WeComNotifyService {
             UserNotificationPreferenceService.TASK_ASSIGNED,
             UserNotificationPreferenceService.TEST_PLAN_ASSIGNED,
             UserNotificationPreferenceService.RELEASE_PREP,
-            UserNotificationPreferenceService.VERSION_TEST_SUBMISSION
+            UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
+            UserNotificationPreferenceService.SCHEDULED_REMINDER,
+            UserNotificationPreferenceService.TASK_WATCH,
+            UserNotificationPreferenceService.DEMAND_WATCH,
+            UserNotificationPreferenceService.RELEASE_WATCH,
+            UserNotificationPreferenceService.DOC_WATCH,
+            UserNotificationPreferenceService.VERSION_WATCH
     };
 
     private final WeComMsgLogMapper msgMapper;

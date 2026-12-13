@@ -2,7 +2,6 @@ package com.hourglass.dto;
 
 import lombok.Data;
 
-import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Size;
 import java.util.List;
 
@@ -24,7 +23,7 @@ public class ReminderCreateRequest {
     @Size(max = 120, message = "提醒标题不能超过 120 字")
     private String title;
 
-    @NotBlank(message = "请选择提醒时间")
+    /* 传 repeatRule 时可以不传 fireAt；两者都空由服务端返回「请选择提醒时间」 */
     @Size(max = 32, message = "提醒时间不合法")
     private String fireAt;
 
@@ -34,4 +33,12 @@ public class ReminderCreateRequest {
 
     @Size(max = 200, message = "备注不能超过 200 字")
     private String note;
+
+    /**
+     * 相对/重复规则：weekly:1@09:00（每周一 9:00，直到完成/取消）、
+     * due:1@09:00（截止前 1 天 9:00）、expect:3@09:00（期望交付前 3 天 9:00）。
+     * 传规则时 fireAt 可留空，由服务端按对象日期重算；不传则保持一次性绝对时间。
+     */
+    @Size(max = 40, message = "提醒规则不合法")
+    private String repeatRule;
 }

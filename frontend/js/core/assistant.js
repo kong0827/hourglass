@@ -11,7 +11,7 @@
 import { API, csrfCookie } from "./api.js";
 import { icon } from "./icons.js";
 import { VIEWS, activeView, showView } from "./router.js";
-import { UI, esc, toast } from "./ui.js";
+import { UI, copyToClipboard, esc, toast } from "./ui.js";
 import { projectOptionsHTML, projectRefsEnriched, rt, state } from "./state.js";
 import { currentFilterSummary } from "./filters.js";
 import { loadView, viewModule } from "./view-loader.js";
@@ -105,9 +105,11 @@ function setAssistantEnabled(on){
 }
 
 function applyEnabled(){
-  /* 移动端 AI 入口收进顶栏「新建」菜单（#newMenuAi），与桌面 FAB 共用开关 */
+  /* 手机端两个入口：底部导航「问沙漏」页签 + 顶栏「新建」菜单项，与桌面 FAB 共用开关 */
   var mi = document.getElementById("newMenuAi");
   if (mi) mi.hidden = !enabled;
+  var tab = document.getElementById("tabAi");
+  if (tab) tab.hidden = !enabled;
   if(!els) return;
   els.fab.hidden = !enabled;
   if(!enabled){
@@ -151,6 +153,10 @@ function initAssistant(){
   });
   window.addEventListener("ds:ai-context-change", function(){
     if(els) renderSuggestions();
+  });
+  /* 手机底部导航「问沙漏」页签：和 FAB 一样只开合面板，不切路由 */
+  window.addEventListener("ds:ai-toggle", function(){
+    toggleAssistant();
   });
 }
 
@@ -302,6 +308,7 @@ function resetChat(){
   transcript = [];
   clearDraft();
   partialEl = null;
+  lastBotActionsEl = null;
   clearAttachments();
   if(els){
     els.msgs.innerHTML = "";
@@ -400,6 +407,7 @@ function clearLocalHistory(){
   transcript = [];
   clearDraft();
   partialEl = null;
+  lastBotActionsEl = null;
   clearAttachments();
   if(els){
     els.msgs.innerHTML = "";
@@ -416,7 +424,8 @@ function buildDom(){
   fab.type = "button";
   fab.className = "ai-fab";
   fab.id = "aiFab";
-  fab.setAttribute("aria-label", "AI 助手");
+  fab.setAttribute("aria-label", "问沙漏");
+  fab.title = "问沙漏：问答、查待办，或用一句话建工作项、提需求";
   fab.setAttribute("aria-expanded", "false");
   fab.setAttribute("aria-controls", "aiPanel");
   fab.innerHTML = icon("ai", 22);
@@ -427,12 +436,12 @@ function buildDom(){
   panel.hidden = true;
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-modal", "false");
-  panel.setAttribute("aria-label", "AI 助手");
+  panel.setAttribute("aria-label", "问沙漏");
   panel.innerHTML =
     '<header class="ai-head">' +
       '<span class="ai-head-ic">' + icon("ai", 17) + '</span>' +
       '<div class="ai-head-txt">' +
-        '<div class="ai-head-title">AI 助手</div>' +
+        '<div class="ai-head-title">问沙漏</div>' +
         '<div class="ai-head-sub" id="aiHeadSub">正在读取当前空间…</div>' +
       '</div>' +
       '<button class="ai-what-btn" type="button" data-ai-tour-open title="AI 能做什么">AI 能做什么</button>' +
@@ -506,6 +515,12 @@ function bind(){
     /* 点面板其他地方时收起历史浮层，但不影响这次点击本身 */
     if(historyOpen && !e.target.closest(".ai-history")) toggleHistory(false);
     if(e.target.closest("[data-ai-reset]")){ resetChat(); return; }
+    var copyBtn = e.target.closest("[data-ai-copy]");
+    if(copyBtn){ copyBotAnswer(copyBtn.closest(".ai-msg")); return; }
+    var transformBtn = e.target.closest("[data-ai-transform]");
+    if(transformBtn){ transformAnswer(transformBtn.getAttribute("data-ai-transform")); return; }
+    var regenBtn = e.target.closest("[data-ai-regen]");
+    if(regenBtn){ regenerateAnswer(regenBtn.closest(".ai-msg")); return; }
     var fb = e.target.closest("[data-ai-fb]");
     if(fb){ sendFeedback(fb); return; }
     var link = e.target.closest("[data-ai-href]");
@@ -559,6 +574,7 @@ function bind(){
       return;
     }
     if(e.target.closest("[data-ai-remind-search]")){ searchReminderObjects(); return; }
+    if(e.target.closest("[data-ai-watch-search]")){ searchWatchObjects(); return; }
     if(e.target.closest("[data-ai-preview]")){ previewDraft(); return; }
     if(e.target.closest("[data-ai-rebind]")){ rebindTask(); return; }
     if(e.target.closest("[data-ai-confirm]")){ confirmDraft(); }
@@ -639,6 +655,11 @@ function bind(){
   });
 }
 
+function syncTabExpanded(isOpen){
+  var tab = document.getElementById("tabAi");
+  if(tab) tab.setAttribute("aria-expanded", isOpen ? "true" : "false");
+}
+
 function openPanel(){
   if(!enabled) return;
   /* 停靠时面板一直可见，打开动作只保证可见性，不切回浮层 */
@@ -646,6 +667,7 @@ function openPanel(){
     open = true;
     els.panel.hidden = false;
     document.body.classList.add("ai-open");
+    syncTabExpanded(true);
     renderSuggestions();
     return;
   }
@@ -654,6 +676,7 @@ function openPanel(){
   els.panel.hidden = false;
   els.fab.setAttribute("aria-expanded", "true");
   document.body.classList.add("ai-open");
+  syncTabExpanded(true);
   restoreHistory();
   /* 面板常驻，打开时重算一次建议，保证页签切换后问法是最新的 */
   if(els) renderSuggestions();
@@ -672,6 +695,7 @@ function closePanel(){
   els.panel.hidden = true;
   els.fab.setAttribute("aria-expanded", "false");
   document.body.classList.remove("ai-open");
+  syncTabExpanded(false);
   toggleHistory(false);
   if(els.panel.contains(document.activeElement)){
     try{ els.fab.focus({preventScroll:true}); }catch(e){ /* noop */ }
@@ -691,11 +715,12 @@ function dockAssistant(opts){
   els.panel.hidden = false;
   els.panel.classList.add("ai-docked");
   els.panel.setAttribute("role", "region");
-  els.panel.setAttribute("aria-label", "AI 助手（页面右侧）");
+  els.panel.setAttribute("aria-label", "问沙漏（页面右侧）");
   var closeBtn = els.panel.querySelector("[data-ai-close]");
   if(closeBtn){ closeBtn.title = "收起 AI 栏"; closeBtn.setAttribute("aria-label", "收起 AI 栏"); }
   els.fab.hidden = true;
   document.body.classList.add("ai-open");
+  syncTabExpanded(true);
   restoreHistory();
   renderSuggestions();
   loadBootstrap();
@@ -711,11 +736,12 @@ function undockAssistant(reason){
   els.panel.classList.remove("ai-docked");
   els.panel.hidden = true;
   els.panel.setAttribute("role", "dialog");
-  els.panel.setAttribute("aria-label", "AI 助手");
+  els.panel.setAttribute("aria-label", "问沙漏");
   var closeBtn = els.panel.querySelector("[data-ai-close]");
   if(closeBtn){ closeBtn.title = "关闭助手"; closeBtn.setAttribute("aria-label", "关闭助手"); }
   els.fab.hidden = !enabled;
   document.body.classList.remove("ai-open");
+  syncTabExpanded(false);
   toggleHistory(false);
   if(els.panel.contains(document.activeElement)){
     try{ els.fab.focus({preventScroll:true}); }catch(e){ /* noop */ }
@@ -1207,7 +1233,8 @@ function handleResponse(res){
   if(res.executed){
     var executedKind = res.executed.kind;
     afterConfirm(executedKind === "demand" ? "demand_action"
-      : executedKind === "reminder" ? "set_reminder" : "update_task", res.executed);
+      : executedKind === "reminder" ? "set_reminder"
+      : executedKind === "watch" ? "watch_object" : "update_task", res.executed);
   }
   if(question && answer.indexOf(question) === -1){
     var q = document.createElement("div");
@@ -1269,7 +1296,8 @@ function appendCapability(container, action){
         ' data-ai-cap-plan="' + esc(params.planId || "") + '"' +
         ' data-ai-cap-question="' + esc(params.question || "") + '">开始</button>' +
     '</div>';
-  container.appendChild(card);
+  /* 能力卡属于回答正文的补充，统一动作行（复制/更短/…）始终排在最后 */
+  container.insertBefore(card, container.querySelector(".ai-actions"));
   scrollBottom();
 }
 
@@ -1494,8 +1522,65 @@ function appendBot(text, links, meta){
       + (meta.sourceLabel ? (meta.asOf ? " · " : "") + "来源：" + meta.sourceLabel : "");
     el.appendChild(prov);
   }
+  appendBotActions(el);
   scrollBottom();
   return el;
+}
+
+/* ==================== 统一结果卡动作 ====================
+   每条回答都可复制；「更短 / 更严格 / 重新生成」只挂在最近一条回答上，
+   因为它们作用于当前对话的最后一轮，挂在旧回答上会改错对象。 */
+var lastBotActionsEl = null;
+function appendBotActions(el){
+  var row = document.createElement("div");
+  row.className = "ai-actions";
+  row.innerHTML = '<button type="button" data-ai-copy>复制</button>'
+    + '<button type="button" data-ai-transform="short" title="把最近一条回答压缩成要点">更短</button>'
+    + '<button type="button" data-ai-transform="strict" title="补边界条件、风险与依据，重新回答最近一问">更严格</button>'
+    + '<button type="button" data-ai-regen title="用同一个问题再问一次">重新生成</button>';
+  el.appendChild(row);
+  if(lastBotActionsEl && lastBotActionsEl !== row){
+    Array.prototype.slice.call(lastBotActionsEl.querySelectorAll("[data-ai-transform],[data-ai-regen]"))
+      .forEach(function(b){ lastBotActionsEl.removeChild(b); });
+  }
+  lastBotActionsEl = row;
+}
+
+function botAnswerText(el){
+  var md = el && el.querySelector(".ai-md");
+  return md ? (md.innerText || md.textContent || "").trim() : "";
+}
+
+function botQuestionText(el){
+  var prev = el && el.previousElementSibling;
+  while(prev){
+    if(prev.classList.contains("user")){
+      var t = prev.querySelector(".ai-msg-text");
+      return t ? (t.textContent || "").trim() : "";
+    }
+    prev = prev.previousElementSibling;
+  }
+  return "";
+}
+
+function copyBotAnswer(el){
+  var text = botAnswerText(el);
+  if(!text){ toast("这条回答没有可复制的正文", "warn"); return; }
+  copyToClipboard(text, "已复制回答");
+}
+
+function regenerateAnswer(el){
+  if(busy) return;
+  var q = botQuestionText(el);
+  if(!q){ toast("找不到这条回答对应的问题，无法重新生成", "warn"); return; }
+  send(q);
+}
+
+function transformAnswer(kind){
+  if(busy) return;
+  send(kind === "short"
+    ? "把上一条回答压缩成不超过 5 条要点，保留关键数字、结论和可点击入口。"
+    : "请用更严格的标准重答上一条问题：补上边界条件、风险与你无法确认的信息，并说明依据，不要泛泛而谈。");
 }
 
 function appendFacts(container, facts){
@@ -1517,7 +1602,8 @@ function appendFacts(container, facts){
   });
   if(!count) return;
   var links = container.querySelector(".ai-links");
-  container.insertBefore(wrap, links || null);
+  var actions = container.querySelector(".ai-actions");
+  container.insertBefore(wrap, links || actions || null);
   scrollBottom();
 }
 
@@ -1563,7 +1649,8 @@ function appendTaskList(container, tasks){
   });
   if(!wrap.childNodes.length) return;
   var links = container.querySelector(".ai-links");
-  container.insertBefore(wrap, links || null);
+  var actions = container.querySelector(".ai-actions");
+  container.insertBefore(wrap, links || actions || null);
   scrollBottom();
 }
 
@@ -1708,7 +1795,7 @@ var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确�
   review_test_cases: "待确认的用例评审", save_milestone: "待确认的里程碑",
   save_category: "待确认的分类", grant_project_access: "待确认的项目授权",
   create_doc: "待确认的文档", save_risk: "待确认的风险登记",
-  set_reminder: "待确认的定时提醒",
+  set_reminder: "待确认的定时提醒", watch_object: "待确认的关注",
   version_action: "待确认的版本状态流转", set_branch_status: "待确认的分支状态流转" };
 var DEP_TYPES = [{ value:"FS", label:"FS · 完成后开始" }, { value:"SS", label:"SS · 同时开始" },
   { value:"FF", label:"FF · 同时完成" }, { value:"SF", label:"SF · 完成后完成" }];
@@ -2104,7 +2191,9 @@ function normalizeDraft(d){
     reminderRecipientIds: list(d.reminderRecipientIds),
     reminderRecipientNames: list(d.reminderRecipientNames),
     reminderRecipientOptions: list(d.reminderRecipientOptions),
-    reminderNote: d.reminderNote || ""
+    reminderNote: d.reminderNote || "",
+    /* watch_object：复用提醒对象字段，多一个关注动作 */
+    watchAction: d.watchAction || ""
   };
 }
 
@@ -2247,14 +2336,18 @@ function copyDraft(){
     riskReviewDate: draft.action === "save_risk" ? (draft.riskReviewDate || null) : null,
     riskStatus: draft.action === "save_risk" ? (draft.riskStatus || "") : "",
     riskCloseNote: draft.action === "save_risk" ? (draft.riskCloseNote || "") : "",
-    /* set_reminder：提醒对象、时间、收件人与备注 */
-    reminderObjectType: draft.action === "set_reminder" ? (draft.reminderObjectType || "") : "",
-    reminderObjectId: draft.action === "set_reminder" ? (draft.reminderObjectId || "") : "",
-    reminderObjectQuery: draft.action === "set_reminder"
+    /* set_reminder / watch_object：对象字段同形；时间、收件人只在提醒里回传 */
+    reminderObjectType: (draft.action === "set_reminder" || draft.action === "watch_object")
+      ? (draft.reminderObjectType || "") : "",
+    reminderObjectId: (draft.action === "set_reminder" || draft.action === "watch_object")
+      ? (draft.reminderObjectId || "") : "",
+    reminderObjectQuery: (draft.action === "set_reminder" || draft.action === "watch_object")
       ? (draft.reminderObjectId ? "" : (draft.reminderObjectQuery || "")) : "",
     reminderFireAt: draft.action === "set_reminder" ? String(draft.reminderFireAt || "").replace(" ", "T") : "",
     reminderRecipientIds: draft.action === "set_reminder" ? (draft.reminderRecipientIds || []) : [],
-    reminderNote: draft.action === "set_reminder" ? (draft.reminderNote || "") : ""
+    reminderNote: draft.action === "set_reminder" ? (draft.reminderNote || "") : "",
+    /* watch_object：关注动作单独回传 */
+    watchAction: draft.action === "watch_object" ? (draft.watchAction || "follow") : ""
   };
 }
 
@@ -3287,6 +3380,75 @@ function reminderBody(){
   return html;
 }
 
+var WATCH_TYPE_OPTIONS = [{ value:"demand", label:"需求" }, { value:"task", label:"工作项" },
+  { value:"doc", label:"文档" }, { value:"version", label:"版本" }, { value:"release_plan", label:"发布计划" }];
+function watchTypeLabel(v){
+  for(var i = 0; i < WATCH_TYPE_OPTIONS.length; i++) if(WATCH_TYPE_OPTIONS[i].value === v) return WATCH_TYPE_OPTIONS[i].label;
+  return "";
+}
+
+/* watch_object：关注/取关；关注后靠对象自身的评论与状态变化消息，不需要时间与收件人 */
+function watchBody(){
+  var html = "";
+  var typeLabel = watchTypeLabel(draft.reminderObjectType);
+  var following = draft.watchAction !== "unfollow";
+  if(draft.reminderObjectTitle){
+    html += '<div class="ai-target"><div class="ai-target-meta">' + (following ? "关注对象" : "取消关注") +
+      (typeLabel ? " · " + esc(typeLabel) : "") +
+      '</div><div class="ai-target-title">' + esc(draft.reminderObjectTitle) + '</div></div>';
+  }else{
+    html += '<label class="ai-field"><span>对象类型</span><select data-ai-watch-type>' +
+      optionsHTML(WATCH_TYPE_OPTIONS, draft.reminderObjectType || "", "请选择").html + '</select></label>';
+    if(draft.reminderObjectType){
+      var cand = reminderObjectOptions();
+      if(cand.length){
+        html += '<label class="ai-field"><span>选择' + esc(typeLabel) + '</span><select data-ai-watch-object>' +
+          optionsHTML(cand, draft.reminderObjectId || "", "请选择").html + '</select></label>';
+      }
+      html += '<div class="ai-remind-search-row">' +
+        '<label class="ai-field"><span>搜索' + esc(typeLabel) + '</span><input maxlength="60" data-ai-watch-query value="' +
+          esc(draft.reminderObjectQuery || "") + '" placeholder="输入标题关键词" /></label>' +
+        '<button type="button" class="btn sm ai-remind-search" data-ai-watch-search' +
+          (draft.reminderSearchBusy ? " disabled" : "") + '>' +
+          (draft.reminderSearchBusy ? "搜索中…" : "搜索") + '</button>' +
+        '</div>';
+      if(!cand.length && draft.reminderObjectQuery && !draft.reminderSearchBusy){
+        html += tpWarn("没有找到匹配的" + esc(typeLabel) + "「" + esc(draft.reminderObjectQuery) + "」，换个关键词试试。");
+      }
+    }
+  }
+  if(draft.reminderObjectId){
+    html += '<label class="ai-field"><span>动作</span><select data-ai-watch-action>' +
+      optionsHTML([{ value:"follow", label:"关注，有动静通知我" }, { value:"unfollow", label:"取消关注" }],
+        following ? "follow" : "unfollow", "请选择").html + '</select></label>';
+  }
+  return html;
+}
+
+/* 卡片里按关键词搜对象：只取当前用户可见的；确认时服务端还会再校验一次 */
+function searchWatchObjects(){
+  if(!draft || draft.action !== "watch_object" || !draft.reminderObjectType) return;
+  readDraftInputs();
+  var q = String(draft.reminderObjectQuery || "").trim();
+  if(!q){ toast("先输入要搜索的标题关键词"); return; }
+  var type = draft.reminderObjectType;
+  draft.reminderObjectQuery = q;
+  draft.reminderSearchBusy = true;
+  clearPreview();
+  renderDraft();
+  API.get("/api/reminders/object-search", { objectType: type, q: q, _: Date.now() }).then(function(list){
+    if(!draft || draft.action !== "watch_object" || draft.reminderObjectType !== type) return;
+    draft.reminderSearchBusy = false;
+    draft.reminderSearchOptions = (list || []).map(function(o){ return { value: o.id, label: o.title }; });
+    renderDraft();
+  }).catch(function(ex){
+    if(!draft || draft.action !== "watch_object") return;
+    draft.reminderSearchBusy = false;
+    renderDraft();
+    toast(ex.message || "搜索失败", "warn");
+  });
+}
+
 /* 卡片里按关键词搜对象：只取当前用户可见的；确认时服务端还会再校验一次 */
 function searchReminderObjects(){
   if(!draft || draft.action !== "set_reminder" || !draft.reminderObjectType) return;
@@ -3709,6 +3871,7 @@ function confirmLabel(){
   if(draft.action === "create_doc") return "确认新建文档";
   if(draft.action === "save_risk") return draft.riskId ? "确认更新风险" : "确认登记风险";
   if(draft.action === "set_reminder") return "确认设置提醒";
+  if(draft.action === "watch_object") return draft.watchAction === "unfollow" ? "确认取消关注" : "确认关注";
   if(draft.action === "version_action"){
     if(draft.lifecycleAction === "start") return "确认开始";
     if(draft.lifecycleAction === "close") return "确认关闭";
@@ -3755,6 +3918,7 @@ function renderDraft(){
     : draft.action === "create_doc" ? createDocBody()
     : draft.action === "save_risk" ? riskBody()
     : draft.action === "set_reminder" ? reminderBody()
+    : draft.action === "watch_object" ? watchBody()
     : draft.action === "version_action" ? versionActionBody()
     : draft.action === "set_branch_status" ? branchStatusBody()
     : createTaskBody();
@@ -4062,6 +4226,10 @@ function readDraftInputs(){
   var remToEl = field("[data-ai-remind-recipients]");
   if(remToEl) draft.reminderRecipientIds = Array.prototype.slice.call(remToEl.selectedOptions).map(function(o){ return o.value; });
   var remNoteEl = field("[data-ai-remind-note]"); if(remNoteEl) draft.reminderNote = remNoteEl.value;
+  /* 关注/取关 */
+  var watchTypeEl = field("[data-ai-watch-type]"); if(watchTypeEl) draft.reminderObjectType = watchTypeEl.value;
+  var watchQueryEl = field("[data-ai-watch-query]"); if(watchQueryEl) draft.reminderObjectQuery = watchQueryEl.value;
+  var watchActEl = field("[data-ai-watch-action]"); if(watchActEl) draft.watchAction = watchActEl.value;
   /* 版本状态流转 */
   var vcandEl = field("[data-ai-version-candidate]");
   if(vcandEl){
@@ -4245,6 +4413,28 @@ function onDraftChange(e){
   }
   var riskCandidateSel = e.target.closest("[data-ai-risk-candidate]");
   if(riskCandidateSel){ pickRisk(riskCandidateSel.value); return; }
+  /* 关注/取关：切对象类型 / 选对象 / 改动作 */
+  var watchTypeSel = e.target.closest("[data-ai-watch-type]");
+  if(watchTypeSel){
+    readDraftInputs();
+    draft.reminderObjectId = ""; draft.reminderObjectTitle = ""; draft.reminderObjectQuery = "";
+    draft.reminderSearchOptions = []; draft.reminderSearchBusy = false;
+    missing = (missing || []).filter(function(m){
+      return m.field !== "reminderObjectType" && m.field !== "reminderObjectId";
+    });
+    renderDraft(); return;
+  }
+  var watchObjectSel = e.target.closest("[data-ai-watch-object]");
+  if(watchObjectSel){
+    readDraftInputs();
+    var watchId = watchObjectSel.value;
+    draft.reminderObjectId = watchId;
+    draft.reminderObjectTitle = watchId ? ownerLabel(reminderObjectOptions(), watchId) : "";
+    missing = (missing || []).filter(function(m){ return m.field !== "reminderObjectId"; });
+    renderDraft(); return;
+  }
+  var watchActSel = e.target.closest("[data-ai-watch-action]");
+  if(watchActSel){ readDraftInputs(); draft.watchAction = watchActSel.value; renderDraft(); return; }
   /* 定时提醒：切对象类型 / 选对象 / 改时间 */
   var remTypeSel = e.target.closest("[data-ai-remind-type]");
   if(remTypeSel){
@@ -4834,6 +5024,9 @@ function draftNeeds(){
     if(!draft.reminderObjectType) need.push("提醒对象类型");
     if(!draft.reminderObjectId) need.push("提醒对象");
     if(!draft.reminderFireAt) need.push("提醒时间");
+  } else if(draft.action === "watch_object"){
+    if(!draft.reminderObjectType) need.push("关注对象类型");
+    if(!draft.reminderObjectId) need.push("关注对象");
   } else if(draft.action === "set_branch_status"){
     if(!draft.branchId) need.push("目标分支");
     if(!draft.branchStatus) need.push("目标状态");
@@ -5163,6 +5356,11 @@ function confirmPayload(){
     p.reminderFireAt = draft.reminderFireAt;
     p.reminderRecipientIds = list(draft.reminderRecipientIds);
     p.reminderNote = String(draft.reminderNote || "").trim();
+  } else if(draft.action === "watch_object"){
+    p.reminderObjectType = draft.reminderObjectType;
+    p.reminderObjectId = draft.reminderObjectId;
+    p.reminderObjectQuery = draft.reminderObjectId ? "" : (draft.reminderObjectQuery || "");
+    p.watchAction = draft.watchAction === "unfollow" ? "unfollow" : "follow";
   } else if(draft.action === "set_branch_status"){
     if(draft.reqId) p.reqId = draft.reqId;
     p.branchId = draft.branchId;
@@ -5298,7 +5496,7 @@ function afterConfirm(action, res){
     update_version_scope: "版本范围已调整", backfill_version_demands: "需求已补齐",
     attach_version_demands: "需求已关联到版本", attach_demand_tasks: "工作项已补进版本",
     attach_version_cases: "用例已带入测试计划",
-    set_reminder: "提醒已设置"
+    set_reminder: "提醒已设置", watch_object: "关注状态已更新"
   };
   toast(successText[action] || "已完成", "fs");
   if(res.demandId) refreshDemands(res.demandId);
@@ -6620,7 +6818,7 @@ function hashParams(){
 }
 
 /* ==================== 页级入口 ====================
-   路由切页会先清空 #pageActions 再渲染，因此用 MutationObserver 在页面动作渲染好后补一个「问 AI」。 */
+   路由切页会先清空 #pageActions 再渲染，因此用 MutationObserver 在页面动作渲染好后补一个「问沙漏」。 */
 function mountPageEntry(){
   var bar = document.getElementById("pageActions");
   if(!bar || bar.__aiEntryBound) return;
@@ -6647,13 +6845,13 @@ function ensurePageEntry(bar){
   b.type = "button";
   b.className = "btn ai-page-entry";
   b.setAttribute("data-ai-page-entry", "");
-  b.innerHTML = icon("ai", 15) + '<span>问 AI</span>';
+  b.innerHTML = icon("ai", 15) + '<span>问沙漏</span>';
   bar.appendChild(b);
 }
 
 /* 项目 / 版本 / 发布计划等页面没有页级操作按钮，#pageActions 是空的；
-   在这些页面把「问 AI」补到页头按钮区，和右下角悬浮球共用同一个面板。 */
-/* 有业务对象上下文、但页级操作区常为空的页面：补一个页头「问 AI」，与悬浮球共用面板。
+   在这些页面把「问沙漏」补到页头按钮区，和右下角悬浮球共用同一个面板。 */
+/* 有业务对象上下文、但页级操作区常为空的页面：补一个页头「问沙漏」，与悬浮球共用面板。
    非对象页（设置 / 个人 / 消息等）不再单独加图标，交给全局悬浮球。 */
 var HEADER_ENTRY_VIEWS = { project:1, version:1, release:1, record:1, delivery:1, "plan-wizard":1,
   testcases:1, branches:1, riskregister:1, review:1, report:1 };
@@ -6702,7 +6900,7 @@ function ensureHeaderEntry(){
   b.type = "button";
   b.className = "btn ai-page-entry";
   b.setAttribute("data-ai-header-entry", "");
-  b.innerHTML = icon("ai", 15) + '<span>问 AI</span>';
+  b.innerHTML = icon("ai", 15) + '<span>问沙漏</span>';
   acts.appendChild(b);
 }
 

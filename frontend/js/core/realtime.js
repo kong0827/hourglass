@@ -81,6 +81,17 @@ function refreshByEntity(entity){
   }
   if(entity === "req" || entity === "reqdoc"){
     loadReqs();
+    if(entity === "reqdoc"){
+      var rq = viewModule("requirements");
+      /* 文档视图开着：真正刷新目录与列表。原先走 loadReqDocs(false)，列表已加载时直接返回缓存，
+         事件等于白来；5 秒合并窗口在 requirements 内部 */
+      if(activeView === "requirements" && rq && rq.loadReqDocs){
+        rq.loadReqDocs(true, { sse: true });
+        return;
+      }
+      /* 不在文档视图：只记过期，进视图时补拉，别在后台白拉 85KB */
+      if(rq && rq.markReqDocListStale) rq.markReqDocListStale();
+    }
     refreshActiveView();
     return;
   }

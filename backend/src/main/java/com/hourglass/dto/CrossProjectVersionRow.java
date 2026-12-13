@@ -56,4 +56,6 @@ public class CrossProjectVersionRow {
     private Integer testBlockedCount;
     /** 覆盖项目与逐项目就绪事实；存量单项目版本回落到自身 reqId。 */
     private List<VersionCoverageView> coverageProjects;
+    /** 当前查看者是否已关注该版本（列表星标用）。 */
+    private Boolean watching;
 }

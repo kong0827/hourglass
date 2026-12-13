@@ -48,6 +48,7 @@ var RECENT_OPTIONS = [7, 14, 30, 60, 90];
 var STORE_FOLD = "ds.mineSecFold.v1";
 var STORE_GROUP = "ds.mineGroup.v1";
 var STORE_GFOLD = "ds.mineGfold.v1";
+var STORE_BRIEF = "ds.mineBriefOpen.v1";
 var HANDOFF_KEY = "ds.wsHandoff.v1";
 var PRI_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 };
 var PRI_LABEL = { P0: "紧急", P1: "高", P2: "中", P3: "低" };
@@ -246,6 +247,7 @@ var mw = {
   gfold: loadGfold(),
   expand: {},
   fold: loadFold(),
+  briefOpen: briefDefaultOpen(),
   src: freshSrc(),
   loading: { pending: false, created: false, watched: false },
   err: { pending: null, created: null, watched: null },
@@ -1501,6 +1503,123 @@ function briefTone() {
     .some(function (r) { return r.dueKind === "overdue" || r.blocked; });
   return risk ? " warn" : "";
 }
+
+/* ---------------- 今日简报（待我处理页签的展开层） ----------------
+   结论条只讲数量；展开层回答「先做哪几件、还有谁在等我」。
+   数据全部来自当前页已加载的待办，不额外请求；AI 解读交给全局助手按可见范围取数。 */
+function briefDefaultOpen() {
+  var v = safeGet(STORE_BRIEF);
+  if (v === "1") return true;
+  if (v === "0") return false;
+  return !isMobile();
+}
+function briefOpenNow() {
+  return currentTab() === "pending" && !!mw.briefOpen;
+}
+function briefDotTone(c) {
+  return c === "danger" ? "danger" : (c === "warn" ? "warn" : "normal");
+}
+function briefUrgency(r) {
+  if (r.blocked) return 0;
+  if (r.dueKind === "overdue") return 1;
+  if (r.dueKind === "today") return 2;
+  if (r.dueKind === "week") return 3;
+  return 4;
+}
+function briefPriorityRows(data) {
+  var rows = data.dev.concat(data.test, data.plan, data.milestones).filter(function (r) {
+    return r.dueKind !== "done" && r.dueKind !== "canceled" && r.dueKind !== "ended";
+  });
+  rows.sort(function (a, b) {
+    var ua = briefUrgency(a), ub = briefUrgency(b);
+    if (ua !== ub) return ua - ub;
+    if (ua === 1) return (b.dueN || 0) - (a.dueN || 0);
+    return (b.updatedTs || 0) - (a.updatedTs || 0);
+  });
+  return rows.slice(0, 3);
+}
+function briefDueText(r) {
+  var bits = [];
+  if (r.blocked) bits.push("阻塞");
+  if (r.dueKind === "overdue") bits.push("逾期 " + (r.dueN || 1) + " 天");
+  else if (r.dueKind === "today") bits.push("今天到期");
+  else if (r.dueKind === "week") bits.push("本周到期");
+  else if (r.dueDate) bits.push(fmtShortMD(parseDate(r.dueDate)));
+  return bits.join(" · ") || "未设截止";
+}
+function briefKindLabel(r) {
+  if (r.kind === "plan") return "测试计划";
+  if (r.kind === "milestone") return "里程碑";
+  if (r.kind === "task") return r.itemType === "bug" ? "缺陷" : "工作项";
+  return "";
+}
+function briefItemHTML(r) {
+  var tone = briefDotTone(r.blocked || r.dueKind === "overdue" ? "danger" : (r.dueKind === "today" ? "warn" : "normal"));
+  return '<button type="button" class="mw-bp-item"' + rowAttrs(r, "pending") + '>' +
+    '<span class="mw-bp-dot ' + tone + '"></span>' +
+    '<span class="mw-bp-main"><span class="mw-bp-t">' + esc(r.title) + '</span>' +
+    '<span class="mw-bp-meta">' + esc(r.project || "未归属项目") + ' · ' + esc(briefDueText(r)) + '</span></span>' +
+    (briefKindLabel(r) ? '<span class="mw-bp-kind">' + esc(briefKindLabel(r)) + '</span>' : '') +
+    '</button>';
+}
+function briefWaitingItems() {
+  var p = (mw.counts && mw.counts.pending) || {};
+  var fallback = mw.src.pending;
+  var review = mw.counts ? num(p.review) : num(fallback.review.total);
+  var submissions = mw.counts ? num(p.testSubmissions) : num(fallback.submissions.total);
+  var milestones = mw.counts ? num(p.milestones) : num(fallback.milestones.total);
+  var plans = mw.counts ? num(p.plans) : num(fallback.plans.total);
+  return [
+    { key: "review", n: review, label: "待我评审", hint: "需求", section: "review" },
+    { key: "submissions", n: submissions, label: "待我接收", hint: "提测单", section: "testSubmissions" },
+    { key: "milestones", n: milestones, label: "待我确认", hint: "里程碑", section: "milestones" },
+    { key: "plans", n: plans, label: "待我执行", hint: "测试计划", section: "plan" }
+  ].filter(function (x) { return x.n > 0; });
+}
+function briefPanelHTML() {
+  var rows = briefPriorityRows(pendingData());
+  var waiting = briefWaitingItems();
+  var waitingTotal = waiting.reduce(function (n, x) { return n + x.n; }, 0);
+  return '<div class="mw-brief-panel">' +
+    '<div class="mw-bp-col">' +
+      '<div class="mw-bp-h"><span class="mw-bp-title">先做</span>' +
+      '<span class="mw-bp-sub">按阻塞、逾期、今天到期排序</span>' +
+      '<button class="mw-link mw-bp-ai" type="button" data-brief-ai>' + icon("ai", 12) + ' AI 解读</button></div>' +
+      (rows.length
+        ? '<div class="mw-bp-list">' + rows.map(briefItemHTML).join("") + '</div>'
+        : '<div class="mw-bp-empty">' + icon("check", 13) + ' 今天没有逾期或阻塞的待办。</div>') +
+    '</div>' +
+    '<div class="mw-bp-col mw-bp-wait">' +
+      '<div class="mw-bp-h"><span class="mw-bp-title">在等你</span>' +
+      '<span class="mw-bp-sub">' + (waitingTotal ? "共 " + waitingTotal + " 项" : "暂时没有人等你") + '</span></div>' +
+      (waiting.length
+        ? '<div class="mw-bp-waits">' + waiting.map(function (w) {
+          return '<button class="mw-bp-wait-item" type="button" data-brief-section="' + w.section + '">' +
+            '<span class="mw-bp-wait-n">' + w.n + '</span>' +
+            '<span class="mw-bp-wait-t"><b>' + w.label + '</b><span>' + w.hint + '等你处理</span></span>' +
+            icon("chevronRight", 12) + '</button>';
+        }).join("") + '</div>'
+        : '<div class="mw-bp-empty">' + icon("check", 13) + ' 没有等你评审、接收或确认的事。</div>') +
+    '</div>' +
+    '</div>';
+}
+function briefToggleHTML() {
+  return '<button class="mw-brief-toggle" type="button" data-brief-toggle aria-expanded="' +
+    (mw.briefOpen ? "true" : "false") + '" title="' + (mw.briefOpen ? "收起今日简报" : "展开今日简报") + '">' +
+    (mw.briefOpen ? "收起" : "展开简报") + '</button>';
+}
+function openBriefAI() {
+  var prompt = "请根据我在「我的工作」里的待办，按紧急程度帮我排出今天最该先做的 3 件事，说明理由和先后顺序；只使用你能看到的我的数据，不要编造。";
+  import("../core/assistant.js").then(function (m) {
+    if (!m.isAssistantEnabled()) {
+      toast("还没有可用的 AI：先在「个人设置 → AI 设置」里配置", "warn");
+      return;
+    }
+    m.openAssistantWith(prompt, { send: true });
+  }).catch(function () {
+    toast("问沙漏暂时不可用，请稍后重试", "bad");
+  });
+}
 function countLabel(tab) {
   if (tab === "team") return "";
   var n = tabCount(tab);
@@ -1750,8 +1869,10 @@ function renderBrief() {
     return;
   }
   mineBrief.hidden = false;
-  mineBrief.className = "mw-brief" + briefTone();
-  mineBrief.innerHTML = briefHTML();
+  var briefOpen = briefOpenNow();
+  mineBrief.className = "mw-brief" + briefTone() + (briefOpen ? " has-panel" : "");
+  mineBrief.innerHTML = briefHTML() + (currentTab() === "pending" ? briefToggleHTML() : "") +
+    (briefOpen ? briefPanelHTML() : "");
 }
 
 /* ---------------- 整页状态 ---------------- */
@@ -2360,7 +2481,7 @@ function openSnoozeMenu(r, anchor) {
     if (act === "open") {
       openRow(r.kind, r.id, r.wsId, r.reqId || "", r.title, r.versionId || "");
     } else if (act === "remind") {
-      openReminderModal({ objectType: remindType, objectId: r.id, objectTitle: r.title });
+      openReminderModal({ objectType: remindType, objectId: r.id, objectTitle: r.title, dueDate: r.dueDate || null });
     } else if (act === "copy") {
       copyToClipboard(snoozeLink(r), "链接已复制（可直接定位到该条目）");
     } else if (act === "snooze") {
@@ -2706,6 +2827,26 @@ function initEvents() {
         if (currentTab() === "team") return;
         if (!mw.err[currentTab()]) toast("已刷新", "fs");
       });
+    });
+  }
+  if (mineBrief) {
+    mineBrief.addEventListener("click", function (e) {
+      var toggle = e.target.closest("[data-brief-toggle]");
+      if (toggle) {
+        mw.briefOpen = !mw.briefOpen;
+        safeSet(STORE_BRIEF, mw.briefOpen ? "1" : "0");
+        render();
+        return;
+      }
+      var ai = e.target.closest("[data-brief-ai]");
+      if (ai) { openBriefAI(); return; }
+      var section = e.target.closest("[data-brief-section]");
+      if (section) { focusMine({ section: section.dataset.briefSection }); return; }
+      var opener = e.target.closest("[data-open]");
+      if (opener) {
+        openRow(opener.dataset.open, opener.dataset.id, opener.dataset.ws,
+          opener.dataset.req || "", opener.dataset.title || "", opener.dataset.version || "");
+      }
     });
   }
   document.addEventListener("click", function (e) {

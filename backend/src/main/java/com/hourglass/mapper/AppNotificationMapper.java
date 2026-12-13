@@ -35,6 +35,10 @@ public interface AppNotificationMapper {
     /** 标记单条已读（限本人） */
     int markRead(@Param("id") Long id, @Param("userId") String userId);
 
+    /** 稍后提醒：到点前从列表与计数中隐藏，到点后原样浮回（仍保留未读状态） */
+    int snooze(@Param("id") Long id, @Param("userId") String userId,
+               @Param("until") java.time.LocalDateTime until);
+
     /** 按业务对象标记已读：如提测接收后，站内那条提测提醒不再算未读 */
     int markReadByRef(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
                       @Param("type") String type, @Param("refId") String refId);

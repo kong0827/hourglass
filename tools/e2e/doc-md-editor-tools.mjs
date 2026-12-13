@@ -11,7 +11,10 @@
      I/J 表格版式、拖线、合并、拆分与 390px 自适应；
      K 下划线 → <span style="text-decoration:underline">，再点一次取消；
      L 清除格式 → 粗体与内联字号一起清掉；
-     M 缩进按钮只在列表里出现。
+     M 缩进按钮只在列表里出现；
+     N 表格内 + 打开结构操作，增删行列并保存，390px 菜单不溢出；
+     O 四方向增删行列、内容格式与尺寸保留、撤销重做和自动保存；
+     P 合并区周围增删、拆分恢复、最小行列保护与窄屏页面。
    数据：E2Ews01 + e2eowner，文档标题前缀 E2EMarkdown工具，按前缀清理。
    运行前需 8081 预览 + 8080 后端在线（deploy/local/stack.sh）。 */
 import { spawn, spawnSync } from "node:child_process";
@@ -182,7 +185,7 @@ try{
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(id)}, -1)); true`);
     try{
       await waitFor(`(() => { const el = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
-        return !!el && el.textContent.indexOf("第一段") >= 0; })()`, "正文渲染", 25000);
+        return !!el && el.textContent.indexOf("第一段") >= 0 && el.getBoundingClientRect().width > 0; })()`, "正文渲染", 25000);
     }catch(e){
       const d = await evaluate(`(async () => {
         const box = document.getElementById("reqDocReader");
@@ -282,7 +285,7 @@ try{
       const r = await evaluate(`(() => {
         const body = document.getElementById("reqDocReaderBody");
         const el = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
-        if(!body || !el) return 0;
+        if(!body || !el || el.getBoundingClientRect().width <= 0) return 0;
         if(el.textContent.indexOf("第一段") < 0) return 0;
         return (body.classList.contains("rrd-live") || body.classList.contains("rrd-vditor-edit")) ? 1 : 0;
       })()`).catch(() => 0);
@@ -292,7 +295,7 @@ try{
     throw new Error("正文实例没稳定下来");
   };
   const reopenReader = async () => {
-    await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(docId) + "&view=newread" });
+    await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(docId) + "&view=read" });
     await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "重进阅读页", 20000);
     await evaluate(`import("./js/views/requirements.js").then(m => m.loadReqDocs(true)).then(() => true)`);
     await openReader(docId);
@@ -336,6 +339,116 @@ try{
       await sleep(120);
     }
     return false;
+  };
+
+  const setTableScenario = async table => {
+    const content = "# 标题\n\n第一段文字\n\n第二段文字\n\n" + table + "\n";
+    const created = await evaluate(`(async () => {
+      const { API } = await import("./js/core/api.js");
+      return await API.post("/api/req-docs", {
+        title: ${JSON.stringify(T_PREFIX + "-表格场景-")} + Date.now(), content: ${JSON.stringify(content)},
+        format: "markdown", docType: "other", status: "draft", visibility: "team"
+      });
+    })()`);
+    docId = created.id;
+    if(process.env.E2E_DEBUG){
+      const written = await evaluate(`(async () => { const { API } = await import("./js/core/api.js");
+        const d = await API.get("/api/req-docs/" + ${JSON.stringify(docId)}); return d && d.content || ""; })()`);
+      console.log("  INFO 表格预置：" + JSON.stringify(written));
+    }
+    await sleep(300);
+    await call("Page.navigate", { url: "about:blank" });
+    await sleep(150);
+    await reopenReader();
+    if(process.env.E2E_DEBUG){
+      console.log("  INFO 页面状态：" + JSON.stringify(await evaluate(`(() => {
+        const body = document.getElementById("reqDocReaderBody");
+        const md = document.getElementById("reqDocMdCanvas");
+        const table = body && body.querySelector("table");
+        const vis = el => !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
+        return { href: location.href, bodyClass: body && body.className, bodyVisible: vis(body),
+          mdVisible: vis(md), tableVisible: vis(table),
+          modes: Array.from(document.querySelectorAll("#reqDocListPage [data-rdmode]")).map(b =>
+            b.dataset.rdmode + ":" + b.getAttribute("aria-selected") + ":" + vis(b)) };
+      })()`)));
+    }
+  };
+  const tableSnapshot = () => evaluate(`(() => {
+    const table = document.querySelector("#reqDocReaderBody table");
+    if(!table) return null;
+    const rows = Array.from(table.querySelectorAll("tr"));
+    const body = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+    return { rows: rows.length, bodyRows: table.querySelectorAll("tbody tr").length,
+      cols: rows[0] ? Array.from(rows[0].children).filter(c => /^(TD|TH)$/.test(c.tagName)).length : 0,
+      colgroup: table.querySelectorAll("col").length,
+      widths: Array.from(table.querySelectorAll("col"), c => Math.round(parseFloat(c.style.width) * 100) / 100),
+      heights: rows.map(r => parseInt(r.style.height, 10) || 0),
+      grid: rows.map(r => Array.from(r.children).filter(c => /^(TD|TH)$/.test(c.tagName)).map(c => ({
+        text: c.textContent.trim(), html: c.innerHTML, covered: c.hasAttribute("data-hg-covered"),
+        rowspan: Number(c.getAttribute("rowspan") || 1), colspan: Number(c.getAttribute("colspan") || 1)
+      }))),
+      spans: table.querySelectorAll("[rowspan],[colspan]").length,
+      covered: table.querySelectorAll("[data-hg-covered]").length,
+      tableWidth: table.getBoundingClientRect().width, bodyWidth: body.getBoundingClientRect().width };
+  })()`);
+  const tableMetaFrom = content => {
+    const hit = /<!--\s*hg-table:(.*?)\s*-->/.exec(content || "");
+    if(!hit) return null;
+    try{ return JSON.parse(hit[1]); }catch(e){ return null; }
+  };
+  const docContent = () => evaluate(`(async () => {
+    const { API } = await import("./js/core/api.js");
+    const d = await API.get("/api/req-docs/" + ${JSON.stringify(docId)});
+    return d && d.content || "";
+  })()`);
+  const waitTableShape = (rows, cols) => waitFor(`(async () => {
+    const { API } = await import("./js/core/api.js");
+    const d = await API.get("/api/req-docs/" + ${JSON.stringify(docId)});
+    const content = d && d.content || "";
+    const lines = content.split("\\n").filter(line => /^\\s*\\|/.test(line));
+    return lines.length === ${rows + 1} && lines.every(line => line.split("|").length - 2 === ${cols}) ? content : "";
+  })()`, "表格自动保存为 " + rows + "×" + cols, 20000);
+  const clickTableCell = async (r, c) => {
+    await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+    await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
+    await sleep(60);
+    await evaluate(`(() => { document.querySelector("#reqDocReaderBody table").scrollIntoView({ block: "center" }); return true; })()`);
+    await sleep(250);
+    const point = await evaluate(`(() => {
+      const table = document.querySelector("#reqDocReaderBody table");
+      const row = table.querySelectorAll("tr")[${r}];
+      const cell = row && Array.from(row.children).filter(c => /^(TD|TH)$/.test(c.tagName))[${c}];
+      if(!cell || cell.hasAttribute("data-hg-covered")) return null;
+      const b = cell.getBoundingClientRect();
+      if(!b.width || !b.height) return null;
+      return { x: b.left + Math.min(30, b.width / 2), y: b.top + b.height / 2 };
+    })()`);
+    if(!point) throw new Error("找不到可点击单元格 " + r + ":" + c);
+    await call("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 });
+    await call("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 0, clickCount: 1 });
+    await waitFor(`(() => { const m = document.querySelector("#reqDocReaderBody .hg-table-menu"); return !!m && !m.hidden; })()`, "单元格操作条", 6000);
+  };
+  const clickTableAction = async action => {
+    await clickAt('#reqDocReaderBody .hg-table-menu [data-action="' + action + '"]');
+    await sleep(300);
+  };
+  const dragTableCells = async (r0, c0, r1, c1) => {
+    await evaluate(`(() => { document.querySelector("#reqDocReaderBody table").scrollIntoView({ block: "center" }); return true; })()`);
+    await sleep(250);
+    const points = await evaluate(`(() => {
+      const table = document.querySelector("#reqDocReaderBody table");
+      const at = (r, c) => {
+        const row = table.querySelectorAll("tr")[r];
+        const cell = Array.from(row.children).filter(n => /^(TD|TH)$/.test(n.tagName))[c];
+        const b = cell.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      };
+      return { a: at(${r0}, ${c0}), b: at(${r1}, ${c1}) };
+    })()`);
+    await call("Input.dispatchMouseEvent", { type: "mousePressed", x: points.a.x, y: points.a.y, button: "left", buttons: 1, clickCount: 1 });
+    await call("Input.dispatchMouseEvent", { type: "mouseMoved", x: points.b.x, y: points.b.y, button: "left", buttons: 1 });
+    await call("Input.dispatchMouseEvent", { type: "mouseReleased", x: points.b.x, y: points.b.y, button: "left", buttons: 0, clickCount: 1 });
+    await sleep(300);
   };
 
   console.log("新阅读（Markdown / Vditor）编辑能力端到端验证\n  地址：" + BASE);
@@ -677,7 +790,7 @@ try{
   });
 
   await section("[H] 阅读态查找替换保留图片宽度与相对地址", async () => {
-    await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(docId) + "&view=newread" });
+    await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(docId) + "&view=read" });
     await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "重进阅读页", 20000);
     await evaluate(`import("./js/views/requirements.js").then(m => m.loadReqDocs(true)).then(() => true)`);
     await openReader(docId);
@@ -802,7 +915,7 @@ try{
   });
 
   await section("[J] 表格重开、390px 自适应、拆分与均分", async () => {
-    await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(docId) + "&view=newread" });
+    await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(docId) + "&view=read" });
     await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "表格文档重开", 20000);
     await evaluate(`import("./js/views/requirements.js").then(m => m.loadReqDocs(true)).then(() => true)`);
     await openReader(docId);
@@ -962,6 +1075,335 @@ try{
       "进了列表缩进按钮可用：" + JSON.stringify(inList));
     assert(inList.li > 0, "正文里确实成了列表");
     await shot("M-indent");
+  });
+
+  await section("[N] 表格内 + 打开结构操作，增删行列并保存", async () => {
+    await reopenReader();
+    const counts = () => evaluate(`(() => {
+      const table = document.querySelector("#reqDocReaderBody table");
+      return { rows: table.querySelectorAll("tr").length, bodyRows: table.querySelectorAll("tbody tr").length,
+        cols: table.querySelector("thead tr").children.length, colgroup: table.querySelectorAll("col").length };
+    })()`);
+    const clickFirstCell = async () => {
+      await evaluate(`(() => { document.querySelector("#reqDocReaderBody table").scrollIntoView({ block: "center" }); return true; })()`);
+      await sleep(250);
+      const point = await evaluate(`(() => {
+        const r = document.querySelector("#reqDocReaderBody tbody td").getBoundingClientRect();
+        return { x: r.left + Math.min(30, r.width / 2), y: r.top + r.height / 2 };
+      })()`);
+      await call("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 });
+      await call("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 0, clickCount: 1 });
+      await waitFor(`(() => { const m = document.querySelector("#reqDocReaderBody .hg-table-menu"); return !!m && !m.hidden; })()`, "单元格操作条", 6000);
+    };
+    await clickFirstCell();
+    await waitFor(`(() => { const el = document.getElementById("rdeRail"); return !!el && !el.hidden; })()`, "表格内段落 +", 6000);
+    await clickAt('#rdeRail [data-rde-rail="insert"]');
+    await sleep(300);
+    const plus = await evaluate(`(() => {
+      const menu = document.querySelector("#reqDocReaderBody .hg-table-menu");
+      const slash = document.getElementById("rdeSlashMenu");
+      return { tableMenu: !!menu && !menu.hidden, slash: !!slash && !slash.hidden,
+        actions: Array.from(menu.querySelectorAll("button")).map(b => b.dataset.action) };
+    })()`);
+    assert(plus.tableMenu && !plus.slash, "表格内 + 不再打开通用格式面板：" + JSON.stringify(plus));
+    ["row-above", "row-below", "col-left", "col-right", "row-delete", "col-delete"].forEach(action => {
+      assert(plus.actions.indexOf(action) >= 0, "表格菜单包含 " + action);
+    });
+    await shot("N-table-plus");
+
+    await clickAt('#reqDocReaderBody .hg-table-menu [data-action="row-below"]');
+    await sleep(300);
+    const addedRow = await counts();
+    assert(addedRow.rows === 4 && addedRow.bodyRows === 3 && addedRow.cols === 3,
+      "下方插入一行：" + JSON.stringify(addedRow));
+    await clickAt('#reqDocReaderBody .hg-table-menu [data-action="col-right"]');
+    await sleep(300);
+    const addedCol = await counts();
+    assert(addedCol.rows === 4 && addedCol.cols === 4 && addedCol.colgroup === 4,
+      "右侧插入一列：" + JSON.stringify(addedCol));
+    await shot("N-table-structure");
+    const insertedContent = await waitFor(`(async () => { const { API } = await import("./js/core/api.js");
+      const d = await API.get("/api/req-docs/" + ${JSON.stringify(docId)});
+      const content = d && d.content || "";
+      const lines = content.split("\\n").filter(line => /^\\s*\\|/.test(line));
+      return lines.length === 5 && lines.every(line => line.split("|").length - 2 === 4) ? content : ""; })()`, "新增行列自动保存", 20000);
+    assert(!/rowspan|colspan|data-hg-covered|data-hg-selected/.test(insertedContent),
+      "新增行列落库仍是干净 pipe table");
+
+    await reopenReader();
+    const restored = await counts();
+    assert(restored.rows === 4 && restored.bodyRows === 3 && restored.cols === 4,
+      "保存重开后新增行列仍在：" + JSON.stringify(restored));
+    await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await clickFirstCell();
+    const narrow = await evaluate(`(() => {
+      const menu = document.querySelector("#reqDocReaderBody .hg-table-menu");
+      const r = menu.getBoundingClientRect();
+      return { left: r.left, right: r.right, viewport: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth };
+    })()`);
+    assert(narrow.left >= 0 && narrow.right <= 390 && !narrow.overflow,
+      "390px 下表格操作菜单换行且不溢出：" + JSON.stringify(narrow));
+    await shot("N-table-390");
+    await call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await clickFirstCell();
+    await clickAt('#reqDocReaderBody .hg-table-menu [data-action="row-delete"]');
+    await sleep(250);
+    const deletedRow = await counts();
+    assert(deletedRow.rows === 3 && deletedRow.bodyRows === 2, "删除当前行：" + JSON.stringify(deletedRow));
+    await clickAt('#reqDocReaderBody .hg-table-menu [data-action="col-delete"]');
+    await sleep(250);
+    const deletedCol = await counts();
+    assert(deletedCol.rows === 3 && deletedCol.cols === 3 && deletedCol.colgroup === 3,
+      "删除当前列：" + JSON.stringify(deletedCol));
+    await waitFor(`(async () => { const { API } = await import("./js/core/api.js");
+      const d = await API.get("/api/req-docs/" + ${JSON.stringify(docId)});
+      const lines = (d && d.content || "").split("\\n").filter(line => /^\\s*\\|/.test(line));
+      return lines.length === 4 && lines.every(line => line.split("|").length - 2 === 3); })()`, "删除行列自动保存", 20000);
+    assert(true, "删除行列后的标准 pipe table 已保存");
+  });
+
+  await section("[O] 四方向增删行列：内容、格式、尺寸、撤销重做与自动保存", async () => {
+    const base = '<!-- hg-table:{"cols":[50,30,20],"rows":[0,48,0],"merges":[]} -->\n'
+      + '| 名称 | 负责人 | 状态 |\n| --- | --- | --- |\n| **登录** | 小王 | 进行中 |\n| 文档 | 小李 | 未开始 |';
+    const nearList = (actual, expected) => actual.length === expected.length
+      && actual.every((v, i) => Math.abs(v - expected[i]) <= .02);
+    await setTableScenario(base);
+    if(process.env.E2E_DEBUG) await shot("O-debug-scenario");
+    let snap = await tableSnapshot();
+    assert(snap.rows === 3 && snap.cols === 3 && nearList(snap.widths, [50, 30, 20])
+      && nearList(snap.heights, [0, 48, 0]), "初始自定义列宽和行高恢复：" + JSON.stringify(snap));
+    assert(/<b|<strong/.test(snap.grid[1][0].html), "初始单元格粗体已渲染");
+
+    await clickTableCell(1, 0);
+    await clickTableAction("col-left");
+    snap = await tableSnapshot();
+    assert(snap.rows === 3 && snap.cols === 4 && snap.grid.every(row => row[0].text === "")
+      && snap.grid[1][1].text === "登录" && /<b|<strong/.test(snap.grid[1][1].html),
+      "左侧插列：新增列为空，原内容与粗体右移：" + JSON.stringify(snap.grid));
+    assert(nearList(snap.widths, [25, 37.5, 22.5, 15]), "左侧插列后原列宽按比例保留：" + JSON.stringify(snap.widths));
+
+    await clickTableCell(1, 1);
+    await clickTableAction("row-above");
+    snap = await tableSnapshot();
+    assert(snap.rows === 4 && snap.grid[1].every(cell => cell.text === "")
+      && snap.grid[2][1].text === "登录" && /<b|<strong/.test(snap.grid[2][1].html),
+      "上方插行：新增行为空，原内容与粗体下移");
+    assert(nearList(snap.heights, [0, 0, 48, 0]), "上方插行后原行高跟随原行：" + JSON.stringify(snap.heights));
+
+    await clickTableCell(2, 1);
+    await clickTableAction("col-right");
+    snap = await tableSnapshot();
+    assert(snap.rows === 4 && snap.cols === 5 && snap.grid.every(row => row[2].text === "")
+      && snap.grid[2][1].text === "登录", "右侧插列：位置正确且其他单元格不变");
+
+    await clickTableCell(2, 1);
+    await clickTableAction("row-below");
+    snap = await tableSnapshot();
+    assert(snap.rows === 5 && snap.cols === 5 && snap.grid[3].every(cell => cell.text === "")
+      && snap.grid[2][1].text === "登录", "下方插行：位置正确且其他单元格不变");
+    assert(Math.abs(snap.tableWidth - snap.bodyWidth) <= 2 && Math.abs(snap.widths.reduce((a, b) => a + b, 0) - 100) <= .02,
+      "五列后表格仍铺满正文且列宽总和为 100%");
+
+    let saved = await waitTableShape(5, 5);
+    let meta = tableMetaFrom(saved);
+    if(process.env.E2E_DEBUG) console.log("O 自动保存正文：", JSON.stringify(saved), "元数据：", JSON.stringify(meta));
+    assert(saved.indexOf("**登录**") >= 0, "四方向插入后粗体源码自动保存：" + JSON.stringify(saved));
+    assert(meta && meta.cols.length === 5, "四方向插入后五列布局元数据自动保存：" + JSON.stringify(meta));
+    assert(meta && nearList(meta.rows, [0, 0, 48, 0, 0]), "四方向插入后行高元数据自动保存：" + JSON.stringify(meta && meta.rows));
+    assert(!/rowspan|colspan|data-hg-/.test(saved), "插入后落库无视觉属性和编辑层布局快照");
+    await reopenReader();
+    snap = await tableSnapshot();
+    assert(snap.rows === 5 && snap.cols === 5 && snap.grid[2][1].text === "登录"
+      && /<b|<strong/.test(snap.grid[2][1].html) && nearList(snap.heights, [0, 0, 48, 0, 0]),
+      "保存重开后四方向插入结构、内容和行高都在");
+    await shot("O-table-all-directions");
+
+    await clickTableCell(2, 1);
+    await clickTableAction("row-below");
+    snap = await tableSnapshot();
+    assert(snap.rows === 6, "撤销前先再插入一行");
+    await clickAt('#reqDocReaderBody .vditor-toolbar button[data-type="undo"]');
+    await sleep(700);
+    snap = await tableSnapshot();
+    assert(snap.rows === 5, "撤销可回退表格新增行：" + snap.rows);
+    assert(nearList(snap.widths, [20, 30, 20, 18, 12]) && nearList(snap.heights, [0, 0, 48, 0, 0]),
+      "撤销同时恢复列宽和行高元数据：" + JSON.stringify({ widths: snap.widths, heights: snap.heights }));
+    await clickAt('#reqDocReaderBody .vditor-toolbar button[data-type="redo"]');
+    await sleep(700);
+    snap = await tableSnapshot();
+    assert(snap.rows === 6, "重做可恢复表格新增行：" + snap.rows);
+    assert(nearList(snap.widths, [20, 30, 20, 18, 12]) && nearList(snap.heights, [0, 0, 48, 0, 0, 0]),
+      "重做同时恢复新增行后的布局元数据");
+    await clickAt('#reqDocReaderBody .vditor-toolbar button[data-type="undo"]');
+    await sleep(700);
+
+    await clickTableCell(0, 0);
+    await clickTableAction("col-delete");
+    snap = await tableSnapshot();
+    assert(snap.cols === 4 && snap.grid[2][0].text === "登录" && /<b|<strong/.test(snap.grid[2][0].html),
+      "删除左侧新增列：原内容移动且粗体保留");
+    await clickTableCell(2, 1);
+    await clickTableAction("col-delete");
+    snap = await tableSnapshot();
+    assert(snap.cols === 3 && snap.grid[0].map(cell => cell.text).join("|") === "名称|负责人|状态",
+      "删除右侧新增列：表头恢复原顺序");
+
+    await clickTableCell(1, 0);
+    await clickTableAction("row-delete");
+    snap = await tableSnapshot();
+    assert(snap.rows === 4 && snap.grid[1][0].text === "登录", "删除上方新增行：原行回到原位置");
+    await clickTableCell(2, 0);
+    await clickTableAction("row-delete");
+    snap = await tableSnapshot();
+    assert(snap.rows === 3 && snap.cols === 3 && snap.grid[1][0].text === "登录"
+      && snap.grid[2][0].text === "文档", "删除下方新增行：恢复原始三行三列");
+
+    saved = await waitTableShape(3, 3);
+    meta = tableMetaFrom(saved);
+    assert(saved.indexOf("**登录**") >= 0 && meta && nearList(meta.cols, [50, 30, 20])
+      && nearList(meta.rows, [0, 48, 0]), "反向删除后自动保存原内容、列宽和行高");
+    await reopenReader();
+    snap = await tableSnapshot();
+    assert(snap.rows === 3 && snap.cols === 3 && nearList(snap.widths, [50, 30, 20])
+      && nearList(snap.heights, [0, 48, 0]) && /<b|<strong/.test(snap.grid[1][0].html),
+      "删除重开后完整恢复初始表格：" + JSON.stringify({ widths: snap.widths, heights: snap.heights }));
+  });
+
+  await section("[P] 合并区增删、拆分恢复、最小行列保护与窄屏页面", async () => {
+    const base = '<!-- hg-table:{"cols":[40,35,25],"rows":[0,52,0],"merges":[]} -->\n'
+      + '| 名称 | 负责人 | 状态 |\n| --- | --- | --- |\n| **登录** | 小王 | 进行中 |\n| 文档 | 小李 | 未开始 |';
+    await setTableScenario(base);
+    await dragTableCells(1, 0, 2, 1);
+    await clickTableAction("merge");
+    let snap = await tableSnapshot();
+    assert(snap.grid[1][0].rowspan === 2 && snap.grid[1][0].colspan === 2 && snap.covered === 3
+      && /<b|<strong/.test(snap.grid[1][0].html), "跨两行两列合并且锚点粗体保留");
+
+    await clickTableCell(1, 0);
+    await clickTableAction("row-above");
+    snap = await tableSnapshot();
+    assert(snap.rows === 4 && snap.grid[2][0].rowspan === 2 && snap.grid[2][0].colspan === 2,
+      "合并区上方插行：合并锚点随行下移");
+    await clickTableCell(2, 0);
+    await clickTableAction("row-below");
+    snap = await tableSnapshot();
+    assert(snap.rows === 5 && snap.grid[2][0].rowspan === 2 && snap.grid[4].every(cell => cell.text === ""),
+      "合并区下方插行：合并跨度不被错误扩大");
+    await clickTableCell(2, 0);
+    await clickTableAction("col-left");
+    snap = await tableSnapshot();
+    assert(snap.cols === 4 && snap.grid[2][1].rowspan === 2 && snap.grid[2][1].colspan === 2,
+      "合并区左侧插列：合并锚点随列右移");
+    await clickTableCell(2, 1);
+    await clickTableAction("col-right");
+    snap = await tableSnapshot();
+    assert(snap.cols === 5 && snap.grid[2][1].rowspan === 2 && snap.grid[2][1].colspan === 2
+      && snap.covered === 3, "合并区右侧插列：合并跨度保持 2×2");
+
+    let saved = await waitTableShape(5, 5);
+    let meta = tableMetaFrom(saved);
+    assert(meta && meta.merges.length === 1 && meta.merges[0].r === 2 && meta.merges[0].c === 1
+      && meta.merges[0].rs === 2 && meta.merges[0].cs === 2,
+      "合并区周围增删后的元数据自动保存正确：" + JSON.stringify(meta && meta.merges));
+    await reopenReader();
+    snap = await tableSnapshot();
+    assert(snap.rows === 5 && snap.cols === 5 && snap.grid[2][1].rowspan === 2
+      && snap.grid[2][1].colspan === 2 && snap.covered === 3 && /<b|<strong/.test(snap.grid[2][1].html),
+      "重开后合并区位置、跨度与粗体均恢复");
+    await shot("P-table-merge-structure");
+
+    await clickTableCell(2, 0);
+    await clickTableAction("col-delete");
+    snap = await tableSnapshot();
+    assert(snap.cols === 4 && snap.grid[2][0].colspan === 2, "删除合并区左侧新增列：锚点回到首列");
+    await clickTableCell(2, 2);
+    await clickTableAction("col-delete");
+    snap = await tableSnapshot();
+    assert(snap.cols === 3 && snap.grid[2][0].colspan === 2, "删除合并区右侧新增列：恢复原列数");
+    await clickTableCell(1, 0);
+    await clickTableAction("row-delete");
+    snap = await tableSnapshot();
+    assert(snap.rows === 4 && snap.grid[1][0].rowspan === 2, "删除合并区上方新增行：锚点回到第一正文行");
+    await clickTableCell(3, 0);
+    await clickTableAction("row-delete");
+    snap = await tableSnapshot();
+    assert(snap.rows === 3 && snap.cols === 3 && snap.grid[1][0].rowspan === 2
+      && snap.grid[1][0].colspan === 2 && snap.covered === 3, "反向删除后恢复原合并结构");
+
+    saved = await waitTableShape(3, 3);
+    meta = tableMetaFrom(saved);
+    assert(meta && meta.merges.length === 1 && meta.merges[0].r === 1 && meta.merges[0].c === 0
+      && meta.merges[0].rs === 2 && meta.merges[0].cs === 2, "反向删除后的合并元数据已自动保存");
+    await reopenReader();
+    await clickTableCell(1, 0);
+    await clickTableAction("split");
+    snap = await tableSnapshot();
+    const texts = snap.grid.flat().map(cell => cell.text);
+    assert(snap.spans === 0 && snap.covered === 0 && snap.grid.every(row => row.length === 3),
+      "拆分后完整三列网格恢复，无隐藏格");
+    assert(["登录", "小王", "进行中", "文档", "小李", "未开始"].every(text => texts.indexOf(text) >= 0)
+      && /<b|<strong/.test(snap.grid[1][0].html), "拆分后原单元格内容和粗体均未丢失");
+    await waitTableShape(3, 3);
+    await waitFor(`(async () => { const { API } = await import("./js/core/api.js");
+      const d = await API.get("/api/req-docs/" + ${JSON.stringify(docId)});
+      return (d && d.content || "").indexOf('"merges":[]') >= 0; })()`, "拆分结果自动保存", 20000);
+    assert(true, "拆分结果已自动保存为空合并列表");
+
+    await clickTableCell(2, 0);
+    await clickTableAction("row-delete");
+    snap = await tableSnapshot();
+    assert(snap.rows === 2, "删除到只剩表头和一行正文");
+    await clickTableCell(1, 0);
+    let guards = await evaluate(`(() => { const m = document.querySelector("#reqDocReaderBody .hg-table-menu");
+      return { row: m.querySelector('[data-action="row-delete"]').disabled,
+        merge: m.querySelector('[data-action="merge"]').disabled,
+        split: m.querySelector('[data-action="split"]').disabled }; })()`);
+    assert(guards.row && guards.merge && guards.split, "最小行数及单格时删除行、合并、拆分均禁用");
+    await clickTableAction("row-delete");
+    snap = await tableSnapshot();
+    assert(snap.rows === 2, "禁用态点击不会误删最后正文行");
+
+    await clickTableCell(1, 2);
+    await clickTableAction("col-delete");
+    await clickTableCell(1, 1);
+    await clickTableAction("col-delete");
+    snap = await tableSnapshot();
+    assert(snap.cols === 1 && snap.rows === 2 && snap.grid[1][0].text === "登录", "删除到最小一列且保留目标内容");
+    await clickTableCell(1, 0);
+    guards = await evaluate(`(() => { const m = document.querySelector("#reqDocReaderBody .hg-table-menu");
+      return { row: m.querySelector('[data-action="row-delete"]').disabled,
+        col: m.querySelector('[data-action="col-delete"]').disabled }; })()`);
+    assert(guards.row && guards.col, "最小行列下两个删除入口都禁用");
+    await clickTableAction("col-delete");
+    snap = await tableSnapshot();
+    assert(snap.cols === 1, "禁用态点击不会误删最后一列");
+    await waitTableShape(2, 1);
+    await reopenReader();
+    snap = await tableSnapshot();
+    assert(snap.rows === 2 && snap.cols === 1 && snap.grid[1][0].text === "登录",
+      "最小表格自动保存并重开恢复");
+    await shot("P-table-minimum");
+
+    await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await clickTableCell(1, 0);
+    const narrow = await evaluate(`(() => {
+      const menu = document.querySelector("#reqDocReaderBody .hg-table-menu");
+      const r = menu.getBoundingClientRect();
+      const table = document.querySelector("#reqDocReaderBody table");
+      const body = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+      const buttons = Array.from(menu.querySelectorAll("button")).map(b => b.getBoundingClientRect());
+      return { left: r.left, right: r.right, viewport: innerWidth,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        buttonsInside: buttons.every(b => b.left >= 0 && b.right <= innerWidth),
+        fitted: Math.abs(table.getBoundingClientRect().width - body.getBoundingClientRect().width) <= 2,
+        rowDelete: menu.querySelector('[data-action="row-delete"]').disabled,
+        colDelete: menu.querySelector('[data-action="col-delete"]').disabled };
+    })()`);
+    assert(narrow.left >= 0 && narrow.right <= 390 && narrow.buttonsInside && !narrow.overflow && narrow.fitted,
+      "390px 页面表格铺满、操作按钮全部在视口内：" + JSON.stringify(narrow));
+    assert(narrow.rowDelete && narrow.colDelete, "390px 下最小行列保护仍生效");
+    await shot("P-table-minimum-390");
+    await call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   });
 
   assert(cdp.errors.length === 0, "整轮无页面 JavaScript 错误" + (cdp.errors.length ? "：" + cdp.errors.slice(0, 3).join(" | ") : ""));

@@ -5,6 +5,7 @@
 
 import { API } from "../core/api.js";
 import { showView } from "../core/router.js";
+import { icon } from "../core/icons.js";
 import { mountSingleScope } from "../core/project-scope-selector.js";
 import { projectOptionsHTML, projectRefsEnriched, reqSetId, rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -108,7 +109,7 @@ function emptyState(msg){
 var planListCache = null, planListSeq = 0;
 /* 默认全部时间：与版本总览、交付报告的计划清单同一口径，历史计划不被窗口藏掉。
    排序默认创建时间倒序：编辑计划不会改变位置，顺序稳定；计划日排序可在工具条切。 */
-var planListState = { scope:"all", status:"all", env:"", time:"all", q:"", sort:"created_desc", versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"" };
+var planListState = { scope:"all", status:"all", env:"", time:"all", q:"", sort:"created_desc", versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"", watching:false };
 var PLAN_TIME_DEFAULT = "all";
 var PLAN_SORT_DEFAULT = "created_desc";
 
@@ -217,6 +218,7 @@ function planFiltered(scoped){
   var now = Date.now(), day = 86400000;
   var q = String(planListState.q || "").trim().toLowerCase();
   return scoped.filter(function(r){
+    if(planListState.watching && !r.watching) return false;
     if(planListState.status !== "all" && r.status !== planListState.status) return false;
     if(planListState.env && r.environment !== planListState.env) return false;
     /* 从某个版本点「全部发布计划」进来时只看覆盖该版本的计划 */
@@ -382,6 +384,42 @@ function planReleasedBadge(r){
   return '<span class="tag tag-warning rel-partial-badge" title="已发 ' + released + "/" + versions
     + ' 个版本；其余版本发布后计划自动收口">已发 ' + released + "/" + versions + '</span>';
 }
+/* 关注星标：与需求/版本列表同一视觉；watching 为空（旧接口缓存）时不画 */
+function planStarHTML(r){
+  if(r.watching === undefined || r.watching === null) return "";
+  var on = !!r.watching;
+  return '<button class="dem-star plan-star' + (on ? " is-on" : "") + '" type="button" data-plan-star="' + esc(r.id) + '" aria-pressed="' + (on ? "true" : "false") + '" title="'
+    + esc(on ? "取消关注；计划窗口变化、就绪与收口将不再通知你" : "关注后计划窗口变化、就绪与收口会通知你") + '">' + icon("star", 14) + '</button>';
+}
+/* 星标只改本人关注；列表重绘以同步关注人数，取消后给撤销入口 */
+function togglePlanWatch(planId){
+  var row = (planListCache || []).filter(function(r){ return r.id === planId; })[0];
+  if(!row) return;
+  var on = !!row.watching;
+  var url = "/api/release-plans/" + encodeURIComponent(planId) + "/watch";
+  var apply = function(res, nextOn){
+    (planListCache || []).forEach(function(r){
+      if(r.id !== planId) return;
+      r.watching = nextOn;
+      if(res && typeof res.count !== "undefined") r.watcherCount = res.count;
+    });
+    renderPlanList();
+  };
+  (on ? API.del(url) : API.post(url, {})).then(function(res){
+    var nextOn = !!(res && typeof res.watching !== "undefined" ? res.watching : !on);
+    apply(res, nextOn);
+    if(nextOn){
+      toast("已关注「" + planTitle(row) + "」", "fs");
+    }else{
+      UI.toastAction("已取消关注「" + planTitle(row) + "」", "撤销", function(){
+        API.post(url, {}).then(function(again){
+          apply(again, !!(again && again.watching));
+          toast("已恢复关注", "fs");
+        }).catch(function(ex){ toast(ex.message || "恢复关注失败", "bad"); });
+      }, "fs", 8000);
+    }
+  }).catch(function(ex){ toast(ex.message || "关注操作失败", "bad"); });
+}
 function planRowHTML(r, now){
   var late = r.status !== "completed" && r.status !== "canceled"
     && r.plannedAt && new Date(r.plannedAt).getTime() < now;
@@ -410,7 +448,7 @@ function planRowHTML(r, now){
         + '" data-rel-ver="' + esc(r.versionId) + '" title="删除草稿或已取消的计划；版本与工作项不受影响">删除</button>' : "")
     : '<span class="mute" title="该计划缺少版本关联">缺少版本</span>';
   return '<tr data-plan-row="' + esc(r.id) + '">'
-    + '<td data-l="计划"><b>' + esc(planTitle(r)) + '</b><div class="allv-vsub">' + esc(meta)
+    + '<td data-l="计划"><div class="pl-title-main"><b>' + esc(planTitle(r)) + '</b>' + planStarHTML(r) + '</div><div class="allv-vsub">' + esc(meta)
       + (late ? ' <span class="tag tag-warning">已过期</span>' : "") + '</div></td>'
     + '<td data-l="覆盖版本">' + planChips(r) + planReleasedBadge(r)
       + (scopeSub ? '<div class="allv-vsub" title="' + esc(scopeSub) + '">' + esc(scopeSub) + '</div>' : "") + '</td>'
@@ -526,6 +564,7 @@ function renderPlanList(){
     + '<span class="phase-filter">状态<div class="seg mini" role="group" aria-label="计划状态">'
     + statusBtn("all", "全部") + statusBtn("draft", "草稿") + statusBtn("ready", "就绪")
     + statusBtn("completed", "已完成") + statusBtn("canceled", "已取消") + '</div></span>'
+    + '<button class="chip ghost rel-watch-filter' + (planListState.watching ? " is-on" : "") + '" type="button" data-rel-list-watching aria-pressed="' + (planListState.watching ? "true" : "false") + '" title="只看我关注的发布计划">' + icon("star", 12) + ' 我关注的</button>'
     + '<label class="phase-filter">环境<select class="mini-select" data-rel-list-env aria-label="环境">'
     + envOpt("", "全部环境") + envOpt("production", "生产") + envOpt("staging", "预发布") + envOpt("test", "测试") + '</select></label>'
     + '<label class="phase-filter">时间<select class="mini-select" data-rel-list-time aria-label="计划窗口">'
@@ -575,6 +614,14 @@ function wirePlanList(){
   host.querySelectorAll("[data-rel-list-status]").forEach(function(b){
     b.addEventListener("click", function(){ planListState.status = b.dataset.relListStatus; renderPlanList(); });
   });
+  var watchFilter = host.querySelector("[data-rel-list-watching]");
+  if(watchFilter) watchFilter.addEventListener("click", function(){
+    planListState.watching = !planListState.watching;
+    renderPlanList();
+  });
+  host.querySelectorAll("[data-plan-star]").forEach(function(b){
+    b.addEventListener("click", function(e){ e.stopPropagation(); togglePlanWatch(b.dataset.planStar); });
+  });
   var q = host.querySelector("[data-rel-list-q]");
   if(q) q.addEventListener("input", function(){
     planListState.q = q.value;
@@ -586,7 +633,7 @@ function wirePlanList(){
   var reset = host.querySelector("[data-rel-list-reset]");
   if(reset) reset.addEventListener("click", function(){
     var hadVersion = !!planListState.versionId;
-    planListState = { scope:"all", status:"all", env:"", time:PLAN_TIME_DEFAULT, q:"", sort:PLAN_SORT_DEFAULT, versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"" };
+    planListState = { scope:"all", status:"all", env:"", time:PLAN_TIME_DEFAULT, q:"", sort:PLAN_SORT_DEFAULT, versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"", watching:false };
     if(hadVersion){ try{ history.replaceState(null, "", "#/release"); }catch(e){ /* file:// 等受限环境 */ } }
     renderPlanList();
   });

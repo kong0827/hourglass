@@ -100,6 +100,7 @@ class DemandServiceScheduleTest {
         when(demands.selectByIdForUpdate("W1", "D1")).thenReturn(demand);
         when(demands.update(any(Demand.class))).thenReturn(1);
         when(permissions.canManageProject("U1", "W1", "R1")).thenReturn(true);
+        lenient().when(access.canWrite(anyString(), anyString(), anyString())).thenReturn(true);
         version = new ProjectVersion();
         version.setId("V1");
         version.setWorkspaceId("W1");
@@ -793,79 +794,78 @@ class DemandServiceScheduleTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"manual", "version_release", "trash"})
-    void formalDemandHistoryRatherThanTaskTimestampProtectsDelete(String source) {
+    void softDeleteKeepsFormalHistoryAndSkipsCascade(String source) {
         Task current = new Task();
         current.setId("K1");
         current.setDemandId("D1");
         current.setPublishedAt(LocalDate.of(2026, 11, 9));
         current.setPublishSource(source);
-        when(releases.selectDemandRecords("W1", "D1")).thenReturn(Collections.singletonList(new com.hourglass.entity.VersionRelease()));
-        if ("trash".equals(source)) current.setDeletedAt(LocalDateTime.now());
         when(tasks.selectTasksByDemandForScope("W1", "D1")).thenReturn(Collections.singletonList(current));
+        when(demands.markDeleted(eq("W1"), eq("D1"), eq("U1"), anyString(), isNull())).thenReturn(1);
 
-        AppException error = assertThrows(AppException.class, () -> service.delete("U1", "W1", "D1"));
+        service.delete("U1", "W1", "D1", null);
 
-        assertEquals(400, error.getCode());
-        assertTrue(error.getMessage().contains("正式发布历史"));
-        InOrder order = inOrder(lock, tasks, demands);
-        order.verify(demands).selectById("D1");
-        order.verify(lock).lockProjects("W1", "R1");
-        order.verify(tasks).selectTasksByDemandForScope("W1", "D1");
-        order.verify(demands).selectByIdForUpdate("W1", "D1");
+        verify(demands).markDeleted(eq("W1"), eq("D1"), eq("U1"), anyString(), isNull());
+        /* 软删除只打标记：正式发布历史、关联工作项与用例全部保留 */
         verify(tasks, never()).clearDemandRef(anyString(), anyString());
         verify(demands, never()).deleteById(anyString(), anyString());
         verify(demands, never()).deleteLogsByDemand(anyString(), anyString());
-        verifyNoInteractions(attachments, mail, docs, cases, events, permissions);
+        verifyNoInteractions(attachments, mail, docs, cases, permissions);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"revision", "project"})
-    void deleteRejectsChangedDemandFromCurrentRead(String change) {
+    @Test
+    void deleteRejectsMovedDemandFromCurrentRead() {
         Demand current = new Demand();
         current.setId("D1");
         current.setWorkspaceId("W1");
-        current.setReqId("project".equals(change) ? "R2" : "R1");
-        current.setRevision("revision".equals(change) ? 5L : 4L);
+        current.setReqId("R2");
+        current.setRevision(4L);
         when(demands.selectByIdForUpdate("W1", "D1")).thenReturn(current);
 
         assertEquals(409, assertThrows(AppException.class,
-                () -> service.delete("U1", "W1", "D1")).getCode());
+                () -> service.delete("U1", "W1", "D1", null)).getCode());
 
-        verify(tasks, never()).clearDemandRef(anyString(), anyString());
-        verify(demands, never()).deleteById(anyString(), anyString());
-        verifyNoInteractions(attachments, mail, docs, cases, events);
+        verify(demands, never()).markDeleted(anyString(), anyString(), anyString(), anyString(), any());
+        verifyNoInteractions(attachments, mail, docs, cases);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"empty", "unpublished", "trash"})
-    void deleteWithoutPublishedLinksKeepsExistingCleanupBoundary(String state) {
-        if (!"empty".equals(state)) {
-            Task task = new Task();
-            task.setId("K1");
-            task.setDemandId("D1");
-            if ("trash".equals(state)) task.setDeletedAt(LocalDateTime.now());
-            when(tasks.selectTasksByDemandForScope("W1", "D1")).thenReturn(Collections.singletonList(task));
-        }
+    @Test
+    void deleteOnlyMovesToRecycleBinUntilPurge() {
+        Task task = new Task();
+        task.setId("K1");
+        task.setDemandId("D1");
+        when(tasks.selectTasksByDemandForScope("W1", "D1")).thenReturn(Collections.singletonList(task));
+        when(demands.markDeleted(eq("W1"), eq("D1"), eq("U1"), anyString(), eq("重复"))).thenReturn(1);
 
-        service.delete("U1", "W1", "D1");
+        service.delete("U1", "W1", "D1", "重复");
 
-        InOrder order = inOrder(lock, tasks, demands, attachments);
-        order.verify(lock).lockProjects("W1", "R1");
-        order.verify(tasks).selectTasksByDemandForScope("W1", "D1");
-        order.verify(demands).selectByIdForUpdate("W1", "D1");
+        verify(demands).markDeleted(eq("W1"), eq("D1"), eq("U1"), anyString(), eq("重复"));
+        verify(attachments, never()).deleteByTarget(anyString(), anyString(), anyString());
+        verify(tasks, never()).clearDemandRef(anyString(), anyString());
+        verify(demandComments, never()).deleteByDemand(anyString(), anyString());
+        verify(docs, never()).deleteDemandLinksByDemand(anyString(), anyString());
+        verify(cases, never()).clearDemandRefs(anyString(), anyString());
+    }
+
+    @Test
+    void purgeRunsCascadeOnlyFromRecycleBin() {
+        demand.setDeletedAt(LocalDateTime.now());
+        when(demands.selectDeletedByIdForUpdate("W1", "D1")).thenReturn(demand);
+        when(access.roleOf("W1", "U1")).thenReturn("owner");
+        Task task = new Task();
+        task.setId("K1");
+        task.setDemandId("D1");
+        when(tasks.selectTasksByDemandForScope("W1", "D1")).thenReturn(Collections.singletonList(task));
+
+        service.purge("U1", "W1", "D1");
+
+        InOrder order = inOrder(tasks, demands, attachments);
         order.verify(attachments).deleteByTarget("W1", "D1", AttachmentService.KIND_DEMAND);
         order.verify(tasks).clearDemandRef("W1", "D1");
         order.verify(demands).deleteLogsByDemand("W1", "D1");
-        order.verify(demands).deleteById("W1", "D1");
-        verify(demandComments).deleteByDemand("W1", "D1");
-        verify(mail).deleteByReferenceIds(Collections.singletonList("D1"));
-        verify(docs).deleteDemandLinksByDemand("W1", "D1");
-        verify(cases).clearDemandRefs("W1", "D1");
-        verify(deletionTrace).recordDelete(eq("W1"), eq("U1"), eq("demand_delete"), eq("demand"),
-                eq("D1"), eq("需求"), contains("删除需求「需求」（项目 R1；解除"));
-        verify(deletionTrace).logTaskCascade(eq("W1"), eq("U1"), anyList(),
-                eq("关联需求「需求」已删除，自动解除关联"));
-        verifyNoInteractions(permissions);
+        order.verify(demands).purgeDeletedById("W1", "D1");
+        verify(deletionTrace).recordDelete(eq("W1"), eq("U1"), eq("demand_purge"), eq("demand"),
+                eq("D1"), eq("需求"), contains("彻底删除需求「需求」"));
     }
 
     @Test
@@ -880,8 +880,10 @@ class DemandServiceScheduleTest {
                             com.hourglass.config.WorkspaceCtx.class);
             assertFalse(method.isAnnotationPresent(com.hourglass.common.RequireRole.class), action);
         }
-        assertTrue(controller.getDeclaredMethod("delete", String.class, com.hourglass.config.WorkspaceCtx.class)
-                .isAnnotationPresent(com.hourglass.common.RequireRole.class));
+        /* 删除改为移入回收站：创建人/项目可写成员也可执行，权限下沉到服务端 */
+        java.lang.reflect.Method delete = controller.getDeclaredMethod("delete", String.class,
+                String.class, com.hourglass.config.WorkspaceCtx.class);
+        assertFalse(delete.isAnnotationPresent(com.hourglass.common.RequireRole.class));
     }
 
     @Test

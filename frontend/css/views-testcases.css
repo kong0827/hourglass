@@ -1634,6 +1634,9 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .run-defect > .check-line input{flex:none;margin-top:3px;}
 .run-defect .field{margin-bottom:10px;}
 .run-defect .field:last-child{margin-bottom:0;}
+/* 转缺陷补充说明：标签与「AI 起草」同排，草稿仍落在可编辑文本框里 */
+.defect-note-head{display:flex;align-items:center;gap:8px;margin-bottom:4px;}
+.defect-note-head label{font-size:12px;font-weight:600;color:var(--text-2);}
 .run-defect-notice{margin-top:var(--space-2);padding:10px 12px;border:1px solid var(--warning-border);border-radius:var(--r-md);background:var(--warning-soft);color:var(--warning-fg);font-size:12px;line-height:1.6;}
 .run-defect-notice[hidden]{display:none;}
 .run-defect-notice b{display:block;font-size:13px;}
@@ -1677,6 +1680,9 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .plan-failure-head .foot-note{margin:4px 0 0;line-height:1.5;}
 .plan-failure-tools{flex:none;display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;padding:var(--space-3) var(--space-6);border-bottom:1px solid var(--border);background:var(--surface);}
 .plan-failure-tools .check-line{margin-left:auto;font-size:12px;}
+/* AI 分诊与「只看必测」同排：分诊贴右，勾选跟随其后，窄屏换行时保持右对齐 */
+.plan-failure-tools .pf-ai{margin-left:auto;flex:none;white-space:nowrap;}
+.plan-failure-tools .pf-ai + .check-line{margin-left:0;}
 .plan-failure-body{flex:1 1 auto;min-height:0;padding:0;gap:0;background:var(--surface-sunken);overscroll-behavior:contain;}
 .plan-failure-item{padding:var(--space-4) var(--space-6);border-bottom:1px solid var(--border);background:var(--surface);}
 .plan-failure-item:last-child{border-bottom:0;}

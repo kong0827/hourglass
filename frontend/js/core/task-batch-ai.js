@@ -9,7 +9,7 @@ var MAX_BATCH = 20;
 export function openBatchAiDialog(ids, onApplied){
   var taskIds = (ids || []).slice();
   if(!taskIds.length) return;
-  if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
+  if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
   if(taskIds.length > MAX_BATCH){ toast("单次最多调整 " + MAX_BATCH + " 项，请减少选择", "warn"); return; }
 
   var layer = document.createElement("div");

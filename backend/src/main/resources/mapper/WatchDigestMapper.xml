@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.WatchDigestMapper">
+
+  <!--
+    「长期没动静」= 关注对象仍在进行中，且对象本身 updated_at 早于 cutoff。
+    各类型过滤器与关注中心的可见口径一致：回收站/已完成/已关闭对象不进摘要。
+    发布计划没有名字列时按「版本名 · 环境」回退，与前端展示口径一致。
+  -->
+  <select id="selectStale" resultType="com.hourglass.dto.WatchDigestRow">
+    SELECT dw.workspace_id AS workspaceId, dw.user_id AS userId,
+           'demand' AS objectType, dw.demand_id AS objectId, d.title AS title
+    FROM demand_watch dw
+    JOIN demand d ON d.id = dw.demand_id AND d.workspace_id = dw.workspace_id
+    WHERE d.deleted_at IS NULL AND d.status NOT IN ('done', 'closed')
+      AND d.updated_at &lt; #{cutoff}
+    UNION ALL
+    SELECT tw.workspace_id, tw.user_id, 'task', tw.task_id, t.title
+    FROM task_watch tw
+    JOIN task t ON t.id = tw.task_id AND t.workspace_id = tw.workspace_id
+    WHERE t.deleted_at IS NULL AND t.board_column &lt;&gt; 'done'
+      AND t.updated_at &lt; #{cutoff}
+    UNION ALL
+    SELECT rw.workspace_id, rw.user_id, 'doc', rw.doc_id, rd.title
+    FROM req_doc_watch rw
+    JOIN requirement_doc rd ON rd.id = rw.doc_id AND rd.workspace_id = rw.workspace_id
+    WHERE rd.deleted_at IS NULL AND rd.status &lt;&gt; 'done'
+      AND rd.updated_at &lt; #{cutoff}
+    UNION ALL
+    SELECT vw.workspace_id, vw.user_id, 'version', vw.version_id, pv.name
+    FROM version_watch vw
+    JOIN project_version pv ON pv.id = vw.version_id AND pv.workspace_id = vw.workspace_id
+    WHERE pv.status IN ('planned', 'active')
+      AND pv.updated_at &lt; #{cutoff}
+    UNION ALL
+    SELECT pw.workspace_id, pw.user_id, 'release_plan', pw.plan_id,
+           COALESCE(vrp.name, CONCAT(COALESCE(pv2.name, '版本'), ' · ', vrp.environment))
+    FROM version_release_plan_watch pw
+    JOIN version_release_plan vrp ON vrp.id = pw.plan_id AND vrp.workspace_id = pw.workspace_id
+    LEFT JOIN project_version pv2 ON pv2.id = vrp.version_id
+    WHERE vrp.status IN ('draft', 'ready')
+      AND vrp.updated_at &lt; #{cutoff}
+    LIMIT #{limit}
+  </select>
+</mapper>

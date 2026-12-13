@@ -98,6 +98,9 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
       <button type="button" id="drawerNoticeReload">点击刷新</button>
     </div>
 
+    <!-- 临期建议：打开快到期/逾期的对象时问一句要不要设提醒；没有建议时整条隐藏 -->
+    <div class="remind-suggest" id="taskRemindSuggest" hidden></div>
+
     <div class="drawer-body" id="drawerBody">
       <!-- ==================== 概览 ==================== -->
       <div class="drawer-pane" data-drawer-pane="overview">

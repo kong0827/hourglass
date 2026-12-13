@@ -3,7 +3,8 @@
 import { API } from "./api.js";
 import { esc } from "./ui.js";
 import { createSheetMention } from "./sheet-mention.js";
-import { runUniverCommand, focusUniverCanvas } from "./doc-editor.js";
+/* doc-editor 约 215KB，只有「查找替换」用得到：静态引入会让所有挂表格的页面
+   （含文档目录）陪它一起下载编译，改为点开查找时再加载 */
 import { uiScriptUrl } from "./univer-ui-patch.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
@@ -388,7 +389,12 @@ export async function openSheetView(opts){
       });
     },
     /* 查找替换：用 Univer 原生面板，范围覆盖当前工作表 / 整个工作簿 */
-    openFind: function(){ focusUniverCanvas(host); return runUniverCommand(univer, "ui.operation.open-find-dialog"); },
+    openFind: function(){
+      return import("./doc-editor.js").then(function(m){
+        m.focusUniverCanvas(host);
+        return m.runUniverCommand(univer, "ui.operation.open-find-dialog");
+      });
+    },
     dispose: function(){
       if(disposed) return;
       disposed = true;

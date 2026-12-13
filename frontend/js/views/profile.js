@@ -193,7 +193,7 @@ var NOTIFY_EVENTS = {
   release_prep: ["发布准备提醒", "向负责的发布计划工作项推送准备确认、临近发布里程碑提醒"],
   release_watch: ["我关注的发布计划", "关注的计划改期、范围或版本变化、进入就绪与发布日提醒"],
   milestone_reminder: ["里程碑到期提醒", "我负责的里程碑在到期前 7/3/1 天与当天提醒；关键里程碑同时通知项目负责人（仅站内）"],
-  scheduled_reminder: ["定时提醒", "别人在需求/工作项/文档上点名提醒我时通知；站内必收，可在这里关闭邮件"],
+  scheduled_reminder: ["定时提醒", "别人在需求/工作项/文档/版本/测试计划/发布计划上点名提醒我时通知；站内必收，邮件与企微可在这里关闭"],
   daily_digest: ["每日工作项汇总", "每天 09:00 汇总我负责的逾期/今日到期工作项（仅站内）"]
 };
 /* 展示分组：同一类打扰放在一起，用户能就近判断要不要全关 */
@@ -209,8 +209,10 @@ var NOTIFY_PRESET = {
   inApp: ["task_assigned", "task_comment", "doc_mention", "doc_watch", "task_watch", "demand_watch", "version_watch", "test_plan_assigned", "version_test_submission", "case_review", "release_prep", "release_watch", "milestone_reminder", "daily_digest"],
   email: []
 };
-/* 企微只推白名单事件，其余行在企微列显示「—」，避免给出无效开关 */
-var NOTIFY_WECOM_EVENTS = ["task_assigned", "test_plan_assigned", "release_prep", "version_test_submission"];
+/* 企微只推白名单事件，其余行在企微列显示「—」，避免给出无效开关。
+   关注类与定时提醒默认关闭，勾选后才推，避免关注多了被企微刷屏。 */
+var NOTIFY_WECOM_EVENTS = ["task_assigned", "test_plan_assigned", "release_prep", "version_test_submission",
+  "scheduled_reminder", "task_watch", "demand_watch", "version_watch", "release_watch", "doc_watch"];
 function applyNotifyPreset(){
   var box = $("meNotificationPrefs");
   if(!box) return;
@@ -259,7 +261,7 @@ function notificationPrefRow(p){
   var emailCell = (p.eventType === "daily_digest" || p.eventType === "milestone_reminder")
     ? '<span class="foot-note">—</span>'
     : '<label><input type="checkbox" data-notify-email ' + (p.email ? "checked" : "") + ' /><span>接收</span></label>';
-  /* 企微只推指派/测试指派/发布准备/版本提测，其余事件同样留空 */
+  /* 企微只推白名单事件（指派/提测/发布准备/定时提醒/关注），其余事件同样留空 */
   var wecomCell = NOTIFY_WECOM_EVENTS.indexOf(p.eventType) >= 0
     ? '<label><input type="checkbox" data-notify-wecom ' + (p.wecom !== false ? "checked" : "") + ' /><span>接收</span></label>'
     : '<span class="foot-note">—</span>';
@@ -701,7 +703,7 @@ if($("meAiAssistant")){
   $("meAiAssistant").addEventListener("change", function(){
     var on = this.checked;
     setAssistantEnabled(on);
-    toast(on ? "已显示 AI 助手" : "已隐藏 AI 助手", "fs");
+    toast(on ? "已显示问沙漏" : "已隐藏问沙漏", "fs");
   });
 }
 if($("meAiSave")){

@@ -265,6 +265,7 @@ function rowHTML(r) {
     : "来自 " + esc(r.creatorName || r.creatorId || "同事");
   var when = r.status === "sent" && r.sentAt ? "已于 " + fmtDateTime(r.sentAt) + " 提醒"
     : (r.status === "canceled" ? "已取消" : fmtDateTime(r.fireAt));
+  if (r.status === "scheduled" && r.repeatLabel) when = r.repeatLabel + " · 下次 " + fmtDateTime(r.fireAt);
   var label = typeName(r.objectType, r);
   var inner = '<span class="rm-kind">' + esc(label) + '</span>' + esc(r.objectTitle || r.objectId || "提醒");
   /* 个人提醒没有可跳转的对象，用普通文本，不做成点了没反应的链接 */
@@ -287,7 +288,7 @@ function render(list) {
     body.innerHTML = '<div class="reminder-empty">' +
       '<div class="rm-empty-ic">' + icon("bell", 22) + '</div>' +
       '<h3>' + (statusCache === "scheduled" ? "没有待提醒" : "没有符合条件的提醒") + '</h3>' +
-      '<p>在需求、工作项、文档、版本或测试计划上点「提醒」，也可以点右上角「新建提醒」记一条个人提醒。</p>' +
+      '<p>在需求、工作项、文档、版本、测试计划或发布计划上点「提醒」，也可以点右上角「新建提醒」记一条个人提醒。</p>' +
       '</div>';
     return;
   }

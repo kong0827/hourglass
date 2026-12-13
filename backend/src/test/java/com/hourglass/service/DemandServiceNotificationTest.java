@@ -26,9 +26,10 @@ class DemandServiceNotificationTest {
     private final RequirementMapper reqs = mock(RequirementMapper.class);
     private final NotificationEventService events = mock(NotificationEventService.class);
     private final DemandWatchService demandWatch = mock(DemandWatchService.class);
+    private final ProjectAccessService access = mock(ProjectAccessService.class);
     private final DemandService service = new DemandService(demands, reqs,
             versions, mock(TaskMapper.class), events, mock(RequirementDocMapper.class),
-            mock(ProjectAccessService.class), mock(AttachmentService.class),
+            access, mock(AttachmentService.class),
             mock(com.hourglass.mapper.MailDeliveryMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
             mock(com.hourglass.mapper.CategoryMapper.class), mock(DeliveryScopeLock.class),
             mock(ReleasePermissionService.class), mock(DeletionTraceService.class), mock(NumberSeqService.class),
@@ -47,6 +48,8 @@ class DemandServiceNotificationTest {
                 .when(demands.selectDetail(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(inv -> demands.selectById(inv.getArgument(1)));
         when(demands.update(org.mockito.ArgumentMatchers.any(Demand.class))).thenReturn(1);
+        org.mockito.Mockito.lenient()
+                .when(access.canWrite(anyString(), anyString(), anyString())).thenReturn(true);
     }
 
     @Test
@@ -136,12 +139,13 @@ class DemandServiceNotificationTest {
         Demand d = demand("review");
         when(demands.selectById("D1")).thenReturn(d);
         when(demands.selectByIdForUpdate("W1", "D1")).thenReturn(d);
+        when(demands.markDeleted(eq("W1"), eq("D1"), eq("admin"), anyString(), isNull())).thenReturn(1);
 
-        service.delete("admin", "W1", "D1");
+        service.delete("admin", "W1", "D1", null);
 
-        /* 需求已硬删除：提交通知不能带详情深链，否则通知中心点开是空白 */
+        /* 软删除后 30 天内可恢复：提交通知仍带详情深链，点开可见回收站提示 */
         verify(events).notifyLinkedActor(eq("admin"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
-                eq("需求「Demand」已被删除"), anyString(), isNull(), isNull(), eq("R1"));
+                eq("需求「Demand」已移入回收站"), anyString(), eq("demand"), eq("D1"), eq("R1"));
     }
 
     @Test

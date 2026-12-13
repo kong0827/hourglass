@@ -50,7 +50,7 @@ function versionSetId(v){
 /* AI 只出草稿：打开助手并预填，发送仍由用户确认 */
 function aiReady(){ return isAssistantEnabled(); }
 function aiDraft(prompt){
-  if(!aiReady()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
+  if(!aiReady()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
   openAssistantWith(prompt, { replace:true });
 }
 function aiDraftBtn(attr, text){

@@ -13,6 +13,7 @@ import { canEditReq, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSe
 import { UI, esc, toast } from "../core/ui.js";
 import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
 import { bindRetry } from "../core/utils.js";
+import { openReminderModal } from "../core/reminders.js";
 import { assocLinkHTML, versionLinkHTML, normalizedIds, taskVersionIds, taskVersionsText, sameIds, taskPublicationHTML, taskHref, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, itemNoText, releaseNoText, releasePlanNoText, COLUMNS, colName, dayKey, dayDiff, parseDate, fmtMinute, fmtMinutesShort, versionPhaseInfoHTML, VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusName } from "../lib/format.js";
 import { loadReqs } from "./board.js";
 import { branchMetaById, branchNameById, loadBranches, openBranchById, requestBranchStatus } from "./branches.js";
@@ -58,7 +59,7 @@ var PHASE_SCOPE = {
   overview: { name:"投入总览", desc:"项目级的首版 / 迭代投入与风险总览" }
 };
 /* 版本列表范围：全部项目（默认）/ 项目集 / 单项目；分析口径从同一个范围菜单进入 */
-var listUi = { scopeType:"all", scopeId:"", status:"all", sort:"smart", q:"" };
+var listUi = { scopeType:"all", scopeId:"", status:"all", sort:"smart", q:"", watching:false };
 function phaseModeFromHash(){
   var raw = String(window.location.hash || "").replace(/^#\/?/, "");
   var qi = raw.indexOf("?");
@@ -528,6 +529,7 @@ function vlistCmpSmart(a, b){
 function vlistFiltered(rows){
   var q = String(listUi.q || "").trim().toLowerCase();
   var out = vlistScopedRows(rows);
+  if(listUi.watching) out = out.filter(function(r){ return !!r.watching; });
   if(listUi.status !== "all") out = out.filter(function(r){ return vlistStatusKey(r) === listUi.status; });
   if(q) out = out.filter(function(r){ return String(r.versionName || "").toLowerCase().indexOf(q) !== -1; });
   out.sort(function(a, b){
@@ -660,6 +662,7 @@ function vlistToolbarHTML(){
       return '<button type="button" data-vlist-status="' + s[0] + '" aria-pressed="' + (listUi.status === s[0]) + '">' + s[1] + '</button>';
     }).join("")
     + '</div>'
+    + '<button class="chip ghost vlist-watch-filter' + (listUi.watching ? " is-on" : "") + '" type="button" data-vlist-watching aria-pressed="' + (listUi.watching ? "true" : "false") + '" title="只看我关注的版本">' + icon("star", 12) + ' 我关注的</button>'
     + '<span class="vlist-div" aria-hidden="true"></span>'
     + '<label class="vlist-sort">排序<select class="mini-select" data-vlist-sort aria-label="版本排序">'
     + sorts.map(function(s){
@@ -798,6 +801,48 @@ function vlistGroupedBodyHTML(rows, multi, cols){
   });
   return html;
 }
+/* 关注星标：watching 为空（旧缓存）时不画，避免把「未知」误画成未关注 */
+function vlistStarHTML(r){
+  if(r.watching === undefined || r.watching === null) return "";
+  var on = !!r.watching;
+  return '<button class="dem-star vlist-star' + (on ? " is-on" : "") + '" type="button" data-ver-star="' + esc(r.versionId) + '" data-ver-req="' + esc(r.reqId) + '" aria-pressed="' + (on ? "true" : "false") + '" title="'
+    + esc(on ? "取消关注；版本范围变化、发布与逾期提醒将不再通知你" : "关注后版本范围变化、发布与逾期提醒会通知你")
+    + '">' + icon("star", 14) + '</button>';
+}
+/* 星标只改本人关注，失败回滚按钮状态；取消后给撤销入口，避免误点丢提醒 */
+function toggleVersionWatch(versionId, reqId, btn){
+  var rows = allVersionsCache || [];
+  var row = rows.filter(function(r){ return r.versionId === versionId; })[0];
+  if(!row) return;
+  var on = !!row.watching;
+  var url = "/api/versions/" + encodeURIComponent(versionId) + "/watch";
+  var finish = function(res, nextOn){
+    row.watching = nextOn;
+    var all = []; allVersionsCache.forEach(function(r){ if(r.versionId === versionId) all.push(r); });
+    all.forEach(function(r){ r.watching = nextOn; });
+    if(listUi.watching) renderVersionList();
+    else if(btn && btn.isConnected){
+      btn.classList.toggle("is-on", nextOn);
+      btn.setAttribute("aria-pressed", nextOn ? "true" : "false");
+      btn.title = nextOn ? "取消关注；版本范围变化、发布与逾期提醒将不再通知你" : "关注后版本范围变化、发布与逾期提醒会通知你";
+      if(res && typeof res.count !== "undefined") btn.title += "（" + res.count + " 人已关注）";
+    }
+  };
+  (on ? API.del(url) : API.post(url, {})).then(function(res){
+    var nextOn = !!(res && typeof res.watching !== "undefined" ? res.watching : !on);
+    finish(res, nextOn);
+    if(!nextOn){
+      UI.toastAction("已取消关注「" + (row.versionName || "版本") + "」", "撤销", function(){
+        API.post(url, {}).then(function(again){
+          finish(again, !!(again && again.watching));
+          toast("已恢复关注", "fs");
+        }).catch(function(ex){ toast(ex.message || "恢复关注失败", "bad"); });
+      }, "fs", 8000);
+    }else{
+      toast("已关注，版本有变化会通知你", "fs");
+    }
+  }).catch(function(ex){ toast(ex.message || "关注操作失败", "bad"); });
+}
 function vlistRowHTML(r){
   var multi = listUi.scopeType !== "proj";
   var total = r.taskCount || 0, done = r.doneTaskCount || 0;
@@ -832,7 +877,7 @@ function vlistRowHTML(r){
   return '<tr' + (selected ? ' class="is-selected"' : '') + ' data-ver-row="' + esc(r.versionId) + '" data-ver-req="' + esc(r.reqId) + '" tabindex="0" role="button" aria-label="进入「' + esc(r.versionName) + '」的版本详情">'
     + (multi ? '<td class="vlist-check"><label class="vlist-pick" title="' + esc(pickTitle) + '"><input type="checkbox" data-allv-pick="' + esc(r.versionId) + '"'
       + (selected ? ' checked' : '') + (pickable ? '' : ' disabled') + ' aria-label="选择 ' + esc(r.versionName) + '"></label></td>' : '')
-    + '<td class="vlist-name-cell" data-l="版本"><button class="vlist-name allv-vname" type="button" data-ver-open="' + esc(r.versionId) + '" data-ver-req="' + esc(r.reqId) + '" title="打开「' + esc(r.versionName) + '」的版本详情页">' + esc(r.versionName) + '</button>'
+    + '<td class="vlist-name-cell" data-l="版本"><div class="vlist-name-main"><button class="vlist-name allv-vname" type="button" data-ver-open="' + esc(r.versionId) + '" data-ver-req="' + esc(r.reqId) + '" title="打开「' + esc(r.versionName) + '」的版本详情页">' + esc(r.versionName) + '</button>' + vlistStarHTML(r) + '</div>'
     + '<div class="vlist-sub">' + (multi ? '<span class="vlist-proj">' + esc(r.projectName) + '</span>' : '') + covChip + esc(range) + ' · 负责人 ' + esc(r.ownerName || "未指派") + '</div></td>'
     + '<td class="vlist-progress" data-l="工作项进度"><div class="vlist-pbar"><i class="' + barTone + '" style="width:' + pct + '%"></i></div><span class="vlist-pct">' + done + '/' + total + '</span></td>'
     + '<td class="vlist-demand" data-l="需求覆盖" title="已覆盖 ' + (r.coveredDemandCount || 0) + ' / 共 ' + (r.demandCount || 0) + ' 个需求">' + (r.coveredDemandCount || 0) + '/' + (r.demandCount || 0) + '</td>'
@@ -973,6 +1018,11 @@ function wireVersionList(){
   phaseBody.querySelectorAll("[data-vlist-status]").forEach(function(b){
     b.addEventListener("click", function(){ listUi.status = b.getAttribute("data-vlist-status"); renderVersionList(); });
   });
+  var watchFilter = phaseBody.querySelector("[data-vlist-watching]");
+  if(watchFilter) watchFilter.addEventListener("click", function(){
+    listUi.watching = !listUi.watching;
+    renderVersionList();
+  });
   var sort = phaseBody.querySelector("[data-vlist-sort]");
   if(sort) sort.addEventListener("change", function(){ listUi.sort = sort.value; renderVersionList(); });
   var q = phaseBody.querySelector("[data-vlist-q]");
@@ -984,7 +1034,7 @@ function wireVersionList(){
     if(next){ next.focus(); try{ next.setSelectionRange(pos, pos); }catch(e){ /* search 输入不支持选区 API */ } }
   });
   var reset = phaseBody.querySelector("[data-vlist-reset]");
-  if(reset) reset.addEventListener("click", function(){ listUi.status = "all"; listUi.q = ""; renderVersionList(); });
+  if(reset) reset.addEventListener("click", function(){ listUi.status = "all"; listUi.q = ""; listUi.watching = false; renderVersionList(); });
   var setVerBtn = phaseBody.querySelector("[data-vlist-set-versions]");
   if(setVerBtn) setVerBtn.addEventListener("click", function(){
     var setId = setVerBtn.getAttribute("data-vlist-set-versions") || listUi.scopeId || "";
@@ -1031,7 +1081,7 @@ function vlistAiPrompt(){
     + "请按优先级给出这周先推进哪些版本、各自的卡点，以及部分发布还需要补的发布动作。";
 }
 function openVlistAi(){
-  if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
+  if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
   var prompt = vlistAiPrompt();
   if(!prompt){ toast("当前范围内还没有可汇总的版本", "warn"); return; }
   openAssistantWith(prompt, { replace: true });
@@ -5300,12 +5350,15 @@ export function mountReleaseWorkspace(pageHost, opts){
     if(!slot) return;
     var p = selectedPlan();
     if(!p || !p.id || busy || pending || storageError){ slot.innerHTML = ""; return; }
+    /* 提醒与关注并列：关注管「有变化通知我」，提醒管「到点叫我处理」，两者可同时用 */
+    var remind = '<button class="btn sm ghost" type="button" data-release-plan-remind'
+      + ' title="按计划发布时间设置一次或重复提醒">' + icon("bell", 14) + ' 提醒</button>';
     if(watchState.loading && !watchState.loaded){
-      slot.innerHTML = '<button class="btn sm ghost" type="button" disabled>关注状态…</button>';
+      slot.innerHTML = remind + '<button class="btn sm ghost" type="button" disabled>关注状态…</button>';
       return;
     }
     var label = watchState.watching ? "已关注" : "关注此计划";
-    slot.innerHTML = '<button class="btn sm ghost release-watch-btn" type="button" data-release-watch-toggle'
+    slot.innerHTML = remind + '<button class="btn sm ghost release-watch-btn" type="button" data-release-watch-toggle'
       + ' aria-pressed="' + watchState.watching + '" title="关注后，计划改期、范围变化和临近发布会通知你">'
       + icon("star", 14) + ' ' + esc(label)
       + (watchState.count ? ' <span class="muted">' + esc(watchState.count) + '</span>' : '') + '</button>';
@@ -6593,6 +6646,17 @@ export function mountReleaseWorkspace(pageHost, opts){
       return;
     }
     if(e.target.closest('[data-release-watch-toggle]')){ toggleWatch(); return; }
+    if(e.target.closest('[data-release-plan-remind]')){
+      var rmPlan = selectedPlan();
+      if(!rmPlan || !rmPlan.id){ toast("请先在「计划」里选择或新建一个发布计划", "warn"); return; }
+      openReminderModal({
+        objectType: "release_plan",
+        objectId: rmPlan.id,
+        objectTitle: rmPlan.name || "发布计划",
+        dueDate: rmPlan.plannedAt || null
+      });
+      return;
+    }
     if(e.target.closest('[data-prep-retry]')){ loadPrep(); return; }
     if(e.target.closest('[data-prep-status]')){
       var statusSel = layer.querySelector('[data-plan-status]');
@@ -7976,6 +8040,13 @@ if(phaseBody) phaseBody.addEventListener("click", function(e){
   var tabOpen = e.target.closest("[data-ver-open-tab]");
   if(tabOpen){
     openVersionPage(tabOpen.getAttribute("data-ver-req") || rt.phaseReqId, tabOpen.getAttribute("data-ver-id"), tabOpen.getAttribute("data-ver-open-tab"));
+    return;
+  }
+  /* 版本列表星标：只改本人关注，先于版本名跳转与行级下钻处理 */
+  var verStar = e.target.closest("[data-ver-star]");
+  if(verStar){
+    e.stopPropagation();
+    toggleVersionWatch(verStar.getAttribute("data-ver-star"), verStar.getAttribute("data-ver-req"), verStar);
     return;
   }
   /* 版本名 / 版本详情按钮：跳转到独立的版本详情页（可分享、可后退），先于行级下钻判断 */

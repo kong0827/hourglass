@@ -42,4 +42,6 @@ public class ProjectVersion {
     private List<VersionCoverageView> coverageProjects;
     /** 查看者是否可见全部覆盖项目：发布计划 / 记录 / 交付说明按「全部可见」放开，非持久化字段。 */
     private Boolean releaseScopeVisible;
+    /** 当前查看者是否已关注该版本（非持久化字段，列表批量回填）。 */
+    private Boolean watching;
 }

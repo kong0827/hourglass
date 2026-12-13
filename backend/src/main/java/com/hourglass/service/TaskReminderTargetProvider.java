@@ -1,5 +1,6 @@
 package com.hourglass.service;
 
+import com.hourglass.common.Consts;
 import com.hourglass.dto.BoardQuery;
 import com.hourglass.dto.ReminderOptionView;
 import com.hourglass.dto.TaskListResponse;
@@ -40,10 +41,11 @@ public class TaskReminderTargetProvider implements ReminderTargetProvider {
     @Override
     public ReminderService.Target resolve(String workspaceId, String objectId) {
         Task task = taskMapper.selectById(objectId);
-        if (task == null || !workspaceId.equals(task.getWorkspaceId())) {
+        if (task == null || task.getDeletedAt() != null || !workspaceId.equals(task.getWorkspaceId())) {
             return null;
         }
-        return new ReminderService.Target(objectId, task.getTitle(), task.getReqId());
+        return new ReminderService.Target(objectId, task.getTitle(), task.getReqId(),
+                task.getDueDate(), null, Consts.COL_DONE.equals(task.getBoardColumn()));
     }
 
     @Override

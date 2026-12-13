@@ -410,7 +410,9 @@ function renderIdle(){
 
 function render(){
   if(!hits.length){
-    resultsEl.innerHTML = '<div class="palette-empty">没有找到匹配内容，换个关键词试试</div>';
+    var kw = inputEl ? String(inputEl.value || "").trim() : "";
+    resultsEl.innerHTML = '<div class="palette-empty">没有找到匹配内容，换个关键词试试</div>'
+      + (kw ? '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 没搜到？让问沙漏试试</button>' : "");
     active = -1;
     return;
   }
@@ -933,6 +935,17 @@ function init(){
     if(e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); close(); }
   });
   resultsEl.addEventListener("click", function(e){
+    var askAi = e.target.closest("[data-ask-ai]");
+    if(askAi){
+      var kw = inputEl ? String(inputEl.value || "").trim() : "";
+      close();
+      if(!kw) return;
+      import("./assistant.js").then(function(m){
+        if(!m.isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+        m.openAssistantWith(kw, { send: true });
+      }).catch(function(){ /* 助手按需加载失败：保留搜索关闭即可 */ });
+      return;
+    }
     var vc = e.target.closest("[data-visit-clear]");
     if(vc){
       clearRecentVisits();

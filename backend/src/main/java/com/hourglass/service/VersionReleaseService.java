@@ -899,6 +899,7 @@ public class VersionReleaseService {
         List<ReleasePlanRow> rows = mapper.selectPlanSchedule(workspaceId, fromDate, toDate, reqId, env,
                 scheduleStatuses(status), viewerId, 500);
         attachPlanReadiness(workspaceId, rows);
+        fillPlanWatching(workspaceId, userId, rows);
         return rows;
     }
 
@@ -907,7 +908,20 @@ public class VersionReleaseService {
         String viewerId = access.viewerScope(workspaceId, userId);
         List<ReleasePlanRow> rows = mapper.selectPlanScheduleBySet(workspaceId, viewerId, setId, 500);
         attachPlanReadiness(workspaceId, rows);
+        fillPlanWatching(workspaceId, userId, rows);
         return rows;
+    }
+
+    /** 列表星标：按当前登录人批量回填「我是否关注」，不依赖 viewer 可见范围。 */
+    private void fillPlanWatching(String workspaceId, String userId, List<ReleasePlanRow> rows) {
+        if (userId == null || rows == null || rows.isEmpty()) {
+            return;
+        }
+        java.util.Set<String> watched = new java.util.HashSet<String>(
+                mapper.selectWatchedPlanIds(workspaceId, userId));
+        for (ReleasePlanRow row : rows) {
+            row.setWatching(watched.contains(row.getId()));
+        }
     }
 
     /**

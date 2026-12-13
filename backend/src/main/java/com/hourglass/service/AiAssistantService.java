@@ -272,6 +272,8 @@ public class AiAssistantService {
     private final ProjectRiskService riskService;
     /** 定时提醒：单元测试直接构造时为 null，set_reminder 按未接入处理 */
     private ReminderService reminderService;
+    /** 关注/取关门面：单元测试直接构造时为 null，watch_object 按未接入处理 */
+    private ObjectWatchService watchService;
     /** 发布计划 / 用例评审 / 里程碑 / 分类的领域门面；测试构造可为 null，对应工具按未接入处理 */
     private final AiOpsService opsService;
     /** 计划里每步一个事务；为 null 时不额外开事务（单测直接构造时用） */
@@ -347,6 +349,11 @@ public class AiAssistantService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setReminderService(ReminderService reminderService) {
         this.reminderService = reminderService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWatchService(ObjectWatchService watchService) {
+        this.watchService = watchService;
     }
 
     // ==================== 启动信息 ====================
@@ -795,7 +802,7 @@ public class AiAssistantService {
                 || "save_category".equals(intent) || "grant_project_access".equals(intent)
                 || "create_doc".equals(intent) || "save_risk".equals(intent)
                 || "version_action".equals(intent) || "set_branch_status".equals(intent)
-                || "set_reminder".equals(intent) || "clarify".equals(intent);
+                || "set_reminder".equals(intent) || "watch_object".equals(intent) || "clarify".equals(intent);
     }
 
     // ==================== 页面能力路由 ====================
@@ -1590,7 +1597,16 @@ public class AiAssistantService {
             return branchStatusDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
         }
         if ("set_reminder".equals(intent)) {
-            return reminderDraft(root.get("draft"), root, workspaceId, userId, ctx);
+            AiAssistantDraft d = reminderDraft(root.get("draft"), root, workspaceId, userId, ctx);
+            /* 「以后有动静提醒我」没有明确时间：按关注处理，不硬塞一个提醒时间 */
+            if (looksLikeWatchRequest(question) && d.getReminderFireAt() == null
+                    && Texts.trimToNull(d.getReminderObjectId()) != null) {
+                return watchDraftFromReminder(d, "follow");
+            }
+            return d;
+        }
+        if ("watch_object".equals(intent)) {
+            return watchDraft(root.get("draft"), root, workspaceId, userId, ctx);
         }
         return null;
     }
@@ -1649,6 +1665,9 @@ public class AiAssistantService {
         }
         if ("set_reminder".equals(intent)) {
             return "请说明提醒哪个需求/工作项/文档、什么时候提醒、提醒谁；例如「两小时后提醒我看看这条需求」。";
+        }
+        if ("watch_object".equals(intent)) {
+            return "请说明要关注/取关哪个需求、工作项、文档、版本或发布计划；例如「帮我关注登录页改版，有动静提醒我」。";
         }
         if ("create_test_plan".equals(intent)) {
             return "请说明计划名称和所属项目，例如「在支付网关项目下新建回归测试计划，下周三开始」。";
@@ -4235,6 +4254,239 @@ public class AiAssistantService {
         return null;
     }
 
+    // ==================== 关注 / 取关 ====================
+
+    /**
+     * 关注与提醒共用对象字段（reminderObject*）：卡片上的对象选择逻辑可以复用。
+     * 与提醒的差别只在没有时间/收件人，多一个 follow|unfollow 动作。
+     */
+    private AiAssistantDraft watchDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                        AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("watch_object");
+        String action = normalizeWatchAction(firstText(node, "watchAction", root));
+        d.setWatchAction(action);
+        d.setActionName("unfollow".equals(action) ? "取消关注" : "关注对象");
+        String objectId = Texts.trimToNull(firstText(node, "objectId", root));
+        String objectQuery = Texts.trimToNull(firstText(node, "objectQuery", root));
+        String type = ObjectWatchService.normalizeType(firstText(node, "objectType", root));
+        if (type == null) {
+            type = contextWatchObjectType(ctx);
+        }
+        d.setReminderObjectType(type);
+        d.setReminderObjectQuery(objectQuery);
+        if ("doc".equals(type)) {
+            RequirementDoc doc = resolveDocTarget(workspaceId, userId, objectId,
+                    ctx == null ? null : ctx.getDocId(), objectQuery);
+            if (doc != null) {
+                d.setReminderObjectId(doc.getId());
+                d.setReminderObjectTitle(doc.getTitle());
+                d.setReqId(doc.getReqId());
+            } else if (objectQuery != null) {
+                for (ReqDocView cand : searchDocs(workspaceId, userId, objectQuery)) {
+                    if (queryMatches(cand.getTitle(), objectQuery)) {
+                        d.getDocCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+                    }
+                }
+            }
+        } else if ("demand".equals(type)) {
+            Demand demand = resolveDemandTarget(workspaceId, userId, objectId,
+                    ctx == null ? null : ctx.getDemandId(), objectQuery);
+            if (demand != null) {
+                d.setReminderObjectId(demand.getId());
+                d.setReminderObjectTitle(demand.getTitle());
+                d.setReqId(demand.getReqId());
+            } else if (objectQuery != null) {
+                for (Demand cand : searchDemands(workspaceId, userId, objectQuery)) {
+                    d.getDemandCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+        } else if ("task".equals(type)) {
+            Task task = resolveTaskTarget(workspaceId, userId, objectId,
+                    ctx == null ? null : ctx.getTaskId(), objectQuery);
+            if (task != null) {
+                d.setReminderObjectId(task.getId());
+                d.setReminderObjectTitle(task.getTitle());
+                d.setReqId(task.getReqId());
+            } else if (objectQuery != null) {
+                for (Task cand : searchTasks(workspaceId, userId, objectQuery)) {
+                    d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+        } else if ("version".equals(type)) {
+            ProjectVersion version = resolveWatchVersion(workspaceId, userId, ctx, objectId, objectQuery);
+            if (version != null) {
+                d.setReminderObjectId(version.getId());
+                d.setReminderObjectTitle(version.getName());
+                d.setReqId(version.getReqId());
+            } else if (objectQuery != null) {
+                for (ProjectRef p : loadProjects(workspaceId, userId)) {
+                    for (ProjectVersion v : versionService.list(workspaceId, p.id, userId, true)) {
+                        if (queryMatches(v.getName(), objectQuery)) {
+                            d.getVersionCandidates().add(new AiAssistantOption(v.getId(),
+                                    Texts.cut(nz(v.getName()), 60)));
+                        }
+                    }
+                }
+            }
+        } else if ("release_plan".equals(type)) {
+            VersionReleasePlan plan = resolveWatchReleasePlan(workspaceId, userId, ctx, objectId, objectQuery);
+            if (plan != null) {
+                d.setReminderObjectId(plan.getId());
+                d.setReminderObjectTitle(releasePlanTitle(plan));
+                d.setReqId(Texts.trimToNull(ctx == null ? null : ctx.getProjectId()));
+            } else if (objectQuery != null && ctx != null && opsService != null
+                    && Texts.trimToNull(ctx.getVersionId()) != null) {
+                for (VersionReleasePlan cand : opsService.releasePlans(userId, workspaceId, ctx.getVersionId())) {
+                    if (queryMatches(releasePlanTitle(cand), objectQuery)) {
+                        d.getReleasePlanCandidates().add(new AiAssistantOption(cand.getId(),
+                                Texts.cut(releasePlanTitle(cand), 60)));
+                    }
+                }
+            }
+        }
+        return d;
+    }
+
+    /** 模型偶尔把「以后有动静提醒我」判成 set_reminder；对象已定位且没有时间时直接转成关注 */
+    private static AiAssistantDraft watchDraftFromReminder(AiAssistantDraft reminder, String action) {
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("watch_object");
+        d.setWatchAction(action);
+        d.setActionName("unfollow".equals(action) ? "取消关注" : "关注对象");
+        d.setReminderObjectType(reminder.getReminderObjectType());
+        d.setReminderObjectId(reminder.getReminderObjectId());
+        d.setReminderObjectQuery(reminder.getReminderObjectQuery());
+        d.setReminderObjectTitle(reminder.getReminderObjectTitle());
+        d.setReqId(reminder.getReqId());
+        d.getDocCandidates().addAll(reminder.getDocCandidates());
+        d.getDemandCandidates().addAll(reminder.getDemandCandidates());
+        d.getTaskCandidates().addAll(reminder.getTaskCandidates());
+        return d;
+    }
+
+    private static boolean looksLikeWatchRequest(String question) {
+        String q = Texts.trimToNull(question);
+        if (q == null) {
+            return false;
+        }
+        return q.contains("关注") || q.contains("盯着") || q.contains("取关")
+                || q.contains("有动静") || q.contains("有变化") || q.contains("有更新")
+                || q.contains("更新就提醒") || q.contains("变化就提醒") || q.contains("变动就提醒");
+    }
+
+    private static String normalizeWatchAction(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return "follow";
+        }
+        String lower = v.toLowerCase(Locale.ROOT);
+        if ("unfollow".equals(lower) || "off".equals(lower) || "取消".equals(v) || "取关".equals(v)) {
+            return "unfollow";
+        }
+        return "follow";
+    }
+
+    private static String contextWatchObjectType(AiAssistantContext ctx) {
+        if (ctx == null) {
+            return null;
+        }
+        if (Texts.trimToNull(ctx.getDocId()) != null) {
+            return "doc";
+        }
+        if (Texts.trimToNull(ctx.getDemandId()) != null) {
+            return "demand";
+        }
+        if (Texts.trimToNull(ctx.getTaskId()) != null) {
+            return "task";
+        }
+        if (Texts.trimToNull(ctx.getReleasePlanId()) != null) {
+            return "release_plan";
+        }
+        if (Texts.trimToNull(ctx.getVersionId()) != null) {
+            return "version";
+        }
+        return null;
+    }
+
+    /** 版本：当前页上下文优先，其次显式 ID 跨可见项目查找，最后按标题在可见版本里唯一匹配 */
+    private ProjectVersion resolveWatchVersion(String workspaceId, String userId, AiAssistantContext ctx,
+                                               String objectId, String query) {
+        String id = Texts.trimToNull(objectId);
+        if (id == null && ctx != null) {
+            id = Texts.trimToNull(ctx.getVersionId());
+        }
+        String contextProject = ctx == null ? null : Texts.trimToNull(ctx.getProjectId());
+        if (contextProject != null) {
+            ProjectVersion hit = resolveVersionTarget(workspaceId, contextProject, userId, id, query);
+            if (hit != null) {
+                return hit;
+            }
+        }
+        if (id != null) {
+            for (ProjectRef p : loadProjects(workspaceId, userId)) {
+                ProjectVersion hit = resolveVersionTarget(workspaceId, p.id, userId, id, null);
+                if (hit != null) {
+                    return hit;
+                }
+            }
+            return null;
+        }
+        if (query == null) {
+            return null;
+        }
+        ProjectVersion match = null;
+        int count = 0;
+        for (ProjectRef p : loadProjects(workspaceId, userId)) {
+            for (ProjectVersion v : versionService.list(workspaceId, p.id, userId, true)) {
+                if (queryMatches(v.getName(), query)) {
+                    match = v;
+                    count++;
+                }
+            }
+        }
+        return count == 1 ? match : null;
+    }
+
+    /** 发布计划：只在当前版本上下文中解析（计划跨版本的权威范围由发布服务保证） */
+    private VersionReleasePlan resolveWatchReleasePlan(String workspaceId, String userId, AiAssistantContext ctx,
+                                                       String objectId, String query) {
+        if (ctx == null || opsService == null) {
+            return null;
+        }
+        String id = Texts.trimToNull(objectId);
+        if (id == null) {
+            id = Texts.trimToNull(ctx.getReleasePlanId());
+        }
+        String versionId = Texts.trimToNull(ctx.getVersionId());
+        if (versionId == null) {
+            return null;
+        }
+        VersionReleasePlan hit = null;
+        int count = 0;
+        for (VersionReleasePlan plan : opsService.releasePlans(userId, workspaceId, versionId)) {
+            if (id != null && id.equals(plan.getId())) {
+                return plan;
+            }
+            if (id == null && query != null && queryMatches(releasePlanTitle(plan), query)) {
+                hit = plan;
+                count++;
+            }
+        }
+        return count == 1 ? hit : null;
+    }
+
+    private static String releasePlanTitle(VersionReleasePlan plan) {
+        String name = Texts.trimToNull(plan.getName());
+        if (name != null) {
+            return name;
+        }
+        return Texts.trimToNull(plan.getEnvironment()) == null ? "发布计划" : plan.getEnvironment() + " 发布计划";
+    }
+
     private String resolveReminderRecipient(String workspaceId, String raw, List<AppUser> members) {
         if (reminderService != null) {
             String id = reminderService.resolveRecipientId(workspaceId, raw);
@@ -4934,6 +5186,7 @@ public class AiAssistantService {
         toolRegistry.bind("version_action", this::confirmVersionAction);
         toolRegistry.bind("set_branch_status", this::confirmSetBranchStatus);
         toolRegistry.bind("set_reminder", this::confirmSetReminder);
+        toolRegistry.bind("watch_object", this::confirmWatchObject);
         /* 只读查询动作名是 query，但执行入口是 confirmQueryStep（多一个 context 参数） */
         toolRegistry.bind("query", (userId, workspaceId, req, draft) ->
                 confirmQueryStep(userId, workspaceId, draft, draft.getContext()));
@@ -5373,6 +5626,9 @@ public class AiAssistantService {
                     break;
                 case "set_reminder":
                     previewSetReminder(out, userId, workspaceId, req, draft);
+                    break;
+                case "watch_object":
+                    previewWatchObject(out, userId, workspaceId, req, draft);
                     break;
                 case "query":
                     out.setMessage("只读查询，不修改任何数据");
@@ -6244,6 +6500,29 @@ public class AiAssistantService {
         out.setTargetHref("#/go?kind=" + type + "&id=" + objectId + "&ws=" + workspaceId);
     }
 
+    private void previewWatchObject(AiAssistantPreview out, String userId, String workspaceId,
+                                    AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String type = ObjectWatchService.normalizeType(pick(req.getReminderObjectType(),
+                draft.getReminderObjectType()));
+        String objectId = watchObjectIdFor(req, draft, type);
+        ReminderService.Target target = requireReminderTarget(userId, workspaceId, type, objectId);
+        boolean follow = !"unfollow".equals(normalizeWatchAction(pick(req.getWatchAction(), draft.getWatchAction())));
+        out.setTitle(Texts.cut(nz(target.getTitle()), 60));
+        out.getChanges().add(change("watchObject", "关注对象", null,
+                ObjectWatchService.typeLabel(type) + "：" + Texts.cut(nz(target.getTitle()), 60)));
+        out.getChanges().add(change("watchAction", "动作", null, follow ? "关注" : "取消关注"));
+        out.setTargetHref("#/go?kind=" + type + "&id=" + objectId + "&ws=" + workspaceId);
+    }
+
+    /** 关注对象 ID：类型被改选时只认卡片上重选的对象，避免沿用旧类型的 ID */
+    private static String watchObjectIdFor(AiAssistantConfirmRequest req, AiAssistantDraft draft, String type) {
+        String draftType = ObjectWatchService.normalizeType(draft.getReminderObjectType());
+        if (type != null && !type.equals(draftType)) {
+            return Texts.trimToNull(req.getReminderObjectId());
+        }
+        return pick(req.getReminderObjectId(), draft.getReminderObjectId());
+    }
+
     /** 卡片改选优先；类型变了就不再沿用旧类型的对象 ID，避免拿错对象。 */
     private static String reminderObjectIdFor(AiAssistantConfirmRequest req, AiAssistantDraft draft, String type) {
         String draftType = reminderObjectType(draft.getReminderObjectType());
@@ -6452,6 +6731,9 @@ public class AiAssistantService {
         }
         if ("set_reminder".equals(action)) {
             return "reminder";
+        }
+        if ("watch_object".equals(action)) {
+            return "watch";
         }
         return action;
     }
@@ -6694,6 +6976,9 @@ public class AiAssistantService {
     }
 
     private String autoProjectId(String userId, String workspaceId, AiAssistantDraft draft, AiAssistantConfirmRequest exec) {
+        if ("watch_object".equals(draft.getAction())) {
+            return Texts.trimToNull(draft.getReqId());
+        }
         if ("create_version".equals(draft.getAction())) {
             return pick(exec.getReqId(), draft.getReqId());
         }
@@ -9567,6 +9852,28 @@ public class AiAssistantService {
         return out;
     }
 
+    private AiAssistantConfirmResponse confirmWatchObject(String userId, String workspaceId,
+                                                          AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        if (watchService == null) {
+            throw AppException.badRequest("关注能力暂不可用，请稍后再试");
+        }
+        String type = ObjectWatchService.normalizeType(pick(req.getReminderObjectType(),
+                draft.getReminderObjectType()));
+        String objectId = watchObjectIdFor(req, draft, type);
+        ReminderService.Target target = requireReminderTarget(userId, workspaceId, type, objectId);
+        boolean follow = !"unfollow".equals(normalizeWatchAction(pick(req.getWatchAction(), draft.getWatchAction())));
+        watchService.setWatched(workspaceId, userId, type, objectId, follow);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("watch");
+        out.setTitle(Texts.cut(nz(target.getTitle()), 60));
+        out.setReqId(target.getReqId());
+        out.setHref("#/go?kind=" + type + "&id=" + objectId + "&ws=" + workspaceId);
+        out.setMessage(follow
+                ? "已关注这条" + ObjectWatchService.typeLabel(type) + "，有新评论或状态变化会通知你。"
+                : "已取消关注这条" + ObjectWatchService.typeLabel(type) + "。");
+        return out;
+    }
+
     private AiAssistantConfirmResponse confirmQueryStep(String userId, String workspaceId,
                                                         AiAssistantDraft draft, AiAssistantContext ctx) {
         if (!insightService.supports(draft.getQueryTool())) {
@@ -10344,6 +10651,38 @@ public class AiAssistantService {
                 AiAssistantMissing m = missing("reminderRecipientIds", "提醒谁");
                 m.getOptions().addAll(d.getReminderRecipientOptions());
                 m.setHint("没有唯一匹配到成员：" + String.join("、", d.getReminderRecipientNames()));
+                list.add(m);
+            }
+            return list;
+        }
+        if ("watch_object".equals(intent)) {
+            if (d.getReminderObjectType() == null) {
+                AiAssistantMissing m = missing("reminderObjectType", "关注对象类型");
+                m.getOptions().add(new AiAssistantOption("demand", "需求"));
+                m.getOptions().add(new AiAssistantOption("task", "工作项"));
+                m.getOptions().add(new AiAssistantOption("doc", "文档"));
+                m.getOptions().add(new AiAssistantOption("version", "版本"));
+                m.getOptions().add(new AiAssistantOption("release_plan", "发布计划"));
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getReminderObjectId()) == null) {
+                AiAssistantMissing m = missing("reminderObjectId", "关注对象");
+                String type = d.getReminderObjectType();
+                if ("doc".equals(type)) {
+                    m.getOptions().addAll(d.getDocCandidates());
+                } else if ("demand".equals(type)) {
+                    m.getOptions().addAll(d.getDemandCandidates());
+                } else if ("task".equals(type)) {
+                    m.getOptions().addAll(d.getTaskCandidates());
+                } else if ("version".equals(type)) {
+                    m.getOptions().addAll(d.getVersionCandidates());
+                } else if ("release_plan".equals(type)) {
+                    m.getOptions().addAll(d.getReleasePlanCandidates());
+                }
+                m.setHint(m.getOptions().isEmpty()
+                        ? "在该" + ObjectWatchService.typeLabel(type) + "的页面再让我关注，或换个标题关键词"
+                        : "匹配到多条" + ObjectWatchService.typeLabel(type) + "，请选择一条");
                 list.add(m);
             }
             return list;

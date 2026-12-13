@@ -56,7 +56,8 @@ var NOTIFY_ICON = {
   milestone_confirm: "calendar",
   milestone_due: "clock",
   milestone_overdue: "alert",
-  scheduled_reminder: "calSmall"
+  scheduled_reminder: "calSmall",
+  watch_digest: "star"
 };
 /* 只有任务类通知的 refTaskId 才是任务 ID；需求/文档/分支等走 refKind + refId */
 var TASK_REF_TYPES = {
@@ -122,6 +123,7 @@ function renderAlertBar(){
   }
   renderBellBadge();
   updateBellTitle();
+  refreshMsgBrief();
 }
 function renderBellBadge(){
   var dot = $("alertDot");
@@ -227,7 +229,7 @@ var MSG_TYPE_META = [
   { key:"version", label:"发布", types:["version_released","version_scope","version_remind","version_overdue","version_deleted","branch_status","release_prep","release_watch"] },
   { key:"demand", label:"需求", types:["demand_status","demand_watch"] },
   { key:"test", label:"测试", types:["test_plan_assigned","version_test_submission","case_review"] },
-  { key:"report", label:"报告", types:["weekly_report","version_report"] },
+  { key:"report", label:"报告", types:["weekly_report","version_report","watch_digest"] },
   { key:"milestone", label:"里程碑", types:["milestone_confirm","milestone_due","milestone_overdue"] },
   { key:"reminder", label:"定时提醒", types:["scheduled_reminder"] },
   { key:"comment", label:"评论", types:["task_comment","task_mention"] },
@@ -368,6 +370,152 @@ function syncMessagesPageHead(){
   if(nw) nw.hidden = true;
   document.title = "消息中心 · 沙漏";
 }
+/* 消息摘要：把「未读 / 提及 / 待接收提测 / 待评审用例 / 逾期」压成一条可跳转的快照。
+   数字口径：未读与提及来自服务端全量计数；其余按已加载的未读条目统计，加载更多时加「+」。
+   只做归纳与跳转，不替用户改状态；深度解读交给 AI（未配置时明确提示，不静默失败）。 */
+var STORE_MSG_BRIEF = "ds.msgBriefHide.v1";
+function todayStamp(){
+  var d = new Date();
+  function p(n){ return n < 10 ? "0" + n : String(n); }
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+function msgBriefHidden(){
+  try{ return localStorage.getItem(STORE_MSG_BRIEF) === todayStamp(); }catch(e){ return false; }
+}
+function hideMsgBrief(){
+  try{ localStorage.setItem(STORE_MSG_BRIEF, todayStamp()); }catch(e){ /* 受限环境忽略 */ }
+}
+function msgBriefStats(){
+  var unreadItems = (notifyState.items || []).filter(function(x){ return !x.readAt; });
+  var byType = {}, submissions = 0, reviews = 0;
+  unreadItems.forEach(function(x){
+    var k = msgTypeOf(x.type);
+    byType[k] = (byType[k] || 0) + 1;
+    if(x.type === "version_test_submission") submissions++;
+    if(x.type === "case_review") reviews++;
+  });
+  var c = (state.board && state.board.counts) || {over:0, today:0, soon:0};
+  return {
+    unread: notifyState.unread || 0,
+    mentions: notifyState.mentions || 0,
+    submissions: submissions,
+    reviews: reviews,
+    test: byType.test || 0,
+    version: byType.version || 0,
+    demand: byType.demand || 0,
+    doc: byType.doc || 0,
+    work: byType.work || 0,
+    over: Number(c.over) || 0,
+    today: Number(c.today) || 0,
+    partial: !!notifyState.hasMore
+  };
+}
+function msgBriefN(n, partial){
+  return String(n) + (partial ? "+" : "");
+}
+function msgBriefSig(s){
+  return [s.unread, s.mentions, s.submissions, s.reviews, s.test, s.work, s.version, s.demand, s.doc,
+    s.over, s.today, s.partial ? 1 : 0].join("|");
+}
+function msgBriefHTML(){
+  if(msgBriefHidden() || notifyState.error) return "";
+  /* 列表首屏还没到时不先摆一条缺少分类的摘要，等条目回来再出现 */
+  if(notifyState.loading && !(notifyState.items || []).length) return "";
+  var s = msgBriefStats();
+  /* 全部读完后摘要就收起：到期项在左栏「截止提醒」已有入口，不必再占一条横幅 */
+  if(!s.unread) return "";
+  var needs = s.mentions + s.submissions + s.reviews;
+  var title = needs > 0
+    ? "有 " + msgBriefN(needs, s.partial) + " 件在等你回应"
+    : (s.unread ? "有 " + s.unread + " 条未读消息" : "没有新消息，但有到期项");
+  var parts = [];
+  if(s.mentions) parts.push("@" + s.mentions + " 条提及");
+  if(s.submissions) parts.push(s.submissions + " 份提测待接收");
+  if(s.reviews) parts.push(s.reviews + " 个用例待评审");
+  if(s.test) parts.push(s.test + " 条测试动态");
+  if(s.work) parts.push(s.work + " 条工作项动态");
+  if(s.version) parts.push(s.version + " 条发布动态");
+  if(s.demand) parts.push(s.demand + " 条需求动态");
+  if(s.doc) parts.push(s.doc + " 条文档更新");
+  if(s.over || s.today) parts.push("逾期 " + s.over + " · 今天到期 " + s.today);
+  var sub = parts.length ? parts.slice(0, 4).join(" · ")
+    : (s.unread ? "其他类型未读，点「未读」逐条查看" : "都已读完，可以安心干活");
+  var jumps = [];
+  if(s.mentions) jumps.push({f:"mention", t:"", label:"提及我", n:s.mentions});
+  if(s.over || s.today) jumps.push({f:"", t:"", label:"截止提醒", due:true});
+  if(s.test) jumps.push({f:"unread", t:"test", label:"测试待处理", n:s.test, partial:s.partial});
+  if(s.work) jumps.push({f:"unread", t:"work", label:"工作项", n:s.work, partial:s.partial});
+  if(s.version) jumps.push({f:"unread", t:"version", label:"发布动态", n:s.version, partial:s.partial});
+  if(s.demand) jumps.push({f:"unread", t:"demand", label:"需求动态", n:s.demand, partial:s.partial});
+  if(s.doc) jumps.push({f:"unread", t:"doc", label:"文档更新", n:s.doc, partial:s.partial});
+  var jumpHTML = jumps.slice(0, 4).map(function(j){
+    if(j.due){
+      return '<button class="msg-brief-chip" type="button" data-msg-brief-due>' + esc(j.label) + '</button>';
+    }
+    return '<button class="msg-brief-chip" type="button" data-msg-brief-jump="' + j.f + '"' +
+      (j.t ? ' data-msg-brief-type="' + j.t + '"' : '') + '>' +
+      esc(j.label) + '<span class="n">' + msgBriefN(j.n, j.partial) + '</span></button>';
+  }).join("");
+  return '<div class="msg-brief" role="region" aria-label="消息摘要" data-sig="' + esc(msgBriefSig(s)) + '">'
+    + '<span class="msg-brief-ic" aria-hidden="true">' + icon("ai", 15) + '</span>'
+    + '<div class="msg-brief-body"><div class="msg-brief-h"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></div>'
+      + (jumpHTML ? '<div class="msg-brief-acts">' + jumpHTML + '</div>' : '')
+      + '</div>'
+    + '<div class="msg-brief-side"><button class="msg-brief-ai" type="button" data-msg-brief-ai>'
+      + icon("ai", 12) + ' AI 解读</button>'
+      + '<button class="msg-brief-hide" type="button" data-msg-brief-hide title="今天内不再显示这条摘要">今天不再提醒</button>'
+      + '</div></div>';
+}
+function jumpMsgScope(filter, type){
+  msgType = type || "";
+  if(rt.alertTab === "notice" && (rt.noticeFilter || "all") === filter){
+    renderMessagesPage();
+    return;
+  }
+  setNoticeFilter(filter || "all");
+  renderMessagesPage();
+}
+/* 到期计数与未读数可能晚于首次渲染到达：只换摘要条本身，不整页重绘，避免丢滚动位置 */
+function refreshMsgBrief(){
+  if(document.body.dataset.view !== "messages") return;
+  if(msgType || rt.alertTab === "due" || rt.noticeFilter === "mention") return;
+  var box = $("messagesBody");
+  if(!box) return;
+  var el = box.querySelector(".msg-brief");
+  var s = msgBriefStats();
+  if(el && el.getAttribute("data-sig") === msgBriefSig(s)) return;
+  var html = msgBriefHTML();
+  if(!html){
+    if(el) el.remove();
+    return;
+  }
+  if(el){
+    el.outerHTML = html;
+    return;
+  }
+  var layout = box.querySelector(".msg-layout");
+  if(layout) layout.insertAdjacentHTML("beforebegin", html);
+}
+function openMsgBriefAI(){
+  import("./assistant.js").then(function(m){
+    if(!m.isAssistantEnabled()){
+      toast("还没有可用的 AI：先在「个人设置 → AI 设置」里配置", "warn");
+      return;
+    }
+    var s = msgBriefStats();
+    var parts = ["未读 " + s.unread + " 条"];
+    if(s.mentions) parts.push("其中 @ 提及 " + s.mentions + " 条");
+    if(s.submissions) parts.push("提测待接收 " + s.submissions + " 份");
+    if(s.reviews) parts.push("用例待评审 " + s.reviews + " 个");
+    if(s.over || s.today) parts.push("逾期 " + s.over + " 项、今天到期 " + s.today + " 项");
+    var prompt = "我在消息中心看到：" + parts.join("；")
+      + "。请帮我判断今天最需要回应的 3 件事，按先后顺序说明理由和建议动作；"
+      + "只看你能看到的我的数据，不要编造具体的消息标题或数量。";
+    m.openAssistantWith(prompt, { send: true });
+  }).catch(function(){
+    toast("问沙漏暂时不可用，请稍后重试", "bad");
+  });
+}
 function renderMessagesPage(){
   var box = $("messagesBody");
   if(!box) return;
@@ -407,7 +555,10 @@ function renderMessagesPage(){
     : '<div class="msg-foot"><span>已显示 ' + shown + ' 条' + (notifyState.hasMore ? ' · 还有更多' : '')
       + ' · ' + (rt.noticeFilter === "unread" ? '标记已读后立即从「未读」移除' : '标记已读后立即移入「已读」') + '</span>'
       + (notifyState.hasMore ? '<button class="btn sm" type="button" data-ap-more>加载更多</button>' : '') + '</div>';
+  /* 摘要只在「全部 / 未读」总览里出现：类型或提及筛选下用户已经收窄，
+     再摆一份以当前列表回算的摘要会给出错误的全量感 */
   box.innerHTML = head
+    + (isDue || msgType || rt.noticeFilter === "mention" ? "" : msgBriefHTML())
     + '<div class="msg-layout"><aside class="msg-rail">'
     + '<div class="msg-rail-card"><div class="msg-rail-title">消息</div>'
       + msgRailItem('data-msg-filter', "all", "全部", total, !isDue && rt.noticeFilter === "all")
@@ -484,6 +635,26 @@ function receiveSubmissionNotice(submissionId, btn){
   });
 }
 function handleNoticeClick(e){
+  /* 消息摘要：跳范围 / 打开 AI 解读 / 今天不再提醒 */
+  if(e.target.closest("[data-msg-brief-hide]")){
+    hideMsgBrief();
+    renderMessagesPage();
+    return;
+  }
+  if(e.target.closest("[data-msg-brief-ai]")){
+    openMsgBriefAI();
+    return;
+  }
+  var briefDue = e.target.closest("[data-msg-brief-due]");
+  if(briefDue){
+    setAlertTab("due");
+    return;
+  }
+  var briefJump = e.target.closest("[data-msg-brief-jump]");
+  if(briefJump){
+    jumpMsgScope(briefJump.getAttribute("data-msg-brief-jump"), briefJump.getAttribute("data-msg-brief-type") || "");
+    return;
+  }
   if(e.target.closest("[data-ap-more]")){
     loadNoticeList({more:true});
     return;
@@ -701,6 +872,7 @@ var NOTIFY_CHAR = {
   version_test_submission:"测",
   milestone_confirm:"碑", milestone_due:"碑", milestone_overdue:"期",
   scheduled_reminder:"醒",
+  watch_digest:"关",
   case_review:"评",
   project_access:"权", member_role:"人", member_removed:"人"
 };
@@ -728,8 +900,10 @@ function openNoticeActionMenu(btn){
   var anyUnread = ids.some(function(nid){
     return notifyState.items.some(function(n){ return n.id === nid && !n.readAt; });
   });
-  if(!anyUnread && !target && !canOpen) return;
   var html = '';
+  /* 稍后 1 天：现在不处理，也不标已读；明天同一时间这条再浮回消息中心与角标 */
+  html += '<button class="menu-item" type="button" data-nact="snooze" title="明天同一时间再把这条提上来">'
+    + icon("clock", 14) + '稍后 1 天</button>';
   if(anyUnread) html += '<button class="menu-item" type="button" data-nact="read">' + icon("check", 14) + '标记已读</button>';
   if(target) html += '<button class="menu-item" type="button" data-nact="remind">' + icon("clock", 14) + '提醒我</button>';
   if(canOpen) html += '<button class="menu-item" type="button" data-nact="open">' + icon("extlink", 14) + '打开对象</button>';
@@ -739,6 +913,12 @@ function openNoticeActionMenu(btn){
   el.addEventListener("click", function(e){
     var b = e.target.closest("[data-nact]");
     if(!b) return;
+    /* 稍后 1 天：只藏这条，不标已读；到点后服务端列表自动放回并恢复未读角标 */
+    if(b.dataset.nact === "snooze"){
+      closeMenu(true);
+      snoozeNotices(ids);
+      return;
+    }
     /* 标记已读不跳转：只收起菜单，通知面板留在原位，读完还能接着看下一条 */
     if(b.dataset.nact === "read"){
       closeMenu(true);
@@ -779,7 +959,6 @@ function noticeItemHTML(g){
   if(x.type === "version_test_submission" && x.refKind === "version_test_submission" && x.refId && !x.readAt){
     acts += '<button class="apn-act" type="button" data-apn-recv="' + esc(x.refId) + '">接收</button>';
   }
-  var remindTarget = remindTargetOf(x);
   var canOpen = !!(x.refTaskId || (x.type !== "member_removed" && x.refKind && x.refId));
   noticeModels[x.id] = { x: x, ids: ids };
   var watchable = x.type === "release_prep" && x.refKind === "release_plan" && x.refId
@@ -812,9 +991,8 @@ function noticeItemHTML(g){
     '</button>' +
     '<span class="apn-side">' +
       '<span class="apn-time">' + esc(clockOf(x.createdAt)) + '</span>' +
-      (remindTarget || canOpen
-        ? '<button class="apn-more" type="button" data-apn-menu="' + esc(x.id) + '" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false" title="更多操作">' + icon("more", 15) + '</button>'
-        : '') +
+      /* 菜单恒有「稍后 1 天」：没有关联对象或提醒目标的通知也能延后处理 */
+      '<button class="apn-more" type="button" data-apn-menu="' + esc(x.id) + '" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false" title="更多操作">' + icon("more", 15) + '</button>' +
     '</span>' +
     (acts ? '<div class="apn-acts">' + acts + '</div>' : "") +
   '</div>';
@@ -1203,6 +1381,25 @@ function handleGoLink(){
   try{ history.replaceState(null, "", "#/mine"); }catch(e){ /* 受限环境忽略 */ }
   if(!routeNotificationLink(kind, id, type, sub)) return fallback("暂时无法识别这条链接");
   return Promise.resolve(true);
+}
+/* 稍后 1 天：逐条写入 snooze_until；成功后就地收起这几条并重拉角标，
+   不标已读——到点后服务端列表自动放回，等于「明天再提醒我一次」。 */
+function snoozeNotices(ids){
+  if(!ids.length) return;
+  var reqs = ids.map(function(id){
+    return API.postGlobal("/api/notifications/" + encodeURIComponent(id) + "/snooze?days=1");
+  });
+  Promise.all(reqs).then(function(){
+    invalidateNotifications();
+    notifyState.items = notifyState.items.filter(function(n){ return ids.indexOf(n.id) < 0; });
+    renderAlertPanel();
+    loadUnread(true);
+    loadAlertPanel();
+    toast("已稍后 1 天，明天同一时间再提醒你", "fs");
+  }).catch(function(ex){
+    toast("稍后失败：" + ((ex && ex.message) || "请稍后再试"), "warn");
+    loadAlertPanel();
+  });
 }
 /* 把一组通知标记为已读：列表与徽标先乐观更新，服务端失败再退回未读。
    通知行点开与行内「⋯ → 标记已读」共用，避免两套计数口径。返回组内第一条用于跳转。 */

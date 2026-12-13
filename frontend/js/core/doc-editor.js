@@ -4570,6 +4570,28 @@ export async function openDocView(opts){
     execute: function(id, params){
       return runUniverCommand(univer, id, params);
     },
+    /* 收掉 Univer 自带的右键菜单：它的菜单是右键 pointerdown 触发的，
+       站内菜单接管后要显式关掉，避免两层菜单叠在屏幕上。
+       Univer 在 pointerdown 里用 requestAnimationFrame 才把菜单置为显示，
+       当场隐藏会被那一帧的显示盖回去，延后一帧再收一次 */
+    hideNativeContextMenu: function(){
+      try{
+        var ui = window.UniverUi;
+        if(!ui || !ui.IContextMenuService) return false;
+        var inj = injector();
+        var cm = inj ? inj.get(ui.IContextMenuService) : null;
+        if(!cm || typeof cm.hideContextMenu !== "function") return false;
+        var hide = function(){ try{ cm.hideContextMenu(); }catch(ex){ /* 已关闭 */ } };
+        hide();
+        if(typeof requestAnimationFrame === "function") requestAnimationFrame(hide);
+        setTimeout(hide, 80);
+        return true;
+      }catch(ex){ return false; }
+    },
+    /* 光标在代码块里：右键由 Univer 的代码块菜单接管（改语言 / 复制代码块），站内菜单不抢 */
+    inCodeBlock: function(){
+      try{ return !!codeRangeStrict(doc.save()); }catch(ex){ return false; }
+    },
     /* 容器宽度变化后重算 fit-to-width：Univer 自身只在窗口 resize 时刷新，
        收起目录/评论等纯布局变化不会触发，画布会停在旧宽度 */
     refit: function(){

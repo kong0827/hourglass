@@ -117,7 +117,7 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   initNavTelemetry(bootView);
   showView(bootView);
   showBoardSkeleton();
-  /* AI 面板与引导约 540KB：首屏先画骨架，空闲再装，别和看板/列表抢带宽 */
+  /* AI 面板与引导约 540KB：首屏先画骨架，等文档模块落地后再装（见 runAfterDocWarm） */
   function initDeferredModules(){
     import("./core/assistant.js").then(function(m){ m.initAssistant(); }).catch(function(){});
     import("./core/ai-actions.js").then(function(m){ m.initAiActions(); }).catch(function(){});
@@ -130,8 +130,6 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
     /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */
     import("./core/ai-tour.js").then(function(m){ m.initAiTour(); }).catch(function(){});
   }
-  if(window.requestIdleCallback) window.requestIdleCallback(initDeferredModules, {timeout:2500});
-  else setTimeout(initDeferredModules, 1500);
   /* 侧栏摆件是纯装饰：首屏之后再挂，不占关键路径 */
   import("./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
   /* 沙漏说同样在本机计算、纯展示：失败也不影响主流程 */
@@ -167,6 +165,25 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   }
   if(window.requestIdleCallback) window.requestIdleCallback(warmBranches, {timeout:2500});
   else setTimeout(warmBranches, 1200);
+  /* 文档视图模块 1MB（连依赖约 2MB）：现点现下载现编译，目录要空等 150ms 才开始拉数据。
+     空闲时先把模块和文档列表准备好，用户点「文档」时目录直接出。
+     省流量 / 慢网络不预取：宁可慢一次，也不要抢首屏带宽 */
+  function warmRequirements(){
+    var c = navigator.connection;
+    if(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ""))) return Promise.resolve();
+    return loadView("requirements").then(function(m){ return m.loadReqDocs(); }).catch(function(){});
+  }
+  /* AI 面板与引导约 540KB 排在文档模块之后：两者都在空闲期加载，
+     同时发会互抢带宽，慢网下用户点「文档」时目录还没就绪。
+     预取异常或迟迟不落地也不拖住 AI：最多等 8 秒 */
+  function runAfterDocWarm(fn){
+    function go(){
+      Promise.race([warmRequirements(), new Promise(function(r){ setTimeout(r, 8000); })]).then(fn);
+    }
+    if(window.requestIdleCallback) window.requestIdleCallback(go, {timeout:4000});
+    else setTimeout(go, 2000);
+  }
+  runAfterDocWarm(initDeferredModules);
   loadViews();
   loadMe(meUser).then(function(){
     if(startView === "go") handleGoLink();

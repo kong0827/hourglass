@@ -317,7 +317,8 @@ public class NotificationEventService {
      * 公共区文档的 reqId 可能是接收人不可直看的容器项目，不能再用项目可见性拦一次。
      */
     public boolean notifyReminder(String recipientUserId, String workspaceId, String title, String body,
-                                  String refKind, String refId, String targetReqId, boolean allowMail) {
+                                  String refKind, String refId, String targetReqId,
+                                  boolean allowMail, boolean allowWecom) {
         if (recipientUserId == null || workspaceId == null) {
             return false;
         }
@@ -355,7 +356,62 @@ public class NotificationEventService {
                 title, body, null, refKind, refId, null, null, null)) {
             delivered = true;
         }
+        if (allowWecom && WeComNotifyService.pushable(UserNotificationPreferenceService.SCHEDULED_REMINDER)) {
+            try {
+                NotificationPreferenceItem pref = preferenceService.get(recipientUserId,
+                        UserNotificationPreferenceService.SCHEDULED_REMINDER);
+                if (pref != null && Boolean.TRUE.equals(pref.getWecom())
+                        && wecomNotify.enqueueForUser(workspaceId, recipientUserId,
+                        UserNotificationPreferenceService.SCHEDULED_REMINDER, title, body,
+                        wecomPath(null, refKind, refId)) > 0) {
+                    delivered = true;
+                }
+            } catch (Exception e) {
+                log.warn("定时提醒企微入队失败（不影响站内/邮件）：user={} ref={}/{}",
+                        recipientUserId, refKind, refId, e);
+            }
+        }
         return delivered;
+    }
+
+    /**
+     * 任务级「提醒时间」的站外渠道：不重复写站内（站内由任务调度按 task_remind 去重投递）。
+     * 邮件默认发（用户保存过偏好则以其选择为准），企微按个人开关，缺省与定时提醒一致。
+     * @return 实际入队成功的渠道数，0 表示没有渠道可用（未配置/被关闭）
+     */
+    public int pushTaskRemindChannels(String recipientUserId, String workspaceId, String title, String body,
+                                      String refKind, String refId, String targetReqId) {
+        if (recipientUserId == null || workspaceId == null) {
+            return 0;
+        }
+        boolean allowMail = true;
+        boolean allowWecom = true;
+        try {
+            NotificationPreferenceItem pref = preferenceService.get(recipientUserId,
+                    UserNotificationPreferenceService.SCHEDULED_REMINDER);
+            /* 没保存过偏好时任务字段提醒仍发邮件；保存过就尊重用户选择 */
+            allowMail = !preferenceService.hasSaved(recipientUserId,
+                    UserNotificationPreferenceService.SCHEDULED_REMINDER)
+                    || (pref != null && Boolean.TRUE.equals(pref.getEmail()));
+            allowWecom = pref == null || !Boolean.FALSE.equals(pref.getWecom());
+        } catch (Exception e) {
+            log.warn("读取任务提醒渠道偏好失败，按默认邮件处理：user={}", recipientUserId, e);
+        }
+        String refTaskId = "task".equals(refKind) ? refId : targetReqId;
+        int sent = 0;
+        if (allowMail && enqueueMail(recipientUserId, workspaceId,
+                UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                title, body, refTaskId, refKind, refId, null, null, null)) {
+            sent++;
+        }
+        if (allowWecom && WeComNotifyService.pushable(UserNotificationPreferenceService.SCHEDULED_REMINDER)
+                && wecomNotify.enqueueForUser(workspaceId, recipientUserId,
+                UserNotificationPreferenceService.SCHEDULED_REMINDER, title, body,
+                wecomPath(targetReqId, refKind, refId)) > 0) {
+            sent++;
+        }
+        return sent;
     }
 
     /** 评论聚合上下文：命中窗口内同一文档的评论通知时原站内消息改为摘要，邮件渠道不变 */
@@ -465,10 +521,13 @@ public class NotificationEventService {
         return new DeliveryOutcome(ok, delivered);
     }
 
-    /** 企微消息的站内深链：任务优先，其次发布计划与提测单；都没有就落到「我的工作」 */
+    /** 企微消息的站内深链：任务优先，其次发布计划与提测单；其余对象走 #/go 统一入口 */
     private static String wecomPath(String refTaskId, String refKind, String refId) {
         if (refTaskId != null && !refTaskId.trim().isEmpty()) {
             return "/#/board?task=" + refTaskId;
+        }
+        if ("task".equals(refKind) && refId != null && !refId.trim().isEmpty()) {
+            return "/#/board?task=" + refId;
         }
         if ("release_plan".equals(refKind) && refId != null && !refId.trim().isEmpty()) {
             return "/#/release?plan=" + refId + "&tab=plan";
@@ -476,6 +535,10 @@ public class NotificationEventService {
         /* 提测通知的「接收」在消息中心，直接落到列表而不是无上下文的「我的工作」 */
         if ("version_test_submission".equals(refKind) && refId != null && !refId.trim().isEmpty()) {
             return "/#/messages";
+        }
+        if (refKind != null && !refKind.trim().isEmpty()
+                && refId != null && !refId.trim().isEmpty()) {
+            return "/#/go?kind=" + refKind + "&id=" + refId;
         }
         return "/#/mywork";
     }

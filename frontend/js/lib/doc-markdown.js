@@ -167,3 +167,161 @@ export function htmlToMarkdown(html){
     return md.replace(/\n{3,}/g, "\n\n").trim() + "\n";
   });
 }
+
+/* ---------- 富样式转换：粘贴 / 导入外部正文（企业微信、网页）用 ----------
+   Vditor 自带的粘贴转换会先剥掉所有内联 style，再把带 rowspan 的表格转成
+   kramdown IAL 字面量（正文里留下 not found render function 字样）。
+   这里不追求「纯 Markdown」：颜色 / 字号 / 底色保留成 <span style>，合并单元格的
+   表格整块保留为 HTML 表格；其余照常转成标准 Markdown。 */
+var RICH_INLINE_PROPS = ["color", "background-color", "font-size", "font-family", "font-weight", "text-decoration"];
+function pickRichStyle(el){
+  var style = el.getAttribute("style") || "";
+  var out = [];
+  style.split(";").forEach(function(part){
+    var i = part.indexOf(":");
+    if(i < 0) return;
+    var k = part.slice(0, i).trim().toLowerCase();
+    var v = part.slice(i + 1).trim();
+    if(!k || !v) return;
+    if(k === "background") k = "background-color";
+    if(RICH_INLINE_PROPS.indexOf(k) < 0) return;
+    var pair = k + ":" + v;
+    if(out.indexOf(pair) < 0) out.push(pair);
+  });
+  if(!out.length && el.nodeName === "FONT" && el.getAttribute("color")){
+    out.push("color:" + el.getAttribute("color"));
+  }
+  return out.join(";");
+}
+function tableHasMergedCells(table){
+  return !!table.querySelector('[rowspan]:not([rowspan="1"]), [colspan]:not([colspan="1"])');
+}
+function richAttr(value){
+  return String(value == null ? "" : value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+/* 企微正文常把颜色 / 字号写在 <p style>、<li style> 上，Turndown 只保留行内标签的样式：
+   先把叶子块的子节点包进带样式的 <span>，块级样式才不会随块标签一起丢掉。
+   含块级后代的容器不包，避免嵌套列表 / 表格被整段拉成一行。
+   表格单元格不包：无表头的表格会整表保留 HTML，td 样式本来就在；
+   有表头的管道表格也无法承载单元格样式。 */
+var RICH_BLOCK_TAGS = "p,div,li,h1,h2,h3,h4,h5,h6,dt,dd,figcaption,blockquote";
+var RICH_BLOCK_DESCENDANTS = "p,div,li,h1,h2,h3,h4,h5,h6,td,th,table,ul,ol,blockquote,pre,figure,section,article";
+function wrapBlockStyles(box){
+  var blocks = box.querySelectorAll(RICH_BLOCK_TAGS);
+  for(var i = 0; i < blocks.length; i += 1){
+    var el = blocks[i];
+    var st = pickRichStyle(el);
+    if(!st) continue;
+    if(el.querySelector(RICH_BLOCK_DESCENDANTS)) continue;
+    var span = document.createElement("span");
+    span.setAttribute("style", st);
+    while(el.firstChild) span.appendChild(el.firstChild);
+    el.appendChild(span);
+  }
+}
+/* 企微 / 网页图片常靠 width / style.width 排版，纯 Markdown 图片放不下尺寸：
+   有宽度时保留成 <img> HTML，和编辑器里拖拽过的图片走同一套宽度回写 */
+function imageSize(node){
+  var px = function(value){
+    var m = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(String(value || ""));
+    return m ? Math.round(parseFloat(m[1])) : 0;
+  };
+  var w = 0, h = 0;
+  /* HTML 导入规范化把显示尺寸收进 data-size="Wpx,Hpx"，原 width/style 已剥掉 */
+  var ds = /^\s*(\d+)\s*px\s*,\s*(\d+)\s*px\s*$/i.exec(String(node.getAttribute("data-size") || ""));
+  if(ds){
+    w = parseInt(ds[1], 10);
+    h = parseInt(ds[2], 10);
+  }
+  if(!(w > 0)) w = px(node.getAttribute("width"));
+  if(!(h > 0)) h = px(node.getAttribute("height"));
+  var style = String(node.getAttribute("style") || "");
+  if(!(w > 0)){
+    var mw = /(?:^|;)\s*width\s*:\s*(\d+(?:\.\d+)?)px/i.exec(style);
+    if(mw) w = Math.round(parseFloat(mw[1]));
+  }
+  if(!(h > 0)){
+    var mh = /(?:^|;)\s*height\s*:\s*(\d+(?:\.\d+)?)px/i.exec(style);
+    if(mh) h = Math.round(parseFloat(mh[1]));
+  }
+  return { width: w > 0 ? w : 0, height: h > 0 ? h : 0 };
+}
+export function htmlToMarkdownRich(html){
+  return loadTurndown().then(function(){
+    var box = document.createElement("div");
+    box.innerHTML = String(html || "");
+    box.querySelectorAll("script,style,link,meta,title").forEach(function(el){ el.remove(); });
+    wrapBlockStyles(box);
+    var td = new window.TurndownService({
+      headingStyle: "atx",
+      hr: "---",
+      bulletListMarker: "-",
+      codeBlockStyle: "fenced",
+      fence: "```",
+      emDelimiter: "*",
+      strongDelimiter: "**",
+      linkStyle: "inlined"
+    });
+    window.turndownPluginGfm.gfm(td);
+    td.addRule("strikethrough", {
+      filter: ["del", "s", "strike"],
+      replacement: function(content){ return "~~" + content + "~~"; }
+    });
+    /* 合并单元格无法用 pipe table 表达：整张表原样落成 HTML 块，行列合并都保住 */
+    td.addRule("hgMergedTable", {
+      filter: function(node){ return node.nodeName === "TABLE" && tableHasMergedCells(node); },
+      replacement: function(content, node){
+        var clone = node.cloneNode(true);
+        clone.removeAttribute("class");
+        return "\n\n" + clone.outerHTML + "\n\n";
+      }
+    });
+    /* 高亮默认给文档编辑器的黄色底纹，和工具条里的「黄」一致 */
+    td.addRule("hgMark", {
+      filter: "mark",
+      replacement: function(content, node){
+        var st = pickRichStyle(node);
+        if(st.indexOf("background") < 0) st = "background-color:#FEF0C7" + (st ? ";" + st : "");
+        return '<span style="' + st + '">' + content + "</span>";
+      }
+    });
+    td.addRule("hgUnderline", {
+      filter: "u",
+      replacement: function(content){ return '<span style="text-decoration:underline">' + content + "</span>"; }
+    });
+    td.addRule("hgStyledInline", {
+      filter: function(node){
+        if(node.nodeName !== "SPAN" && node.nodeName !== "FONT") return false;
+        return !!pickRichStyle(node);
+      },
+      replacement: function(content, node){
+        var st = pickRichStyle(node);
+        if(!content) return "";
+        return '<span style="' + st + '">' + content + "</span>";
+      }
+    });
+    td.addRule("hgTaskCheckbox", {
+      filter: function(node){
+        return node.nodeName === "INPUT" && String(node.getAttribute("type") || "").toLowerCase() === "checkbox";
+      },
+      replacement: function(content, node){
+        return node.hasAttribute("checked") ? "[x] " : "[ ] ";
+      }
+    });
+    td.addRule("hgImage", {
+      filter: "img",
+      replacement: function(content, node){
+        var src = node.getAttribute("src") || "";
+        if(!src) return "";
+        var alt = String(node.getAttribute("alt") || "").replace(/[\[\]]/g, " ");
+        var size = imageSize(node);
+        if(!size.width && !size.height) return "![" + alt + "](" + src + ")";
+        return '<img src="' + richAttr(src) + '" alt="' + richAttr(alt) + '"'
+          + (size.width ? ' width="' + size.width + '"' : "")
+          + (size.height ? ' height="' + size.height + '"' : "") + '>';
+      }
+    });
+    var md = td.turndown(box.innerHTML);
+    return md.replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  });
+}

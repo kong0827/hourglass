@@ -450,7 +450,7 @@
             </button>
             <button class="menu-item mob-only" type="button" data-new="ai" id="newMenuAi" hidden>
               <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2 11.6 8l4.8 1.6-4.8 1.6L10 16l-1.6-4.8L3.6 9.6 8.4 8Z"/></svg>
-              AI 助手
+              问沙漏
             </button>
           </div>
         </div>
@@ -1326,6 +1326,9 @@
               <button type="button" class="label-help" id="demandGanttHelp" aria-label="查看需求池甘特的计算逻辑" title="甘特怎么画" hidden></button>
               <span id="demandFlowHelp"></span>
               <button class="btn sm dem-confirm-entry" type="button" id="btnDemandConfirm" title="待确认：跨过完成或交付边界，但证据还差一步的需求">待确认<i class="dec-badge" id="demandConfirmCount" hidden></i></button>
+              <button class="icon-btn sm" type="button" id="btnDemandRecycle" title="回收站：删除的需求保留 30 天，可恢复" aria-label="回收站">
+                <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.6 5.6h12.8M8.2 5.6V3.8h3.6v1.8M5.4 5.6l.8 10.2h7.6l.8-10.2"/><path d="M8.4 8.6v4.6M11.6 8.6v4.6"/></svg>
+              </button>
               <button class="icon-btn sm" type="button" data-view-fullscreen aria-label="全屏查看" title="全屏查看（Esc 退出）" aria-pressed="false">
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
               </button>
@@ -2934,6 +2937,7 @@
               <button type="button" data-plan-failure-filter="pending">待转缺陷</button>
               <button type="button" data-plan-failure-filter="linked">已关联</button>
             </div>
+            <button class="btn sm ghost pf-ai" type="button" id="btnPlanFailureAi" title="让 AI 按可能原因分组、排出处理优先级；只读分析，不改执行结果">✦ AI 分诊</button>
             <label class="check-line"><input type="checkbox" id="planFailureRequiredOnly" /> 只看必测</label>
           </div>
           <div class="sheet-body plan-failure-body" id="planFailureList"></div>
@@ -3001,7 +3005,10 @@
                 </select>
               </div>
               <div class="field">
-                <label for="defectNote">补充说明</label>
+                <div class="defect-note-head">
+                  <label for="defectNote">补充说明</label>
+                  <button class="ai-field-btn" type="button" id="btnDefectAiDraft" data-ai-cap="field.form_draft" title="按用例步骤与本次失败记录起草一段补充说明；只写入表单，仍需你确认后新建">✦ AI 起草</button>
+                </div>
                 <textarea id="defectNote" maxlength="500" placeholder="选填：复现频率、影响范围、临时绕过方式…会追加到缺陷描述"></textarea>
               </div>
               <div class="field" id="defectEvidenceField">
@@ -5054,15 +5061,15 @@
                 <button class="link-btn" type="button" id="meAiTourReplay" data-ai-tour-open>重播 AI 引导</button>
                 <span class="meta-right" id="meAiState">—</span>
               </div>
-              <p class="set-hint">用于 AI 助手、文档拆成工作项、完成度检查、生成测试用例和 AI 周报。管理员开通团队 AI 后，打开开关即可使用；也可以继续用自己的 API Key，费用从个人额度扣除。</p>
+              <p class="set-hint">用于问沙漏、文档拆成工作项、完成度检查、生成测试用例和 AI 周报。管理员开通团队 AI 后，打开开关即可使用；也可以继续用自己的 API Key，费用从个人额度扣除。</p>
               <div class="ai-assist-row">
                 <span class="ai-assist-ic" id="meAiAssistantIc" aria-hidden="true"></span>
                 <div class="ai-assist-txt">
-                  <div class="ai-assist-title">显示 AI 助手</div>
-                  <div class="ai-assist-sub">在右下角显示悬浮助手：问答找入口、查我的待办，或用一句话建工作项、提需求、推进状态（每次改动都要你确认）；关闭后立即隐藏。</div>
+                  <div class="ai-assist-title">显示问沙漏入口</div>
+                  <div class="ai-assist-sub">在右下角显示悬浮入口：问答找入口、查我的待办，或用一句话建工作项、提需求、推进状态（每次改动都要你确认）；手机在底部导航保留「问沙漏」页签，关闭后立即隐藏。</div>
                 </div>
-                <label class="sw" title="开启后在右下角显示 AI 助手悬浮入口">
-                  <input type="checkbox" id="meAiAssistant" role="switch" aria-label="显示 AI 助手" />
+                <label class="sw" title="开启后在右下角显示问沙漏悬浮入口">
+                  <input type="checkbox" id="meAiAssistant" role="switch" aria-label="显示问沙漏入口" />
                 </label>
               </div>
               <fieldset class="ai-source">
@@ -5745,6 +5752,10 @@
     <button class="tab" type="button" data-tab="projects" aria-label="项目">
       <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 6.4a1.8 1.8 0 0 1 1.8-1.8h3.2l1.6 1.9h6a1.8 1.8 0 0 1 1.8 1.8v6.9a1.8 1.8 0 0 1-1.8 1.8H4.6a1.8 1.8 0 0 1-1.8-1.8Z"/></svg>
       <span>项目</span>
+    </button>
+    <button class="tab" type="button" data-tab="ai" id="tabAi" aria-label="问沙漏" aria-controls="aiPanel" aria-expanded="false" hidden>
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2 11.6 8l4.8 1.6-4.8 1.6L10 16l-1.6-4.8L3.6 9.6 8.4 8Z"/></svg>
+      <span>问沙漏</span>
     </button>
     <button class="tab" type="button" data-tab="me" aria-label="我的">
       <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="7" r="3.1"/><path d="M3.9 16.5c.6-3.2 2.6-4.9 6.1-4.9s5.5 1.7 6.1 4.9"/></svg>

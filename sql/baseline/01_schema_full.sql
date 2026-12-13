@@ -111,6 +111,7 @@ CREATE TABLE `app_notification` (
   `ref_sub_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关联子对象ID（如文档评论ID，供通知精确落点）',
   `req_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '通知对应业务对象所属项目ID（空=不按项目过滤）',
   `read_at` datetime DEFAULT NULL COMMENT '已读时间，空=未读',
+  `snooze_until` datetime DEFAULT NULL COMMENT '稍后到何时：到点前不出现在列表与各类计数（未读状态保留）',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '产生时间',
   `agg_count` int NOT NULL DEFAULT '0' COMMENT '聚合条数：0=普通通知，N>=2=窗口内合并的评论数',
   `agg_actors` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '聚合参与人显示名，逗号分隔，最多 5 个',
@@ -120,7 +121,8 @@ CREATE TABLE `app_notification` (
   KEY `idx_ws_ref` (`workspace_id`,`ref_task_id`),
   KEY `idx_user_ref_type` (`user_id`,`ref_task_id`,`type`,`created_at`),
   KEY `idx_user_ref` (`user_id`,`ref_kind`,`ref_id`),
-  KEY `idx_user_ws_req` (`user_id`,`workspace_id`,`req_id`)
+  KEY `idx_user_ws_req` (`user_id`,`workspace_id`,`req_id`),
+  KEY `idx_user_snooze` (`user_id`,`snooze_until`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='应用内通知';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `app_user`;
@@ -338,7 +340,7 @@ CREATE TABLE `demand` (
   `category_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '模块ID（category.id，空=未指定）',
   `priority` varchar(4) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'P2' COMMENT '优先级 P0/P1/P2/P3',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'review' COMMENT '主状态机：review待评审/pass已通过/plan已排期/done已完成/closed已关闭（完成≠交付）',
-  `close_reason` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关闭原因：rej评审不通过/cancel中途取消/dup重复需求',
+  `close_reason` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关闭原因：rej评审不通过/cancel中途取消/dup重复需求/defer暂缓待复核',
   `close_stage` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关闭前主状态：review/pass/plan/done',
   `expect_date` date DEFAULT NULL COMMENT '期望交付时间',
   `planned_start` date DEFAULT NULL,
@@ -356,6 +358,17 @@ CREATE TABLE `demand` (
   `created_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '提交人账号ID',
   `reviewer_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '评审人账号ID（空=未指派，进入公共可认领队列）',
   `sort_rank` int NOT NULL DEFAULT 0 COMMENT '同一主状态内的手动顺序（看板拖拽排序；0=未排序）',
+  `held` tinyint NOT NULL DEFAULT 0 COMMENT '是否冻结：1=冻结（正交标记，不改主状态）',
+  `hold_reason` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '冻结原因',
+  `hold_until` date DEFAULT NULL COMMENT '预计恢复日期（仅提醒，不自动解冻）',
+  `held_by` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '冻结人显示名快照',
+  `held_by_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '冻结人账号ID',
+  `held_at` datetime DEFAULT NULL COMMENT '冻结时间',
+  `decision_due_date` date DEFAULT NULL COMMENT '暂缓复核日期（close_reason=defer 时使用）',
+  `deleted_at` datetime DEFAULT NULL COMMENT '移入回收站时间（NULL=未删除）',
+  `deleted_by` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '删除人显示名快照',
+  `deleted_by_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '删除人账号ID',
+  `delete_reason` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '删除原因（写入审计与回收站）',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
@@ -365,7 +378,11 @@ CREATE TABLE `demand` (
   KEY `idx_ws_req` (`workspace_id`,`req_id`),
   KEY `idx_ws_category_id` (`workspace_id`,`category_id`),
   KEY `idx_demand_candidate` (`workspace_id`,`candidate_version_id`),
-  KEY `idx_version` (`version_id`)
+  KEY `idx_version` (`version_id`),
+  KEY `idx_ws_held` (`workspace_id`,`held`,`status`),
+  KEY `idx_ws_deleted` (`workspace_id`,`deleted_at`),
+  KEY `idx_ws_status_updated` (`workspace_id`,`status`,`updated_at`),
+  FULLTEXT KEY `ft_demand_search` (`title`,`description`,`source`) /*!50100 WITH PARSER `ngram` */
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='需求池（主状态机：评审/通过/排期/完成，关闭为异常终止）';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `demand_comment`;
@@ -484,6 +501,31 @@ CREATE TABLE `demand_log` (
   PRIMARY KEY (`id`),
   KEY `idx_ws_demand` (`workspace_id`,`demand_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=496 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='需求流转日志';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `export_task`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `export_task` (
+  `id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '导出任务ID',
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '空间ID',
+  `user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '发起人账号ID',
+  `scope` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'demand' COMMENT '导出对象：demand',
+  `format` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'csv' COMMENT '文件格式：csv',
+  `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'queued' COMMENT 'queued/running/success/failed/canceled',
+  `query_json` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT '查询条件快照（用于重跑与审计）',
+  `query_label` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '条件摘要（展示在任务卡）',
+  `total` int NOT NULL DEFAULT 0 COMMENT '预计总条数',
+  `processed` int NOT NULL DEFAULT 0 COMMENT '已处理条数',
+  `file_name` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '下载文件名',
+  `file_path` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '服务端文件路径',
+  `error` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '失败原因',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `started_at` datetime DEFAULT NULL COMMENT '开始执行时间',
+  `finished_at` datetime DEFAULT NULL COMMENT '完成/失败/取消时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_export_user` (`workspace_id`,`user_id`,`created_at`),
+  KEY `idx_export_status` (`status`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='后台导出任务：进度、文件与条件快照';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `dev_branch`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -2807,6 +2849,8 @@ CREATE TABLE `reminder` (
   `req_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '对象所属项目；空间级文档为 NULL',
   `creator_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '设置人账号ID',
   `note` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '提醒备注（只出现在提醒文案里）',
+  `repeat_rule` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '相对规则：weekly:1@09:00 / due:1@09:00 / expect:3@09:00',
+  `rule_base` date DEFAULT NULL COMMENT '相对规则的基准日快照（截止/期望交付日期）',
   `fire_at` datetime NOT NULL COMMENT '触发时间（Asia/Shanghai）',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'scheduled' COMMENT 'scheduled|sending|sent|canceled',
   `attempts` int NOT NULL DEFAULT 0 COMMENT '已扫描次数；超过上限停止重试',

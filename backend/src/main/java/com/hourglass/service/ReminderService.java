@@ -8,6 +8,7 @@ import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderOptionView;
 import com.hourglass.dto.ReminderPage;
 import com.hourglass.dto.ReminderRecipientView;
+import com.hourglass.dto.ReminderSuggestionView;
 import com.hourglass.dto.ReminderTypeView;
 import com.hourglass.dto.ReminderUpdateRequest;
 import com.hourglass.dto.ReminderView;
@@ -28,6 +29,8 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,6 +71,8 @@ public class ReminderService {
     public static final String STATUS_SENT = "sent";
     public static final String STATUS_CANCELED = "canceled";
 
+    private static final String[] WEEKDAY_NAMES = {"一", "二", "三", "四", "五", "六", "日"};
+
     private static final String DELIVER_WAITING = "waiting";
     private static final String DELIVER_SENT = "sent";
     private static final String DELIVER_SKIPPED = "skipped";
@@ -85,6 +90,7 @@ public class ReminderService {
 
     /** 提醒一律按东八区排期，避免部署机 JVM 时区非东八时「明天 9:00」等相对时间整体偏移。 */
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter SUGGEST_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     /** 类型值同时作为 #/go 的 kind：小写字母开头、最长 16（与 reminder.object_type 列宽一致）。 */
     private static final Pattern TYPE_KEY = Pattern.compile("^[a-z][a-z0-9_]{0,15}$");
@@ -100,6 +106,10 @@ public class ReminderService {
     private static final Pattern DAY_WORD = Pattern.compile("^(今天|明天|后天|下周[一二三四五六日天])\\s*(.*)$");
     private static final Pattern CLOCK = Pattern.compile(
             "^(上午|中午|下午|晚上)?\\s*(\\d{1,2}|[一二两三四五六七八九十]{1,3})\\s*(?:点|时|:)\\s*(\\d{1,2}|[一二两三四五六七八九十]{1,3})?\\s*分?$");
+    /** 每周重复：weekly:1@09:00（ISO 周几，1=周一…7=周日） */
+    private static final Pattern WEEKLY_RULE = Pattern.compile("^weekly:([1-7])@(\\d{1,2}):(\\d{2})$");
+    /** 相对截止/期望交付：due:1@09:00 / expect:3@09:00（提前天数 0–30） */
+    private static final Pattern ANCHOR_RULE = Pattern.compile("^(due|expect):(\\d{1,2})@(\\d{1,2}):(\\d{2})$");
 
     private final ReminderMapper mapper;
     private final WorkspaceMemberMapper memberMapper;
@@ -134,7 +144,7 @@ public class ReminderService {
     public ReminderView create(String userId, String workspaceId, ReminderCreateRequest req) {
         String type = normalizeType(req.getObjectType());
         LocalDateTime now = now();
-        LocalDateTime fireAt = parseFireAt(req.getFireAt(), now);
+        Rule rule = parseRule(req.getRepeatRule());
 
         Reminder reminder = new Reminder();
         reminder.setId(uuid32());
@@ -142,11 +152,15 @@ public class ReminderService {
         reminder.setObjectType(type);
         reminder.setCreatorId(userId);
         reminder.setNote(Texts.trimToNull(req.getNote()));
-        reminder.setFireAt(fireAt);
+        reminder.setRepeatRule(rule == null ? null : rule.raw);
 
         List<String> recipientIds;
         ReminderTargetProvider provider = TYPE_PERSONAL.equals(type) ? null : providers.get(type);
+        Target target = null;
         if (TYPE_PERSONAL.equals(type)) {
+            if (rule != null && rule.anchor != null) {
+                throw AppException.badRequest("个人提醒没有截止日期，不能按截止日提前提醒");
+            }
             String title = Texts.trimToNull(req.getTitle());
             if (title == null) {
                 throw AppException.badRequest("请填写提醒标题");
@@ -157,13 +171,18 @@ public class ReminderService {
             if (provider == null) {
                 throw AppException.badRequest("暂不支持该提醒类型：" + type);
             }
-            Target target = requireTarget(provider, workspaceId, Texts.trimToNull(req.getObjectId()));
+            target = requireTarget(provider, workspaceId, Texts.trimToNull(req.getObjectId()));
             requireVisible(provider, workspaceId, userId, target);
             reminder.setObjectId(target.id);
             reminder.setObjectTitle(Texts.cut(nz(target.title), 255));
             reminder.setReqId(target.reqId);
             recipientIds = normalizeRecipients(provider, workspaceId, userId, target, req.getRecipientIds());
         }
+        RuleFire fire = rule == null
+                ? new RuleFire(parseFireAt(req.getFireAt(), now), null)
+                : fireForRule(rule, target, now);
+        reminder.setFireAt(fire.fireAt);
+        reminder.setRuleBase(fire.base);
 
         if (mapper.countPendingCreated(workspaceId, userId) >= MAX_PER_USER) {
             throw AppException.badRequest("待提醒已有 " + MAX_PER_USER + " 条，请先取消一些再设置");
@@ -259,25 +278,44 @@ public class ReminderService {
             throw AppException.badRequest("提醒已发送或已取消，不能再修改");
         }
         boolean recProvided = req != null && req.getRecipientIds() != null;
-        if (req == null || (req.getFireAt() == null && req.getNote() == null && !recProvided)) {
+        if (req == null || (req.getFireAt() == null && req.getNote() == null
+                && req.getRepeatRule() == null && !recProvided)) {
             throw AppException.badRequest("没有需要修改的内容");
         }
-        LocalDateTime fireAt = req.getFireAt() == null
-                ? reminder.getFireAt()
-                : parseFireAt(req.getFireAt(), now());
+        LocalDateTime now = now();
+        /* 规则由服务端按对象当前日期重算；手动改时间且没带规则时改为一次性提醒 */
+        String ruleRaw = req.getRepeatRule() == null ? reminder.getRepeatRule() : Texts.trimToNull(req.getRepeatRule());
+        Rule rule = parseRule(ruleRaw);
+        Target target = null;
+        ReminderTargetProvider provider = TYPE_PERSONAL.equals(reminder.getObjectType())
+                ? null : providers.get(reminder.getObjectType());
+        if (rule != null) {
+            if (provider != null) {
+                target = requireTarget(provider, workspaceId, reminder.getObjectId());
+            } else if (rule.anchor != null) {
+                throw AppException.badRequest("个人提醒没有截止日期，不能按截止日提前提醒");
+            }
+        }
+        RuleFire fire;
+        if (rule != null) {
+            fire = fireForRule(rule, target, now);
+        } else {
+            fire = new RuleFire(req.getFireAt() == null ? reminder.getFireAt()
+                    : parseFireAt(req.getFireAt(), now), null);
+        }
         String note = req.getNote() == null ? reminder.getNote() : Texts.trimToNull(req.getNote());
-        if (mapper.updateSchedule(id, userId, fireAt, note) != 1) {
+        if (mapper.updateSchedule(id, userId, fire.fireAt, note, rule == null ? null : rule.raw, fire.base) != 1) {
             throw AppException.conflict("提醒状态已变化，请刷新后重试");
         }
         if (recProvided) {
             /* 改收件人：按对象当前可见性重算，整体替换（沿用创建时的成员与权限校验） */
             List<String> recipientIds;
-            ReminderTargetProvider provider = TYPE_PERSONAL.equals(reminder.getObjectType())
-                    ? null : providers.get(reminder.getObjectType());
             if (provider == null) {
                 recipientIds = selfOnly(userId, req.getRecipientIds(), "该提醒只提醒自己");
             } else {
-                Target target = requireTarget(provider, workspaceId, reminder.getObjectId());
+                if (target == null) {
+                    target = requireTarget(provider, workspaceId, reminder.getObjectId());
+                }
                 recipientIds = normalizeRecipients(provider, workspaceId, userId, target, req.getRecipientIds());
             }
             mapper.deleteRecipients(id);
@@ -289,7 +327,9 @@ public class ReminderService {
                 mapper.insertRecipient(r);
             }
         }
-        reminder.setFireAt(fireAt);
+        reminder.setFireAt(fire.fireAt);
+        reminder.setRuleBase(fire.base);
+        reminder.setRepeatRule(rule == null ? null : rule.raw);
         reminder.setNote(note);
         return toView(userId, reminder, mapper.selectRecipients(id));
     }
@@ -427,6 +467,75 @@ public class ReminderService {
         }
     }
 
+    /**
+     * 临期建议：打开对象时顺手提示「要不要明天 9:00 提醒你跟进」。
+     * 只出建议不落库；已完成、不可见、没有截止/期望日期、还有 3 天以上、
+     * 或本人已有未触发提醒时都返回 suggest=false。逾期超过 30 天的遗留项也不再提示，
+     * 避免每次打开都打扰。任何异常都安静降级，不影响详情本身。
+     */
+    public ReminderSuggestionView suggest(String userId, String workspaceId,
+                                          String objectType, String objectId) {
+        try {
+            String type = normalizeType(objectType);
+            String id = Texts.trimToNull(objectId);
+            if (type == null || id == null || TYPE_PERSONAL.equals(type)) {
+                return ReminderSuggestionView.none();
+            }
+            if (!canView(workspaceId, userId, type, id)) {
+                return ReminderSuggestionView.none();
+            }
+            Target target = targetOf(workspaceId, type, id);
+            if (target == null || target.isDone()) {
+                return ReminderSuggestionView.none();
+            }
+            boolean byDue = target.getDueDate() != null;
+            LocalDate base = byDue ? target.getDueDate() : target.getExpectDate();
+            if (base == null) {
+                return ReminderSuggestionView.none();
+            }
+            LocalDateTime now = now();
+            LocalDate today = now.toLocalDate();
+            long days = ChronoUnit.DAYS.between(today, base);
+            if (days > 3 || days < -30) {
+                return ReminderSuggestionView.none();
+            }
+            if (mapper.countPendingMine(workspaceId, userId, type, id) > 0) {
+                return ReminderSuggestionView.none();
+            }
+            /** 下一次 9:00：还没到就今天，过了就明天 */
+            LocalDateTime fireAt = today.atTime(9, 0);
+            if (!fireAt.isAfter(now)) {
+                fireAt = today.plusDays(1).atTime(9, 0);
+            }
+            ReminderSuggestionView view = new ReminderSuggestionView();
+            view.setSuggest(true);
+            view.setObjectType(type);
+            view.setObjectId(id);
+            view.setTitle(target.getTitle());
+            view.setDueDate(base.toString());
+            view.setReason(suggestReason(days, byDue));
+            view.setFireAt(fireAt.format(SUGGEST_FMT));
+            String note = "跟进：" + (target.getTitle() == null ? "" : target.getTitle());
+            view.setNote(note.length() > 200 ? note.substring(0, 200) : note);
+            return view;
+        } catch (RuntimeException e) {
+            return ReminderSuggestionView.none();
+        }
+    }
+
+    private static String suggestReason(long days, boolean byDue) {
+        if (days < 0) {
+            return byDue ? "已逾期 " + (-days) + " 天" : "已超过期望交付 " + (-days) + " 天";
+        }
+        if (days == 0) {
+            return byDue ? "今天到期" : "期望交付就是今天";
+        }
+        if (days == 1) {
+            return byDue ? "明天到期" : "距离期望交付还有 1 天";
+        }
+        return byDue ? "还有 " + days + " 天到期" : "距离期望交付还有 " + days + " 天";
+    }
+
     // ==================== 扫描与投递 ====================
 
     /**
@@ -437,6 +546,10 @@ public class ReminderService {
         LocalDateTime now = now();
         int delivered = 0;
         for (Reminder due : mapper.selectDue(now, SCAN_BATCH)) {
+            /* 相对规则先按对象当前日期改穿：日期推迟到未来就本轮不发，日期提前或没变继续投递 */
+            if (!reanchorIfNeeded(due, now)) {
+                continue;
+            }
             String token = uuid32();
             if (mapper.claim(due.getId(), token, now, now.plusMinutes(LEASE_MINUTES)) != 1) {
                 continue;
@@ -484,10 +597,12 @@ public class ReminderService {
             }
             boolean self = userId.equals(reminder.getCreatorId());
             boolean mail = Boolean.TRUE.equals(recipient.getMailEnabled()) && mailAllowed(userId, self);
+            boolean wecom = wecomAllowed(userId, self);
             String title = "定时提醒：" + Texts.cut(nz(reminder.getObjectTitle()), 80);
             String body = reminderBody(reminder, self);
             boolean ok = notifications.notifyReminder(userId, reminder.getWorkspaceId(), title, body,
-                    personal ? null : type, personal ? null : reminder.getObjectId(), reminder.getReqId(), mail);
+                    personal ? null : type, personal ? null : reminder.getObjectId(), reminder.getReqId(),
+                    mail, wecom);
             if (ok) {
                 mapper.updateRecipient(id, userId, DELIVER_SENT, null, now);
                 delivered++;
@@ -496,7 +611,9 @@ public class ReminderService {
             }
         }
         if (mapper.countUnfinishedRecipients(id) == 0) {
-            mapper.markSent(id, token, now);
+            if (mapper.markSent(id, token, now) == 1) {
+                scheduleNextWeekly(reminder, recipients, target, now);
+            }
         } else if (reminder.getAttempts() != null && reminder.getAttempts() >= MAX_ATTEMPTS) {
             /* 持续失败：停止重试并如实记录，避免每 30 秒重复打日志、反复占用数据库 */
             for (ReminderRecipient recipient : recipients) {
@@ -511,6 +628,126 @@ public class ReminderService {
             mapper.release(id, token);
         }
         return delivered;
+    }
+
+    /**
+     * 相对规则按对象当前日期改穿。
+     * @return 本轮是否继续投递；日期被推迟到未来、对象已完成或日期被清空时返回 false。
+     */
+    private boolean reanchorIfNeeded(Reminder reminder, LocalDateTime now) {
+        Rule rule = parseRuleSafe(reminder.getRepeatRule());
+        if (rule == null || rule.anchor == null) {
+            return true;
+        }
+        ReminderTargetProvider provider = providers.get(reminder.getObjectType());
+        if (provider == null) {
+            mapper.cancelSystem(reminder.getId(), now);
+            notifyAutoCancel(reminder, "该对象类型已停止支持");
+            return false;
+        }
+        Target target = null;
+        try {
+            target = provider.resolve(reminder.getWorkspaceId(), Texts.trimToNull(reminder.getObjectId()));
+        } catch (RuntimeException e) {
+            log.warn("相对提醒重算时读取对象失败，本轮跳过：reminder={}", reminder.getId(), e);
+            return false;
+        }
+        if (target == null) {
+            mapper.cancelSystem(reminder.getId(), now);
+            notifyRemoved(reminder);
+            return false;
+        }
+        if (target.isDone()) {
+            mapper.cancelSystem(reminder.getId(), now);
+            notifyAutoCancel(reminder, "对象已完成或已关闭");
+            return false;
+        }
+        LocalDate base = "expect".equals(rule.anchor) ? target.getExpectDate() : target.getDueDate();
+        if (base == null) {
+            mapper.cancelSystem(reminder.getId(), now);
+            notifyAutoCancel(reminder, "expect".equals(rule.anchor)
+                    ? "对象已没有期望交付日期" : "对象已没有截止/计划完成日期");
+            return false;
+        }
+        if (base.equals(reminder.getRuleBase())) {
+            return true;
+        }
+        LocalDateTime newFire = base.minusDays(rule.days).atTime(rule.hour, rule.minute);
+        mapper.updateAnchor(reminder.getId(), newFire, base, now);
+        reminder.setFireAt(newFire);
+        reminder.setRuleBase(base);
+        /* 日期提前到当下或已过：本轮就发；推迟到未来：等新时间再扫 */
+        return !newFire.isAfter(now);
+    }
+
+    /** 每周重复投递完成后，复制一条下一周的提醒；对象已完成则到此为止。 */
+    private void scheduleNextWeekly(Reminder current, List<ReminderRecipient> recipients,
+                                    Target target, LocalDateTime now) {
+        Rule rule = parseRuleSafe(current.getRepeatRule());
+        if (rule == null || rule.anchor != null) {
+            return;
+        }
+        boolean personal = TYPE_PERSONAL.equals(current.getObjectType());
+        if (!personal && target != null && target.isDone()) {
+            return;
+        }
+        LocalDateTime base = current.getFireAt() == null ? now : current.getFireAt();
+        LocalDateTime next = base.plusWeeks(1);
+        while (!next.isAfter(now.plusMinutes(1))) {
+            next = next.plusWeeks(1);
+        }
+        try {
+            Reminder copy = new Reminder();
+            copy.setId(uuid32());
+            copy.setWorkspaceId(current.getWorkspaceId());
+            copy.setObjectType(current.getObjectType());
+            copy.setObjectId(current.getObjectId());
+            copy.setObjectTitle(current.getObjectTitle());
+            copy.setReqId(current.getReqId());
+            copy.setCreatorId(current.getCreatorId());
+            copy.setNote(current.getNote());
+            copy.setRepeatRule(current.getRepeatRule());
+            copy.setRuleBase(null);
+            copy.setFireAt(next);
+            mapper.insert(copy);
+            for (ReminderRecipient recipient : recipients) {
+                ReminderRecipient nextRecipient = new ReminderRecipient();
+                nextRecipient.setReminderId(copy.getId());
+                nextRecipient.setUserId(recipient.getUserId());
+                nextRecipient.setMailEnabled(recipient.getMailEnabled());
+                mapper.insertRecipient(nextRecipient);
+            }
+        } catch (RuntimeException e) {
+            /* 下一次提醒没排上不影响本次已送达；留日志便于排查 */
+            log.warn("每周提醒排下一次失败：reminder={} next={}", current.getId(), next, e);
+        }
+    }
+
+    private void notifyAutoCancel(Reminder reminder, String reason) {
+        try {
+            notifications.notifySystem(reminder.getCreatorId(), reminder.getWorkspaceId(),
+                    UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                    "定时提醒已自动取消",
+                    "「" + nz(reminder.getObjectTitle()) + "」" + reason + "，原定提醒不再发送。",
+                    null);
+        } catch (Exception e) {
+            log.warn("自动取消提醒后通知设置人失败：reminder={}", reminder.getId(), e);
+        }
+    }
+
+    /** 企微与邮件同口径：他人默认推，自己只有显式保存过偏好才推；失败按不推处理。 */
+    private boolean wecomAllowed(String userId, boolean self) {
+        try {
+            NotificationPreferenceItem pref = preferences.get(userId,
+                    UserNotificationPreferenceService.SCHEDULED_REMINDER);
+            if (!Boolean.TRUE.equals(pref.getWecom())) {
+                return false;
+            }
+            return !self || preferences.hasSaved(userId, UserNotificationPreferenceService.SCHEDULED_REMINDER);
+        } catch (Exception e) {
+            log.warn("读取定时提醒企微偏好失败，按不发处理：user={} self={}", userId, self, e);
+            return false;
+        }
     }
 
     /** 他人默认发邮件，个人偏好可关；自己只有显式开启邮件偏好才发。 */
@@ -619,6 +856,8 @@ public class ReminderService {
         view.setCreatorId(reminder.getCreatorId());
         view.setCreatorName(displayName(reminder.getCreatorId()));
         view.setNote(reminder.getNote());
+        view.setRepeatRule(reminder.getRepeatRule());
+        view.setRepeatLabel(ruleLabel(reminder.getRepeatRule()));
         view.setFireAt(reminder.getFireAt());
         view.setStatus(reminder.getStatus());
         view.setSentAt(reminder.getSentAt());
@@ -762,6 +1001,9 @@ public class ReminderService {
         if ("test_plan".equals(type)) {
             return 5;
         }
+        if ("release_plan".equals(type)) {
+            return 6;
+        }
         return 50;
     }
 
@@ -780,6 +1022,95 @@ public class ReminderService {
             return status;
         }
         return null;
+    }
+
+    /** 解析相对/重复规则；空值返回 null。语法不合法直接报错，不猜规则。 */
+    private static Rule parseRule(String raw) {
+        String text = Texts.trimToNull(raw);
+        if (text == null) {
+            return null;
+        }
+        Matcher weekly = WEEKLY_RULE.matcher(text);
+        if (weekly.matches()) {
+            int hour = Integer.parseInt(weekly.group(2));
+            int minute = Integer.parseInt(weekly.group(3));
+            if (hour > 23 || minute > 59) {
+                throw AppException.badRequest("提醒时间不合法：小时 0–23、分钟 0–59");
+            }
+            return new Rule(text, null, Integer.parseInt(weekly.group(1)), 0, hour, minute);
+        }
+        Matcher anchor = ANCHOR_RULE.matcher(text);
+        if (anchor.matches()) {
+            int days = Integer.parseInt(anchor.group(2));
+            int hour = Integer.parseInt(anchor.group(3));
+            int minute = Integer.parseInt(anchor.group(4));
+            if (days > 30) {
+                throw AppException.badRequest("最多只能提前 30 天提醒");
+            }
+            if (hour > 23 || minute > 59) {
+                throw AppException.badRequest("提醒时间不合法：小时 0–23、分钟 0–59");
+            }
+            return new Rule(text, anchor.group(1), 0, days, hour, minute);
+        }
+        throw AppException.badRequest("看不懂提醒规则，请选择「截止前 1 天」「期望交付前 3 天」或「每周一 9:00」");
+    }
+
+    private static Rule parseRuleSafe(String raw) {
+        try {
+            return parseRule(raw);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** 按规则算出首次触发时间与基准日；日期已过就明确报错，不静默顺延。 */
+    private RuleFire fireForRule(Rule rule, Target target, LocalDateTime now) {
+        if (rule.anchor != null) {
+            if (target == null) {
+                throw AppException.badRequest("请先选择提醒对象");
+            }
+            LocalDate base = "expect".equals(rule.anchor) ? target.getExpectDate() : target.getDueDate();
+            if (base == null) {
+                throw AppException.badRequest("expect".equals(rule.anchor)
+                        ? "这条对象还没有期望交付日期，不能按期望交付提前提醒"
+                        : "这条对象还没有截止/计划完成日期，不能按截止日提前提醒");
+            }
+            LocalDateTime fire = base.minusDays(rule.days).atTime(rule.hour, rule.minute);
+            if (!fire.isAfter(now.plusMinutes(1))) {
+                throw AppException.badRequest("按当前日期算出的提醒时间已过，请改用其他时间或「每周一 9:00」重复");
+            }
+            return new RuleFire(fire, base);
+        }
+        return new RuleFire(nextWeekly(rule, now), null);
+    }
+
+    private static LocalDateTime nextWeekly(Rule rule, LocalDateTime now) {
+        LocalDate today = now.toLocalDate();
+        int add = (rule.weekday - today.getDayOfWeek().getValue() + 7) % 7;
+        LocalDateTime fire = today.plusDays(add).atTime(rule.hour, rule.minute);
+        if (!fire.isAfter(now.plusMinutes(1))) {
+            fire = fire.plusWeeks(1);
+        }
+        return fire;
+    }
+
+    /** 规则展示文案；未知规则返回 null，由前端回退绝对时间。 */
+    private static String ruleLabel(String raw) {
+        Rule rule = parseRuleSafe(raw);
+        if (rule == null) {
+            return null;
+        }
+        if (rule.anchor == null) {
+            return "每周" + WEEKDAY_NAMES[rule.weekday - 1] + " " + clockText(rule.hour, rule.minute) + " 重复";
+        }
+        String base = "expect".equals(rule.anchor) ? "期望交付" : "截止";
+        return rule.days == 0
+                ? base + "当天 " + clockText(rule.hour, rule.minute)
+                : base + "前 " + rule.days + " 天 " + clockText(rule.hour, rule.minute);
+    }
+
+    private static String clockText(int hour, int minute) {
+        return (hour < 10 ? "0" : "") + hour + ":" + (minute < 10 ? "0" : "") + minute;
     }
 
     /**
@@ -983,16 +1314,59 @@ public class ReminderService {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 32);
     }
 
-    /** 对象快照：id 用于落库，title/reqId 用于校验与展示。 */
+    /** 解析后的相对/重复规则；anchor 为空表示每周重复，否则为 due/expect。 */
+    private static final class Rule {
+        final String raw;
+        final String anchor;
+        final int weekday;
+        final int days;
+        final int hour;
+        final int minute;
+
+        Rule(String raw, String anchor, int weekday, int days, int hour, int minute) {
+            this.raw = raw;
+            this.anchor = anchor;
+            this.weekday = weekday;
+            this.days = days;
+            this.hour = hour;
+            this.minute = minute;
+        }
+    }
+
+    private static final class RuleFire {
+        final LocalDateTime fireAt;
+        final LocalDate base;
+
+        RuleFire(LocalDateTime fireAt, LocalDate base) {
+            this.fireAt = fireAt;
+            this.base = base;
+        }
+    }
+
+    /** 对象快照：id 用于落库，title/reqId 用于校验与展示，日期与完成态用于相对规则与重复。 */
     public static final class Target {
         private final String id;
         private final String title;
         private final String reqId;
+        /** 截止/计划完成日期：相对规则 due: 的基准 */
+        private final LocalDate dueDate;
+        /** 期望交付日期：相对规则 expect: 的基准（目前只有需求有） */
+        private final LocalDate expectDate;
+        /** 对象已完成/已关闭：每周重复提醒据此停止 */
+        private final boolean done;
 
         Target(String id, String title, String reqId) {
+            this(id, title, reqId, null, null, false);
+        }
+
+        public Target(String id, String title, String reqId,
+                      LocalDate dueDate, LocalDate expectDate, boolean done) {
             this.id = id;
             this.title = title;
             this.reqId = reqId;
+            this.dueDate = dueDate;
+            this.expectDate = expectDate;
+            this.done = done;
         }
 
         public String getId() {
@@ -1005,6 +1379,18 @@ public class ReminderService {
 
         public String getReqId() {
             return reqId;
+        }
+
+        public LocalDate getDueDate() {
+            return dueDate;
+        }
+
+        public LocalDate getExpectDate() {
+            return expectDate;
+        }
+
+        public boolean isDone() {
+            return done;
         }
     }
 }

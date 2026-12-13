@@ -339,6 +339,53 @@ class AppNotificationServiceTest {
     }
 
     @Test
+    void snoozeClampsToSafeWindowAndReportsMissingRows() {
+        AppNotificationMapper mapper = mock(AppNotificationMapper.class);
+        AppNotificationService service = new AppNotificationService(mapper);
+        when(mapper.snooze(eq(7L), eq("U1"), any(LocalDateTime.class))).thenReturn(1);
+
+        assertTrue(service.snooze("U1", 7L, 99));
+        ArgumentCaptor<LocalDateTime> until = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(mapper).snooze(eq(7L), eq("U1"), until.capture());
+        LocalDateTime now = LocalDateTime.now();
+        assertTrue(until.getValue().isAfter(now.plusDays(6)), "上限夹到 7 天，不能把通知推到更远");
+        assertTrue(until.getValue().isBefore(now.plusDays(8)), until.getValue().toString());
+
+        assertFalse(service.snooze("U1", null, 1));
+        when(mapper.snooze(eq(8L), eq("U1"), any(LocalDateTime.class))).thenReturn(0);
+        assertFalse(service.snooze("U1", 8L, 1), "更新 0 行说明通知不属于当前用户");
+    }
+
+    @Test
+    void snoozedItemsStayOutOfListCountsAndReadAll() throws Exception {
+        Configuration cfg = new Configuration();
+        cfg.getTypeAliasRegistry().registerAliases("com.hourglass.entity");
+        cfg.getTypeAliasRegistry().registerAliases("com.hourglass.dto");
+        String file = "mapper/AppNotificationMapper.xml";
+        try (InputStream in = getClass().getClassLoader().getResourceAsStream(file)) {
+            assertNotNull(in);
+            new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();
+        }
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("userId", "U1");
+        params.put("workspaceId", "W1");
+        params.put("filter", "unread");
+        params.put("offset", 0);
+        params.put("limit", 20);
+        for (String id : new String[]{"selectByUser", "countByUser", "countUnread", "countAll",
+                "countMentions", "countByType", "markAllRead"}) {
+            String sql = cfg.getMappedStatement("com.hourglass.mapper.AppNotificationMapper." + id)
+                    .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+            /* 稍后到点前必须从列表、各类计数和「全部已读」里一起隐身，否则角标和列表口径打架 */
+            assertTrue(sql.contains("n.snooze_until IS NULL"), id + " 漏了稍后过滤");
+        }
+        String update = cfg.getMappedStatement("com.hourglass.mapper.AppNotificationMapper.snooze")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        assertTrue(update.contains("SET snooze_until"), update);
+        assertTrue(update.contains("id = ? AND user_id = ?"), update);
+    }
+
+    @Test
     void mentionFilterCoversNewTypeAndLegacyTitles() throws Exception {
         Configuration cfg = new Configuration();
         cfg.getTypeAliasRegistry().registerAliases("com.hourglass.entity");

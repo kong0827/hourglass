@@ -7,6 +7,7 @@ import com.hourglass.dto.ReminderCandidateView;
 import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderOptionView;
 import com.hourglass.dto.ReminderPage;
+import com.hourglass.dto.ReminderSuggestionView;
 import com.hourglass.dto.ReminderTypeView;
 import com.hourglass.dto.ReminderUpdateRequest;
 import com.hourglass.dto.ReminderView;
@@ -64,6 +65,14 @@ public class ReminderController {
                                                       @RequestParam(required = false) String status,
                                                       @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(reminderService.listObject(ctx.getUserId(), ctx.getWsId(), objectType, objectId, status));
+    }
+
+    /** 临期建议：打开对象时问一句要不要设提醒；只给建议，不落库。 */
+    @GetMapping("/api/reminders/suggestion")
+    public ApiResult<ReminderSuggestionView> suggestion(@RequestParam String objectType,
+                                                        @RequestParam String objectId,
+                                                        @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(reminderService.suggest(ctx.getUserId(), ctx.getWsId(), objectType, objectId));
     }
 
     /** AI 卡片按类型找对象：objectType 取 demand|task|doc，q 为标题关键词 */

@@ -96,6 +96,10 @@ public class DemandCompletionService {
         if (!"plan".equals(d.getStatus()) && !"done".equals(d.getStatus())) {
             return false;
         }
+        /* 冻结期间暂停自动完成与自动退回：解冻后再按当时证据重新判定 */
+        if (Boolean.TRUE.equals(d.getHeld())) {
+            return false;
+        }
         boolean complete = isComplete(workspaceId, demandId);
         if (complete && "plan".equals(d.getStatus())) {
             if (demandMapper.markDone(workspaceId, demandId) == 1) {

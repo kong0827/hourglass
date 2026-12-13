@@ -198,6 +198,11 @@ public class AiAssistantConfirmRequest {
     @Size(max = 200, message = "提醒备注不能超过 200 字")
     private String reminderNote;
 
+    /* ---- watch_object ---- */
+    /** 卡片上改选的关注动作：follow|unfollow */
+    @Size(max = 16, message = "关注动作不合法")
+    private String watchAction;
+
     /* ---- 版本聚合带入：attach_version_demands / attach_demand_tasks / attach_version_cases ---- */
     @Size(max = 200, message = "需求数量过多")
     private List<String> attachDemandIds;

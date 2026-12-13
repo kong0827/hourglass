@@ -25,7 +25,7 @@ var CASE_CAPS = ["reqdoc.testcases", "case.intent", "case.steps"];
 var CARDS = [
   {
     key: "assistant", step: "assistant", icon: "ai",
-    name: "随时问 · AI 助手", where: "右下角 ✦ · 任意页面",
+    name: "随时问 · 问沙漏", where: "右下角 ✦ · 任意页面",
     what: "问待办、问版本；一句话建任务、提需求、移列、补工时",
     need: ["assistant.chat"]
   },
@@ -65,7 +65,7 @@ var STEPS = [
     key: "assistant", sel: ["#aiPanel"],
     title: "右下角：随时问，也能动手办",
     body: "问「我有哪些逾期的工作项」「这个版本能发了吗」只查数据、不耗额度；建任务、提需求、移列、补工时这类写操作，先生成卡片，你确认后才执行。",
-    hint: "入口：右下角 ✦ · 页面右上角「问 AI」也能打开",
+    hint: "入口：右下角 ✦ · 页面右上角「问沙漏」也能打开",
     prep: function(){ openAssistantWith(""); }
   },
   {

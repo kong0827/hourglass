@@ -452,6 +452,17 @@ button.ai-fact:hover{border-color:var(--primary-border);background:var(--primary
 .ai-feedback button.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
 .ai-feedback button[disabled]{cursor:default;opacity:.7;}
 
+/* ---------- 回答动作：复制 / 更短 / 更严格 / 重新生成 ---------- */
+.ai-actions{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;
+}
+.ai-actions button{
+  padding:2px 8px;border:1px solid var(--border);border-radius:var(--r-pill);
+  background:transparent;font-size:12px;line-height:17px;color:var(--text-3);
+}
+.ai-actions button:hover:not([disabled]){border-color:var(--primary-border);color:var(--primary-fg);}
+.ai-actions button:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+
 /* ---------- 页级入口 ---------- */
 .ai-page-entry{display:inline-flex;align-items:center;gap:5px;}
 .ai-page-entry svg{flex:0 0 auto;}
@@ -568,6 +579,10 @@ button.ai-fact:hover{border-color:var(--primary-border);background:var(--primary
 }
 /* 助手面板打开时收起「新建」FAB，避免两个悬浮按钮叠在一起 */
 [data-layout="mobile"] body.ai-open .ai-fab{display:none;}
+/* 底部「问沙漏」页签不是路由页：面板打开时按选中态点亮，关闭后恢复普通态 */
+[data-layout="mobile"] .tabbar .tab[data-tab="ai"][hidden]{display:none !important;}
+[data-layout="mobile"] body.ai-open .tabbar .tab[data-tab="ai"]{background:var(--primary);color:#fff;}
+[data-layout="mobile"] body.ai-open .tabbar .tab[data-tab="ai"] svg{stroke:#fff;}
 [data-layout="mobile"] body.ai-open #btnNew{
   transform:translateY(14px) scale(.92);opacity:0;pointer-events:none;
 }

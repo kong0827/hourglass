@@ -78,6 +78,8 @@ public class NotificationService {
     private final ProjectAccessService projectAccess;
     /** 个人偏好：每日汇总可按人关闭 */
     private final UserNotificationPreferenceService preferenceService;
+    /** 任务字段「提醒时间」的邮件/企微渠道复用通用通知投递 */
+    private final NotificationEventService notificationEvents;
     private final WorkspaceMetaCache metaCache;
     private final OutboundTemplates templates;
     /** 有界发送池：不占用调度线程，同一时间最多 2 个 webhook 在飞 */
@@ -102,6 +104,7 @@ public class NotificationService {
                                AppNotificationService appNotificationService,
                                ProjectAccessService projectAccess,
                                UserNotificationPreferenceService preferenceService,
+                               NotificationEventService notificationEvents,
                                WorkspaceMetaCache metaCache,
                                OutboundTemplates templates) {
         this.taskMapper = taskMapper;
@@ -111,6 +114,7 @@ public class NotificationService {
         this.appNotificationService = appNotificationService;
         this.projectAccess = projectAccess;
         this.preferenceService = preferenceService;
+        this.notificationEvents = notificationEvents;
         this.metaCache = metaCache;
         /* OPS-2：webhook 与 AI 共用出站连接池；默认连接 2s / 读 3s、不跟随重定向，可在「运行与限制」里调整 */
         this.templates = templates;
@@ -297,9 +301,8 @@ public class NotificationService {
             /* 再按任务隔离一次：单条任务的数据异常不应影响同空间其它任务的提醒 */
             try {
                 /* BUG-12：站内与外部各看各的开关；站内默认开启，关外部不会停站内 */
-                RemindDelivery inApp = inAppEnabled
-                        ? notifyTaskRemindInApp(ws, t, memberByName, workspaceOwners)
-                        : new RemindDelivery(0, 0);
+                /* 个人邮件/企微不受空间站内开关影响，统一在 notifyTaskRemind 内按人投递 */
+                RemindDelivery inApp = notifyTaskRemind(ws, t, memberByName, workspaceOwners, inAppEnabled);
                 if (hook != null) {
                     // 配了外部渠道：异步发送，成功后才闭环；失败/丢弃时留在 6 小时窗口内重试
                     scheduleRemindSend(ws, t, hook);
@@ -380,9 +383,12 @@ public class NotificationService {
         }
     }
 
-    /** N-1：任务级提醒写入应用内通知，投递给负责人本人（可选带上全部空间主） */
-    private RemindDelivery notifyTaskRemindInApp(Workspace ws, Task t, Map<String, String> memberByName,
-                                                 List<String> workspaceOwners) {
+    /**
+     * N-1：任务级提醒投递给负责人本人（可选带上全部空间主）。
+     * 站内按空间开关；邮件/企微按个人偏好，与通用定时提醒统一走 scheduled_reminder。
+     */
+    private RemindDelivery notifyTaskRemind(Workspace ws, Task t, Map<String, String> memberByName,
+                                            List<String> workspaceOwners, boolean inAppEnabled) {
         Set<String> targets = resolveRecipients(ws, t, memberByName, workspaceOwners);
         if (targets.isEmpty()) {
             return new RemindDelivery(0, 0);
@@ -403,10 +409,24 @@ public class NotificationService {
                 continue;
             }
             reachable++;
+            AppNotificationService.PushResult inAppResult = inAppEnabled
+                    ? appNotificationService.pushResult(uid, ws.getId(), "task_remind", title,
+                    body.toString(), t.getId())
+                    : null;
             /* 去重命中说明 6 小时内已经提醒过本人，算已送达；写入失败则保留待重试 */
-            if (appNotificationService.pushResult(uid, ws.getId(), "task_remind", title, body.toString(), t.getId())
-                    != AppNotificationService.PushResult.FAILED) {
+            if (inAppResult != null && inAppResult != AppNotificationService.PushResult.FAILED) {
                 delivered++;
+            }
+            /* 邮件/企微只在本轮首次提醒时入队，避免站内去重命中后每 5 分钟重复发信 */
+            if (inAppResult != AppNotificationService.PushResult.DEDUPED) {
+                try {
+                    if (notificationEvents.pushTaskRemindChannels(uid, ws.getId(), title, body.toString(),
+                            "task", t.getId(), t.getReqId()) > 0) {
+                        delivered++;
+                    }
+                } catch (Exception e) {
+                    log.warn("任务提醒邮件/企微入队失败（不影响站内）：user={} task={}", uid, t.getId(), e);
+                }
             }
         }
         return new RemindDelivery(reachable, delivered);

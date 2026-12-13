@@ -130,10 +130,27 @@ public class DemandService {
 
     /** 列表模式分页：筛选/排序/分页全在 SQL，counts 忽略 status 与列内阶段条件 */
     public DemandPage page(String workspaceId, String userId, DemandQuery query) {
+        long startedAt = System.currentTimeMillis();
         prepare(workspaceId, userId, query);
         normalizeFilters(query);
         query.setOffset(Math.max(0, query.getOffset()));
         query.setLimit(Math.max(1, Math.min(MAX_PAGE_SIZE, query.getLimit())));
+
+        if (query.isLite()) {
+            int liteTotal = demandMapper.countPage(query);
+            List<Demand> liteItems = liteTotal <= query.getOffset()
+                    ? new ArrayList<Demand>() : demandMapper.selectPage(query);
+            fillCreatorNames(liteItems);
+            fillMatchFields(liteItems, query.getQ());
+            DemandPage lite = new DemandPage();
+            lite.setTotal(liteTotal);
+            lite.setOffset(query.getOffset());
+            lite.setLimit(query.getLimit());
+            lite.setItems(liteItems);
+            lite.setHasMore(query.getOffset() + liteItems.size() < liteTotal);
+            lite.setTook(System.currentTimeMillis() - startedAt);
+            return lite;
+        }
 
         Map<String, Integer> counts = countByStatus(query);
         int total;
@@ -154,6 +171,7 @@ public class DemandService {
             d.setCanSchedule(releasePermission.canManageProject(userId, workspaceId, d.getReqId()));
         }
         fillCreatorNames(items);
+        fillMatchFields(items, query.getQ());
 
         DemandPage page = new DemandPage();
         page.setTotal(total);
@@ -163,7 +181,55 @@ public class DemandService {
         page.setHasMore(query.getOffset() + items.size() < total);
         page.setCounts(counts);
         page.setFacets(filterFacets(query, true));
+        page.setReqCounts(reqCounts(query));
+        page.setTook(System.currentTimeMillis() - startedAt);
         return page;
+    }
+
+    /** 搜索页右栏项目计数：保留搜索/状态/优先级，去掉项目选择本身，避免选中后其余项目消失。 */
+    private Map<String, Integer> reqCounts(DemandQuery query) {
+        DemandQuery scope = copyOf(query);
+        scope.setReqs(new java.util.ArrayList<String>());
+        Map<String, Integer> out = new java.util.LinkedHashMap<String, Integer>();
+        for (Map<String, Object> row : demandMapper.countGroupByReqScoped(scope)) {
+            Object key = row.get("reqId");
+            Object cnt = row.get("cnt");
+            out.put(key == null ? "__none" : String.valueOf(key), cnt == null ? 0 : ((Number) cnt).intValue());
+        }
+        return out;
+    }
+
+    /** 搜索命中字段只做只读标记，排序与计数仍走 SQL；HTML 描述先剥标签再判断。 */
+    private void fillMatchFields(List<Demand> items, String q) {
+        String keyword = Texts.trimToNull(q);
+        if (keyword == null) {
+            return;
+        }
+        String low = keyword.toLowerCase();
+        for (Demand d : items) {
+            List<String> hits = new ArrayList<String>();
+            if (containsIgnoreCase(d.getTitle(), low)) {
+                hits.add("title");
+            }
+            if (containsIgnoreCase(d.getDescription(), low)) {
+                hits.add("description");
+            }
+            if (containsIgnoreCase(d.getSource(), low)) {
+                hits.add("source");
+            }
+            if (d.getDemandNo() != null && String.valueOf(d.getDemandNo()).equals(keyword.replaceAll("[^0-9]", ""))) {
+                hits.add("no");
+            }
+            d.setMatchFields(hits.isEmpty() ? null : String.join(",", hits));
+        }
+    }
+
+    private static boolean containsIgnoreCase(String text, String lowerKeyword) {
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        String plain = text.replaceAll("<[^>]+>", " ").toLowerCase();
+        return plain.contains(lowerKeyword);
     }
 
     /** 兼容旧调用：只按项目取整块看板 */
@@ -648,6 +714,15 @@ public class DemandService {
             addStage(stages, "release", releaseStart, releasedAt, false, releaseStart.isEqual(releasedAt));
         }
 
+        /* 关闭点：关闭是生命周期的收口事实，不能只在记录页可见；
+           关闭日期取 cancel 日志，驳回直接关闭时回落到最后一次驳回时间。 */
+        if ("closed".equals(status)) {
+            LocalDate closeAt = cancelAt != null ? cancelAt : rejAt;
+            if (closeAt != null) {
+                addStage(stages, "close", closeAt, closeAt, false, true);
+            }
+        }
+
         LocalDate start = null;
         LocalDate end = null;
         for (DemandStage stage : stages) {
@@ -805,7 +880,7 @@ public class DemandService {
             query.setStatus(null);
         }
         query.setDeliveryStage(validChoice(query.getDeliveryStage(), DELIVERY_STAGES));
-        query.setCloseReason(validChoice(query.getCloseReason(), new String[]{"rej", "cancel", "dup"}));
+        query.setCloseReason(validChoice(query.getCloseReason(), new String[]{"rej", "cancel", "dup", "defer"}));
         query.setCloseStage(validChoice(query.getCloseStage(), new String[]{"review", "pass", "plan", "done"}));
         query.setFocus(validChoice(query.getFocus(), new String[]{"high", "dueSoon", "risk", "confirm"}));
         query.setConfirmReason(validChoice(query.getConfirmReason(), new String[]{"cases", "version", "evidence"}));
@@ -881,6 +956,7 @@ public class DemandService {
         query.setReqs(new ArrayList<String>());
         query.setCreators(new ArrayList<String>());
         query.setCreatorUnassigned(false);
+        query.setWatchingOnly(false);
     }
 
     /** 阶段分组：待开工/推进中属于已排期，待发布/已交付属于已完成。 */
@@ -1048,6 +1124,11 @@ public class DemandService {
         q.setCreators(new ArrayList<String>(src.getCreators()));
         q.setCreatorUnassigned(src.isCreatorUnassigned());
         q.setOwner(src.getOwner());
+        q.setExpectFrom(src.getExpectFrom());
+        q.setExpectTo(src.getExpectTo());
+        q.setHeld(src.isHeld());
+        q.setWatchingOnly(src.isWatchingOnly());
+        q.setLite(src.isLite());
         q.setSort(src.getSort());
         q.setOffset(src.getOffset());
         q.setLimit(src.getLimit());
@@ -1312,6 +1393,7 @@ public class DemandService {
         d.setReqId(reqIdOf(req));
         applyFields(d, req);
         d.setStatus("review");
+        d.setHeld(false);
         d.setCreatedBy(userId);
         d.setRevision(0L);
         insertWithNo(d);
@@ -1386,6 +1468,9 @@ public class DemandService {
             projectAccess.assertWriteForUpdate(workspaceId, userId, projectId);
         }
         requireRevision(d, req.getRevision(), true);
+        if (Boolean.TRUE.equals(d.getHeld())) {
+            throw AppException.badRequest("需求已冻结，请先在详情中解除冻结再编辑");
+        }
         boolean fullEdit = "review".equals(d.getStatus());
         if (!fullEdit) {
             requireQuickEditable(d);
@@ -2209,6 +2294,7 @@ public class DemandService {
 
     private Demand schedule(String userId, String workspaceId, String id, DemandActionRequest body, boolean replan) {
         Demand d = scheduleDemand(userId, workspaceId, id, body);
+        requireNotHeld(d);
         String action = replan ? "replan" : "plan";
         requireStatus(d, replan ? "plan" : "pass", action);
         String reason = replan ? requireReason(body, action) : Texts.cut(Texts.trimToNull(noteOf(body)), 500);
@@ -2269,6 +2355,7 @@ public class DemandService {
     @Transactional
     public Demand unplan(String userId, String workspaceId, String id, DemandActionRequest body) {
         Demand d = scheduleDemand(userId, workspaceId, id, body);
+        requireNotHeld(d);
         requireStatus(d, "plan", "unplan");
         String reason = requireReason(body, "unplan");
         Map<String, Object> before = snapshot(d);
@@ -2291,6 +2378,7 @@ public class DemandService {
     @Transactional
     public Demand candidate(String userId, String workspaceId, String id, DemandActionRequest body) {
         Demand d = scheduleDemand(userId, workspaceId, id, body);
+        requireNotHeld(d);
         if (!"review".equals(d.getStatus())) {
             throw AppException.badRequest("只有待评审需求可以列入版本候选；已通过的需求请直接排期");
         }
@@ -2320,6 +2408,7 @@ public class DemandService {
     @Transactional
     public Demand uncandidate(String userId, String workspaceId, String id, DemandActionRequest body) {
         Demand d = scheduleDemand(userId, workspaceId, id, body);
+        requireNotHeld(d);
         if (d.getCandidateVersionId() == null) {
             return getVisible(workspaceId, userId, id);
         }
@@ -2334,6 +2423,7 @@ public class DemandService {
     @Transactional
     public Demand cancel(String userId, String workspaceId, String id, DemandActionRequest body) {
         Demand d = scheduleDemand(userId, workspaceId, id, body);
+        requireNotHeld(d);
         if ("done".equals(d.getStatus())) {
             throw AppException.badRequest("已完成需求不能直接关闭；完成状态由证据自动判定，"
                     + "需先撤回证据（工作项重开、用例失败或发布回滚）让需求退回已排期");
@@ -2362,6 +2452,7 @@ public class DemandService {
     @Transactional
     public Demand restore(String userId, String workspaceId, String id, DemandActionRequest body) {
         Demand d = scheduleDemand(userId, workspaceId, id, body);
+        requireNotHeld(d);
         requireStatus(d, "closed", "restore");
         String reason = requireReason(body, "restore");
         Map<String, Object> before = snapshot(d);
@@ -2369,6 +2460,7 @@ public class DemandService {
         d.setStatus(target);
         d.setCloseReason(null);
         d.setCloseStage(null);
+        d.setDecisionDueDate(null);
         if ("pass".equals(target)) {
             clearSchedule(d);
         }
@@ -2406,67 +2498,252 @@ public class DemandService {
         return getVisible(workspaceId, userId, id);
     }
 
+    /**
+     * 删除改为移入回收站：只写删除标记，关联工作项、用例、文档、评论与关注全部保留。
+     * 权限从「仅空间主」放宽到「创建人 / 项目可写成员（含负责人）/ 空间主或管理员」，
+     * 与原型一致；彻底删除仍只允许空间主/管理员，见 {@link #purge}。
+     */
     @Transactional
-    public void delete(String userId, String workspaceId, String id) {
+    public void delete(String userId, String workspaceId, String id, String reason) {
         Demand observed = requireDemand(workspaceId, id);
-        // 与任务改绑/发布同序：项目互斥锁 → 按 ID 锁关联任务 → 当前读需求。
+        boolean creator = userId != null && userId.equals(observed.getCreatedBy());
+        if (!creator) {
+            projectAccess.assertView(workspaceId, userId, observed.getReqId());
+            if (!projectAccess.canWrite(workspaceId, userId, observed.getReqId())
+                    && !projectAccess.isPrivileged(projectAccess.roleOf(workspaceId, userId))) {
+                throw AppException.forbidden("仅创建人、项目可写成员或空间管理员可删除需求");
+            }
+        }
         deliveryLock.lockProjects(workspaceId, observed.getReqId());
-        List<Task> linkedTasks = taskMapper.selectTasksByDemandForScope(workspaceId, id);
         Demand d = requireDemandForUpdate(workspaceId, id);
-        if (!java.util.Objects.equals(observed.getReqId(), d.getReqId())
-                || !java.util.Objects.equals(observed.getRevision(), d.getRevision())) {
-            throw AppException.conflict("需求已被其他人修改，请刷新后重试");
+        if (!java.util.Objects.equals(observed.getReqId(), d.getReqId())) {
+            throw AppException.conflict("需求所属项目已变更，请刷新后重试");
         }
-        projectAccess.assertWriteForUpdate(workspaceId, userId, d.getReqId());
-        if (!releases.selectDemandRecords(workspaceId, id).isEmpty()) {
-            throw AppException.badRequest("需求已有正式发布历史，不能删除，请保留或取消以维护历史证据");
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        Map<String, Object> before = snapshot(d);
+        String displayName = userNameOf(userId);
+        if (demandMapper.markDeleted(workspaceId, id, userId, displayName, Texts.cut(Texts.trimToNull(reason), 200)) != 1) {
+            throw AppException.conflict("需求已被其他人删除或恢复，请刷新后重试");
         }
-        /* 关注行随需求一起删除，收件人必须在清表前取出，否则删完就找不到该通知谁 */
+        publishDemandChanged(workspaceId, d.getReqId());
+        logChange(d, userId, "delete", "移入回收站" + (Texts.trimToNull(reason) == null ? "" : "：" + Texts.trimToNull(reason)),
+                Texts.trimToNull(reason), before);
+        String title = "需求「" + d.getTitle() + "」已移入回收站";
+        String body = "30 天内可由创建人或项目管理员恢复；关联工作项、用例与文档不会被删除。";
+        Set<String> notified = new HashSet<String>();
+        if (d.getCreatedBy() != null && !d.getCreatedBy().equals(userId)) {
+            notificationEvents.notifyLinkedActor(userId, d.getCreatedBy(), workspaceId,
+                    UserNotificationPreferenceService.DEMAND_STATUS, title, body,
+                    "demand", d.getId(), d.getReqId());
+            notified.add(d.getCreatedBy());
+        }
+        demandWatch.notifyWatchers(demandWatch.watcherIds(workspaceId, id), d, userId,
+                UserNotificationPreferenceService.DEMAND_WATCH, title, body, notified, false);
+    }
+
+    /** 删除确认弹窗：关联证据只读计数，避免误删后才发现带走了多少东西。 */
+    public Map<String, Object> deletePreview(String workspaceId, String userId, String id) {
+        Demand d = requireDemand(workspaceId, id);
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        Map<String, Object> row = demandMapper.selectDeletePreview(workspaceId, id);
+        out.put("title", d.getTitle());
+        out.put("taskCount", row == null ? 0 : intOf(row.get("taskCount")));
+        out.put("caseCount", row == null ? 0 : intOf(row.get("caseCount")));
+        out.put("docCount", row == null ? 0 : intOf(row.get("docCount")));
+        out.put("watcherCount", row == null ? 0 : intOf(row.get("watcherCount")));
+        out.put("canDelete", d.getCreatedBy() != null && d.getCreatedBy().equals(userId)
+                || projectAccess.canWrite(workspaceId, userId, d.getReqId()));
+        out.put("canPurge", projectAccess.isPrivileged(projectAccess.roleOf(workspaceId, userId)));
+        return out;
+    }
+
+    private static int intOf(Object v) {
+        return v == null ? 0 : ((Number) v).intValue();
+    }
+
+    /** 回收站分页：只返回已软删除记录，按删除时间倒序。 */
+    public com.hourglass.dto.PageResult<com.hourglass.dto.DemandRecycleRow> recyclePage(
+            String workspaceId, String userId, com.hourglass.dto.DemandRecycleQuery query) {
+        if (ProjectAccessService.isViewer(projectAccess.roleOf(workspaceId, userId))) {
+            throw AppException.forbidden("只读成员不能查看回收站");
+        }
+        query.setWorkspaceId(workspaceId);
+        query.setOffset(Math.max(0, query.getOffset()));
+        query.setLimit(Math.max(1, Math.min(MAX_PAGE_SIZE, query.getLimit())));
+        int total = demandMapper.countRecyclePage(query);
+        List<com.hourglass.dto.DemandRecycleRow> items = total <= query.getOffset()
+                ? new ArrayList<com.hourglass.dto.DemandRecycleRow>()
+                : demandMapper.selectRecyclePage(query);
+        return com.hourglass.dto.PageResult.of(items, total, query.getOffset(), query.getLimit());
+    }
+
+    /** 从回收站恢复：权限同删除；恢复后保持删除前的状态与全部关联。 */
+    @Transactional
+    public void restoreDeleted(String userId, String workspaceId, String id) {
+        Demand d = demandMapper.selectDeletedByIdForUpdate(workspaceId, id);
+        if (d == null) {
+            throw AppException.notFound("回收站中没有这条需求，或已被彻底删除");
+        }
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        boolean creator = userId != null && userId.equals(d.getCreatedBy());
+        if (!creator && !projectAccess.canWrite(workspaceId, userId, d.getReqId())
+                && !projectAccess.isPrivileged(projectAccess.roleOf(workspaceId, userId))) {
+            throw AppException.forbidden("仅创建人、项目可写成员或空间管理员可恢复需求");
+        }
+        if (demandMapper.restoreDeleted(workspaceId, id) != 1) {
+            throw AppException.conflict("需求已被其他人恢复或清理，请刷新后重试");
+        }
+        publishDemandChanged(workspaceId, d.getReqId());
+        logChange(d, userId, "restore_deleted", "从回收站恢复", null, null);
+        notificationEvents.notifyLinkedActor(userId, d.getCreatedBy(), workspaceId,
+                UserNotificationPreferenceService.DEMAND_STATUS,
+                "需求「" + d.getTitle() + "」已从回收站恢复",
+                "需求回到删除前的状态与归属，关联工作项、用例与文档保持原样。",
+                "demand", d.getId(), d.getReqId());
+    }
+
+    /** 彻底删除：仅空间主/管理员，且只对回收站记录生效；这里才执行原来的级联清理。 */
+    @Transactional
+    public void purge(String userId, String workspaceId, String id) {
+        Demand d = demandMapper.selectDeletedByIdForUpdate(workspaceId, id);
+        if (d == null) {
+            throw AppException.notFound("回收站中没有这条需求，或已超过保留期");
+        }
+        if (!projectAccess.isPrivileged(projectAccess.roleOf(workspaceId, userId))) {
+            throw AppException.forbidden("彻底删除仅空间主或管理员可操作");
+        }
+        purgeInternal(workspaceId, userId, d);
+    }
+
+    /** 30 天到期自动清理：每日 03:30 执行，逐条走与手动彻底删除相同的级联。 */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "0 30 3 * * ?")
+    @Transactional
+    public void purgeExpired() {
+        List<String> ids = demandMapper.selectExpiredDeletedIds();
+        for (String id : ids) {
+            Demand d = demandMapper.selectDeletedByIdForUpdate(null, id);
+            if (d != null) {
+                purgeInternal(d.getWorkspaceId(), d.getDeletedByUserId(), d);
+            }
+        }
+    }
+
+    private void purgeInternal(String workspaceId, String userId, Demand d) {
+        String id = d.getId();
+        deliveryLock.lockProjects(workspaceId, d.getReqId());
+        List<Task> linkedTasks = taskMapper.selectTasksByDemandForScope(workspaceId, id);
         List<String> watcherIds = demandWatch.watcherIds(workspaceId, id);
-        deletionTrace.recordDelete(workspaceId, userId, "demand_delete", "demand", id, d.getTitle(),
-                "删除需求「" + d.getTitle() + "」（"
-                        + (d.getReqId() == null ? "未归属项目" : "项目 " + d.getReqId())
-                        + "；解除 " + linkedTasks.size() + " 项任务关联，需求流转日志一并清理）");
+        deletionTrace.recordDelete(workspaceId, userId, "demand_purge", "demand", id, d.getTitle(),
+                "彻底删除需求「" + d.getTitle() + "」（回收站到期或管理员操作；"
+                        + "解除 " + linkedTasks.size() + " 项任务关联，需求流转日志一并清理）");
         attachmentService.deleteByTarget(workspaceId, id, AttachmentService.KIND_DEMAND);
         mailDeliveryMapper.deleteByReferenceIds(java.util.Collections.singletonList(id));
         docMapper.deleteDemandLinksByDemand(workspaceId, id);
-        /* 工作项失去需求归口后，用例—工作项关联也不再成立；必须在解绑任务前按 demand_id 清理 */
         caseTaskMapper.deleteByDemand(workspaceId, id);
-        /* 需求没了，任务上的 demand_id 必须一起解绑，否则编辑任务会被"关联需求不存在"拦住 */
         taskMapper.clearDemandRef(workspaceId, id);
-        java.util.List<String> affectedTaskIds = new java.util.ArrayList<String>(linkedTasks.size());
+        List<String> affectedTaskIds = new ArrayList<String>(linkedTasks.size());
         for (Task t : linkedTasks) {
             affectedTaskIds.add(t.getId());
         }
         deletionTrace.logTaskCascade(workspaceId, userId, affectedTaskIds,
-                "关联需求「" + d.getTitle() + "」已删除，自动解除关联");
-        /* 测试用例上的选填关联同样解绑 */
+                "关联需求「" + d.getTitle() + "」已彻底删除，自动解除关联");
         caseMapper.clearDemandRefs(workspaceId, id);
-        /* 条目本身要删，留着它自己的流转日志只会变成查不到主人的孤儿行 */
         demandMapper.deleteLogsByDemand(workspaceId, id);
         judgementMapper.deleteByDemand(workspaceId, id);
         demandCommentMapper.deleteByDemand(workspaceId, id);
-        /* 评论行已清空，评论上的附件失去宿主：按失主清理（记录随事务，文件提交后删） */
         attachmentService.deleteOrphanDemandCommentAttachments(workspaceId);
         demandWatch.clear(workspaceId, id);
-        /* 风险登记不随需求删除：只解除关联，避免编辑风险时被「需求不属于该项目」拦住 */
         if (projectRiskMapper != null) {
             projectRiskMapper.clearDemandRef(workspaceId, id);
         }
-        demandMapper.deleteById(workspaceId, id);
+        demandMapper.purgeDeletedById(workspaceId, id);
         publishDemandChanged(workspaceId, d.getReqId());
-        /* 需求已硬删除：通知不带详情深链，避免通知中心点开一片空白 */
-        String title = "需求「" + d.getTitle() + "」已被删除";
-        String body = "需求已从需求池删除，关联任务已解绑";
-        java.util.Set<String> notified = new java.util.HashSet<String>();
-        if (d.getCreatedBy() != null && !d.getCreatedBy().equals(userId)) {
-            notificationEvents.notifyLinkedActor(userId, d.getCreatedBy(), workspaceId,
-                    UserNotificationPreferenceService.DEMAND_STATUS, title, body,
-                    null, null, d.getReqId());
-            notified.add(d.getCreatedBy());
-        }
+        String title = "需求「" + d.getTitle() + "」已彻底删除";
+        String body = "已超过回收站保留期或被管理员清理，关联工作项已解绑。";
         demandWatch.notifyWatchers(watcherIds, d, userId,
-                UserNotificationPreferenceService.DEMAND_WATCH, title, body, notified, false);
+                UserNotificationPreferenceService.DEMAND_WATCH, title, body, new HashSet<String>(), false);
+    }
+
+    /* ---------------- 冻结 / 暂缓（P1-1） ---------------- */
+
+    /** 冻结是正交标记：不改主状态与列位置，只暂停编辑、排期与自动流转。 */
+    @Transactional
+    public Demand hold(String userId, String workspaceId, String id, DemandActionRequest body) {
+        Demand d = scheduleDemand(userId, workspaceId, id, body);
+        if (isClosedStatus(d.getStatus())) {
+            throw AppException.badRequest("已关闭的需求不能冻结；如需暂时搁置请使用「暂缓」");
+        }
+        if ("done".equals(d.getStatus())) {
+            throw AppException.badRequest("已完成的需求不能冻结；完成状态由证据自动判定");
+        }
+        if (Boolean.TRUE.equals(d.getHeld())) {
+            return getVisible(workspaceId, userId, id);
+        }
+        String reason = requireReason(body, "hold");
+        Map<String, Object> before = snapshot(d);
+        d.setHeld(true);
+        d.setHoldReason(Texts.cut(reason, 200));
+        d.setHoldUntil(body == null ? null : body.getHoldUntil());
+        d.setHeldBy(userNameOf(userId));
+        d.setHeldByUserId(userId);
+        d.setHeldAt(LocalDateTime.now());
+        save(d);
+        logChange(d, userId, "hold", "冻结需求：" + reason, reason, before);
+        notifyStatus(d, userId, "已冻结", "原因：" + reason
+                + (d.getHoldUntil() == null ? "" : "；预计 " + d.getHoldUntil() + " 恢复"));
+        return getVisible(workspaceId, userId, id);
+    }
+
+    /** 解冻：清空冻结标记，保留主状态、列位置与关联，不需要重新排期。 */
+    @Transactional
+    public Demand unhold(String userId, String workspaceId, String id, DemandActionRequest body) {
+        Demand d = scheduleDemand(userId, workspaceId, id, body);
+        if (!Boolean.TRUE.equals(d.getHeld())) {
+            return getVisible(workspaceId, userId, id);
+        }
+        Map<String, Object> before = snapshot(d);
+        d.setHeld(false);
+        d.setHoldReason(null);
+        d.setHoldUntil(null);
+        d.setHeldBy(null);
+        d.setHeldByUserId(null);
+        d.setHeldAt(null);
+        save(d);
+        String note = Texts.cut(Texts.trimToNull(noteOf(body)), 500);
+        logChange(d, userId, "unhold", "解除冻结" + (note == null ? "" : "：" + note), note, before);
+        notifyStatus(d, userId, "已解冻", "需求回到原状态，排期与自动流转恢复。");
+        return getVisible(workspaceId, userId, id);
+    }
+
+    /**
+     * 暂缓：关闭的一种原因，记录复核日期；不自动恢复，也不清空关联。
+     * 关闭前阶段保留用于恢复去向；计划中/已完成暂缓时统一回到「已通过」。
+     */
+    @Transactional
+    public Demand defer(String userId, String workspaceId, String id, DemandActionRequest body) {
+        Demand d = scheduleDemand(userId, workspaceId, id, body);
+        if (Boolean.TRUE.equals(d.getHeld())) {
+            throw AppException.badRequest("需求已冻结，请先解除冻结再暂缓");
+        }
+        if (!"review".equals(d.getStatus()) && !"pass".equals(d.getStatus()) && !"plan".equals(d.getStatus())) {
+            throw AppException.badRequest("只有待评审、已通过或已排期的需求可以暂缓");
+        }
+        if (body == null || body.getDecisionDueDate() == null) {
+            throw AppException.badRequest("请选择复核日期");
+        }
+        String reason = requireReason(body, "defer");
+        Map<String, Object> before = snapshot(d);
+        d.setCloseStage("review".equals(d.getStatus()) ? "review" : "pass");
+        d.setStatus("closed");
+        d.setCloseReason("defer");
+        d.setDecisionDueDate(body.getDecisionDueDate());
+        d.setCandidateVersionId(null);
+        d.setReviewNote(Texts.cut(reason, 500));
+        save(d);
+        logChange(d, userId, "defer", "暂缓需求：" + reason, reason, before);
+        notifyStatus(d, userId, "已暂缓", "原因：" + reason + "；复核日期 " + body.getDecisionDueDate());
+        return getVisible(workspaceId, userId, id);
     }
 
     /* ------------------------------------------------------------------ */
@@ -2477,7 +2754,15 @@ public class DemandService {
         projectAccess.assertWrite(workspaceId, userId, d.getReqId());
         // 老评审调用可不带 revision；SQL 始终使用读取到的旧值做 CAS。
         requireRevision(d, body == null ? null : body.getRevision(), false);
+        requireNotHeld(d);
         return d;
+    }
+
+    /** 冻结是正交标记：流转与排期入口统一拦截，先解冻；编辑在 update 里另有同口径校验。 */
+    private void requireNotHeld(Demand d) {
+        if (Boolean.TRUE.equals(d.getHeld())) {
+            throw AppException.badRequest("需求已冻结，请先在详情中解除冻结再操作");
+        }
     }
 
     private Demand scheduleDemand(String userId, String workspaceId, String id, DemandActionRequest body) {
@@ -2617,12 +2902,31 @@ public class DemandService {
         return reqId;
     }
 
+    /** 历史导入写过 requirement/feature 这类英文类型，写入时统一映射到现行字典名 */
+    private static String normalizeItemKind(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return "新功能";
+        }
+        String lower = v.toLowerCase();
+        if ("requirement".equals(lower) || "feature".equals(lower) || "story".equals(lower)) {
+            return "新功能";
+        }
+        if ("bug".equals(lower) || "defect".equals(lower)) {
+            return "缺陷";
+        }
+        if ("optimization".equals(lower) || "ui".equals(lower)) {
+            return "体验优化";
+        }
+        return v;
+    }
+
     private void applyFields(Demand d, DemandSaveRequest req) {
         d.setTitle(req.getTitle().trim());
         d.setDescription(com.hourglass.common.HtmlSanitizer.taskDescription(req.getDescription()));
         d.setSource(Texts.trimToNull(req.getSource()));
         d.setProposedDate(validProposedDate(req.getProposedDate()));
-        d.setItemKind(req.getItemKind() == null ? "新功能" : req.getItemKind());
+        d.setItemKind(normalizeItemKind(req.getItemKind()));
         d.setCategoryId(validCategoryId(d.getWorkspaceId(), d.getReqId(), req.getCategoryId()));
         d.setPriority(req.getPriority() == null ? "P2" : req.getPriority());
         d.setExpectDate(req.getExpectDate());
@@ -2790,6 +3094,11 @@ public class DemandService {
             String reviewer = names.get(d.getReviewerUserId());
             d.setReviewerName(reviewer == null ? null : Texts.cut(reviewer, 32));
         }
+    }
+
+    private static boolean isClosedStatus(String status) {
+        return "closed".equals(status) || "rej".equals(status)
+                || "canceled".equals(status) || "cancelled".equals(status);
     }
 
     private String statusName(String status) {

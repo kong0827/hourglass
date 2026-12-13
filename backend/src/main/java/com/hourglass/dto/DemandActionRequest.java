@@ -10,9 +10,15 @@ public class DemandActionRequest {
 
     private String note;
 
-    /** cancel：rej评审不通过/cancel中途取消/dup重复需求，缺省 cancel */
-    @javax.validation.constraints.Pattern(regexp = "rej|cancel|dup", message = "关闭原因类型不合法")
+    /** cancel：rej评审不通过/cancel中途取消/dup重复需求/defer暂缓待复核，缺省 cancel */
+    @javax.validation.constraints.Pattern(regexp = "rej|cancel|dup|defer", message = "关闭原因类型不合法")
     private String closeReason;
+
+    /** 暂缓：复核日期；不自动恢复，到期后在需求池提示复核 */
+    private LocalDate decisionDueDate;
+
+    /** 冻结：预计恢复日期（仅提醒） */
+    private LocalDate holdUntil;
 
     /** plan/replan：需求目标版本，必须未发布且同项目 */
     private String versionId;

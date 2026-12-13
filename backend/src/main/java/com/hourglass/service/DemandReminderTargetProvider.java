@@ -43,7 +43,9 @@ public class DemandReminderTargetProvider implements ReminderTargetProvider {
         if (demand == null || !workspaceId.equals(demand.getWorkspaceId())) {
             return null;
         }
-        return new ReminderService.Target(objectId, demand.getTitle(), demand.getReqId());
+        boolean done = "done".equals(demand.getStatus()) || "closed".equals(demand.getStatus());
+        return new ReminderService.Target(objectId, demand.getTitle(), demand.getReqId(),
+                demand.getPlannedEnd(), demand.getExpectDate(), done);
     }
 
     @Override

@@ -193,14 +193,33 @@
     get: function (path, params) {
       return request("GET", path + buildQuery(params));
     },
-    getAllPages: function (path, params) {
+    getAllPages: function (path, params, opts) {
+      /* opts.parallel：总数已知时剩余页并发取（每次 4 页一批）。
+         目录树这类"必须拿全量"的列表不用串行等 N 个往返 */
+      var parallel = !!(opts && opts.parallel);
       var items = [];
       function next() {
         var query = Object.assign({}, params, { offset: items.length, limit: 100 });
         return API.get(path, query).then(function (page) {
           var rows = (page && page.items) || [];
           items = items.concat(rows);
-          return rows.length && page.hasMore ? next() : items;
+          if (!rows.length || !page.hasMore) return items;
+          var total = page.total;
+          if (!parallel || typeof total !== "number" || total <= items.length) return next();
+          var offsets = [];
+          for (var off = items.length; off < total; off += 100) offsets.push(off);
+          var rest = [];
+          function batch(){
+            if (!offsets.length) return Promise.resolve();
+            var take = offsets.splice(0, 4);
+            return Promise.all(take.map(function (o) {
+              return API.get(path, Object.assign({}, params, { offset: o, limit: 100 }));
+            })).then(function (list) {
+              list.forEach(function (p) { rest = rest.concat((p && p.items) || []); });
+              return batch();
+            });
+          }
+          return batch().then(function () { return items.concat(rest); });
         });
       }
       return next();
@@ -237,8 +256,8 @@
     patch: function (path, body) {
       return request("PATCH", path, body);
     },
-    del: function (path) {
-      return request("DELETE", path);
+    del: function (path, params) {
+      return request("DELETE", path + buildQuery(params));
     },
     postForm: function (path, urlencoded) {
       return request("POST", path, urlencoded, true);

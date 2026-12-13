@@ -23,12 +23,19 @@ import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReqDocView;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.DemandDeliveryJudgement;
+import com.hourglass.entity.ExportTask;
 import com.hourglass.entity.Task;
 import com.hourglass.service.DemandDeliveryJudgementService;
+import com.hourglass.service.DemandExportService;
 import com.hourglass.service.DemandQualityService;
 import com.hourglass.service.DemandService;
 import com.hourglass.service.DemandWatchService;
 import com.hourglass.service.RequirementDocService;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,6 +46,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.Valid;
+import java.io.File;
+import java.net.URLEncoder;
 import java.util.List;
 import java.util.Map;
 
@@ -55,16 +64,19 @@ public class DemandController {
     private final DemandDeliveryJudgementService judgementService;
     private final DemandWatchService watchService;
     private final DemandQualityService qualityService;
+    private final DemandExportService exportService;
 
     public DemandController(DemandService demandService, RequirementDocService docService,
                             DemandDeliveryJudgementService judgementService,
                             DemandWatchService watchService,
-                            DemandQualityService qualityService) {
+                            DemandQualityService qualityService,
+                            DemandExportService exportService) {
         this.demandService = demandService;
         this.docService = docService;
         this.judgementService = judgementService;
         this.watchService = watchService;
         this.qualityService = qualityService;
+        this.exportService = exportService;
     }
 
     /** 需求池看板首屏：每个状态一列，只下发前 limit 条；搜索/优先级/类型/模块与列表同一口径 */
@@ -77,11 +89,15 @@ public class DemandController {
                                                 @RequestParam(required = false) String cats,
                                                 @RequestParam(required = false) String creators,
                                                 @RequestParam(required = false) String deliveryStage,
+                                                @RequestParam(required = false) Boolean held,
+                                                @RequestParam(required = false) Boolean watching,
                                                 @RequestParam(required = false) Integer limit,
                                                 @CurrentWorkspace WorkspaceCtx ctx) {
         DemandQuery query = query(reqId, null, q, pris, kinds, cats, reqs, null, 0, limit);
         query.setCreators(csv(creators));
         query.setDeliveryStage(deliveryStage);
+        query.setHeld(Boolean.TRUE.equals(held));
+        query.setWatchingOnly(Boolean.TRUE.equals(watching));
         return ApiResult.ok(demandService.board(ctx.getWsId(), ctx.getUserId(), query));
     }
 
@@ -105,6 +121,8 @@ public class DemandController {
                                       @RequestParam(required = false) String confirmReason,
                                       @RequestParam(required = false) String confirmView,
                                       @RequestParam(required = false) String owner,
+                                      @RequestParam(required = false) Boolean held,
+                                      @RequestParam(required = false) Boolean watching,
                                       @RequestParam(required = false) Integer offset,
                                       @RequestParam(required = false) Integer limit,
                                       @CurrentWorkspace WorkspaceCtx ctx) {
@@ -114,6 +132,8 @@ public class DemandController {
         query.setConfirmReason(confirmReason);
         query.setConfirmView(confirmView);
         query.setOwner(owner);
+        query.setHeld(Boolean.TRUE.equals(held));
+        query.setWatchingOnly(Boolean.TRUE.equals(watching));
         return ApiResult.ok(demandService.page(ctx.getWsId(), ctx.getUserId(),
                 extended(query, deliveryStage, versionId, closeReason, closeStage, focus)));
     }
@@ -143,12 +163,16 @@ public class DemandController {
                                             @RequestParam(required = false) String closeReason,
                                             @RequestParam(required = false) String closeStage,
                                             @RequestParam(required = false) String focus,
+                                            @RequestParam(required = false) Boolean held,
+                                            @RequestParam(required = false) Boolean watching,
                                             @RequestParam(required = false) Integer offset,
                                             @RequestParam(required = false) Integer limit,
                                             @CurrentWorkspace WorkspaceCtx ctx) {
         DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit);
         query.setStatuses(csv(statuses));
         query.setCreators(csv(creators));
+        query.setHeld(Boolean.TRUE.equals(held));
+        query.setWatchingOnly(Boolean.TRUE.equals(watching));
         return ApiResult.ok(demandService.gantt(ctx.getWsId(), ctx.getUserId(),
                 extended(query, deliveryStage, versionId, closeReason, closeStage, focus)));
     }
@@ -168,12 +192,14 @@ public class DemandController {
             @RequestParam(required = false) String closeReason,
             @RequestParam(required = false) String closeStage,
             @RequestParam(required = false) String focus,
+            @RequestParam(required = false) Boolean watching,
             @RequestParam(required = false) Integer offset,
             @RequestParam(required = false) Integer limit,
             @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(demandService.workpage(ctx.getWsId(), ctx.getUserId(),
-                extended(query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit),
-                        deliveryStage, versionId, closeReason, closeStage, focus)));
+        DemandQuery query = extended(query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit),
+                deliveryStage, versionId, closeReason, closeStage, focus);
+        query.setWatchingOnly(Boolean.TRUE.equals(watching));
+        return ApiResult.ok(demandService.workpage(ctx.getWsId(), ctx.getUserId(), query));
     }
 
     /** 待确认队列汇总：按需求聚合，只提示证据还差一步的需求；与队列共用项目/搜索/我相关筛选 */
@@ -591,10 +617,116 @@ public class DemandController {
         return ApiResult.ok(demandService.reopen(CurrentUser.id(), ctx.getWsId(), id, body));
     }
 
-    @RequireRole
+    /** 删除改为移入回收站：创建人 / 项目可写成员 / 空间管理员可执行。 */
     @DeleteMapping("/api/demands/{id}")
-    public ApiResult<Void> delete(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
-        demandService.delete(CurrentUser.id(), ctx.getWsId(), id);
+    public ApiResult<Void> delete(@PathVariable String id,
+                                  @RequestParam(required = false) String reason,
+                                  @CurrentWorkspace WorkspaceCtx ctx) {
+        demandService.delete(CurrentUser.id(), ctx.getWsId(), id, reason);
         return ApiResult.ok();
+    }
+
+    /* ---------------- 回收站（P0-1） ---------------- */
+
+    @GetMapping("/api/demands/recycle")
+    public ApiResult<PageResult<com.hourglass.dto.DemandRecycleRow>> recycle(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String reqId,
+            @RequestParam(required = false) String deletedBy,
+            @RequestParam(required = false) Integer days,
+            @RequestParam(defaultValue = "0") int offset,
+            @RequestParam(defaultValue = "20") int limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        com.hourglass.dto.DemandRecycleQuery query = new com.hourglass.dto.DemandRecycleQuery();
+        query.setQ(com.hourglass.common.Texts.trimToNull(q));
+        query.setReqId(com.hourglass.common.Texts.trimToNull(reqId));
+        query.setDeletedByUserId(com.hourglass.common.Texts.trimToNull(deletedBy));
+        query.setDays(days);
+        query.setOffset(offset);
+        query.setLimit(limit);
+        return ApiResult.ok(demandService.recyclePage(ctx.getWsId(), CurrentUser.id(), query));
+    }
+
+    @GetMapping("/api/demands/{id}/delete-preview")
+    public ApiResult<Map<String, Object>> deletePreview(@PathVariable String id,
+                                                        @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.deletePreview(ctx.getWsId(), CurrentUser.id(), id));
+    }
+
+    @PostMapping("/api/demands/{id}/undelete")
+    public ApiResult<Void> undelete(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        demandService.restoreDeleted(CurrentUser.id(), ctx.getWsId(), id);
+        return ApiResult.ok();
+    }
+
+    @DeleteMapping("/api/demands/{id}/purge")
+    public ApiResult<Void> purge(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        demandService.purge(CurrentUser.id(), ctx.getWsId(), id);
+        return ApiResult.ok();
+    }
+
+    /* ---------------- 冻结 / 暂缓（P1-1） ---------------- */
+
+    @PostMapping("/api/demands/{id}/hold")
+    public ApiResult<Demand> hold(@PathVariable String id,
+                                  @Valid @RequestBody DemandActionRequest body,
+                                  @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.hold(CurrentUser.id(), ctx.getWsId(), id, body));
+    }
+
+    @PostMapping("/api/demands/{id}/unhold")
+    public ApiResult<Demand> unhold(@PathVariable String id,
+                                    @Valid @RequestBody(required = false) DemandActionRequest body,
+                                    @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.unhold(CurrentUser.id(), ctx.getWsId(), id, body));
+    }
+
+    @PostMapping("/api/demands/{id}/defer")
+    public ApiResult<Demand> defer(@PathVariable String id,
+                                   @Valid @RequestBody DemandActionRequest body,
+                                   @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.defer(CurrentUser.id(), ctx.getWsId(), id, body));
+    }
+
+    /* ---------------- 异步导出（P1-6） ---------------- */
+
+    /** 提交导出：条件按当前筛选快照落库，后台线程生成 CSV，前台轮询进度。 */
+    @PostMapping("/api/demands/export")
+    public ApiResult<ExportTask> export(@RequestBody(required = false) DemandQuery body,
+                                        @CurrentWorkspace WorkspaceCtx ctx) {
+        DemandQuery query = body == null ? new DemandQuery() : body;
+        query.setWorkspaceId(ctx.getWsId());
+        query.setLite(false);
+        return ApiResult.ok(exportService.start(CurrentUser.id(), ctx.getWsId(), query));
+    }
+
+    @GetMapping("/api/demands/export/{id}")
+    public ApiResult<ExportTask> exportStatus(@PathVariable String id,
+                                              @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(exportService.get(ctx.getWsId(), CurrentUser.id(), id));
+    }
+
+    @PostMapping("/api/demands/export/{id}/cancel")
+    public ApiResult<Void> cancelExport(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        exportService.cancel(ctx.getWsId(), CurrentUser.id(), id);
+        return ApiResult.ok();
+    }
+
+    @GetMapping("/api/demands/export/{id}/download")
+    public ResponseEntity<Resource> downloadExport(@PathVariable String id,
+                                                   @CurrentWorkspace WorkspaceCtx ctx) {
+        ExportTask task = exportService.get(ctx.getWsId(), CurrentUser.id(), id);
+        File file = exportService.file(ctx.getWsId(), CurrentUser.id(), id);
+        String encoded;
+        try {
+            encoded = URLEncoder.encode(task.getFileName(), "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            encoded = "demands.csv";
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encoded)
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .body(new FileSystemResource(file));
     }
 }

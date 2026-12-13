@@ -67,9 +67,17 @@ public class UserNotificationPreferenceService {
      */
     private static final Set<String> EMAIL_DEFAULT_ON = Collections.unmodifiableSet(
             new HashSet<String>(Arrays.asList(DOC_MENTION, VERSION_TEST_SUBMISSION, SCHEDULED_REMINDER)));
-    /** 企微应用消息只覆盖这几类事件，与 WeComNotifyService 的推送范围一致 */
+    /**
+     * 企微应用消息覆盖的事件，与 WeComNotifyService 的推送范围一致。
+     * 关注类与定时提醒默认关闭，用户显式打开后才推，避免关注多了被企微刷屏。
+     */
     private static final Set<String> WECOM_EVENTS = Collections.unmodifiableSet(new HashSet<String>(
-            Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, RELEASE_PREP, VERSION_TEST_SUBMISSION)));
+            Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, RELEASE_PREP, VERSION_TEST_SUBMISSION,
+                    SCHEDULED_REMINDER, TASK_WATCH, DEMAND_WATCH, RELEASE_WATCH, DOC_WATCH, VERSION_WATCH)));
+    /** 企微缺省开启的事件：升级前已在推的四类 + 定时提醒（与邮件口径一致，自己给自己的提醒仍要求显式保存） */
+    private static final Set<String> WECOM_DEFAULT_ON = Collections.unmodifiableSet(new HashSet<String>(
+            Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, RELEASE_PREP, VERSION_TEST_SUBMISSION,
+                    SCHEDULED_REMINDER)));
 
     private final UserNotificationPreferenceMapper mapper;
 
@@ -128,13 +136,13 @@ public class UserNotificationPreferenceService {
         return Boolean.TRUE.equals(p.getEmailEnabled());
     }
 
-    /** 不支持企微的事件返回 null；支持的事件缺省开启（与升级前「送达后自动推企微」一致） */
+    /** 不支持企微的事件返回 null；支持的事件按 WECOM_DEFAULT_ON 决定缺省，保存过则以用户选择为准 */
     private static Boolean wecomEnabled(UserNotificationPreference p, String eventType) {
         if (!WECOM_EVENTS.contains(eventType)) {
             return null;
         }
         if (p == null || p.getWecomEnabled() == null) {
-            return Boolean.TRUE;
+            return WECOM_DEFAULT_ON.contains(eventType);
         }
         return p.getWecomEnabled();
     }

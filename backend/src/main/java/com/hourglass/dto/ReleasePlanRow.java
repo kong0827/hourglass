@@ -51,4 +51,6 @@ public class ReleasePlanRow {
     private Integer plannedTaskCount;
     /** 关注该计划的人数（version_release_plan_watch）。 */
     private Integer watcherCount;
+    /** 当前查看者是否已关注该计划（列表星标与「我关注的」筛选用）。 */
+    private Boolean watching;
 }

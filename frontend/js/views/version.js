@@ -686,7 +686,7 @@ function undoAiInline(){
 }
 
 /* ==================== AI 入口 ====================
-   与其他页面一致：点「问 AI」或快捷问法都只打开右下角浮层，不再在版本页右侧停靠抽屉。 */
+   与其他页面一致：点「问沙漏」或快捷问法都只打开右下角浮层，不再在版本页右侧停靠抽屉。 */
 /* 联动筛选：从关联实体（模块 / 分支 / 需求 / 阶段 / 负责人）点进来时落在这些字段上，
    与手工筛选共用同一份状态和同一串 hash，分享出去的链接能还原同一份明细 */
 function blankFilters(){ return { q:"", status:"", owner:"", type:"", pub:"", sort:"default", cat:"", branch:"", demand:"", stage:"", project:"" }; }
@@ -1414,7 +1414,7 @@ function headHTML(){
   actions.push('<button class="btn sm ghost" type="button" data-vd-remind title="到点提醒自己或同事">'
     + icon("bell", 13) + ' 提醒</button>');
   actions.push('<button class="btn sm" type="button" data-ai-open title="用 AI 分析这个版本，或创建、修改工作项">'
-    + icon("ai", 13) + ' 问 AI</button>');
+    + icon("ai", 13) + ' 问沙漏</button>');
   actions.push(moreMenuHTML(canEdit, canPublish));
   if(addKind){
     actions.push('<button class="btn sm primary" type="button" data-vd-add-' + addKind + '>'
@@ -4171,8 +4171,9 @@ function openTestSubmit(){
     + '<label class="sw"><input type="checkbox" data-sub-ch="wecom"> 企业微信</label>'
     + '</div><p class="hint">全部渠道关闭时只落单留痕，不发送通知；实际投递还受收件人个人偏好约束。</p></div>'
     + '<div class="vd-sub-sec"><div class="vd-sub-h"><span class="step-no">3</span>补充说明'
-    + '<span class="hint">选填，随通知一并发出</span></div>'
-    + '<textarea class="textarea" data-sub-note rows="2" maxlength="1000" placeholder="示例：本轮重点回归费率与导出，测试环境 test-03，账号见用例前置条件"></textarea></div>'
+    + '<span class="hint">选填，随通知一并发出</span>'
+    + '<button class="ai-field-btn" type="button" data-sub-draft title="按本轮勾选范围与上轮提测记录起草说明，只填进下方文本框，不会自动发送">✦ 起草说明</button></div>'
+    + '<textarea class="textarea" data-sub-note rows="3" maxlength="1000" placeholder="示例：本轮重点回归费率与导出，测试环境 test-03，账号见用例前置条件"></textarea></div>'
     + '<p class="foot-note">提交 = 写一张提测单（主表存范围快照，收件人表存通知人与渠道）+ 按渠道投递；测试在提测单上点「接收」就是回执。已发出的单不可修改，需增减范围请发起新一轮。</p>'
     + '</div>'
     + '<div class="sheet-foot"><span class="hint" data-sub-sum></span><span style="flex:1"></span>'
@@ -4205,8 +4206,49 @@ function openTestSubmit(){
   layer.addEventListener("input", function(e){
     if(e.target.matches("[data-sub-note]")) state.note = e.target.value;
   });
+  /* 起草说明：只用本轮勾选与上一轮提测记录这类确定事实，不调用模型，秒出且可核对 */
+  function submissionDraftNote(){
+    var picked = tasks.filter(function(t){ return state.picked[t.id]; });
+    function names(list){
+      return list.slice(0, 4).map(function(t){ return "「" + cut(String(t.title || ""), 24) + "」"; }).join("、");
+    }
+    var lines = ["第 " + round + " 轮提测，范围 " + picked.length + " 条工作项。"];
+    if(latest){
+      var added = picked.filter(function(t){ return (latest.scopeTaskIds || []).indexOf(t.id) < 0; });
+      if(added.length) lines.push("本轮新增 " + added.length + " 条：" + names(added) + (added.length > 4 ? " 等" : "") + "。");
+    }else{
+      lines.push("这是本版本第一轮提测。");
+    }
+    var risky = picked.filter(function(t){ return t.latestCaseStatus === "failed" || t.latestCaseStatus === "blocked"; });
+    if(risky.length){
+      lines.push("重点回归：" + names(risky) + (risky.length > 4 ? " 等 " + risky.length + " 条" : "")
+        + "，上次执行失败或阻塞。");
+    }
+    var noCase = picked.filter(function(t){ return !num(t.caseCount); });
+    if(noCase.length){
+      lines.push("覆盖缺口：" + noCase.length + " 条工作项还没有关联用例"
+        + (noCase.length <= 3 ? "（" + names(noCase) + "）" : "") + "，请确认是否补用例。");
+    }
+    if(latest){
+      lines.push("上一轮：第 " + num(latest.roundNo) + " 轮 · " + (dateTimeText(latest.createdAt).slice(5, 16) || "时间未记录")
+        + " 发出，已接收 " + num(latest.receivedCount) + " / " + num(latest.recipientCount) + "。");
+    }
+    return lines.join("\n");
+  }
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-sub-x]")){ UI.closeModal(layer); return; }
+    var draft = e.target.closest("[data-sub-draft]");
+    if(draft){
+      var picked = pickedIds(state.picked);
+      if(!picked.length){ toast("先勾选本轮提测范围，再起草说明", "warn"); return; }
+      var ta = layer.querySelector("[data-sub-note]");
+      if(ta && ta.value.trim() && !window.confirm("补充说明已有内容，用起草结果替换吗？原内容会被覆盖。")) return;
+      var text = submissionDraftNote();
+      if(ta){ ta.value = text; ta.focus(); }
+      state.note = text;
+      toast("已按本轮范围起草说明，可修改后发出", "fs");
+      return;
+    }
     var all = e.target.closest("[data-sub-all]");
     if(all){
       var kind = all.getAttribute("data-sub-all");
@@ -5808,7 +5850,7 @@ function wire(){
   host.addEventListener("click", function(e){
     if(e.target.closest("[data-vd-back]")){ backToVersions(); return; }
     if(e.target.closest("[data-vd-refresh]")){ reload(); return; }
-    /* 页头「问 AI」与其他页面一致：打开右下角浮层，不再停靠版本页右栏 */
+    /* 页头「问沙漏」与其他页面一致：打开右下角浮层，不再停靠版本页右栏 */
     if(e.target.closest("[data-ai-open]")){
       if(!isAssistantEnabled()) return;
       openAssistantWith("");
@@ -5912,7 +5954,7 @@ function wire(){
     if(e.target.closest("[data-vd-cmt-retry]")){ extra.comments.error = ""; loadComments(false); return; }
     var aiInlineHit = e.target.closest("[data-vd-ai-inline]");
     if(aiInlineHit){
-      if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
+      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
       openAiInline(aiInlineHit.getAttribute("data-vd-ai-inline"));
       return;
     }
@@ -5950,7 +5992,7 @@ function wire(){
     }
     var aiQuick = e.target.closest("[data-vd-ai-quick]");
     if(aiQuick){
-      if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
+      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
       /* 回答还在流式输出时再点入口：说明原因，别静默吞掉这次点击 */
       if(isAssistantBusy()){
         toast("助手正在回答，等这一轮结束后再继续", "warn");
@@ -5980,7 +6022,8 @@ function wire(){
     /* 版本提醒走通用对象提醒：版本作为目标注册在服务端，收件人受项目可见性约束 */
     if(e.target.closest("[data-vd-remind]")){
       if(!st.id){ toast("版本还没加载完，请稍后重试", "warn"); return; }
-      openReminderModal({ objectType: "version", objectId: st.id, objectTitle: versionName() });
+      openReminderModal({ objectType: "version", objectId: st.id, objectTitle: versionName(),
+        dueDate: (st.version && st.version.targetDate) || (st.stat && st.stat.targetDate) || null });
       return;
     }
     var tool = e.target.closest("[data-vd-tool]");

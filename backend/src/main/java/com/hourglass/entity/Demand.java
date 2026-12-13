@@ -30,10 +30,31 @@ public class Demand {
     private String priority;
     /** review待评审/pass已通过/plan已排期/done已完成/closed已关闭（完成≠交付） */
     private String status;
-    /** 关闭原因：rej评审不通过/cancel中途取消/dup重复需求 */
+    /** 关闭原因：rej评审不通过/cancel中途取消/dup重复需求/defer暂缓待复核 */
     private String closeReason;
     /** 关闭前主状态：review/pass/plan/done，决定恢复去向 */
     private String closeStage;
+    /** 暂缓复核日期：closeReason=defer 时提示到期复核；空=未设置 */
+    private LocalDate decisionDueDate;
+    /** 是否冻结：正交标记，不改主状态；冻结期间暂停流转与自动完成 */
+    private Boolean held;
+    /** 冻结原因 */
+    private String holdReason;
+    /** 预计恢复日期（仅提醒，不自动解冻） */
+    private LocalDate holdUntil;
+    /** 冻结人显示名快照 */
+    private String heldBy;
+    /** 冻结人账号ID */
+    private String heldByUserId;
+    private LocalDateTime heldAt;
+    /** 回收站：移入时间（NULL=未删除） */
+    private LocalDateTime deletedAt;
+    /** 回收站：删除人显示名快照 */
+    private String deletedBy;
+    /** 回收站：删除人账号ID */
+    private String deletedByUserId;
+    /** 回收站：删除原因 */
+    private String deleteReason;
     /** 期望交付时间 */
     private LocalDate expectDate;
     /** 需求层计划时间，与任务执行日期独立 */
@@ -98,4 +119,10 @@ public class Demand {
     private LocalDateTime manualDeliveryJudgedAt;
     /** 当前用户是否可维护人工判定（非表字段）：空间主、管理员或项目负责人 */
     private Boolean canJudgeDelivery;
+
+    /** 搜索命中字段（非表字段）：title/description/source 的逗号分隔组合 */
+    private String matchFields;
+
+    /** 当前查看者是否已关注（非表字段，列表按 demand_watch 批量计算；null 表示未取） */
+    private Boolean watching;
 }

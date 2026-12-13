@@ -2,7 +2,7 @@
 
 import { API, csrfCookie } from "../core/api.js";
 import { apply as aiApplyCapabilities } from "../core/ai-actions.js";
-import { openAssistantWith } from "../core/assistant.js";
+import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { attachmentAccept } from "../core/app-limits.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "../core/ai-progress.js";
@@ -155,6 +155,8 @@ var caseTaskQuery = "";
 var runningCaseId = null;
 var defectCaseId = null;
 var defectRunId = null;
+var defectRunRef = null;
+var defectDraftSeq = 0;
 var defectPlanId = null;
 var runStatus = "passed";
 var caseKbId = null;        /* 键盘导航高亮的用例行：↑↓ 移动、Enter 开详情 */
@@ -9013,6 +9015,8 @@ function closeDefectDialog(){
   defectFormBaseline = null;
   defectCaseId = null;
   defectRunId = null;
+  defectRunRef = null;
+  defectDraftSeq++;
   defectPlanId = null;
   defectEvidence = [];
   if(defectKit){ defectKit.destroy(); defectKit = null; }
@@ -9852,6 +9856,7 @@ function mountDefectDialog(c, run){
   var id = c.id;
   defectCaseId = id;
   defectRunId = run.id;
+  defectRunRef = run;
   $("caseDefectDesc").textContent = "「" + c.title + "」本次失败将生成一条缺陷工作项：执行步骤、失败备注、执行人与环境自动写入描述。";
   var titleInp = $("defectTitle");
   if(titleInp) titleInp.value = defectDefaultTitle(c, run);
@@ -9877,6 +9882,12 @@ function mountDefectDialog(c, run){
   });
   defectFormBaseline = defectFormSnapshot();
   UI.openModal($("dlgCaseDefect"), "select");
+  /* 「AI 起草」也走 field.form_draft：不可用时置灰并说明原因，额度剩余写进 title */
+  aiApplyCapabilities($("dlgCaseDefect"), {
+    hasProject: !!(c.reqId || caseReqId),
+    canWrite: true,
+    titles: { "field.form_draft": "根据用例步骤与本次失败记录起草补充说明；只写入表单，仍需你确认后新建" }
+  });
   loadDefectVersions(c.reqId || caseReqId, fv, fpref.id);
 }
 function renderDefectEvidence(){
@@ -9892,6 +9903,85 @@ function renderDefectEvidence(){
 function syncDefectCarryDim(){
   var box = $("defectEvidenceList");
   if(box) box.classList.toggle("is-muted", !$("defectCarry").checked);
+}
+
+/* AI 起草补充说明：只把用例与本次失败记录整理成事实清单发给模型，
+   结果落进可编辑的文本框，仍需用户确认后再新建缺陷。 */
+function defectDraftBrief(c, run){
+  var lines = ["用例：" + caseNoText(c) + " " + (c.title || "")];
+  if(c.precondition) lines.push("前置条件：" + cut(c.precondition, 240));
+  var steps = c.steps || [];
+  if(steps.length){
+    lines.push("执行步骤：");
+    steps.slice(0, 10).forEach(function(s, i){
+      lines.push((i + 1) + ". " + (s.action || "")
+        + (s.expected ? "（预期：" + cut(s.expected, 120) + "）" : ""));
+    });
+    if(steps.length > 10) lines.push("（其余 " + (steps.length - 10) + " 步略）");
+  }
+  var bad = ((run && run.stepResults) || []).filter(function(sr){
+    return sr.status === "failed" || sr.status === "blocked";
+  });
+  if(bad.length){
+    lines.push("未通过步骤：");
+    bad.slice(0, 6).forEach(function(sr){
+      var idx = sr.idx || 1;
+      var st = steps[idx - 1];
+      lines.push("第 " + idx + " 步 " + (st && st.action ? cut(st.action, 80) : "")
+        + "：" + (sr.status === "blocked" ? "执行受阻" : "实际结果与预期不符")
+        + (sr.note ? "（" + cut(sr.note, 100) + "）" : ""));
+    });
+    if(bad.length > 6) lines.push("（其余 " + (bad.length - 6) + " 个未通过步骤略）");
+  }
+  if(run && run.note) lines.push("失败备注：" + cut(run.note, 240));
+  if(run && run.environment) lines.push("执行环境：" + cut(run.environment, 120));
+  return lines.join("\n");
+}
+function draftDefectNote(){
+  var c = defectCaseId ? caseById(defectCaseId) : null;
+  var run = defectRunRef;
+  var projectId = c && (c.reqId || caseReqId);
+  if(!c || !run || !projectId){
+    toast("缺少用例或执行记录，暂时无法起草", "warn");
+    return;
+  }
+  var note = $("defectNote");
+  if(!note) return;
+  if(note.value.trim() && !window.confirm("补充说明已有内容，用 AI 起草替换吗？原内容会被覆盖。")) return;
+  var btn = $("btnDefectAiDraft");
+  var seq = ++defectDraftSeq;
+  var oldText = btn ? btn.textContent : "";
+  if(btn){ btn.disabled = true; btn.textContent = "起草中…"; }
+  API.post("/api/ai/drafts/form", {
+    projectId: projectId,
+    entityType: "bug",
+    title: ($("defectTitle") && $("defectTitle").value.trim()) || (c.title || "测试用例失败"),
+    description: defectDraftBrief(c, run),
+    existingDescription: "",
+    existingAcceptance: "",
+    existingReproSteps: "",
+    instruction: "这是测试执行失败后转出的缺陷，问题描述已由系统按执行记录自动生成，只需要补充说明。"
+      + "请把 description 写成一段可直接放进「补充说明」的话：概括失败现象、失败步骤与执行环境，"
+      + "指出仍需人工确认的影响范围；不要重复完整步骤清单，不要编造未提供的日志、复现频率、版本或负责人，"
+      + "不超过 250 字。reproSteps、acceptance、completion 一律返回空字符串。"
+  }).then(function(res){
+    if(seq !== defectDraftSeq || !document.body.contains(note)) return;
+    var text = String((res && res.description) || "").trim() || String((res && res.note) || "").trim();
+    if(!text){
+      toast("这次没有起草出可用内容，可以补充标题或备注后再试", "warn");
+      return;
+    }
+    note.value = cut(text, 500);
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    try{ note.focus(); note.setSelectionRange(note.value.length, note.value.length); }catch(e){ /* noop */ }
+    toast("已起草补充说明，确认或修改后再新建缺陷", "fs");
+  }).catch(function(ex){
+    if(seq !== defectDraftSeq) return;
+    toast((ex && ex.message) || "起草失败，请稍后重试", "bad");
+  }).then(function(){
+    if(seq !== defectDraftSeq) return;
+    if(btn){ btn.disabled = false; btn.textContent = oldText; }
+  });
 }
 function doDefect(){
   if(caseDefecting || !defectCaseId) return;
@@ -11196,6 +11286,45 @@ function continuePlanUnexecuted(){
   closePlanFailureDrawer();
   renderPlanDetail();
   toast(n ? "已选 " + n + " 条未执行用例，可继续记录" : "没有未执行用例", n ? "fs" : "warn");
+}
+
+/* AI 分诊：把当前筛选下的失败/阻塞整理成一段只读提示词交给助手。
+   执行结果与缺陷都不动，助手只按给出的行做分组、排序和转缺陷建议。 */
+function planFailureTriagePrompt(){
+  var p = planDetail.plan;
+  var all = (planDetail.cases || []).filter(function(c){ return c.result === "failed" || c.result === "blocked"; });
+  var rows = planFailureRows();
+  var proj = reqNameOf(p.reqId);
+  var head = "请帮我分诊测试计划「" + p.name + "」" + (proj ? "（项目：" + proj + "）" : "")
+    + "里的失败与阻塞：共 " + all.length + " 条";
+  if(rows.length !== all.length) head += "，当前筛选可见 " + rows.length + " 条";
+  head += "。";
+  var list = rows.slice(0, 8).map(function(c, i){
+    var bits = [(i + 1) + ". " + caseNoText(c) + " " + c.title, c.result === "blocked" ? "阻塞" : "失败"];
+    if(c.required) bits.push("发布必测");
+    if(c.executedBy) bits.push("执行人 " + c.executedBy);
+    if(c.planRunEnvironment) bits.push("环境 " + cut(c.planRunEnvironment, 30));
+    if(c.planRunEvidenceCount) bits.push(c.planRunEvidenceCount + " 份失败证据");
+    if(c.planRunBugTaskTitle) bits.push("已转缺陷「" + cut(c.planRunBugTaskTitle, 30) + "」" + (c.planRunBugTaskStatus ? "，状态 " + c.planRunBugTaskStatus : ""));
+    else if(c.result === "failed") bits.push("尚未转缺陷");
+    var line = bits.join("；");
+    if(c.note) line += "\n   备注：" + cut(String(c.note).replace(/\s+/g, " "), 80);
+    return line;
+  });
+  if(rows.length > list.length) list.push("（其余 " + (rows.length - list.length) + " 条未列出）");
+  var body = rows.length ? list.join("\n") : "（当前筛选下没有可分析的失败项）";
+  return head + "\n" + body
+    + "\n请按可能的根因分组，并说明每组的判断依据；再按处理优先级排出先后（先看发布必测、阻塞和尚未转缺陷的），"
+    + "指出哪些应该先转缺陷、哪些可能同一原因可以合并处理。只做只读分析：不要修改执行结果，也不要创建或更新缺陷；"
+    + "不要编造未列出的用例、日志或数字。";
+}
+function runPlanFailureTriage(){
+  if(!planDetail) return;
+  if(!isAssistantEnabled()){
+    toast("还没有可用的 AI：先在「个人设置 → AI 设置」里配置", "warn");
+    return;
+  }
+  openAssistantWith(planFailureTriagePrompt(), { send: true });
 }
 
 var planReqBusy = {};
@@ -15310,7 +15439,8 @@ $("tcPlans").addEventListener("click", function(e){
   if(e.target.closest("[data-plan-remind]")){
     /* 测试计划作为目标类型注册在服务端，收件人受项目可见性约束 */
     var rmPlan = planDetail && planDetail.plan;
-    if(rmPlan) openReminderModal({ objectType: "test_plan", objectId: rmPlan.id, objectTitle: rmPlan.name });
+    if(rmPlan) openReminderModal({ objectType: "test_plan", objectId: rmPlan.id, objectTitle: rmPlan.name,
+      dueDate: rmPlan.plannedEnd || null });
     return;
   }
   if(e.target.closest("[data-plan-scope-toggle]")){
@@ -16589,6 +16719,7 @@ UI.setModalCloseGuard($("dlgRunSummary"), closeRunSummary);
 $("dlgPlanFailuresX").addEventListener("click", closePlanFailureDrawer);
 $("btnPlanFailureClose").addEventListener("click", closePlanFailureDrawer);
 $("btnPlanFailureContinue").addEventListener("click", continuePlanUnexecuted);
+$("btnPlanFailureAi").addEventListener("click", runPlanFailureTriage);
 $("planFailureRequiredOnly").addEventListener("change", function(){
   planFailureRequiredOnly = this.checked;
   renderPlanFailures();
@@ -16623,6 +16754,7 @@ $("dlgPlanFailures").addEventListener("click", function(e){
 });
 
 $("btnDoDefect").addEventListener("click", doDefect);
+$("btnDefectAiDraft").addEventListener("click", draftDefectNote);
 $("runDefectSeverity").addEventListener("change", function(){ $("fRunDefectSeverity").classList.remove("invalid"); });
 $("defectSeverity").addEventListener("change", function(){ $("fDefectSeverity").classList.remove("invalid"); });
 $("defectCarry").addEventListener("change", syncDefectCarryDim);

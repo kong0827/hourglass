@@ -300,6 +300,18 @@ public class AppNotificationService {
         mapper.markRead(id, userId);
     }
 
+    /**
+     * 稍后提醒：到点前从列表与未读计数里隐藏，到点后原样浮回（仍保持未读）。
+     * 只接受 1–7 天，超出范围按最近边界处理，避免误传几十天把消息「藏没」。
+     */
+    public boolean snooze(String userId, Long id, int days) {
+        if (id == null) {
+            return false;
+        }
+        int safeDays = Math.max(1, Math.min(7, days));
+        return mapper.snooze(id, userId, LocalDateTime.now().plusDays(safeDays)) > 0;
+    }
+
     public void markAllRead(String userId, String workspaceId) {
         mapper.markAllRead(userId, workspaceId);
     }

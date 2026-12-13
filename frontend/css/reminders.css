@@ -72,6 +72,13 @@
 .rm-chip:hover{border-color:var(--primary-border);color:var(--primary-fg)}
 .rm-chip.on{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
 .reminder-sheet input[type="datetime-local"]{font-variant-numeric:tabular-nums}
+.rm-mode-row{margin-bottom:0}
+.rm-pane{display:flex;flex-direction:column;gap:10px}
+.rm-pane[hidden]{display:none}
+.rm-rule-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2)}
+.rm-rule-row select,.rm-rule-row input[type="time"]{font:inherit;font-size:12.5px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text)}
+.rm-rule-row input[type="time"]{font-variant-numeric:tabular-nums}
+.rm-rule-row select[hidden]{display:none}
 .reminder-members{max-height:190px;overflow:auto;border:1px solid var(--border);border-radius:var(--r-sm);padding:4px}
 .reminder-members .foot-note{padding:8px 10px}
 .rm-member{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:var(--r-xs);cursor:pointer;font-size:12.5px;color:var(--text)}
@@ -91,4 +98,15 @@
   .reminder-status button{flex:1}
   .reminder-type{order:3;width:100%;justify-content:flex-start;overflow-x:auto}
   .reminder-type button{flex:0 0 auto}
+}
+
+/* ===== 临期建议条带（任务抽屉 / 需求详情共用）===== */
+.remind-suggest{display:flex;align-items:center;gap:10px;padding:9px 18px;background:var(--primary-soft);border-bottom:1px solid var(--border);font-size:12.5px;color:var(--text-2);flex-wrap:wrap}
+.remind-suggest[hidden]{display:none}
+.remind-suggest .rs-ico{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--surface);color:var(--primary-fg);flex:none}
+.remind-suggest .rs-text{flex:1 1 240px;min-width:0;line-height:1.5}
+.remind-suggest .rs-acts{display:inline-flex;align-items:center;gap:6px;flex:none}
+@media (max-width:760px){
+  .remind-suggest{padding:9px 14px}
+  .remind-suggest .rs-text{flex-basis:100%}
 }

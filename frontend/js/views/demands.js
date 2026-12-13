@@ -29,7 +29,7 @@ import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
 import { mountSingleScope, openProjectScope } from "../core/project-scope-selector.js";
 import { decorateSelect as decorateOptionSelect, options as dictOptions, promptAdd as promptAddOption } from "../core/option-dict.js";
 import * as listPrefs from "../core/list-preferences.js";
-import { aiMentionAsk, openReminderModal } from "../core/reminders.js";
+import { aiMentionAsk, openReminderModal, offerReminderSuggestion } from "../core/reminders.js";
 import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCache } from "../core/task-drawer.js";
@@ -39,7 +39,6 @@ import { bindRetry } from "../core/utils.js";
 import { PRIORITIES, isHtml, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText, versionStatusName, versionStatusTagHTML } from "../lib/format.js";
 import { GS } from "../lib/gantt-shared.js";
 import { STAGE_META } from "../lib/stage-hours.js";
-import { triggerDownload } from "../lib/download.js";
 import { registerHelp, caliberMarkHTML, initCaliberHelp } from "../lib/caliber-help.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { defaultDraftOwnerOptions, draftOwnerFieldHTML, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, memberToOption, openDraftOwnerPicker, openPeoplePicker, peopleFieldHTML, readDraftOwner } from "../lib/people-picker.js";
@@ -83,7 +82,7 @@ var DELIVERY_STAGES = [
   ["donePending", "待发布"],
   ["delivered", "已交付"]
 ];
-var CLOSE_REASONS = { rej:"评审不通过", cancel:"中途取消", dup:"重复需求" };
+var CLOSE_REASONS = { rej:"评审不通过", cancel:"中途取消", dup:"重复需求", defer:"暂缓待复核" };
 /* 类型只在待评审可改，之后由流转锁定；新建 / 列表行内 / 详情事实三处共用空间候选，自定义值以原文本落库 */
 if(dKind) decorateOptionSelect(dKind, "demand_kind", { value: dKind.value || "新功能" });
 var CLOSE_STAGES = { review:"待评审", pass:"已通过", plan:"已排期", done:"已完成" };
@@ -142,6 +141,7 @@ function priRank(p){ return PRI_ORDER[p] === undefined ? 9 : PRI_ORDER[p]; }
 var demands = [];
 var demandBoard = null;        /* 看板：{status: {items, matched, hasMore}, counts, stageCounts, doneStageCounts, totalAll} */
 var demandFacets = null;       /* 列表/甘特：筛选项计数（优先级/类型/分类/提出人） */
+var demandTook = 0;            /* 最近一次分页查询耗时（毫秒），搜索时显示 */
 var demandColExtra = {};       /* 看板列已滚动加载的追加条目 */
 /* 三种形态查询口径不同，切回来时先用上次结果顶上，再静默补差，避免闪骨架 */
 var demandViewCache = { board: null, table: null, gantt: null };
@@ -166,6 +166,11 @@ var DEM_CONFIRM_REASONS = {
 var demConfirm = {
   filter:"all", q:"", mine:false, items:[], total:0, hasMore:false,
   summary:null, loaded:false, seq:0, selected:{}, timer:null
+};
+/* 回收站：独立子视图，渲染在 #demandBody，不单独占路由；返回时回到原来的看板/列表/甘特 */
+var demRecycle = {
+  active:false, q:"", reqId:"", deletedBy:"", days:30,
+  items:[], total:0, hasMore:false, loading:false, seq:0, timer:null
 };
 function demWorkLayoutPref(){
   var v = "";
@@ -196,8 +201,15 @@ var DEMAND_SOURCE_MAX = 40;
 /* 条内要放下「开发 12天+」这类文字所需的最小宽度 */
 var DEMG_SEG_LABEL_MIN_W = 68;
 var DEM_STAGE_ORDER = ["review", "plan", "design", "dev", "test", "complete", "release"];
-var DEM_STAGE_NAMES = { review:"评审", plan:"排期", design:"设计", dev:"开发", test:"测试", complete:"完成", release:"发布" };
-var DEM_STAGE_COLORS = { review:"var(--text-3)", plan:"var(--info)", design:"var(--plum)", dev:"var(--primary)", test:"var(--warning)", complete:"var(--success)", release:"var(--success)" };
+var DEM_STAGE_NAMES = { review:"评审", plan:"排期", design:"设计", dev:"开发", test:"测试", complete:"完成", release:"发布", close:"关闭" };
+/* 历史导入/旧接口写过英文类型（requirement 等），展示层统一映射成现行字典名，
+   避免列表、卡片、详情出现一个不在筛选候选里的「requirement」标签。 */
+var DEM_KIND_ALIASES = { requirement:"新功能", feature:"新功能", story:"新功能", bug:"缺陷", defect:"缺陷", optimization:"体验优化", ui:"体验优化" };
+function demandKindName(v){
+  var s = String(v == null ? "" : v).trim();
+  return s ? (DEM_KIND_ALIASES[s.toLowerCase()] || s) : "其他";
+}
+var DEM_STAGE_COLORS = { review:"var(--text-3)", plan:"var(--info)", design:"var(--plum)", dev:"var(--primary)", test:"var(--warning)", complete:"var(--success)", release:"var(--success)", close:"var(--text-2)" };
 var demGantt = { scale:"day", zoomDayW:28, rangeMode:"auto", anchorMonth:null, range:null, dayW:28, scrollLeft:0, scrolled:false, notice:"" };
 var versions = [];           /* 当前项目的版本（目标版本展示/排期选择） */
 var planVersions = null;     /* 排期弹窗可选版本：null=加载中，[]=无可用版本 */
@@ -399,6 +411,7 @@ function syncBoardScopeFromReqs(){
 }
 function switchDemandMode(m){
   if(DEM_MODES.indexOf(m) === -1 || m === listPrefs.viewMode("demand-pool")) return;
+  if(demRecycle.active){ demRecycle.active = false; demRecycle.seq++; }
   if(m === "board" && !demWork.active){
     syncBoardScopeFromReqs();
     if(rt.reqsLoaded) syncReqSel();
@@ -487,6 +500,7 @@ function loadDemands(opts){
   var seq = ++demandLoadSeq;
   var mode = listPrefs.viewMode("demand-pool");
   syncModeUI(mode);
+  if(demRecycle.active) return;
   if(demWork.active){ loadDemandWorkpage(silent); return; }
   if(mode === "gantt"){ loadDemandGantt(silent); return; }
   if(mode === "table"){ loadAllDemands(silent); return; }
@@ -512,7 +526,8 @@ function loadDemands(opts){
       kinds: demSmart.kinds.join(","),
       cats: demSmart.cats.join(","),
       creators: demSmart.creators.join(","),
-      deliveryStage: demBoardStage === "all" ? null : demBoardStage
+      deliveryStage: demBoardStage === "all" ? null : demBoardStage,
+      watching: demSmart.watching ? 1 : null
     }),
     boardScope.reqId ? API.get("/api/versions", { reqId: boardScope.reqId, includeCovering: 1 }) : Promise.resolve([])
   ]).then(function(rs){
@@ -552,6 +567,7 @@ function demandCacheSig(mode){
     demSmart.preset, demSmart.q || "", demSmart.statuses.join(","), demSmart.pris.join(","),
     demSmart.kinds.join(","), demSmart.cats.join(","), demSmart.creators.join(","), demSmart.reqs.join(","),
     demSmart.sort, demSmart.sortDir,
+    demSmart.watching ? "watch" : "",
     mode === "board" ? demBoardStage : ""
   ]);
 }
@@ -575,6 +591,7 @@ function applyDemandCache(mode){
   if(!c || c.sig !== demandCacheSig(mode)) return false;
   demandBoard = c.board;
   demandFacets = c.facets || null;
+  demandTook = c.took == null ? demandTook : c.took;
   demands = c.demands.slice();
   versions = c.versions.slice();
   versionNames = c.versionNames;
@@ -596,6 +613,8 @@ function enterDemandsView(){
   if(flowMark && !flowMark.firstChild) flowMark.innerHTML = caliberMarkHTML("demands.flow", false, "查看需求状态与流转说明");
   initDemSmartBar();
   restoreDemState();
+  demRecycle.active = false;
+  demRecycle.seq++;
   syncBoardScopeFromReqs();
   readDemandRoute();
   /* 项目页「查看需求池」携带的项目定位：恢复本地视图状态后应用，避免被快照覆盖 */
@@ -653,6 +672,7 @@ function demandPageParams(offset, limit){
     creators: demSmart.creators.join(","),
     reqs: demSmart.reqs.join(","),
     sort: demSmart.sort,
+    watching: demSmart.watching ? 1 : null,
     offset: offset,
     limit: limit
   };
@@ -683,6 +703,7 @@ function loadAllDemands(silent){
     demandTotal = page.total || 0;
     demStatusCounts = page.counts || null;
     demandFacets = page.facets || null;
+    demandTook = page.took == null ? demandTook : page.took;
     demandHasMore = !!page.hasMore;
     versions = [];
     if(listPrefs.viewMode("demand-pool") !== "table") return;
@@ -715,6 +736,7 @@ function refreshDemandsInline(){
       demandTotal = page.total || 0;
       demStatusCounts = page.counts || demStatusCounts;
       demandFacets = page.facets || demandFacets;
+      demandTook = page.took == null ? demandTook : page.took;
       demandHasMore = !!page.hasMore;
       if(demandHasMore && acc.length < depth) return step();
       if(listPrefs.viewMode("demand-pool") !== "table") return;
@@ -744,6 +766,7 @@ function loadMoreDemandTable(){
     demandTotal = page.total || demandTotal;
     demStatusCounts = page.counts || demStatusCounts;
     demandFacets = page.facets || demandFacets;
+    demandTook = page.took == null ? demandTook : page.took;
     demandHasMore = !!page.hasMore;
     render();
     return true;
@@ -826,6 +849,7 @@ function loadDemandGantt(silent){
     demandTotal = page.total || 0;
     demStatusCounts = page.counts || null;
     demandFacets = page.facets || null;
+    demandTook = page.took == null ? demandTook : page.took;
     demandHasMore = !!page.hasMore;
     if(listPrefs.viewMode("demand-pool") !== "gantt") return;
     saveDemandCache("gantt");
@@ -848,6 +872,7 @@ function loadMoreDemandGantt(){
     demandTotal = page.total || demandTotal;
     demStatusCounts = page.counts || demStatusCounts;
     demandFacets = page.facets || demandFacets;
+    demandTook = page.took == null ? demandTook : page.took;
     demandHasMore = !!page.hasMore;
     render();
     return true;
@@ -861,36 +886,42 @@ function loadMoreDemandGantt(){
 /* ---------- 看板渲染 ---------- */
 
 function syncModeUI(mode){
+  var rec = !!demRecycle.active;
   document.querySelectorAll("[data-dem-mode]").forEach(function(b){
     var on = b.dataset.demMode === mode;
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  if(demandReq) demandReq.hidden = demWork.active || mode !== "board";
+  var seg = $("demandModeSeg");
+  if(seg) seg.hidden = rec;
+  if(demandReq) demandReq.hidden = rec || demWork.active || mode !== "board";
   var bc = $("btnDemandColumns");
-  if(bc) bc.hidden = demWork.active || mode !== "table";
+  if(bc) bc.hidden = rec || demWork.active || mode !== "table";
   var dc = $("btnDemandConfirm");
   if(dc){
     var confirmOn = demWork.active && demWork.status === "confirm";
-    dc.hidden = demWork.active && !confirmOn;
+    dc.hidden = rec || (demWork.active && !confirmOn);
     dc.classList.toggle("on", confirmOn);
     dc.setAttribute("aria-pressed", confirmOn ? "true" : "false");
   }
+  var rc = $("btnDemandRecycle");
+  if(rc) rc.hidden = rec || demWork.active;
   /* 工作页自带筛选与分组，不叠加看板/列表工具条 */
-  if(demSmartBar) demSmartBar.hidden = demWork.active || mode === "board";
-  if(demBoardBar) demBoardBar.hidden = demWork.active || mode !== "board";
-  if(demandGanttBar) demandGanttBar.hidden = demWork.active || mode !== "gantt";
-  if(demandGanttHelp) demandGanttHelp.hidden = demWork.active || mode !== "gantt";
+  if(demSmartBar) demSmartBar.hidden = rec || demWork.active || mode === "board";
+  if(demBoardBar) demBoardBar.hidden = rec || demWork.active || mode !== "board";
+  if(demandGanttBar) demandGanttBar.hidden = rec || demWork.active || mode !== "gantt";
+  if(demandGanttHelp) demandGanttHelp.hidden = rec || demWork.active || mode !== "gantt";
   if(demandsPage){
     demandsPage.classList.toggle("dem-work-active", demWork.active);
-    demandsPage.classList.toggle("dem-gantt", !demWork.active && mode === "gantt");
+    demandsPage.classList.toggle("dem-recycle-active", rec);
+    demandsPage.classList.toggle("dem-gantt", !rec && !demWork.active && mode === "gantt");
     var vw = demandsPage.closest(".view");
-    if(vw) vw.classList.toggle("is-dem-gantt", !demWork.active && mode === "gantt");
+    if(vw) vw.classList.toggle("is-dem-gantt", !rec && !demWork.active && mode === "gantt");
   }
-  if(demandBody) demandBody.classList.toggle("demg-body", !demWork.active && mode === "gantt");
+  if(demandBody) demandBody.classList.toggle("demg-body", !rec && !demWork.active && mode === "gantt");
   /* 只读项目不显示「提需求」；列表/甘特为全空间，只要有一个可写项目即可；
      看板「全部项目」同全空间口径，聚焦到只读项目时维持隐藏 */
   var bn = $("btnDemandNew");
-  if(bn) bn.style.display = (!demWork.active && writableReqs().length
+  if(bn) bn.style.display = (!rec && !demWork.active && writableReqs().length
     && (mode !== "board" || (!rt.demandReqId || canEditReq(rt.demandReqId)))) ? "" : "none";
   syncDemGanttControls();
   syncDemBoard();
@@ -939,6 +970,7 @@ function render(){
   syncDemBatchBar();
   syncOpenDemFilterFoot();
   syncDemandsPageHead();
+  if(demRecycle.active){ renderDemRecycle(); return; }
   if(demWork.active){ renderDemandWorkpage(); return; }
   if(mode === "gantt"){ renderDemandGantt(); return; }
   if(mode === "table"){ renderDemandTable(); return; }
@@ -1011,6 +1043,34 @@ function demDimLanesHTML(items){
       + '<span class="bkl-lane-count">' + g.rows.length + ' 条</span></div>' + body + '</div>';
   }).join("");
 }
+/* 冻结是正交标记：不改主状态与列位置；暂缓是关闭的一种原因 */
+function canHoldDemand(d){
+  return !!d && canScheduleDemand(d) && !isClosedDemand(d) && d.status !== "done";
+}
+function canDeferDemand(d){
+  return !!d && canScheduleDemand(d) && !d.held
+    && (d.status === "review" || d.status === "pass" || d.status === "plan");
+}
+function demHoldDay(d){ return d && d.holdUntil ? String(d.holdUntil).substring(5, 10) : ""; }
+function demandFrozenStrip(d){
+  if(!d || !d.held) return "";
+  return esc(d.holdReason || "已冻结")
+    + (d.holdUntil ? " · 预计 " + esc(demHoldDay(d)) + " 解冻" : " · 长期冻结");
+}
+function demandFrozenBannerHTML(d){
+  if(!d || !d.held) return "";
+  var until = d.holdUntil ? "预计 " + d.holdUntil + " 恢复" : "未设置预计恢复日期";
+  return '<div class="dem-freeze-banner" role="status">'
+    + '<div class="dem-freeze-main">' + icon("clock", 16)
+    + '<div class="dem-freeze-text"><b>已冻结 · 暂停编辑、排期与自动完成</b>'
+    + '<span>关联任务全部完成也不会自动进入已完成，需先解除冻结。</span>'
+    + '<div class="dem-freeze-meta">' + esc(d.holdReason || "未填写原因")
+    + ' · ' + esc(d.heldBy || "—") + ' · ' + esc(d.heldAt ? fmtTs(d.heldAt) : "") + ' · ' + esc(until) + '</div></div></div>'
+    + '<div class="dem-freeze-acts">'
+    + (canScheduleDemand(d) ? '<button class="btn sm soft" type="button" data-dem-unhold="' + esc(d.id) + '">解除冻结</button>' : "")
+    + (canScheduleDemand(d) && d.status !== "done" ? '<button class="btn sm ghost danger-text" type="button" data-dem-force-close="' + esc(d.id) + '">强制终止</button>' : "")
+    + '</div></div>';
+}
 /* 行内只保留当前状态的主操作，其余动作收进“更多”，删除仍走危险色与确认 */
 function demandMenuItems(d, opts){
   if(!d) return [];
@@ -1022,13 +1082,20 @@ function demandMenuItems(d, opts){
   if(canWriteDemand(d) && d.status === "review" && canReviewDemand(d)){
     out.push({ act: "rej", label: "评审不通过" });
   }
-  /* 已进入流转也能编辑，服务端只放开说明类字段（标题、类型、优先级与日期另有口径） */
-  if(canWriteDemand(d) && !isClosedDemand(d)){
+  /* 已进入流转也能编辑，服务端只放开说明类字段（标题、类型、优先级与日期另有口径）；
+     冻结期间编辑与流转都暂停，只保留解冻入口 */
+  if(canWriteDemand(d) && !isClosedDemand(d) && !d.held){
     out.push({ act: "edit", label: "编辑" });
   }
+  if(d.held){
+    if(canScheduleDemand(d)) out.push({ act: "unhold", label: "解除冻结" });
+  }else if(canHoldDemand(d)){
+    out.push({ act: "hold", label: "冻结需求…" });
+  }
+  if(canDeferDemand(d)) out.push({ act: "defer", label: "暂缓待复核…" });
   /* 需求池清单/看板行（opts.list）的 AI 入口：详情页有专用按钮，这里只给行菜单；
      按注册表置灰给原因，点击仍走详情页同一套流程（先开详情再自动发起） */
-  if(opts && opts.list && canWriteDemand(d)){
+  if(opts && opts.list && canWriteDemand(d) && !d.held){
     if(!isClosedDemand(d) && d.status !== "done"){
       var splitCap = aiCapability("demand.split");
       out.push({ act: "ai-split", label: "AI 拆工作项", cap: "demand.split",
@@ -1040,13 +1107,13 @@ function demandMenuItems(d, opts){
       off: !!prdCap && prdCap.available === false,
       reason: (prdCap && prdCap.unavailableReason) || "" });
   }
-  if(canReviewDemand(d)){
+  if(canReviewDemand(d) && !d.held){
     if(d.status === "pass") out.push({ act: "unpass", label: "撤回评审" });
   }
-  if(isOwner() && canWriteDemand(d)){
-    out.push({ act: "del", label: "删除", danger: true });
+  if(demandCanDelete(d)){
+    out.push({ act: "del", label: "移入回收站…", danger: true });
   }
-  if(canScheduleDemand(d)){
+  if(canScheduleDemand(d) && !d.held){
     if(d.status === "plan"){
       out.push({ act: "replan", label: "调整排期" });
       out.push({ act: "unplan", label: "撤销排期" });
@@ -1060,6 +1127,13 @@ function demandActs(d, opts){
   /* 列表行里主按钮只保留页头「提需求」一个；行内动作降为主色浅底，避免整屏都是主色 */
   var cls = (opts && opts.subtle) ? "btn sm soft" : "btn sm primary";
   var acts = "";
+  /* 冻结期间流转与评审全部暂停，行内只留解冻；其余动作在「更多」里 */
+  if(d.held){
+    if(canScheduleDemand(d)) acts += '<button class="btn sm soft" type="button" data-dem-unhold="' + esc(d.id) + '">解除冻结</button>';
+    acts += '<button class="btn sm ghost" type="button" data-dem-menu-btn="' + esc(d.id) +
+      '" aria-haspopup="true" aria-expanded="false" title="更多操作">更多</button>';
+    return acts;
+  }
   if(canClaimDemandReview(d)){
     acts += '<button class="btn sm soft" type="button" data-dem-claim="' + esc(d.id) + '" title="认领后由你评审，不会自动通过">认领评审</button>';
   }
@@ -1107,6 +1181,9 @@ function openDemandRowMenu(anchor, d){
     else if(b.dataset.demMenu === "cancel") cancelDemand(d.id);
     else if(b.dataset.demMenu === "edit") openDemandDialog(d);
     else if(b.dataset.demMenu === "del") deleteDemand(d.id);
+    else if(b.dataset.demMenu === "hold") holdDemand(d.id);
+    else if(b.dataset.demMenu === "unhold") unholdDemand(d.id);
+    else if(b.dataset.demMenu === "defer") deferDemand(d.id);
     else if(b.dataset.demMenu === "ai-split") openDemandSplitById(d.id);
     else if(b.dataset.demMenu === "ai-prd") aiPrdById(d.id);
   });
@@ -1126,6 +1203,11 @@ function dragHint(status, canSchedule){
 function demandStateNote(d){
   if(!d || !isClosedDemand(d)) return "";
   var reason = d.closeReason || (d.status === "rej" ? "rej" : "cancel");
+  /* 暂缓=关闭的一种原因，但保留复核日期：不自动恢复，到期在需求池提示复核 */
+  if(reason === "defer"){
+    var due = d.decisionDueDate ? String(d.decisionDueDate).substring(0, 10) : "";
+    return "暂缓待复核" + (due ? " · " + due + " 复核" : "") + " · 到期后在需求池提示，需手动恢复";
+  }
   var note = closeReasonName(reason) + " · 关闭前 " + closeStageName(d.closeStage || (d.status === "rej" ? "review" : "pass"));
   return note + (reason === "rej" ? " · 可重新打开" : " · 恢复至" + restoreTargetName(d));
 }
@@ -1155,27 +1237,52 @@ function demandEvidenceHTML(d){
   if(d.deliveryEvidenceMissing) html += '<div class="dem-evidence-missing">已发布版本缺少有效发布记录，请人工补录</div>';
   return html;
 }
+/* 全文搜索：命中字段标签 + 关键词高亮（只处理展示，排序与过滤在服务端） */
+var DEM_MATCH_LABELS = { title:"标题", description:"描述", source:"来源", no:"编号" };
+function demSearchTerms(q){
+  return String(q == null ? "" : q).trim().split(/\s+/).filter(Boolean);
+}
+function demMarkHTML(text, q){
+  var s = text == null ? "" : String(text);
+  var terms = demSearchTerms(q);
+  if(!terms.length) return esc(s);
+  var re = new RegExp("(" + terms.map(function(t){
+    return t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }).join("|") + ")", "gi");
+  return s.split(re).map(function(part, i){
+    return i % 2 ? "<mark>" + esc(part) + "</mark>" : esc(part);
+  }).join("");
+}
+function demMatchTag(d){
+  if(!d || !d.matchFields) return "";
+  var labels = String(d.matchFields).split(",").filter(Boolean).map(function(k){
+    return DEM_MATCH_LABELS[k] || k;
+  });
+  return labels.length ? '<span class="tag ghost dem-match-tag" title="全文索引命中字段">匹配：' + esc(labels.join("、")) + '</span>' : "";
+}
 function cardHTML(d, opts){
   var acts = opts && opts.readOnly ? "" : demandActs(d, { subtle: true });
   /* 手机列表没有拖拽落点，卡片不挂 draggable，避免长按误触发拖动；
-     已完成只由完成判定进出，不参与拖动 */
-  var drag = (canReviewDemand(d) && !isClosedDemand(d) && d.status !== "done" && (d.status !== "plan" || canScheduleDemand(d)) && !(opts && opts.noDrag))
+     已完成只由完成判定进出；冻结期间拖拽也暂停，不参与拖动 */
+  var drag = (canReviewDemand(d) && !isClosedDemand(d) && d.status !== "done" && !d.held && (d.status !== "plan" || canScheduleDemand(d)) && !(opts && opts.noDrag))
     ? ' draggable="true" data-card-id="' + esc(d.id) + '" data-card-status="' + esc(d.status) + '" title="' + esc(dragHint(d.status, canScheduleDemand(d))) + '"'
     : "";
   var reason = d.closeReason || (d.status === "rej" ? "rej" : (isClosedDemand(d) ? "cancel" : ""));
   var descText = demandDescText(d.description);
-  var pick = (opts && opts.batch)
+  /* 只读项目不出现勾选框：批量写操作对没有写权限的人没有意义（P1-2） */
+  var pick = (opts && opts.batch && canWriteDemand(d))
     ? '<label class="dem-card-pick" title="选择该需求"><input type="checkbox" data-dem-check="' + esc(d.id) + '" aria-label="选择「' + esc(d.title) + '」"></label>'
     : "";
-  return '<div class="bkl-card' + (demSelected[d.id] ? " is-picked" : "") + '" data-dem-card="' + esc(d.id) + '"' + drag + '>'
+  return '<div class="bkl-card' + (demSelected[d.id] ? " is-picked" : "") + (d.held ? " is-frozen" : "") + (d.closeReason === "defer" || (isClosedDemand(d) && reason === "defer") ? " is-deferred" : "") + '" data-dem-card="' + esc(d.id) + '" tabindex="0" aria-label="需求：' + esc(d.title) + '，回车查看详情"' + drag + '>'
     + '<div class="bkl-tags">'
     + pick
+    + (d.held ? '<span class="tag dem-frozen-tag">' + icon("lock", 12) + '已冻结</span>' : "")
     + catTag(d.categoryId)
     + priTagHTML(d.priority || "P2")
     + (d.status === "plan" || d.status === "done" ? deliveryStageTag(d.deliveryStage, d.deliveryStageSource) : '')
-    + (isClosedDemand(d) ? '<span class="tag ghost">' + esc(closeReasonName(reason)) + '</span>' : '') + '</div>'
-    + '<button class="link-title" type="button" data-dem-detail="' + esc(d.id) + '" title="查看需求详情">' + esc(d.title) + '</button>'
-    + (descText ? '<p class="bkl-desc">' + esc(descText) + '</p>' : '')
+    + (isClosedDemand(d) ? '<span class="tag ghost">' + esc(closeReasonName(reason)) + '</span>' : '') + demStarHTML(d) + '</div>'
+    + '<button class="link-title" type="button" data-dem-detail="' + esc(d.id) + '" title="查看需求详情">' + demMarkHTML(d.title, demSmart.q) + '</button>'
+    + (descText ? '<p class="bkl-desc">' + demMarkHTML(descText, demSmart.q) + '</p>' : '')
     + '<div class="bkl-tags">'
     /* 全部项目口径下按类型归堆，卡片自己补项目，避免丢掉归属（原先是项目泳道头承担） */
     + (!rt.demandReqId && d.reqId ? '<span class="tag ghost">' + esc(reqNameById(d.reqId) || "未归类") + '</span>' : '')
@@ -1183,7 +1290,9 @@ function cardHTML(d, opts){
     + (d.expectDate ? '<span class="tag tag-info">期望 ' + esc(String(d.expectDate).substring(5, 10)) + '</span>' : '')
     + (plannedText(d) ? '<span class="tag ghost">计划 ' + esc(plannedText(d)) + '</span>' : '')
     + (wsjfText(d) ? '<span class="tag tag-plum">' + esc(wsjfText(d)) + '</span>' : '')
+    + demMatchTag(d)
     + '</div>'
+    + (d.held ? '<div class="dem-frozen-strip">' + icon("lock", 12) + '<span>' + esc(demandFrozenStrip(d)) + '</span></div>' : '')
     + (d.source ? '<div class="bkl-src">来源：' + esc(d.source) + '</div>' : '')
     + (d.proposedDate ? '<div class="bkl-src">业务提出：' + esc(String(d.proposedDate).substring(0, 10)) + '</div>' : '')
     + (demCreatorName(d) ? '<div class="bkl-src dem-creator">提交人：' + esc(demCreatorName(d)) + '</div>' : '')
@@ -1209,6 +1318,7 @@ function demWorkParams(offset, limit){
     closeReason:demWork.status === "closed" && demWork.closeReason !== "all" ? demWork.closeReason : null,
     closeStage:demWork.status === "closed" && demWork.closeStage !== "all" ? demWork.closeStage : null,
     focus:demWork.focus !== "all" ? demWork.focus : null,
+    watching:demSmart.watching ? 1 : null,
     sort:demWork.sort,
     offset:offset,
     limit:Math.min(100, limit)
@@ -1664,7 +1774,8 @@ function demWorkFiltersHTML(){
       + '<select class="mini-select" data-dem-work-filter="group" aria-label="泳道分组"><option value="project"' + (demWork.group === "project" ? " selected" : "") + '>按项目分组</option><option value="priority"' + (demWork.group === "priority" ? " selected" : "") + '>按优先级分组</option></select>'
       + '<select class="mini-select" data-dem-work-filter="sort" aria-label="需求排序"><option value="expect"' + (demWork.sort === "expect" ? " selected" : "") + '>按期望交付</option><option value="wsjf"' + (demWork.sort === "wsjf" ? " selected" : "") + '>按 WSJF</option><option value="priority"' + (demWork.sort === "priority" ? " selected" : "") + '>按优先级</option></select>';
   }
-  return html + '<button class="btn sm" type="button" data-dem-work-reset>清除筛选</button></div>';
+  return html + '<button class="chip' + (demSmart.watching ? " is-on" : "") + '" type="button" data-dem-work-watching aria-pressed="' + (demSmart.watching ? "true" : "false") + '" title="只看我关注的需求">' + icon("star", 12) + ' 我关注的</button>'
+    + '<button class="btn sm" type="button" data-dem-work-reset>清除筛选</button></div>';
 }
 function demWorkGroupKey(d){
   if(demWork.group === "version") return d.versionId || "__none";
@@ -1781,12 +1892,12 @@ function demWorkRowHTML(d, cols){
 function demWorkCell(d, key){
   var none = '<span class="dwl-none">—</span>';
   if(key === "title"){
-    return '<div class="dwl-main"><button class="link-title" type="button" data-dem-detail="' + esc(d.id) + '" title="查看需求详情">' + esc(d.title) + '</button>'
+    return '<div class="dwl-main">' + demStarHTML(d) + '<div class="dwl-main-txt"><button class="link-title" type="button" data-dem-detail="' + esc(d.id) + '" title="查看需求详情">' + esc(d.title) + '</button>'
       + (demCreatorName(d) ? '<div class="dem-title-sub">由 ' + esc(demCreatorName(d)) + ' 提交</div>' : '')
-      + (d.description ? '<p class="dwl-desc">' + esc(demandDescText(d.description)) + '</p>' : '') + '</div>';
+      + (d.description ? '<p class="dwl-desc">' + esc(demandDescText(d.description)) + '</p>' : '') + '</div></div>';
   }
   if(key === "kind"){
-    var kindTag = '<span class="tag ghost">' + esc(d.itemKind || "其他") + '</span>';
+    var kindTag = '<span class="tag ghost">' + esc(demandKindName(d.itemKind)) + '</span>';
     if(!demInlineWritable(d) || d.status !== "review") return kindTag;
     return demInlineTrigger("kind", d, kindTag, "修改需求类型", "dem-inline-kind");
   }
@@ -1865,6 +1976,7 @@ function resetDemWorkFilters(){
   demWork.closeReason = "all";
   demWork.closeStage = "all";
   demWork.focus = "all";
+  demSmart.watching = false;
   loadDemands();
 }
 
@@ -1891,14 +2003,14 @@ function demCreatorLine(d){
 /* 空值占位统一淡一档：与工作项列表的 .cell.muted 同色，扫读时能看出「没填」而不是「是短横线」 */
 function demEmptyCell(){ return '<span class="muted">—</span>'; }
 function demandCell(d, key){
-  if(key === "title") return '<button class="link-title dem-link-title" type="button" data-dem-detail="' + esc(d.id) + '" title="查看需求详情">' + esc(d.title) + demCreatorLine(d) + '</button>';
+  if(key === "title") return '<span class="dem-title-wrap">' + demStarHTML(d) + '<button class="link-title dem-link-title" type="button" data-dem-detail="' + esc(d.id) + '" title="查看需求详情">' + demMarkHTML(d.title, demSmart.q) + demCreatorLine(d) + '</button>' + demMatchTag(d) + '</span>';
   if(key === "no"){
     var dNo = demandNoText(d.demandNo);
-    return dNo ? '<span class="dem-no" title="需求编号">' + esc(dNo) + '</span>' : demEmptyCell();
+    return dNo ? '<span class="dem-no" title="' + esc("项目内编号" + (d.reqId ? " · " + (reqNameById(d.reqId) || "") : "") + "；不同项目可能重复") + '">' + esc(dNo) + '</span>' : demEmptyCell();
   }
   if(key === "kind"){
     /* 类型只在待评审可改（与详情/整单编辑同一口径），流转后保持只读标签 */
-    var kindTag = '<span class="tag ghost">' + esc(d.itemKind || "其他") + '</span>';
+    var kindTag = '<span class="tag ghost">' + esc(demandKindName(d.itemKind)) + '</span>';
     if(!demInlineWritable(d) || d.status !== "review") return kindTag;
     return demInlineTrigger("kind", d, kindTag, "修改需求类型", "dem-inline-kind");
   }
@@ -1968,7 +2080,11 @@ function demStatusCell(d){
   if(isClosedDemand(d)){
     var reason = d.closeReason || (d.status === "rej" ? "rej" : "cancel");
     var stage = closeStageName(d.closeStage || (d.status === "rej" ? "review" : "pass"));
-    return '<span class="tag ghost" title="已关闭 · 关闭前 ' + esc(stage) + '">' + esc(closeReasonName(reason)) + '</span>';
+    /* 暂缓带复核日期：列表徽标放不下，hover 直接给完整口径 */
+    var closeTip = reason === "defer"
+      ? demandStateNote(d)
+      : "已关闭 · 关闭前 " + stage;
+    return '<span class="tag ghost" title="' + esc(closeTip) + '">' + esc(closeReasonName(reason)) + '</span>';
   }
   if(!demandStatusMenuItems(d).length) return statusTag(d.status);
   return demInlineTrigger("status", d, statusTag(d.status), "修改状态");
@@ -1976,8 +2092,9 @@ function demStatusCell(d){
 function demProjectCell(d){
   var projName = reqNameById(d.reqId);
   if(!demInlineProjectEditable(d)) return projName ? esc(projName) : demEmptyCell();
+  /* 项目名在列宽受限时会省略，title 保留全名供悬停确认 */
   return demInlineTrigger("project", d,
-    '<span class="dem-inline-txt">' + esc(reqNameById(d.reqId) || "—") + '</span>', "更换所属项目");
+    '<span class="dem-inline-txt" title="' + esc(projName || "") + '">' + esc(projName || "—") + '</span>', "更换所属项目");
 }
 function demExpectCell(d){
   var text = d.expectDate ? String(d.expectDate).substring(0, 10) : "";
@@ -2192,7 +2309,7 @@ function openDemInlineMenu(btn){
   }
   if(kind === "kind"){
     if(d.status !== "review"){ toast("已进入流转，需求类型由流转动作决定，不能再直接改", "warn"); return; }
-    var curKind = d.itemKind || "其他";
+    var curKind = demandKindName(d.itemKind);
     demInlineMenu(btn, "需求类型", dictOptions("demand_kind").map(function(o){
       return { value:o.value, current:o.value === curKind, html:esc(o.label) };
     }).concat([{ value:"__add__", html:"＋ 新增类型" }]), function(next){
@@ -2501,7 +2618,7 @@ var DEM_SORTS = ["default","rank","priority","expect","wsjf","created"];
 var DEM_GROUP_LABELS = { none:"不分组", status:"按状态", priority:"按优先级", set:"按项目集", project:"按项目", kind:"按类型" };
 var DEM_SORT_LABELS = { default:"默认排序", rank:"手动排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
 var DEM_STATE_KEY = "ds.demandView.v2";
-var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", collapsed:{} };
+var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", watching:false, collapsed:{} };
 /* 各状态条数由服务端聚合（忽略状态条件，其余筛选生效），列表/甘特首屏与翻页时更新 */
 var demStatusCounts = null;
 function normalizeDemPreset(value){
@@ -2546,7 +2663,7 @@ function demBaseRows(){
   return demands.filter(function(d){
     if(statuses.length && statuses.indexOf(d.status) === -1) return false;
     if(demSmart.pris.length && demSmart.pris.indexOf(d.priority || "P2") === -1) return false;
-    if(demSmart.kinds.length && demSmart.kinds.indexOf(d.itemKind || "其他") === -1) return false;
+    if(demSmart.kinds.length && demSmart.kinds.indexOf(demandKindName(d.itemKind)) === -1) return false;
     if(demSmart.cats.length && demSmart.cats.indexOf(d.categoryId || "") === -1) return false;
     if(demSmart.creators.length && !demCreatorFilterHit(d)) return false;
     if(demSmart.reqs.length && demSmart.reqs.indexOf(d.reqId) === -1) return false;
@@ -2595,7 +2712,7 @@ function demGroupInfoBy(d, dim){
     return {key:setId || "__none", label:setNameById(setId) || "未归组"};
   }
   if(dim === "project") return {key:d.reqId || "__none", label:d.reqId ? (reqNameById(d.reqId) || "未归类") : "未归类"};
-  if(dim === "kind") return {key:d.itemKind || "其他", label:d.itemKind || "其他"};
+  if(dim === "kind") return {key:demandKindName(d.itemKind), label:demandKindName(d.itemKind)};
   return null;
 }
 /* 二级维度不能与一级重复；一级不分组时二级无意义 */
@@ -2657,7 +2774,7 @@ function demBoardFilterCount(){
   return demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.creators.length;
 }
 function demBoardHasCond(){
-  return demBoardFilterCount() > 0 || !!demSmart.q;
+  return demBoardFilterCount() > 0 || !!demSmart.q || !!demSmart.watching;
 }
 /* 页头按原型 p-demands 收敛：计数进 H1 胶囊（全页只一处），副标题写定位，
    主操作固定为「导出 + 新建需求」；工作页有自己的标题与返回，不叠加页头动作 */
@@ -2667,7 +2784,10 @@ function syncDemandsPageHead(){
   var total = demandBoard ? Number(demandBoard.totalAll || 0) : Number(demandTotal || 0);
   var matched = demandBoard && demandBoard.counts ? Number(demandBoard.counts.all || 0) : total;
   if(pill){
-    if(!demWork.active && total){
+    if(demRecycle.active){
+      pill.hidden = !demRecycle.total;
+      pill.textContent = demRecycle.total + " 条";
+    }else if(!demWork.active && total){
       pill.hidden = false;
       pill.textContent = (demBoardHasCond() || demandServerFiltered) && matched !== total
         ? "匹配 " + matched + " / " + total
@@ -2679,13 +2799,14 @@ function syncDemandsPageHead(){
   }
   var sub = $("pageSub");
   if(sub){
-    sub.textContent = ((rt.currentWs && rt.currentWs.name) ? rt.currentWs.name + " / " : "") + "需求池";
+    sub.textContent = ((rt.currentWs && rt.currentWs.name) ? rt.currentWs.name + " / " : "")
+      + (demRecycle.active ? "需求池 · 回收站" : "需求池");
   }
   var acts = $("pageActions");
   if(acts){
     /* 手机档位 pagehead 折叠为零高，页级按钮会从标题下方溢出被工具条裁切；
-       创建入口继续走右下 FAB（#btnNew），与全站手机口径一致 */
-    if(demWork.active || isMobile()){
+       创建入口继续走右下 FAB（#btnNew），与全站手机口径一致；回收站页内自带返回 */
+    if(demRecycle.active || demWork.active || isMobile()){
       acts.hidden = true;
       acts.innerHTML = "";
       acts.__demActs = "";
@@ -2707,7 +2828,7 @@ function syncDemandsPageHead(){
   var nw = $("newWrap");
   /* 看板/列表/甘特桌面用页头「新建需求」；手机保留右下 FAB；
      工作页没有页级动作，桌面继续挂通用「新建」菜单，避免整页没有创建入口 */
-  if(nw) nw.hidden = !isMobile() && !demWork.active;
+  if(nw) nw.hidden = demRecycle.active || (!isMobile() && !demWork.active);
 }
 function syncDemBoard(){
   if(!demBoardBar) return;
@@ -2768,6 +2889,8 @@ function syncDemControls(){
     if(demSearchInput) demSearchInput.value = demSmart.q;
     var fc = demSmartBar.querySelector("[data-dem-fcount]");
     if(fc){ var n = demFilterCount(); fc.hidden = n === 0; fc.textContent = n; }
+    var wf = demSmartBar.querySelector("[data-dem-watching]");
+    if(wf){ wf.classList.toggle("is-on", !!demSmart.watching); wf.setAttribute("aria-pressed", demSmart.watching ? "true" : "false"); }
   }
   if(demBoardBar){
     var bg = demBoardBar.querySelector("[data-demb-group]");
@@ -2780,6 +2903,8 @@ function syncDemControls(){
     if(echo) echo.textContent = DEM_GROUP_LABELS[demSmart.group] || "不分组";
     var bfc = demBoardBar.querySelector("[data-demb-fcount]");
     if(bfc){ var bn = demBoardFilterCount(); bfc.hidden = bn === 0; bfc.textContent = bn; }
+    var bwf = demBoardBar.querySelector("[data-dem-watching]");
+    if(bwf){ bwf.classList.toggle("is-on", !!demSmart.watching); bwf.setAttribute("aria-pressed", demSmart.watching ? "true" : "false"); }
   }
   renderDemTabs();
   renderDemActiveBar();
@@ -2818,6 +2943,7 @@ function renderDemActiveBar(){
     chips.push(demActiveChipHTML("creators", id, "提出人 " + n, "提出人" + n));
   });
   if(demSmart.q) chips.push(demActiveChipHTML("q", "", "搜索 “" + demSmart.q + "”", "搜索条件"));
+  if(demSmart.watching) chips.push(demActiveChipHTML("watching", "1", "我关注的", "关注筛选"));
   box.querySelector(".dem-af-chips").innerHTML = chips.join("");
   box.hidden = !chips.length || demWork.active || listPrefs.viewMode("demand-pool") === "board";
 }
@@ -2825,6 +2951,8 @@ function removeDemActiveCondition(dim, value){
   if(dim === "q"){
     demSmart.q = "";
     clearDemSearchInputs();
+  }else if(dim === "watching"){
+    demSmart.watching = false;
   }else{
     var arr = demSmart[dim];
     if(!arr) return;
@@ -2851,6 +2979,7 @@ function saveDemState(){
         statuses: demSmart.statuses.slice(),
         pris: demSmart.pris.slice(), kinds: demSmart.kinds.slice(),
         cats: demSmart.cats.slice(), creators: demSmart.creators.slice(), reqs: demSmart.reqs.slice(), boardReq: demSmart.boardReq || "", boardStage: demBoardStage,
+        watching: !!demSmart.watching,
         gantt: { scale: demGantt.scale, rangeMode: demGantt.rangeMode, zoomDayW: demGantt.zoomDayW }
       }
     }));
@@ -2893,6 +3022,7 @@ function restoreDemState(){
   demSmart.creators = demStrArr(v.creators);
   demSmart.reqs = demStrArr(v.reqs);
   demSmart.boardReq = typeof v.boardReq === "string" ? v.boardReq : "";
+  demSmart.watching = !!v.watching;
   /* 旧快照里的关键词不再恢复，避免登录/刷新后搜索框自动出现上次的词 */
   demSmart.q = "";
   demBoardStage = v.boardStage === "all" || DELIVERY_STAGES.some(function(s){ return s[0] === v.boardStage; }) ? (v.boardStage || "all") : "all";
@@ -2902,6 +3032,10 @@ function restoreDemState(){
     if([20, 28, 40].indexOf(v.gantt.zoomDayW) !== -1) demGantt.zoomDayW = v.gantt.zoomDayW;
   }
   resetGanttTransient();
+}
+function toggleDemWatchFilter(){
+  demSmart.watching = !demSmart.watching;
+  demStateChanged();
 }
 function demStateChanged(opts){
   /* 筛选面板内的防抖请求尚未发出时，这里立即重载并取消它，避免重复请求 */
@@ -2924,6 +3058,7 @@ function activateDemPreset(id){
   demSmart.sort = "default";
   demSmart.statuses = [];
   demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = []; demSmart.q = "";
+  demSmart.watching = false;
   demSmart.collapsed = {};
   demStateChanged();
 }
@@ -2947,6 +3082,7 @@ function applyDemView(v){
   demSmart.reqs = demStrArr(p.reqs);
   demSmart.boardReq = typeof p.boardReq === "string" ? p.boardReq : "";
   demSmart.q = typeof p.q === "string" ? p.q : "";
+  demSmart.watching = !!p.watching;
   demSmart.collapsed = {};
   syncBoardScopeFromReqs();
   demStateChanged();
@@ -2978,7 +3114,7 @@ function saveDemView(){
       scope:"demand",
       preset:demSmart.preset, group:demSmart.group, subgroup:demSmart.subgroup, sort:demSmart.sort,
       q:demSmart.q, statuses:demSmart.statuses.slice(), pris:demSmart.pris.slice(), kinds:demSmart.kinds.slice(),
-      cats:demSmart.cats.slice(), creators:demSmart.creators.slice(), reqs:demSmart.reqs.slice()
+      cats:demSmart.cats.slice(), creators:demSmart.creators.slice(), reqs:demSmart.reqs.slice(), watching:!!demSmart.watching
     });
     API.post("/api/views", { name:name, params:params }).then(function(saved){
       toast((overwrite ? "已覆盖视图「" : "已保存视图「") + name + "」", "fs");
@@ -3326,73 +3462,165 @@ function syncOpenDemFilterFoot(){
   var total = demFilterPopEl.querySelector("[data-demf-total]");
   if(total) total.textContent = "当前结果 " + demFilterResultTotal(demFilterPopEl.dataset.boardOnly === "1") + " 条";
 }
-function demCsvCell(value){
-  var s = value === null || value === undefined ? "" : String(value);
-  if(!/^-?\d+(\.\d+)?$/.test(s) && /^\s*[=+\-@\t\r]/.test(s)) s = "'" + s;
-  return '"' + s.replace(/"/g, '""') + '"';
-}
-function demCsvValue(d, key){
-  if(key === "title") return d.title || "";
-  if(key === "no") return demandNoText(d.demandNo) || "";
-  if(key === "kind") return d.itemKind || "";
-  if(key === "category") return catNameById(d.categoryId);
-  if(key === "priority") return d.priority || "";
-  if(key === "status") return statusName(d.status);
-  if(key === "project") return reqNameById(d.reqId) || "";
-  if(key === "version") return demandVersionName(d);
-  if(key === "expectDate") return d.expectDate ? String(d.expectDate).substring(0, 10) : "";
-  if(key === "proposedDate") return d.proposedDate ? String(d.proposedDate).substring(0, 10) : "";
-  if(key === "wsjf") return (d.wsjfScore === null || d.wsjfScore === undefined) ? "" : (Math.round(d.wsjfScore * 10) / 10);
-  if(key === "source") return d.source || "";
-  if(key === "createdAt") return d.createdAt ? fmtTs(d.createdAt) : "";
-  return "";
-}
-/* 列表/甘特的筛选在服务端：导出要按同一条件翻页取全量，否则只能导出已加载的一页 */
-function fetchAllDemandRowsForExport(){
-  var acc = [];
-  function step(){
-    return API.get("/api/demands/page", demandPageParams(acc.length, DEMAND_TABLE_PAGE)).then(function(page){
-      acc = acc.concat(page.items || []);
-      var total = Number(page.total || 0);
-      var hasMore = page.hasMore !== undefined ? !!page.hasMore : acc.length < total;
-      if(hasMore && acc.length < total) return step();
-      return acc;
-    });
+/* ---------- 异步导出（P1-6）：条件快照落库，后台生成文件，前台只看进度卡 ---------- */
+function demExportQueryBody(){
+  var base = {
+    q: demSmart.q || null,
+    pris: demSmart.pris.slice(),
+    kinds: demSmart.kinds.slice(),
+    cats: demSmart.cats.slice(),
+    creators: demSmart.creators.slice(),
+    watchingOnly: !!demSmart.watching,
+    sort: ["default", "priority", "expect", "wsjf", "created"].indexOf(demSmart.sort) !== -1 ? demSmart.sort : "default"
+  };
+  /* 看板按当前项目范围导出；列表/甘特用服务端同一套筛选条件 */
+  if(!demWork.active && listPrefs.viewMode("demand-pool") === "board"){
+    var scope = demandBoardScopeFromNative(rt.demandReqId || demSmart.boardReq || "");
+    base.reqId = scope.reqId || null;
+    base.reqs = scope.reqs;
+    base.deliveryStage = demBoardStage === "all" ? null : demBoardStage;
+  }else{
+    base.status = demSmart.preset === "all" ? null : demSmart.preset;
+    base.statuses = demSmart.preset === "all" ? demSmart.statuses.slice() : [];
+    base.reqs = demSmart.reqs.slice();
   }
-  return step();
+  return base;
 }
-function setDemExportBusy(busy){
-  var btns = document.querySelectorAll("[data-dem-head-export],[data-dem-export]");
-  Array.prototype.forEach.call(btns, function(b){
-    b.disabled = !!busy;
-    b.setAttribute("aria-busy", busy ? "true" : "false");
-  });
+var demExportTask = null;      /* 当前导出任务快照 */
+var demExportTimer = null;     /* 轮询定时器 */
+var demExportMin = false;      /* 进度卡是否收起为胶囊 */
+var demExportDoneNotified = false;
+
+function demExportPercent(t){
+  var total = Number(t && t.total) || 0, done = Number(t && t.processed) || 0;
+  if(t && t.status === "success") return 100;
+  if(!total) return t && t.status === "running" ? 2 : 0;
+  return Math.max(2, Math.min(100, Math.round(done / total * 100)));
 }
-var demExportBusy = false;
-function exportDemCsv(){
-  if(demExportBusy) return;
-  /* 看板数据按列裁剪，不能复用列表分页接口；沿用「导出当前已加载视图」的口径 */
-  var full = demandServerFiltered && !demWork.active;
-  demExportBusy = true;
-  setDemExportBusy(true);
-  (full ? fetchAllDemandRowsForExport() : Promise.resolve(null)).then(function(all){
-    var rows = all ? demViewRows(all) : demViewRows();
-    if(!rows.length){ toast("当前视图没有可导出的需求", "warn"); return; }
-    var cols = listPrefs.columns("demand-pool"), labels = listPrefs.labels("demand-pool");
-    var lines = [cols.map(function(key){ return labels[key]; })];
-    rows.forEach(function(d){ lines.push(cols.map(function(key){ return demCsvValue(d, key); })); });
-    var csv = "\uFEFF" + lines.map(function(line){ return line.map(demCsvCell).join(","); }).join("\r\n");
-    var name = currentDemViewName() || demPresetName(demSmart.preset) || "需求池列表";
-    name = name.replace(/[\\/:*?"<>|]/g, "-");
-    triggerDownload(name + "-" + rt.TODAY_ISO + ".csv", csv, "text/csv;charset=utf-8;");
-    toast("已导出 " + rows.length + " 条", "fs");
+function demExportCardHTML(){
+  var t = demExportTask;
+  if(!t) return "";
+  var pct = demExportPercent(t);
+  var running = t.status === "queued" || t.status === "running";
+  var statusText = running ? "正在导出" : t.status === "success" ? "导出完成" : t.status === "failed" ? "导出失败" : "导出已取消";
+  var meta = (Number(t.processed) || 0) + " / " + (Number(t.total) || 0) + " 条 · " + pct + "%";
+  if(demExportMin && running){
+    return '<button class="dem-exp-pill" type="button" data-dem-exp-expand title="展开导出进度">'
+      + icon("download", 13) + '导出 ' + pct + '%</button>';
+  }
+  var acts = "";
+  if(running){
+    acts = '<button class="btn sm" type="button" data-dem-exp-min>后台运行</button>'
+      + '<button class="btn sm ghost danger-text" type="button" data-dem-exp-cancel>取消导出</button>';
+  }else if(t.status === "success"){
+    acts = '<button class="btn sm primary" type="button" data-dem-exp-download>' + icon("download", 13) + '下载文件</button>'
+      + '<button class="btn sm ghost" type="button" data-dem-exp-close>关闭</button>';
+  }else{
+    acts = '<button class="btn sm" type="button" data-dem-exp-retry>重新导出</button>'
+      + '<button class="btn sm ghost" type="button" data-dem-exp-close>关闭</button>';
+  }
+  return '<div class="dem-exp-card' + (t.status === "failed" ? " is-failed" : t.status === "success" ? " is-done" : "") + '" role="status" aria-live="polite">'
+    + '<div class="dem-exp-head"><span class="dem-exp-ico">' + icon("download", 15) + '</span>'
+    +   '<div class="dem-exp-title"><b>' + esc(statusText) + '</b><span>' + esc(t.queryLabel || "需求池") + '</span></div>'
+    +   (running ? '<button class="icon-btn sm" type="button" data-dem-exp-min aria-label="收起">' + icon("caretDown", 14) + '</button>' : '')
+    + '</div>'
+    + '<div class="dem-exp-body">'
+    +   '<div class="dem-exp-meta"><span>' + esc(meta) + '</span><span>' + esc(t.status === "failed" ? (t.error || "请稍后重试") : running ? "后台生成 CSV" : "") + '</span></div>'
+    +   '<div class="dem-exp-bar"><i style="width:' + pct + '%"></i></div>'
+    +   '<div class="dem-exp-note">' + esc(running ? "导出在后台进行，完成后会在消息中心通知你。" : t.status === "success" ? "文件保留 30 天，可在任务卡重复下载。" : "可以重新发起导出。") + '</div>'
+    +   '<div class="dem-exp-acts">' + acts + '</div>'
+    + '</div></div>';
+}
+function demExportRender(){
+  var host = $("demExportCard");
+  if(!host){
+    host = document.createElement("div");
+    host.id = "demExportCard";
+    host.className = "dem-exp-host";
+    host.addEventListener("click", function(e){
+      if(e.target.closest("[data-dem-exp-expand]")){ demExportMin = false; demExportRender(); return; }
+      if(e.target.closest("[data-dem-exp-min]")){ demExportMin = true; demExportRender(); return; }
+      if(e.target.closest("[data-dem-exp-cancel]")){ demExportCancel(); return; }
+      if(e.target.closest("[data-dem-exp-download]")){ demExportDownload(); return; }
+      if(e.target.closest("[data-dem-exp-retry]")){ demExportStart(); return; }
+      if(e.target.closest("[data-dem-exp-close]")){ demExportClose(); return; }
+    });
+    document.body.appendChild(host);
+  }
+  host.innerHTML = demExportTask ? demExportCardHTML() : "";
+  host.hidden = !demExportTask;
+}
+function demExportStopPoll(){
+  if(demExportTimer){ clearTimeout(demExportTimer); demExportTimer = null; }
+}
+function demExportPoll(taskId){
+  demExportStopPoll();
+  demExportTimer = setTimeout(function(){
+    API.get("/api/demands/export/" + encodeURIComponent(taskId)).then(function(t){
+      if(!t || !demExportTask || demExportTask.id !== taskId) return;
+      demExportTask = t;
+      demExportRender();
+      if(t.status === "queued" || t.status === "running"){
+        demExportPoll(taskId);
+        return;
+      }
+      if(t.status === "success" && !demExportDoneNotified){
+        demExportDoneNotified = true;
+        demExportMin = false;
+        toast("需求导出已完成，可下载文件", "fs");
+      }else if(t.status === "failed"){
+        toast(t.error || "导出失败", "bad");
+      }
+    }).catch(function(){
+      /* 轮询偶发失败不终止任务：下一轮继续，避免网络抖动把卡片卡死 */
+      if(demExportTask && demExportTask.id === taskId){
+        demExportTimer = setTimeout(function(){ demExportPoll(taskId); }, 3000);
+      }
+    });
+  }, 1200);
+}
+function demExportStart(){
+  if(demExportTask && (demExportTask.status === "queued" || demExportTask.status === "running")){
+    demExportMin = false;
+    demExportRender();
+    toast("已有导出任务在运行，可在进度卡查看", "warn");
+    return;
+  }
+  demExportDoneNotified = false;
+  demExportMin = false;
+  API.post("/api/demands/export", demExportQueryBody()).then(function(task){
+    demExportTask = task;
+    demExportRender();
+    demExportPoll(task.id);
   }).catch(function(ex){
-    toast("导出失败：" + (ex.message || "网络异常"), "bad");
-  }).then(function(){
-    demExportBusy = false;
-    setDemExportBusy(false);
+    toast(ex.message || "发起导出失败", "bad");
   });
 }
+function demExportCancel(){
+  var t = demExportTask;
+  if(!t) return;
+  API.post("/api/demands/export/" + encodeURIComponent(t.id) + "/cancel", {}).then(function(){
+    demExportTask = Object.assign({}, t, { status:"canceled" });
+    demExportRender();
+    demExportStopPoll();
+    toast("已取消导出", "fs");
+  }).catch(function(ex){
+    toast(ex.message || "取消失败", "bad");
+  });
+}
+function demExportDownload(){
+  var t = demExportTask;
+  if(!t || t.status !== "success") return;
+  API.download("/api/demands/export/" + encodeURIComponent(t.id) + "/download", null, t.fileName || "需求池导出.csv")
+    .then(function(){ toast("已开始下载", "fs"); })
+    .catch(function(ex){ toast(ex.message || "下载失败", "bad"); });
+}
+function demExportClose(){
+  demExportStopPoll();
+  demExportTask = null;
+  demExportRender();
+}
+
 function initDemSmartBar(){
   if(demSmartBar) return;
   var page = $("demandsPage");
@@ -3406,6 +3634,7 @@ function initDemSmartBar(){
       '<span class="sv-seg-label">筛选</span>' +
       '<input class="input dem-search" type="search" data-dem-q placeholder="搜索全部需求…" title="在当前空间需求池中搜索需求 / 描述 / 来源 / 分类 / 编号" aria-label="搜索当前空间全部需求" />' +
       '<button class="chip ghost" type="button" data-dem-filter aria-haspopup="true" aria-expanded="false" title="筛选需求（状态 / 优先级 / 类型 / 提出人 / 分类 / 项目）">更多筛选 <span class="n" data-dem-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
+      '<button class="chip ghost dem-watch-filter" type="button" data-dem-watching aria-pressed="false" title="只看我关注的需求">' + icon("star", 12) + ' 我关注的</button>' +
       '<span class="sv-seg-label sv-seg-end">显示</span>' +
       '<label class="smart-view-control"><span>分组</span><select class="mini-select" data-dem-group aria-label="分组方式">' +
         '<option value="none">不分组</option><option value="status">按状态</option><option value="priority">按优先级</option>' +
@@ -3440,6 +3669,7 @@ function initDemSmartBar(){
   demBoardBar.innerHTML =
     '<input class="input demb-search" type="search" data-demb-q placeholder="搜索本项目需求…" title="在当前项目需求中搜索标题 / 描述 / 来源 / 分类 / 编号" aria-label="搜索当前项目需求" />' +
     '<button class="chip ghost" type="button" data-demb-filter aria-haspopup="true" aria-expanded="false" title="筛选当前项目需求（优先级 / 类型 / 提出人 / 分类）">筛选 <span class="n" data-demb-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
+    '<button class="chip ghost dem-watch-filter" type="button" data-dem-watching aria-pressed="false" title="只看我关注的需求">' + icon("star", 12) + ' 我关注的</button>' +
     '<button class="chip ghost demb-clear" type="button" data-demb-clear hidden>清除</button>' +
     demBoardStageFilterHTML() +
     '<span class="demb-spacer"></span>' +
@@ -3492,9 +3722,11 @@ function initDemSmartBar(){
     loadDemands();
   });
   demBoardBar.addEventListener("click", function(e){
+    if(e.target.closest("[data-dem-watching]")){ toggleDemWatchFilter(); return; }
     if(e.target.closest("[data-demb-clear]")){
       demSmart.q = "";
       demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = [];
+      demSmart.watching = false;
       if(demBoardInput) demBoardInput.value = "";
       demStateChanged();
       return;
@@ -3513,10 +3745,12 @@ function initDemSmartBar(){
   demTabsBox = demSmartBar.querySelector(".smart-view-tabs");
   demSearchInput = demSmartBar.querySelector("[data-dem-q]");
   demSmartBar.addEventListener("click", function(e){
+    if(e.target.closest("[data-dem-watching]")){ toggleDemWatchFilter(); return; }
     var afx = e.target.closest("[data-dem-af-remove]");
     if(afx){ removeDemActiveCondition(afx.dataset.demAfRemove, afx.dataset.demAfv || ""); return; }
     if(e.target.closest("[data-dem-af-clear]")){
       demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = [];
+      demSmart.watching = false;
       demSmart.q = "";
       clearDemSearchInputs();
       demStateChanged();
@@ -3540,7 +3774,7 @@ function initDemSmartBar(){
       return;
     }
     if(e.target.closest("[data-dem-save]")){ saveDemView(); return; }
-    if(e.target.closest("[data-dem-export]")){ exportDemCsv(); return; }
+    if(e.target.closest("[data-dem-export]")){ demExportStart(); return; }
     var fb = e.target.closest("[data-dem-filter]");
     if(fb){ openDemFilterPop(fb); return; }
   });
@@ -3740,7 +3974,7 @@ function demBatchSeqPost(items, path, body){
 function demBatchPass(){
   var all = demSelectedItems();
   var list = all.filter(function(d){ return d.status === "review" && canReviewDemand(d); });
-  if(!list.length){ toast("所选需求里没有可评审通过的待评审需求", "warn"); return; }
+  if(!list.length){ toast("所选需求当前不是「待评审」，无法通过评审", "warn"); return; }
   var skip = all.length - list.length;
   UI.showConfirm({
     title:"批量通过评审？",
@@ -3758,7 +3992,7 @@ function demBatchPass(){
 function demBatchReject(){
   var all = demSelectedItems();
   var list = all.filter(function(d){ return d.status === "review" && canReviewDemand(d); });
-  if(!list.length){ toast("所选需求里没有可驳回的待评审需求", "warn"); return; }
+  if(!list.length){ toast("所选需求当前不是「待评审」，无法驳回", "warn"); return; }
   var skip = all.length - list.length;
   UI.showPrompt({
     title:"批量驳回 " + list.length + " 条需求",
@@ -3984,10 +4218,18 @@ function demBatchMove(list, targetReqId){
     toast("读取迁移范围失败：" + (ex.message || "网络异常"), "bad");
   });
 }
+/* 搜索结果摘要：条数、服务端查询耗时与已应用筛选数；无搜索词时不占一行 */
+function demResultMetaHTML(){
+  if(!demSmart.q || !demandServerFiltered || demWork.active) return "";
+  var f = demFilterCount();
+  return '<div class="dem-result-meta"><b>找到 ' + (Number(demandTotal) || 0) + ' 条</b>'
+    + '<span class="sep">·</span><span>用时 <b>' + (Number(demandTook) || 0) + ' ms</b></span>'
+    + (f ? '<span class="sep">·</span><span>已应用 ' + f + ' 个筛选</span>' : '') + '</div>';
+}
 function renderDemandTable(){
   var rows = demViewRows(), groups = demGroups();
   pruneDemSelection();
-  var hasCond = demFilterCount() > 0 || demSmart.preset !== "all";
+  var hasCond = demFilterCount() > 0 || demSmart.preset !== "all" || !!demSmart.watching;
   if(demandsMeta){
     /* 条数统一由页头胶囊承担；工具条不再重复 */
     demandsMeta.textContent = "";
@@ -4002,21 +4244,25 @@ function renderDemandTable(){
     return;
   }
   /* 手机没有横向空间容纳 8 列表格：列表模式改用看板同款需求卡，字段按卡片的标签行折叠 */
+  var metaHTML = demResultMetaHTML();
   if(isMobile()){
-    demandBody.innerHTML = demandMobileList(rows, groups);
+    demandBody.innerHTML = metaHTML + demandMobileList(rows, groups);
     syncDemCheckboxes();
     return;
   }
   var cols = listPrefs.columns("demand-pool"), labels = listPrefs.labels("demand-pool");
+  var anyWritable = rows.some(canWriteDemand);
   var numCols = { expectDate:1, proposedDate:1, wsjf:1, createdAt:1 };
   function pickCell(d){
+    /* 只读行不给勾选框，避免选中后被服务端拒绝（P1-2） */
+    if(!canWriteDemand(d)) return '<td class="dem-pick-col"></td>';
     return '<td class="dem-pick-col"><input type="checkbox" data-dem-check="' + esc(d.id) + '" aria-label="选择「' + esc(d.title) + '」"></td>';
   }
   function rowHTML(d, grouped){
     return '<tr' + (grouped ? ' class="dem-group-item-row"' : '') + '>' + pickCell(d) + cols.map(function(k){
-      return '<td' + (numCols[k] ? ' class="num"' : '') + '>' + demandCell(d, k) + '</td>';
+      return '<td class="dem-col-' + esc(k) + (numCols[k] ? ' num' : '') + '">' + demandCell(d, k) + '</td>';
     }).join("")
-      + '<td><span class="demand-row-acts">' + demandActs(d, { subtle: true }) + '</span></td></tr>';
+      + '<td class="dem-acts-col"><span class="demand-row-acts">' + demandActs(d, { subtle: true }) + '</span></td></tr>';
   }
   var colspan = cols.length + 2;
   function groupHead(g){
@@ -4057,9 +4303,13 @@ function renderDemandTable(){
       '<button class="btn sm" type="button" data-dem-more="table">加载更多（已加载 ' +
       demands.length + ' / 共 ' + demandTotal + ' 条）</button></td></tr>';
   }
-  demandBody.innerHTML = '<section class="manager-panel"><div class="tbl-wrap dem-pool-wrap"><table class="manager-tbl dem-pool-table">'
-    + '<thead><tr><th class="dem-pick-col"><input type="checkbox" data-dem-check-all aria-label="全选当前视图"></th>'
-    + cols.map(function(k){ return '<th' + (numCols[k] ? ' class="num"' : '') + '>' + esc(labels[k] || k) + '</th>'; }).join("") + '<th>操作</th></tr></thead>'
+  demandBody.innerHTML = metaHTML + '<section class="manager-panel"><div class="tbl-wrap dem-pool-wrap"><table class="manager-tbl dem-pool-table">'
+    + '<thead><tr><th class="dem-pick-col">' + (anyWritable ? '<input type="checkbox" data-dem-check-all aria-label="全选当前视图">' : '') + '</th>'
+    + cols.map(function(k){
+      var label = esc(labels[k] || k);
+      if(k === "no") label = '<span title="项目内编号，不同项目可能重复">' + label + '</span>';
+      return '<th class="dem-col-' + esc(k) + (numCols[k] ? ' num' : '') + '">' + label + '</th>';
+    }).join("") + '<th class="dem-acts-col">操作</th></tr></thead>'
     + '<tbody>' + body + '</tbody></table></div></section>';
   syncDemTableHint();
   syncDemCheckboxes();
@@ -4076,6 +4326,208 @@ function syncDemTableHint(){
   hint.className = "dem-tbl-hint";
   hint.textContent = "表格可左右滑动，操作列固定在右侧";
   wrap.parentNode.insertBefore(hint, wrap.nextSibling);
+}
+/* 窗口变窄/侧栏收起时表格才溢出：渲染时算一次不够，resize 后要重新判断提示 */
+var demTblHintTimer = null;
+window.addEventListener("resize", function(){
+  clearTimeout(demTblHintTimer);
+  /* 侧栏收起/展开有 240ms 宽度过渡：等布局稳定后再量，否则会把过渡中的宽度当成已溢出 */
+  demTblHintTimer = setTimeout(syncDemTableHint, 360);
+});
+
+/* ---------- 回收站（P0-1）：软删除记录 30 天，独立子视图 ---------- */
+var DEM_REC_REASONS = ["重复创建", "不再需要", "误建", "其他"];
+function isPrivilegedRole(){
+  var r = rt.currentWs && rt.currentWs.myRole;
+  return r === "owner" || r === "admin";
+}
+function demandIsMine(d){ return !!(rt.currentUser && d && d.createdBy && String(d.createdBy) === String(rt.currentUser.id)); }
+function demandCanDelete(d){ return !!d && (demandIsMine(d) || canWriteDemand(d) || isPrivilegedRole()); }
+function demRecycleParams(offset, limit){
+  return {
+    q: demRecycle.q || null,
+    reqId: demRecycle.reqId || null,
+    deletedBy: demRecycle.deletedBy || null,
+    days: demRecycle.days || null,
+    offset: offset,
+    limit: limit
+  };
+}
+function demRecycleHasCond(){
+  return !!(demRecycle.q || demRecycle.reqId || demRecycle.deletedBy || demRecycle.days !== 30);
+}
+function openDemRecycle(){
+  if(rt.currentWs && rt.currentWs.myRole === "viewer"){ toast("只读成员不能查看回收站", "warn"); return; }
+  demRecycle.active = true;
+  demRecycle.items = [];
+  demRecycle.total = 0;
+  demRecycle.hasMore = false;
+  demRecycle.loading = false;
+  demRecycle.seq++;
+  demWork.active = false;
+  demWork.seq++;
+  demConfirm.seq++;
+  loadDemRecycle();
+}
+function closeDemRecycle(){
+  if(!demRecycle.active) return;
+  demRecycle.active = false;
+  demRecycle.seq++;
+  render();
+  loadDemands({ silent:true });
+}
+function loadDemRecycle(silent){
+  var seq = ++demRecycle.seq;
+  demRecycle.loading = true;
+  if(!silent) demandBody.innerHTML = UI.skeletonRows(3);
+  API.get("/api/demands/recycle", demRecycleParams(0, 20)).then(function(page){
+    if(seq !== demRecycle.seq || !demRecycle.active) return;
+    demRecycle.items = (page && page.items) || [];
+    demRecycle.total = (page && page.total) || 0;
+    demRecycle.hasMore = !!(page && page.hasMore);
+    demRecycle.loading = false;
+    render();
+  }).catch(function(ex){
+    if(seq !== demRecycle.seq) return;
+    demRecycle.loading = false;
+    demandBody.innerHTML = UI.emptyState({ icon:"alert", title:"回收站加载失败", text:ex.message || "网络异常，请稍后重试" });
+  });
+}
+function loadMoreDemRecycle(){
+  if(!demRecycle.hasMore) return Promise.resolve(false);
+  var seq = demRecycle.seq;
+  var btn = demandBody.querySelector("[data-dem-rec-more]");
+  if(btn){ btn.disabled = true; btn.textContent = "加载中…"; }
+  return API.get("/api/demands/recycle", demRecycleParams(demRecycle.items.length, 20)).then(function(page){
+    if(seq !== demRecycle.seq || !demRecycle.active) return false;
+    var known = {};
+    demRecycle.items.forEach(function(r){ known[r.id] = true; });
+    ((page && page.items) || []).forEach(function(r){ if(!known[r.id]) demRecycle.items.push(r); });
+    demRecycle.total = (page && page.total) || demRecycle.total;
+    demRecycle.hasMore = !!(page && page.hasMore);
+    render();
+    return true;
+  }).catch(function(ex){
+    toast("加载更多失败：" + (ex.message || "网络异常"), "bad");
+    return false;
+  });
+}
+function demRecycleStatusHTML(r){
+  var closed = r.status === "closed" || r.status === "rej" || r.status === "canceled" || r.status === "cancelled";
+  var text = closed ? ("已关闭" + (r.closeReason ? " · " + closeReasonName(r.closeReason) : "")) : statusName(r.status);
+  return '<span class="tag ghost">' + esc(text) + '</span>';
+}
+function demRecycleRemainHTML(r){
+  var n = Number(r.remainDays);
+  if(isNaN(n)) return '<span class="muted">—</span>';
+  return '<span class="dem-rec-remain' + (n <= 3 ? " is-soon" : "") + '">' + n + ' 天</span>';
+}
+function demRecycleActs(r){
+  var out = '<button class="btn sm soft" type="button" data-dem-rec-restore="' + esc(r.id) + '">恢复</button>';
+  if(isPrivilegedRole()) out += '<button class="btn sm ghost danger-text" type="button" data-dem-rec-purge="' + esc(r.id) + '">彻底删除</button>';
+  return out;
+}
+function demRecycleCardHTML(r){
+  return '<div class="dem-rec-card">'
+    + '<div class="dem-rec-card-top"><span class="dem-rec-name">' + esc(r.title) + '</span>' + demRecycleRemainHTML(r) + '</div>'
+    + '<div class="bkl-tags">' + demRecycleStatusHTML(r)
+      + (r.projectName ? '<span class="tag ghost">' + esc(r.projectName) + '</span>' : '')
+      + (r.priority ? '<span class="tag ghost">' + esc(r.priority) + '</span>' : '') + '</div>'
+    + (r.demandNo ? '<div class="dem-rec-sub">' + esc(demandNoText(r.demandNo)) + '</div>' : '')
+    + (r.deleteReason ? '<div class="dem-rec-sub">删除原因：' + esc(r.deleteReason) + '</div>' : '')
+    + '<div class="dem-rec-meta">' + esc(r.deletedBy || "未知") + ' · ' + esc(r.deletedAt ? fmtTs(r.deletedAt) : "") + '</div>'
+    + '<div class="dem-rec-acts">' + demRecycleActs(r) + '</div></div>';
+}
+function renderDemRecycle(){
+  syncModeUI(listPrefs.viewMode("demand-pool"));
+  syncDemandsPageHead();
+  var projOpts = '<option value="">全部项目</option>' + projectOptionsHTML(rt.reqList || [], demRecycle.reqId);
+  var head = '<div class="dem-rec-head">'
+    + '<button class="btn sm ghost dem-rec-back" type="button" data-dem-rec-back>← 返回需求池</button>'
+    + '<div class="dem-rec-title"><h2>回收站</h2>'
+    + '<p>已删除的需求保留 30 天，期间可由创建人或项目管理员恢复；到期后自动彻底删除。</p></div>'
+    + '</div>'
+    + '<div class="dem-rec-banner">' + icon("infoCircle", 14)
+    + '<span>回收站中的需求不会出现在看板、列表和报表中；恢复后回到删除前的状态与归属，关联工作项、用例和文档原样保留。</span></div>'
+    + '<div class="dem-rec-tools">'
+    + '<input class="input dem-rec-q" type="search" data-dem-rec-q placeholder="搜索标题 / 删除原因 / 编号" aria-label="搜索回收站" value="' + esc(demRecycle.q) + '">'
+    + '<select class="mini-select" data-dem-rec-project aria-label="按原项目筛选">' + projOpts + '</select>'
+    + '<select class="mini-select" data-dem-rec-by aria-label="按删除人筛选"><option value="">全部删除人</option>'
+      + (rt.currentUser ? '<option value="' + esc(rt.currentUser.id) + '"' + (demRecycle.deletedBy === rt.currentUser.id ? " selected" : "") + '>我删除的</option>' : '')
+      + '</select>'
+    + '<select class="mini-select" data-dem-rec-days aria-label="按删除时间筛选">'
+      + [[30, "最近 30 天"], [7, "最近 7 天"], [1, "今天"]].map(function(o){
+          return '<option value="' + o[0] + '"' + (demRecycle.days === o[0] ? " selected" : "") + '>' + o[1] + '</option>';
+        }).join("")
+      + '</select>'
+    + (demRecycleHasCond() ? '<button class="link-btn" type="button" data-dem-rec-clear>清空筛选</button>' : '')
+    + '</div>';
+  var body;
+  if(!demRecycle.items.length){
+    body = UI.emptyState({
+      icon: demRecycleHasCond() ? "filterOff" : "trash",
+      title: demRecycleHasCond() ? "没有符合条件的已删除需求" : "回收站还是空的",
+      text: demRecycleHasCond() ? "调整或清空筛选后再看。" : "删除需求时会先移入这里，保留 30 天。"
+    });
+  }else if(isMobile()){
+    body = '<div class="dem-rec-list">' + demRecycle.items.map(demRecycleCardHTML).join("")
+      + (demRecycle.hasMore ? '<button class="btn sm dem-rec-morecard" type="button" data-dem-rec-more>加载更多</button>' : '') + '</div>';
+  }else{
+    body = '<section class="manager-panel dem-rec-panel"><div class="tbl-wrap"><table class="manager-tbl dem-rec-tbl">'
+      + '<thead><tr><th>需求</th><th>原项目</th><th>删除前状态</th><th>删除人 · 时间</th><th class="num">剩余</th><th>操作</th></tr></thead><tbody>'
+      + demRecycle.items.map(function(r){
+          return '<tr><td><div class="dem-rec-name">' + esc(r.title) + '</div>'
+            + (r.demandNo ? '<div class="dem-rec-sub">' + esc(demandNoText(r.demandNo)) + '</div>' : '')
+            + (r.deleteReason ? '<div class="dem-rec-sub">删除原因：' + esc(r.deleteReason) + '</div>' : '') + '</td>'
+            + '<td>' + (r.projectName ? esc(r.projectName) : '<span class="muted">—</span>') + '</td>'
+            + '<td>' + demRecycleStatusHTML(r) + '</td>'
+            + '<td><div>' + esc(r.deletedBy || "未知") + '</div><div class="dem-rec-sub">' + esc(r.deletedAt ? fmtTs(r.deletedAt) : "") + '</div></td>'
+            + '<td class="num">' + demRecycleRemainHTML(r) + '</td>'
+            + '<td><div class="dem-rec-rowacts">' + demRecycleActs(r) + '</div></td></tr>';
+        }).join("")
+      + '</tbody></table></div>'
+      + (demRecycle.hasMore ? '<div class="dem-rec-more"><button class="btn sm" type="button" data-dem-rec-more>加载更多（已加载 '
+        + demRecycle.items.length + ' / 共 ' + demRecycle.total + ' 条）</button></div>' : "")
+      + '</section>';
+  }
+  demandBody.innerHTML = head + body;
+}
+function recycleRowById(id){
+  for(var i = 0; i < demRecycle.items.length; i++) if(demRecycle.items[i].id === id) return demRecycle.items[i];
+  return null;
+}
+function restoreRecycleDemand(id){
+  var row = recycleRowById(id);
+  API.post("/api/demands/" + encodeURIComponent(id) + "/undelete", {}).then(function(){
+    toast("已恢复「" + ((row && row.title) || "需求") + "」到需求池", "fs");
+    demandViewCache = { board:null, table:null, gantt:null };
+    demRecycle.items = demRecycle.items.filter(function(r){ return r.id !== id; });
+    demRecycle.total = Math.max(0, demRecycle.total - 1);
+    render();
+  }).catch(function(ex){
+    toast(ex.message || "恢复失败", "bad");
+    if(ex.code === 404 || ex.code === 409) loadDemRecycle(true);
+  });
+}
+function purgeRecycleDemand(id){
+  var row = recycleRowById(id);
+  UI.showConfirm({
+    title:"彻底删除需求",
+    msg:"彻底删除「" + esc((row && row.title) || "该需求") + "」？关联工作项、用例、文档、评论与关注都会一并清理，且无法恢复。",
+    okText:"彻底删除",
+    danger:true
+  }).then(function(ok){
+    if(!ok) return;
+    API.del("/api/demands/" + encodeURIComponent(id) + "/purge").then(function(){
+      toast("已彻底删除", "fs");
+      demRecycle.items = demRecycle.items.filter(function(r){ return r.id !== id; });
+      demRecycle.total = Math.max(0, demRecycle.total - 1);
+      render();
+    }).catch(function(ex){
+      toast(ex.message || "彻底删除失败", "bad");
+      if(ex.code === 404 || ex.code === 409) loadDemRecycle(true);
+    });
+  });
 }
 
 /* ---------- 甘特渲染（阶段区间；并行阶段分 lane，缺口用虚线） ---------- */
@@ -4332,7 +4784,7 @@ function renderDemandGantt(){
             return { key:s.key, label:s.label, rows:demgSortRows(s.rows) };
           }) };
       });
-  var hasCond = demFilterCount() > 0 || demSmart.preset !== "all";
+  var hasCond = demFilterCount() > 0 || demSmart.preset !== "all" || !!demSmart.watching;
   if(demandsMeta){
     /* 同表格视图：条数由页头胶囊承担 */
     demandsMeta.textContent = "";
@@ -4364,6 +4816,11 @@ function renderDemandGantt(){
     var need = Math.ceil((avail - range.days * dayW) / dayW);
     range.end = GS.addDays(range.end, need);
     range.days = GS.dayDiff(range.end, range.start) + 1;
+  }
+  /* 月视图范围固定是整月，不能再向外扩；改为把每天宽度拉伸到视口宽度，
+     否则 31 天 × 28px 只占半屏，右侧留一大块空白（P1-1） */
+  if(monthMode && avail > 0 && range.days * dayW < avail){
+    dayW = Math.floor((avail / range.days) * 100) / 100;
   }
   var totalW = range.days * dayW;
   demGantt.range = range;
@@ -4475,9 +4932,29 @@ function findDemand(id){
   for(var i = 0; i < demands.length; i++) if(demands[i].id === id) return demands[i];
   return null;
 }
-/* 分类候选按所选项目过滤。新建/换项目时（fallbackFirst）选中值不可用才回落到第一个分类；
-   编辑已有需求时必须保留原值：「未分类」不能被悄悄改成第一个分类，
-   分类缓存过期找不到原分类时也保留原 id，避免一次普通保存把分类改掉。 */
+/* 关注星标可能出现在看板/工作页/待确认等不同缓存里，判断当前状态要跨缓存找 */
+function findDemandAnywhere(id){
+  var d = findDemand(id);
+  if(d) return d;
+  var pools = [demWork.items, demConfirm.items];
+  for(var p = 0; p < pools.length; p++){
+    var list = pools[p] || [];
+    for(var i = 0; i < list.length; i++) if(list[i] && list[i].id === id) return list[i];
+  }
+  if(demandBoard){
+    var keys = Object.keys(demandBoard);
+    for(var k = 0; k < keys.length; k++){
+      var col = demandBoard[keys[k]];
+      var items = col && col.items || [];
+      for(var j = 0; j < items.length; j++) if(items[j] && items[j].id === id) return items[j];
+    }
+  }
+  return null;
+}
+/* 分类候选按所选项目过滤。新建/换项目时不再静默替用户选中第一个分类：
+   分类是业务判断，默认保持「未分类」，由用户自己决定；
+   编辑已有需求时保留原值，分类缓存过期找不到原分类时也保留原 id，
+   避免一次普通保存把分类改掉。 */
 function syncDemandCatOptions(reqId, selectedId, fallbackFirst){
   var cats = (rt.categoriesCache || []).filter(function(c){ return c.projectId === reqId; });
   var known = !!selectedId && cats.some(function(c){ return c.id === selectedId; });
@@ -4485,7 +4962,7 @@ function syncDemandCatOptions(reqId, selectedId, fallbackFirst){
   dCategory.innerHTML = '<option value="">未分类</option>' + cats.map(function(c){
     return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
   }).join("") + (keepUnknown ? '<option value="' + esc(selectedId) + '">当前分类（列表未加载）</option>' : "");
-  var val = (known || keepUnknown) ? selectedId : (fallbackFirst && cats.length ? cats[0].id : "");
+  var val = (known || keepUnknown) ? selectedId : "";
   dCategory.value = val;
   return val;
 }
@@ -4745,7 +5222,7 @@ function openDemandDialog(d){
   /* 业务提出是过去发生的事实：前端挡掉未来日期，服务端仍会再校验一遍 */
   dProposed.value = d ? (d.proposedDate || "") : "";
   dProposed.max = iso(new Date());
-  dKind.value = d ? (d.itemKind || "其他") : "新功能";
+  dKind.value = d ? demandKindName(d.itemKind) : "新功能";
   /* 分类按所选项目过滤：候选只列该项目下的分类 */
   syncDemandCatOptions(dReq.value, d ? (d.categoryId || "") : "", !d);
   /* 提醒人只在新建时可选；编辑态名单在详情浮层维护，避免表单与浮层两头改。
@@ -5077,21 +5554,89 @@ function bindDemandCheckDialog(){
   });
   updateDemandCheckResume();
 }
+function doDemandDelete(d, reason){
+  return API.del("/api/demands/" + encodeURIComponent(d.id), { reason: reason || "其他" }).then(function(){
+    toast("已移入回收站，30 天内可恢复", "fs");
+    demandViewCache = { board:null, table:null, gantt:null };
+    demandColExtra = {};
+    closeDemandDetailIfOpen();
+    if(demRecycle.active) loadDemRecycle(true);
+    else refreshDemandsInline();
+    return true;
+  }).catch(function(ex){
+    toast(ex.message || "删除失败", "bad");
+    if(ex.code === 409){ closeDemandDetailIfOpen(); refreshDemandsInline(); }
+    return false;
+  });
+}
+function openDemandDeleteConfirm(d, info){
+  info = info || {};
+  var counts = [];
+  if(Number(info.taskCount)) counts.push("工作项 " + Number(info.taskCount) + " 项");
+  if(Number(info.caseCount)) counts.push("用例 " + Number(info.caseCount) + " 条");
+  if(Number(info.docCount)) counts.push("文档 " + Number(info.docCount) + " 篇");
+  var countLine = counts.length
+    ? "关联 " + counts.join("、") + " 会原样保留，恢复需求后自动回来；彻底删除时才一并清理。"
+    : "没有关联工作项、用例或文档，删除只影响这条需求本身。";
+  var watchers = Number(info.watcherCount) || 0;
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.innerHTML = '<form class="sheet xs dem-del-sheet" novalidate>'
+    + '<div class="sheet-head"><div style="flex:1 1 auto;min-width:0"><h2>移入回收站？</h2>'
+    + '<div class="desc">「' + esc(d.title) + '」将从需求池移除，30 天内可以恢复。</div></div>'
+    + '<button class="icon-btn sm" type="button" data-dem-del-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body">'
+    + '<div class="dem-del-summary">' + icon("infoCircle", 14) + '<span>' + esc(countLine) + '</span></div>'
+    + (watchers ? '<div class="dem-del-watch">' + icon("bell", 13) + '<span>有 ' + watchers + ' 位关注人，删除后会收到通知。</span></div>' : '')
+    + '<label class="field"><span>删除原因</span><select class="input" data-dem-del-reason>'
+      + DEM_REC_REASONS.map(function(r, i){
+          return '<option value="' + esc(r) + '"' + (i === 0 ? " selected" : "") + '>' + esc(r) + '</option>';
+        }).join("")
+      + '</select></label>'
+    + '<label class="field"><span>补充说明（选填）</span><input class="input" type="text" data-dem-del-note maxlength="120" placeholder="例如：与 DEM-102 重复，已合并" /></label>'
+    + '<p class="foot-note dem-del-note">仅创建人、项目可写成员或空间管理员可恢复；彻底删除仅空间主 / 管理员可操作。到期（30 天）后系统自动彻底删除。</p>'
+    + '</div>'
+    + '<div class="sheet-foot"><span class="hint"></span>'
+    + '<button class="btn" type="button" data-dem-del-x>取消</button>'
+    + '<button class="btn danger-solid" type="submit">移入回收站</button></div></form>';
+  document.body.appendChild(layer);
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
+  var form = layer.querySelector("form");
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-dem-del-x]")) UI.closeModal(layer);
+  });
+  form.addEventListener("submit", function(e){
+    e.preventDefault();
+    var sel = layer.querySelector("[data-dem-del-reason]");
+    var note = layer.querySelector("[data-dem-del-note]");
+    var reason = (sel ? sel.value : "其他") + (note && note.value.trim() ? "：" + note.value.trim() : "");
+    var btn = layer.querySelector('button[type="submit"]');
+    if(btn) btn.disabled = true;
+    doDemandDelete(d, reason).then(function(ok){
+      if(ok){
+        UI.closeModal(layer);
+        setTimeout(function(){ layer.remove(); }, 220);
+      }else if(btn){ btn.disabled = false; }
+    });
+  });
+  UI.openModal(layer, "select");
+}
 function deleteDemand(id){
   var d = findDemand(id);
   if(!d) return;
-  if(!canWriteDemand(d)){ denyDemandReadOnly(); return; }
-  UI.showConfirm({
-    title:"删除需求",
-    msg:"删除「" + esc(d.title) + "」？该需求会从需求池移除，操作不可恢复。",
-    okText:"删除需求"
-  }).then(function(ok){
-    if(!ok) return;
-    API.del("/api/demands/" + encodeURIComponent(id)).then(function(){
-      toast("已删除「" + d.title + "」", "fs");
-      closeDemandDetailIfOpen();
-      refreshDemandsInline();
-    }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
+  if(!demandCanDelete(d)){ toast("仅创建人、项目可写成员或空间管理员可删除需求", "warn"); return; }
+  API.get("/api/demands/" + encodeURIComponent(id) + "/delete-preview").then(function(info){
+    openDemandDeleteConfirm(d, info || {});
+  }).catch(function(ex){
+    /* 预览失败不堵死入口：退化为简单确认，删除语义仍是移入回收站 */
+    UI.showConfirm({
+      title:"移入回收站",
+      msg:"读取关联影响失败（" + esc(ex.message || "网络异常") + "）。仍要将「" + esc(d.title) + "」移入回收站？",
+      okText:"移入回收站",
+      danger:true
+    }).then(function(ok){ if(ok) doDemandDelete(d, "其他"); });
   });
 }
 
@@ -5104,10 +5649,8 @@ function claimDemandReview(id, btn){
   if(btn) btn.disabled = true;
   API.post("/api/demands/" + encodeURIComponent(id) + "/claim-review", {}).then(function(){
     toast("已认领「" + d.title + "」，由你评审", "fs");
-    var wasOpen = !!demandDetailLayer;
-    closeDemandDetailIfOpen();
+    refreshDemandDetailIfOpen(id);
     refreshDemandsInline();
-    if(wasOpen) showDemandDetail(id);
   }).catch(function(ex){
     if(btn) btn.disabled = false;
     toast(ex.message || "认领失败", "bad");
@@ -5121,11 +5664,11 @@ function passDemand(id){
   function doPass(){
     API.post("/api/demands/" + encodeURIComponent(id) + "/pass", { revision: d.revision }).then(function(){
       toast("已通过「" + d.title + "」，可排期进入版本", "fs");
-      closeDemandDetailIfOpen();
+      refreshDemandDetailIfOpen(id);
       refreshDemandsInline();
     }).catch(function(ex){
       toast(ex.message || "操作失败", "bad");
-      if(ex.code === 409) closeDemandDetailIfOpen();
+      if(ex.code === 409) refreshDemandDetailIfOpen(id);
     });
   }
   /* 手机端评审通过需二次确认；桌面端保持原有一键通过 */
@@ -5154,11 +5697,11 @@ function rejectDemand(id){
     if(!note.trim()){ toast("请填写拒绝原因", "warn"); return; }
     API.post("/api/demands/" + encodeURIComponent(id) + "/rej", { note: note.trim(), revision: d.revision }).then(function(){
       toast("已记录评审不通过「" + d.title + "」", "fs");
-      closeDemandDetailIfOpen();
+      refreshDemandDetailIfOpen(id);
       refreshDemandsInline();
     }).catch(function(ex){
       toast(ex.message || "操作失败", "bad");
-      if(ex.code === 409) closeDemandDetailIfOpen();
+      if(ex.code === 409) refreshDemandDetailIfOpen(id);
     });
   });
 }
@@ -5168,11 +5711,11 @@ function reopenDemand(id){
   if(!canWriteDemand(d)){ denyDemandReadOnly(); return; }
   API.post("/api/demands/" + encodeURIComponent(id) + "/reopen", { revision: d.revision }).then(function(){
     toast("已重新打开「" + d.title + "」，回到待评审", "fs");
-    closeDemandDetailIfOpen();
+    refreshDemandDetailIfOpen(id);
     refreshDemandsInline();
   }).catch(function(ex){
     toast(ex.message || "操作失败", "bad");
-    if(ex.code === 409) closeDemandDetailIfOpen();
+    if(ex.code === 409) refreshDemandDetailIfOpen(id);
   });
 }
 function unpassDemand(id){
@@ -5181,11 +5724,11 @@ function unpassDemand(id){
   if(!canWriteDemand(d)){ denyDemandReadOnly(); return; }
   API.post("/api/demands/" + encodeURIComponent(id) + "/unpass", { revision: d.revision }).then(function(){
     toast("已撤回「" + d.title + "」，回到待评审", "fs");
-    closeDemandDetailIfOpen();
+    refreshDemandDetailIfOpen(id);
     refreshDemandsInline();
   }).catch(function(ex){
     toast(ex.message || "操作失败", "bad");
-    if(ex.code === 409) closeDemandDetailIfOpen();
+    if(ex.code === 409) refreshDemandDetailIfOpen(id);
   });
 }
 function reasonAction(id, action, title, desc){
@@ -5198,12 +5741,12 @@ function reasonAction(id, action, title, desc){
     if(!note.trim()){ toast("请填写原因", "warn"); return; }
     API.post("/api/demands/" + encodeURIComponent(id) + "/" + action, { note:note.trim(), revision:revision }).then(function(){
       toast(title + "成功，关联任务未改变", "fs");
-      closeDemandDetailIfOpen();
+      refreshDemandDetailIfOpen(id);
       drawerDemandOpts.reqId = null;
       refreshDemandsInline();
     }).catch(function(ex){
       toast(ex.message || "操作失败", "bad");
-      if(ex.code === 409){ closeDemandDetailIfOpen(); refreshDemandsInline(); }
+      if(ex.code === 409){ refreshDemandDetailIfOpen(id); refreshDemandsInline(); }
     });
   });
 }
@@ -5238,14 +5781,14 @@ function cancelDemand(id){
       note:note, revision:d.revision, closeReason:layer.querySelector("#demCloseReason").value
     }).then(function(){
       UI.closeModal(layer);
-      closeDemandDetailIfOpen();
+      refreshDemandDetailIfOpen(id);
       drawerDemandOpts.reqId = null;
       toast("需求已关闭，关联任务未改变", "fs");
       refreshDemandsInline();
     }).catch(function(ex){
       ok.disabled = false;
       toast(ex.message || "关闭失败", "bad");
-      if(ex.code === 409){ UI.closeModal(layer); closeDemandDetailIfOpen(); refreshDemandsInline(); }
+      if(ex.code === 409){ UI.closeModal(layer); refreshDemandDetailIfOpen(id); refreshDemandsInline(); }
     });
   });
   UI.openModal(layer, "select");
@@ -5255,6 +5798,138 @@ function restoreDemand(id){
   if(!d) return;
   var target = restoreTargetName(d);
   reasonAction(id, "restore", "恢复需求", "恢复至「" + target + "」" + (target === "已通过" ? "，清除原目标版本和计划时间，需要重新排期" : "") + "；已有任务保持不变。");
+}
+
+/* ---------- 冻结 / 解冻 / 暂缓（P1-1）：冻结是正交标记，暂缓是关闭原因 ---------- */
+
+function demandFreezeDone(id, msg){
+  toast(msg, "fs");
+  demandViewCache = { board:null, table:null, gantt:null };
+  demandColExtra = {};
+  refreshDemandDetailIfOpen(id);
+  if(demRecycle.active) loadDemRecycle(true);
+  else refreshDemandsInline();
+  return id;
+}
+function demDatePlus(days){
+  var dt = new Date();
+  dt.setDate(dt.getDate() + (days || 0));
+  var m = dt.getMonth() + 1, d = dt.getDate();
+  return dt.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (d < 10 ? "0" : "") + d;
+}
+function lockSheetFrame(title, desc, bodyHTML, okHTML, okCls){
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.innerHTML = '<form class="sheet xs dem-freeze-sheet" novalidate>'
+    + '<div class="sheet-head"><div style="flex:1 1 auto;min-width:0"><h2>' + esc(title) + '</h2>'
+    + '<div class="desc">' + desc + '</div></div>'
+    + '<button class="icon-btn sm" type="button" data-dem-freeze-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body">' + bodyHTML + '</div>'
+    + '<div class="sheet-foot"><span class="hint"></span>'
+    + '<button class="btn" type="button" data-dem-freeze-x>取消</button>'
+    + '<button class="' + (okCls || "btn primary") + '" type="submit">' + okHTML + '</button></div></form>';
+  document.body.appendChild(layer);
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-dem-freeze-x]")) UI.closeModal(layer);
+  });
+  UI.openModal(layer, "select");
+  return layer;
+}
+function holdDemand(id){
+  var d = findDemand(id);
+  if(!d) return;
+  if(!canHoldDemand(d)){ denySchedule(); return; }
+  var layer = lockSheetFrame("冻结需求",
+    "「" + esc(d.title) + "」留在当前列，暂停编辑、排期与自动完成，已有任务不受影响。",
+    '<label class="field"><span>冻结原因（必填）</span>'
+      + '<input class="input" type="text" data-dem-hold-reason maxlength="200" placeholder="例如：等待业务方确认口径" /></label>'
+    + '<label class="field"><span>预计恢复日期（选填）</span>'
+      + '<input class="input" type="date" data-dem-hold-until min="' + esc(demDatePlus(0)) + '" /></label>'
+    + '<p class="foot-note">不填恢复日期表示长期冻结；到期只用于提醒，不会自动解冻。</p>',
+    icon("lock", 14) + '冻结', "btn primary");
+  var form = layer.querySelector("form");
+  form.addEventListener("submit", function(e){
+    e.preventDefault();
+    var reasonEl = layer.querySelector("[data-dem-hold-reason]");
+    var untilEl = layer.querySelector("[data-dem-hold-until]");
+    var reason = reasonEl ? reasonEl.value.trim() : "";
+    if(!reason){ toast("请填写冻结原因", "warn"); if(reasonEl) reasonEl.focus(); return; }
+    var until = untilEl && untilEl.value ? untilEl.value : null;
+    var btn = form.querySelector('button[type="submit"]');
+    if(btn) btn.disabled = true;
+    API.post("/api/demands/" + encodeURIComponent(id) + "/hold", {
+      revision: d.revision, note: reason, holdUntil: until
+    }).then(function(){
+      UI.closeModal(layer);
+      setTimeout(function(){ layer.remove(); }, 220);
+      demandFreezeDone(id, "已冻结「" + d.title + "」" + (until ? "，预计 " + until + " 恢复" : ""));
+    }).catch(function(ex){
+      if(btn) btn.disabled = false;
+      toast(ex.message || "冻结失败", "bad");
+      if(ex.code === 409){ UI.closeModal(layer); setTimeout(function(){ layer.remove(); }, 220); demandFreezeDone(id, "需求已被他人修改，已刷新"); }
+    });
+  });
+  var r = layer.querySelector("[data-dem-hold-reason]");
+  if(r) setTimeout(function(){ try{ r.focus(); }catch(e){} }, 30);
+}
+function unholdDemand(id){
+  var d = findDemand(id);
+  if(!d) return;
+  if(!canScheduleDemand(d)){ denySchedule(); return; }
+  UI.showConfirm({
+    title:"解除冻结",
+    msg:"「" + esc(d.title) + "」将回到原状态，编辑、排期与自动完成恢复；不会自动改期或拆任务。",
+    okText:"解除冻结"
+  }).then(function(ok){
+    if(!ok) return;
+    API.post("/api/demands/" + encodeURIComponent(id) + "/unhold", { revision: d.revision }).then(function(){
+      demandFreezeDone(id, "已解除冻结「" + d.title + "」");
+    }).catch(function(ex){
+      toast(ex.message || "解除冻结失败", "bad");
+      if(ex.code === 409) demandFreezeDone(id, "需求已被他人修改，已刷新");
+    });
+  });
+}
+function deferDemand(id){
+  var d = findDemand(id);
+  if(!d) return;
+  if(!canDeferDemand(d)){ denySchedule(); return; }
+  var layer = lockSheetFrame("暂缓待复核",
+    "「" + esc(d.title) + "」进入「已关闭 · 暂缓待复核」，到期后在需求池提示复核，需手动恢复。",
+    '<label class="field"><span>复核日期（必填）</span>'
+      + '<input class="input" type="date" data-dem-defer-date value="' + esc(demDatePlus(7)) + '" min="' + esc(demDatePlus(1)) + '" /></label>'
+    + '<label class="field"><span>暂缓原因（必填）</span>'
+      + '<textarea class="input" rows="3" data-dem-defer-reason maxlength="500" placeholder="例如：依赖方排期未定，下季度再评估"></textarea></label>'
+    + '<p class="foot-note">暂缓不清空关联与排期信息；恢复时回到关闭前阶段。</p>',
+    '暂缓', "btn primary");
+  var form = layer.querySelector("form");
+  form.addEventListener("submit", function(e){
+    e.preventDefault();
+    var dateEl = layer.querySelector("[data-dem-defer-date]");
+    var reasonEl = layer.querySelector("[data-dem-defer-reason]");
+    var due = dateEl ? dateEl.value : "";
+    var reason = reasonEl ? reasonEl.value.trim() : "";
+    if(!due){ toast("请选择复核日期", "warn"); if(dateEl) dateEl.focus(); return; }
+    if(!reason){ toast("请填写暂缓原因", "warn"); if(reasonEl) reasonEl.focus(); return; }
+    var btn = form.querySelector('button[type="submit"]');
+    if(btn) btn.disabled = true;
+    API.post("/api/demands/" + encodeURIComponent(id) + "/defer", {
+      revision: d.revision, note: reason, decisionDueDate: due
+    }).then(function(){
+      UI.closeModal(layer);
+      setTimeout(function(){ layer.remove(); }, 220);
+      demandFreezeDone(id, "已暂缓「" + d.title + "」，" + due + " 复核");
+    }).catch(function(ex){
+      if(btn) btn.disabled = false;
+      toast(ex.message || "暂缓失败", "bad");
+      if(ex.code === 409){ UI.closeModal(layer); setTimeout(function(){ layer.remove(); }, 220); demandFreezeDone(id, "需求已被他人修改，已刷新"); }
+    });
+  });
+  var r = layer.querySelector("[data-dem-defer-reason]");
+  if(r) setTimeout(function(){ try{ r.focus(); }catch(e){} }, 30);
 }
 /* 优先级档位固定 P0-P3，显示名随空间优先级配置变化，开弹窗时刷新 */
 function syncPlanPriOptions(){
@@ -5647,14 +6322,14 @@ function doPlan(){
   }).catch(function(ex){
     btnDoPlan.disabled = false;
     toast(ex.message || "排期失败", "bad");
-    if(ex.code === 409){ UI.closeModal($("dlgDemandPlan")); planDemandId = null; closeDemandDetailIfOpen(); refreshDemandsInline(); }
+    if(ex.code === 409){ UI.closeModal($("dlgDemandPlan")); planDemandId = null; refreshDemandDetailIfOpen(demandId); refreshDemandsInline(); }
   });
 }
 /* 排期已落库：补关联失败只能单独提示补录入口，不能当成排期失败让用户重试 */
 function finishPlan(demandId, action, verId, taskIds){
   btnDoPlan.disabled = false;
   UI.closeModal($("dlgDemandPlan"));
-  closeDemandDetailIfOpen();
+  refreshDemandDetailIfOpen(demandId);
   var dest = verId ? "到「" + versionName(verId) + "」" : "，暂不指定目标版本";
   var label = action === "replan" ? "已调期" : "已排期";
   planDemandId = null;
@@ -5682,7 +6357,7 @@ function openDemandVersionBackfill(demandId, versionId, label, opts){
   var versionLabel = label || versionName(versionId) || versionId;
   function refreshHost(){
     if(opts.onDone){ opts.onDone({}); return; }
-    closeDemandDetailIfOpen();
+    refreshDemandDetailIfOpen(demandId);
     refreshDemandsInline();
   }
   API.get("/api/demands/" + encodeURIComponent(demandId) + "/version-task-candidates", {
@@ -5875,9 +6550,10 @@ function demandPublicationCell(task){
 function loadDemandTasks(layer, id, targetVersionId){
   var box = layer.querySelector("#demTasks");
   var overview = layer.querySelector("#demandOverviewTasks");
+  var relBox = layer.querySelector("#demandRelTasks");
   var count = layer.querySelector("#tabDeliveryCount");
   var progress = layer.querySelector("#demandProgressCount");
-  if(!box && !overview && !count && !progress) return;
+  if(!box && !overview && !relBox && !count && !progress) return;
   API.getAllPages("/api/demands/" + encodeURIComponent(id) + "/tasks").then(function(tasks){
     return Promise.all([
       Promise.resolve(tasks),
@@ -5893,6 +6569,7 @@ function loadDemandTasks(layer, id, targetVersionId){
       if(count) count.textContent = "0/0";
       if(progress) progress.textContent = "0 / 0 完成";
       if(overview) overview.innerHTML = '<li class="read-empty">尚未拆分工作项</li>';
+      if(relBox) relBox.innerHTML = '<li class="read-empty">尚未拆分工作项；先在概览里用「AI 拆工作项」或手动新建。</li>';
       if(box) box.innerHTML = '<div class="attach-empty">还没有关联工作项；通过「拆分为工作项」把需求拆开执行。</div>';
       return;
     }
@@ -5911,6 +6588,15 @@ function loadDemandTasks(layer, id, targetVersionId){
           + '<span class="ra-txt">' + esc(t.title) + taskPublicationHTML(t)
           + (t.owner ? ' <span class="ra-owner">' + esc(t.owner) + '</span>' : '') + '</span></li>';
       }).join("") + (tasks.length > 3 ? '<li class="read-empty">另有 ' + (tasks.length - 3) + ' 项，可在「交付」页签查看</li>' : "");
+    }
+    if(relBox){
+      relBox.innerHTML = tasks.map(function(t){
+        var isDone = t.boardColumn === "done";
+        return '<li data-open-task="' + esc(t.id) + '" title="打开工作项详情">'
+          + '<span class="ra-time">' + (isDone ? "已完成" : esc(colName(t.boardColumn))) + '</span>'
+          + '<span class="ra-txt">' + esc(t.title) + taskPublicationHTML(t)
+          + (t.owner ? ' <span class="ra-owner">' + esc(t.owner) + '</span>' : '') + '</span></li>';
+      }).join("") + '<li class="read-empty"><button class="link-btn" type="button" data-demand-goto="delivery">在「交付」页签查看用例覆盖与发布证据</button></li>';
     }
     if(!box) return;
     box.innerHTML = '<p class="foot-note">' + esc(delivery) + '（' + published + '/' + tasks.length
@@ -5964,6 +6650,7 @@ function loadDemandTasks(layer, id, targetVersionId){
     if(!layer.isConnected) return;
     if(box) box.innerHTML = '<div class="attach-empty">关联工作项加载失败</div>';
     if(overview) overview.innerHTML = '<li class="read-empty">关联工作项加载失败</li>';
+    if(relBox) relBox.innerHTML = '<li class="read-empty">关联工作项加载失败</li>';
   });
 }
 /* 需求工时：只读展示产品 / 设计、开发、测试三段。
@@ -6057,7 +6744,8 @@ var DEM_LIFE_STAGES = [
   { key:"dev",      name:"开发", note:"工作项首次开工 → 全部完成" },
   { key:"test",     name:"测试", note:"开始测试 → 测试结束，与阶段工时同口径" },
   { key:"complete", name:"完成", note:"工作项与用例都通过" },
-  { key:"release",  name:"发布", note:"成功生产发布中的需求快照" }
+  { key:"release",  name:"发布", note:"成功生产发布中的需求快照" },
+  { key:"close",    name:"关闭", note:"关闭需求的时间点；关闭原因见流转记录" }
 ];
 function demLifeDays(a, b){
   var da = a ? new Date(a + "T00:00:00") : null;
@@ -6065,13 +6753,24 @@ function demLifeDays(a, b){
   if(!da || !db || isNaN(da) || isNaN(db)) return 0;
   return Math.max(1, Math.round((db - da) / 86400000) + 1);
 }
-function demLifeStageRows(timeline){
+function demLifeStageRows(timeline, d){
   var byStage = {};
   (timeline.stages || []).forEach(function(s){ byStage[s.stage] = s; });
   return DEM_LIFE_STAGES.map(function(meta){
     var s = byStage[meta.key];
+    /* 关闭节点只在已关闭或确有记录时出现，未关闭的需求不画一行「无记录」 */
+    if(meta.key === "close" && !s && !(d && isClosedDemand(d))) return "";
     var dot = '<i style="background:' + demStageColor(meta.key) + '"></i>';
     if(!s){
+      /* 旧版时间线没有关闭段时，也要把关闭事实和原因留在生命周期里，
+         不能因为缺日期就把已关闭的需求画成「无记录」 */
+      if(meta.key === "close"){
+        return '<li class="dem-life-row is-closed"><span class="dem-life-dot">' + dot + '</span>'
+          + '<span class="dem-life-name">' + esc(meta.name) + '</span>'
+          + '<span class="dem-life-range">已关闭 · 日期见流转记录</span>'
+          + '<span class="dem-life-days">单点</span><span class="dem-life-badge">单点</span>'
+          + '<small>' + esc(d && d.closeReason ? "关闭原因：" + closeReasonName(d.closeReason) : meta.note) + '</small></li>';
+      }
       return '<li class="dem-life-row is-empty"><span class="dem-life-dot">' + dot + '</span>'
         + '<span class="dem-life-name">' + esc(meta.name) + '</span>'
         + '<span class="dem-life-range">无记录</span></li>';
@@ -6079,15 +6778,17 @@ function demLifeStageRows(timeline){
     var days = s.point ? "单点" : (demLifeDays(s.start, s.end) + " 天" + (s.open ? "+" : ""));
     var badge = s.open ? '<span class="dem-life-badge is-open">进行中</span>'
       : (s.point ? '<span class="dem-life-badge">单点</span>' : "");
+    var note = meta.note;
+    if(meta.key === "close" && d && d.closeReason) note = "关闭原因：" + closeReasonName(d.closeReason);
     return '<li class="dem-life-row' + (s.open ? ' is-open' : '') + '">'
       + '<span class="dem-life-dot">' + dot + '</span>'
       + '<span class="dem-life-name">' + esc(meta.name) + '</span>'
       + '<span class="dem-life-range">' + esc(s.start) + ' → ' + esc(s.end) + '</span>'
       + '<span class="dem-life-days">' + days + '</span>' + badge
-      + '<small>' + esc(meta.note) + '</small></li>';
+      + '<small>' + esc(note) + '</small></li>';
   }).join("");
 }
-function loadDemandLifecycle(layer, id){
+function loadDemandLifecycle(layer, id, d){
   var box = layer.querySelector("#demandLifeBody");
   var span = layer.querySelector("#demLifeSpan");
   if(!box || layer.__demLifeLoaded || layer.__demLifeLoading) return;
@@ -6110,8 +6811,9 @@ function loadDemandLifecycle(layer, id){
     ].map(function(c){
       return '<div class="dem-life-chip"><span>' + c[0] + '</span><b>' + esc(c[1]) + '</b></div>';
     }).join("");
+    var rowsHtml = demLifeStageRows(t, d);
     box.innerHTML = '<div class="dem-life-chips">' + chips + '</div>'
-      + '<ul class="dem-life-list">' + demLifeStageRows(t) + '</ul>'
+      + '<ul class="dem-life-list">' + rowsHtml + '</ul>'
       + '<p class="foot-note">阶段取自真实记录，没有记录就不画，也不补 0 天；进行中的阶段画到今天。测试段与阶段工时同口径，进行中的测试轮次在工时里暂不结算，结束测试后按计时日期回填。</p>';
   }).catch(function(){
     layer.__demLifeLoading = false;
@@ -6451,11 +7153,11 @@ function submitDemandComment(layer, id, scope){
       if(!ask){ toast("在 @AI助手 后面写下要它做的事，例如「两小时后提醒我」", "warn"); if(ta) ta.focus(); return; }
       import("../core/assistant.js").then(function(a){
         if(!a.isAssistantEnabled()){ postDemandComment(layer, id, scope, content, pending); return; }
-        if(a.isAssistantBusy()){ toast("AI 助手正在处理上一条，稍后再发；内容已保留", "warn"); return; }
+        if(a.isAssistantBusy()){ toast("问沙漏正在处理上一条，稍后再发；内容已保留", "warn"); return; }
         a.openAssistantWith(ask, { send: true });
         if(ta) ta.value = "";
         if(!ov) setDemandCommentReply(layer, null, "");
-        toast("已交给 AI 助手，请在助手面板里确认", "fs");
+        toast("已交给问沙漏，请在面板里确认", "fs");
       }).catch(function(){ postDemandComment(layer, id, scope, content, pending); });
       return;
     }
@@ -6591,6 +7293,23 @@ function closeDemandDetailIfOpen(){
   demandDetailLayer = null;
   UI.closeModal(layer);
 }
+/* 流转成功后原地刷新详情：保留当前页签与滚动位置，不再把用户踢回列表（P2-10）。
+   抽屉没打开时什么都不做，由调用方照常刷新列表。 */
+function refreshDemandDetailIfOpen(id){
+  var layer = demandDetailLayer;
+  if(!layer || !id) return false;
+  var tabEl = layer.querySelector("[data-dem-tab][aria-selected='true']");
+  var tab = tabEl ? tabEl.getAttribute("data-dem-tab") : "overview";
+  var body = layer.querySelector("#demandDetailBody");
+  var top = body ? body.scrollTop : 0;
+  closeDemandDetailIfOpen();
+  showDemandDetail(id, { tab: tab }).then(function(ok){
+    if(!ok) return;
+    var next = demandDetailLayer && demandDetailLayer.querySelector("#demandDetailBody");
+    if(next) next.scrollTop = top;
+  });
+  return true;
+}
 function demandJudgementSectionHTML(d){
   if(d.status !== "done") return "";
   var html = '<div class="detail-section dem-judgement"><span class="section-title">人工交付判定</span>';
@@ -6678,14 +7397,14 @@ function openJudgementDialog(id){
       effectiveOn:date, note:note, revision:d.revision
     }).then(function(){
       UI.closeModal(layer);
-      closeDemandDetailIfOpen();
+      refreshDemandDetailIfOpen(id);
       toast("人工判定已保存，真实发布证据仍然优先", "fs");
       drawerDemandOpts.reqId = null;
       refreshDemandsInline();
     }).catch(function(ex){
       ok.disabled = false;
       toast(ex.message || "保存判定失败", "bad");
-      if(ex.code === 409){ UI.closeModal(layer); closeDemandDetailIfOpen(); refreshDemandsInline(); }
+      if(ex.code === 409){ UI.closeModal(layer); refreshDemandDetailIfOpen(id); refreshDemandsInline(); }
     });
   });
   UI.openModal(layer, "select");
@@ -6701,13 +7420,13 @@ function revokeJudgement(id){
     API.post("/api/demands/" + encodeURIComponent(id) + "/delivery-judgement/revoke", {
       note:note.trim(), revision:d.revision
     }).then(function(){
-      closeDemandDetailIfOpen();
+      refreshDemandDetailIfOpen(id);
       toast("人工判定已撤销，恢复自动派生结果", "fs");
       drawerDemandOpts.reqId = null;
       refreshDemandsInline();
     }).catch(function(ex){
       toast(ex.message || "撤销失败", "bad");
-      if(ex.code === 409){ closeDemandDetailIfOpen(); refreshDemandsInline(); }
+      if(ex.code === 409){ refreshDemandDetailIfOpen(id); refreshDemandsInline(); }
     });
   });
 }
@@ -6799,6 +7518,11 @@ function demandStatusLabel(d){
 }
 function demandFootActs(d){
   var acts = "";
+  /* 冻结期间流转暂停：底栏只留解冻，评审/排期/恢复都从「更多」里暂时隐藏 */
+  if(d.held){
+    if(canScheduleDemand(d)) acts += '<button class="btn sm soft" type="button" data-dem-unhold="' + esc(d.id) + '">解除冻结</button>';
+    return acts;
+  }
   if(canClaimDemandReview(d)){
     acts += '<button class="btn sm" type="button" data-dem-claim="' + esc(d.id) + '" title="认领后由你评审，不会自动通过">认领评审</button>';
   }
@@ -6817,6 +7541,10 @@ function demandFootActs(d){
 }
 function demandStatusMenuItems(d){
   var out = [];
+  if(d.held){
+    if(canScheduleDemand(d)) out.push({ act: "unhold", label: "解除冻结" });
+    return out;
+  }
   if(canReviewDemand(d)){
     if(d.status === "review"){
       out.push({ act: "pass", label: "通过，可排期" });
@@ -6851,6 +7579,9 @@ function runDemandStatusAction(d, act){
   if(act === "cancel") return cancelDemand(d.id);
   if(act === "reopen") return reopenDemand(d.id);
   if(act === "restore") return restoreDemand(d.id);
+  if(act === "unhold") return unholdDemand(d.id);
+  if(act === "hold") return holdDemand(d.id);
+  if(act === "defer") return deferDemand(d.id);
 }
 function openDemandStatusMenu(anchor, d){
   var items = demandStatusMenuItems(d);
@@ -6872,7 +7603,8 @@ function openDemandStatusMenu(anchor, d){
 }
 function openDemandDetailMore(anchor, d){
   var items = demandMenuItems(d, { detail:true }).filter(function(it){
-    return it.act === "edit" || it.act === "del" || it.act === "claim";
+    return it.act === "edit" || it.act === "del" || it.act === "claim"
+      || it.act === "hold" || it.act === "unhold" || it.act === "defer";
   });
   if(!items.length) return;
   var menu = document.createElement("div");
@@ -6894,6 +7626,12 @@ function openDemandDetailMore(anchor, d){
       deleteDemand(d.id);
     }else if(b.dataset.demDetailMore === "claim"){
       claimDemandReview(d.id);
+    }else if(b.dataset.demDetailMore === "hold"){
+      holdDemand(d.id);
+    }else if(b.dataset.demDetailMore === "unhold"){
+      unholdDemand(d.id);
+    }else if(b.dataset.demDetailMore === "defer"){
+      deferDemand(d.id);
     }
   });
 }
@@ -7687,20 +8425,122 @@ function openDemandFactEditor(kind, anchor, ctx){
    一个人一份名单：提交人默认接收，不占名单；项目可写者可代他人添加/移除，任何可见成员可自我关注。
    关注后走 demand_watch 个人偏好，与提交人的 demand_status 分开，避免两边重复打扰。 */
 function updateDemandWatchButton(layer, res){
-  var btn = layer.querySelector("[data-dem-watch-btn]");
-  if(!btn) return;
+  var toggle = layer.querySelector("[data-dem-watch-toggle]");
+  var caret = layer.querySelector("[data-dem-watch-btn]");
   var isCreator = !!(rt.currentUser && res && res.creatorId && rt.currentUser.id === res.creatorId);
   var on = !isCreator && !!(res && res.watching);
-  btn.classList.toggle("is-on", on);
-  btn.setAttribute("aria-pressed", on ? "true" : "false");
-  var label = btn.querySelector("[data-dem-watch-label]");
-  if(label) label.textContent = isCreator ? "提醒人" : (on ? "已关注" : "关注");
-  var cnt = btn.querySelector("[data-dem-watch-count]");
+  if(toggle){
+    toggle.classList.toggle("is-on", on);
+    toggle.setAttribute("aria-pressed", on ? "true" : "false");
+    toggle.title = isCreator ? "你是提交人，默认接收通知；点开查看提醒人名单"
+      : (on ? "已关注：需求状态流转、内容编辑与新评论都会通知你；点击取消" : "关注这个需求：状态流转、内容编辑与新评论都会通知你");
+    var label = toggle.querySelector("[data-dem-watch-label]");
+    if(label) label.textContent = isCreator ? "提醒人" : (on ? "已关注" : "关注");
+  }
+  if(caret){
+    caret.setAttribute("aria-expanded", "false");
+    caret.title = "查看提醒人名单";
+  }
+  var cnt = layer.querySelector("[data-dem-watch-count]");
   if(cnt){
     var n = res ? Number(res.count) || 0 : 0;
     cnt.textContent = n ? String(n) : "";
     cnt.hidden = !n;
   }
+}
+/* 列表星标：watching 未回填（旧缓存）时不出按钮，避免把「未知」画成未关注 */
+function demStarHTML(d){
+  if(!d || d.watching === undefined || d.watching === null) return "";
+  var on = !!d.watching;
+  var title = on ? "已关注：需求变更会通知你；点击取消" : "关注这个需求：状态流转、内容编辑与新评论都会通知你";
+  return '<button class="dem-star' + (on ? ' is-on' : '') + '" type="button" data-dem-star="' + esc(d.id)
+    + '" aria-pressed="' + on + '" title="' + title + '" aria-label="' + (on ? "取消关注" : "关注") + '「' + esc(d.title) + '」">'
+    + icon("star", 13) + '</button>';
+}
+/* 同一需求可能同时出现在看板列、列表行与工作页缓存里，状态一次性同步，避免局部渲染后星标不一致 */
+function demApplyWatchState(id, on){
+  function apply(list){
+    (list || []).forEach(function(d){ if(d && d.id === id) d.watching = !!on; });
+  }
+  apply(demands);
+  apply(demWork.items);
+  apply(demConfirm.items);
+  if(demandBoard){
+    Object.keys(demandBoard).forEach(function(key){
+      var col = demandBoard[key];
+      if(col && col.items) apply(col.items);
+    });
+  }
+  var btns = document.querySelectorAll('[data-dem-star="' + id + '"]');
+  Array.prototype.forEach.call(btns, function(b){
+    b.classList.toggle("is-on", !!on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.title = on ? "已关注：需求变更会通知你；点击取消" : "关注这个需求：状态流转、内容编辑与新评论都会通知你";
+  });
+}
+/* 列表/卡片星标：点一下关注，再点取消；取消后给 8 秒撤销，避免误点丢失通知 */
+function toggleDemandWatch(id, btn){
+  var d = findDemandAnywhere(id);
+  var on = d ? !!d.watching : (btn ? btn.getAttribute("aria-pressed") === "true" : false);
+  if(btn) btn.disabled = true;
+  (on ? API.del("/api/demands/" + encodeURIComponent(id) + "/watch")
+      : API.post("/api/demands/" + encodeURIComponent(id) + "/watch", {}))
+    .then(function(res){
+      var next = !!(res && res.watching);
+      if(btn) btn.disabled = false;
+      demApplyWatchState(id, next);
+      /* 「我关注的」筛选下取消关注要立刻让卡片消失，撤销时再回来 */
+      if(demSmart.watching && !next) loadDemands();
+      if(on){
+        toastAction("已取消关注", "撤销", function(){
+          API.post("/api/demands/" + encodeURIComponent(id) + "/watch", {}).then(function(n){
+            demApplyWatchState(id, !!(n && n.watching));
+            if(demSmart.watching) loadDemands();
+            toast("已恢复关注", "fs");
+          }).catch(function(ex){ toast(ex.message || "恢复失败", "bad"); });
+        }, "fs", 8000);
+      }else{
+        toast("已关注，需求变更会通知你", "fs");
+      }
+    })
+    .catch(function(ex){ if(btn) btn.disabled = false; toast(ex.message || "操作失败", "bad"); });
+}
+/* 详情页头直切：提交人默认接收通知，点击只打开名单；其他人一键关注/取消 */
+function toggleDemandWatchFromHeader(btn, layer, id){
+  var res = layer.__demWatch;
+  function run(state){
+    var isCreator = !!(rt.currentUser && state && state.creatorId && rt.currentUser.id === state.creatorId);
+    if(isCreator){ openDemandWatchPop(btn, layer, id); return; }
+    var on = !!state.watching;
+    btn.disabled = true;
+    (on ? API.del("/api/demands/" + encodeURIComponent(id) + "/watch")
+        : API.post("/api/demands/" + encodeURIComponent(id) + "/watch", {}))
+      .then(function(next){
+        btn.disabled = false;
+        layer.__demWatch = next;
+        updateDemandWatchButton(layer, next);
+        demApplyWatchState(id, !!(next && next.watching));
+        if(on){
+          toastAction("已取消关注", "撤销", function(){
+            API.post("/api/demands/" + encodeURIComponent(id) + "/watch", {}).then(function(n){
+              layer.__demWatch = n;
+              if(layer.isConnected) updateDemandWatchButton(layer, n);
+              demApplyWatchState(id, !!(n && n.watching));
+              toast("已恢复关注", "fs");
+            }).catch(function(ex){ toast(ex.message || "恢复失败", "bad"); });
+          }, "fs", 8000);
+        }else{
+          toast("已关注，需求变更会通知你", "fs");
+        }
+      })
+      .catch(function(ex){ btn.disabled = false; toast(ex.message || "操作失败", "bad"); });
+  }
+  if(res) run(res);
+  else API.get("/api/demands/" + encodeURIComponent(id) + "/watch").then(function(next){
+    layer.__demWatch = next;
+    updateDemandWatchButton(layer, next);
+    run(next);
+  }).catch(function(ex){ toast(ex.message || "关注状态加载失败", "bad"); });
 }
 function loadDemandWatch(layer, id){
   /* 同一个抽屉元素会复用于不同需求，先清掉上一条的名单，避免浮层闪出别人的关注人 */
@@ -8102,7 +8942,10 @@ function applyDemBatchAiSplit(ctx){
 
 function renderDemandDetail(d, opts){
   var id = d.id;
-  var writable = canWriteDemand(d), canEditText = writable && !isClosedDemand(d);
+  /* 详情同时只保留一层：从列表、返回来源或 AI 再次打开时先收起旧层，
+     否则两层 .modal-layer.demand-detail 会叠在一起（Esc 一次只关一层） */
+  if(demandDetailLayer) closeDemandDetailIfOpen();
+  var writable = canWriteDemand(d), canEditText = writable && !isClosedDemand(d) && !d.held;
   /* 讨论与附件上传对「可测试及以上」也开放；编辑需求本身仍按 writable */
   var canInteract = writable || canTestProject(d.reqId);
   var canEditTitle = canEditText && (d.status === "review" || d.status === "done");
@@ -8192,7 +9035,7 @@ function renderDemandDetail(d, opts){
     var reviewMetaEdit = canEditText && d.status === "review";
     var metaItems = [
       ["type", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 8.6V4.4a.8.8 0 0 1 .8-.8h4.2l7.8 7.8-5 5Z"/><circle cx="6.8" cy="6.8" r="1.1" fill="currentColor" stroke="none"/></svg>',
-        "需求类型", d.itemKind || "其他", reviewMetaEdit],
+        "需求类型", demandKindName(d.itemKind), reviewMetaEdit],
       ["module", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="3.2" width="5.8" height="5.8" rx="1.3"/><rect x="11" y="3.2" width="5.8" height="5.8" rx="1.3"/><rect x="3.2" y="11" width="5.8" height="5.8" rx="1.3"/><rect x="11" y="11" width="5.8" height="5.8" rx="1.3"/></svg>',
         "分类", catNameById(d.categoryId) || "未分类", true],
       ["source", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 11.2 5 4.6h10l1.6 6.6v4.2a1.6 1.6 0 0 1-1.6 1.6H5a1.6 1.6 0 0 1-1.6-1.6Z"/><path d="M3.6 11.4h3.6l.9 1.7h3.8l.9-1.7h3.6"/></svg>',
@@ -8209,6 +9052,10 @@ function renderDemandDetail(d, opts){
         "关闭原因", closeReasonName(d.closeReason || (d.status === "rej" ? "rej" : "cancel"))]);
       metaItems.push(["stage", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 3.4v13.2"/><path d="M5.2 4.4h9.4l-2 3.2 2 3.2H5.2z"/></svg>',
         "关闭前阶段", closeStageName(d.closeStage || (d.status === "rej" ? "review" : "pass"))]);
+      if(d.closeReason === "defer" && d.decisionDueDate){
+        metaItems.push(["decision", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6.4"/><path d="M10 6.4V10l2.5 1.6"/></svg>',
+          "复核日期", String(d.decisionDueDate).substring(0, 10)]);
+      }
     }
     var factEdit = canEditText ? ' rf-edit' : '';
     /* 期望交付在已完成后不再调整，优先级等文本类属性仍可修正 */
@@ -8296,22 +9143,27 @@ function renderDemandDetail(d, opts){
     +   '<div class="head-txt">'
     +     '<div class="head-title-line">'
     +       '<h2 id="demandDetailTitle"' + (canEditTitle ? ' class="demand-title-edit" data-dem-text="title" tabindex="0" role="button" title="点击修改标题"' : '') + '>' + esc(d.title) + '</h2>'
+    +       (d.held ? '<span class="tag dem-frozen-tag">' + icon("lock", 12) + '已冻结</span>' : '')
+    +       ((d.closeReason === "defer" || (isClosedDemand(d) && d.status !== "rej" && d.closeReason === "defer")) ? '<span class="tag tag-plum">暂缓待复核' + (d.decisionDueDate ? " · " + esc(String(d.decisionDueDate).substring(5, 10).replace("-", "/")) + " 复核" : "") + '</span>' : '')
     +       '<button class="ds-status" type="button" id="demandStatusPill" aria-haspopup="menu" title="切换需求状态"' + (demandStatusMenuItems(d).length ? '' : ' disabled') + '>'
     +         '<i id="demandStatusDot" style="background:' + statusDot + '"></i><span id="demandStatusName">' + esc(statusLabel) + '</span>'
     +         '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>'
     +       '</button>'
-    +       (demandNo ? '<button class="drawer-no" type="button" data-dem-copy-no title="点击复制需求编号">' + esc(demandNo) + '</button>' : '')
+    +       (demandNo ? '<button class="drawer-no" type="button" data-dem-copy-no data-dem-no-title="' + esc(d.title) + '" title="项目内编号，不同项目可能重复；点击复制">' + esc(demandNo) + '</button>' : '')
     +     '</div>'
     +     '<div class="head-sub">' + esc(meta) + '</div>'
     +   '</div>'
     +   '<div class="head-tools">'
     +     '<button class="btn sm ghost" type="button" data-dem-remind title="在这个需求上设个定时提醒">' + icon("bell", 14) + ' 提醒</button>'
-    +     '<button class="btn sm ghost dem-watch-btn" type="button" data-dem-watch-btn aria-haspopup="menu" aria-expanded="false" aria-pressed="false" title="提醒人：关注后需求变更会通知你">'
-    +       icon("eye", 14) + ' <span data-dem-watch-label>关注</span><span class="dem-watch-count" data-dem-watch-count hidden></span></button>'
+    +     '<button class="btn sm ghost dem-watch-btn" type="button" data-dem-watch-toggle aria-pressed="false" title="关注后需求状态流转、内容编辑与新评论都会通知你">'
+    +       icon("eye", 14) + ' <span data-dem-watch-label>关注</span></button>'
+    +     '<button class="btn sm ghost dem-watch-btn dem-watch-caret" type="button" data-dem-watch-btn aria-haspopup="menu" aria-expanded="false" title="查看提醒人名单">'
+    +       '<span class="dem-watch-count" data-dem-watch-count hidden></span>' + icon("caretDown", 11) + '</button>'
     +     (demandMenuItems(d).length ? '<button class="btn sm ghost" type="button" data-dem-detail-more-btn aria-haspopup="menu" aria-expanded="false" title="更多操作">' + icon("more", 14) + ' 更多</button>' : '')
     +     '<button class="icon-btn sm" type="button" data-dem-x aria-label="关闭">' + icon("close", 15) + '</button>'
     +   '</div>'
     + '</div>'
+    + '<div class="remind-suggest" id="demandRemindSuggest" hidden></div>'
     + '<div class="drawer-tabs demand-tabs" role="tablist">'
     +   '<button class="drawer-tab" type="button" role="tab" data-dem-tab="overview" aria-selected="true">概览</button>'
     +   '<button class="drawer-tab" type="button" role="tab" data-dem-tab="life" aria-selected="false">生命周期</button>'
@@ -8322,6 +9174,7 @@ function renderDemandDetail(d, opts){
     + '</div>'
     + '<div class="drawer-body demand-body" id="demandDetailBody">'
     +   '<div class="drawer-pane" data-dem-pane="overview">'
+    +     demandFrozenBannerHTML(d)
     +     demandFactsHTML()
     +     demandConfirmHintHTML(d)
     +     (isClosedDemand(d) ? '<p class="foot-note">历史保留；' + esc((d.closeReason === "rej" || d.status === "rej") ? "可重新打开回到「待评审」。" : "可恢复至「" + restoreTargetName(d) + "」。") + '</p>' : '')
@@ -8404,6 +9257,11 @@ function renderDemandDetail(d, opts){
     +   '<div class="drawer-pane" data-dem-pane="rel" hidden>'
     +     '<section class="read-card" id="demGovernance" hidden></section>'
     +     '<section class="read-card">'
+    +       '<div class="read-card-head"><h3>关联工作项</h3>'
+    +         '<button class="link-btn" type="button" data-demand-goto="delivery">查看交付证据</button></div>'
+    +       '<ul class="read-activity dem-rel-tasks" id="demandRelTasks"><li class="read-empty">加载关联工作项…</li></ul>'
+    +     '</section>'
+    +     '<section class="read-card">'
     +       '<div class="read-card-head"><h3>关联文档</h3>'
     +         (writable ? '<button class="btn sm soft ai-action dem-ai-prd" type="button" data-dem-ai-prd title="用 AI 读需求字段、关联工作项与用例，先生成预览；确认后才落成草稿文档">' + icon("ai", 13) + ' 生成需求文档</button>' : '')
     +       '</div>'
@@ -8470,6 +9328,13 @@ function renderDemandDetail(d, opts){
             + '<span class="demand-foot-acts">' + demandFootActs(d) + '</span></div>' : '')
     + '</div>';
   document.body.appendChild(layer);
+  /* 临期建议：打开快到期/逾期的需求时问一句要不要设提醒；已关闭需求不打扰 */
+  if(!isClosedDemand(d)){
+    offerReminderSuggestion(layer.querySelector("#demandRemindSuggest"), {
+      objectType: "demand", objectId: d.id,
+      dueDate: d.plannedEnd || null, expectDate: d.expectDate || null
+    });
+  }
   /* 评论 AI 总结：只读总结当前需求的评论；建议可填入回复框，待办带评论 id 时可直接转工作项 */
   layer.__demCommentAi = mountCommentAi(layer, {
     btn: "#demCommentAiBtn",
@@ -8600,7 +9465,7 @@ function renderDemandDetail(d, opts){
     layer.querySelectorAll("[data-dem-pane]").forEach(function(p){ p.hidden = p.dataset.demPane !== name; });
     var body = layer.querySelector("#demandDetailBody");
     if(body) body.scrollTop = 0;
-    if(name === "life") loadDemandLifecycle(layer, id);
+    if(name === "life") loadDemandLifecycle(layer, id, d);
   }
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-dem-x]")){ if(demandInlineDesc) demandEndInlineDesc(false); UI.closeModal(layer); return; }
@@ -8610,7 +9475,12 @@ function renderDemandDetail(d, opts){
       return;
     }
     var copyNo = e.target.closest("[data-dem-copy-no]");
-    if(copyNo){ copyToClipboard(copyNo.textContent, "需求编号 " + copyNo.textContent + " 已复制到剪贴板"); return; }
+    if(copyNo){
+      /* 编号只在项目内唯一：复制时带上项目，避免跨项目两个 DM-013 分不清 */
+      var noText = (reqNameById(d.reqId) ? reqNameById(d.reqId) + " " : "") + copyNo.textContent;
+      copyToClipboard(noText, "已复制：" + noText);
+      return;
+    }
     var tab = e.target.closest("[data-dem-tab]");
     if(tab){ setDemandTab(tab.dataset.demTab); return; }
     var replyClear = e.target.closest("[data-dem-comment-reply-clear]");
@@ -8652,7 +9522,8 @@ function renderDemandDetail(d, opts){
     if(cReply){ setDemandCommentReply(layer, cReply.dataset.demCommentReply, cReply.dataset.demCommentUser); return; }
     var cRemind = e.target.closest("[data-dem-comment-remind]");
     if(cRemind){
-      openReminderModal({ objectType: "demand", objectId: cRemind.dataset.demCommentRemind, objectTitle: d.title || "需求" });
+      openReminderModal({ objectType: "demand", objectId: cRemind.dataset.demCommentRemind,
+        objectTitle: d.title || "需求", dueDate: d.plannedEnd || null, expectDate: d.expectDate || null });
       return;
     }
     var cResolve = e.target.closest("[data-dem-comment-resolve]");
@@ -8714,9 +9585,12 @@ function renderDemandDetail(d, opts){
     if(factEl){ openDemandFactEditor(factEl.dataset.demFact, factEl, detailCtx); return; }
     var watchBtn = e.target.closest("[data-dem-watch-btn]");
     if(watchBtn){ openDemandWatchPop(watchBtn, layer, id); return; }
+    var watchToggle = e.target.closest("[data-dem-watch-toggle]");
+    if(watchToggle){ toggleDemandWatchFromHeader(watchToggle, layer, id); return; }
     var remindBtn = e.target.closest("[data-dem-remind]");
     if(remindBtn){
-      openReminderModal({ objectType: "demand", objectId: d.id, objectTitle: d.title });
+      openReminderModal({ objectType: "demand", objectId: d.id, objectTitle: d.title,
+        dueDate: d.plannedEnd || null, expectDate: d.expectDate || null });
       return;
     }
     var moreBtn = e.target.closest("[data-dem-detail-more-btn]");
@@ -8728,6 +9602,10 @@ function renderDemandDetail(d, opts){
     var pl = e.target.closest("[data-dem-plan]"); if(pl){ openPlanDialog(pl.dataset.demPlan); return; }
     var ro = e.target.closest("[data-dem-reopen]"); if(ro){ reopenDemand(ro.dataset.demReopen); return; }
     var restore = e.target.closest("[data-dem-restore]"); if(restore){ restoreDemand(restore.dataset.demRestore); return; }
+    var unhold = e.target.closest("[data-dem-unhold]"); if(unhold){ unholdDemand(unhold.dataset.demUnhold); return; }
+    var hold = e.target.closest("[data-dem-hold]"); if(hold){ holdDemand(hold.dataset.demHold); return; }
+    var defer = e.target.closest("[data-dem-defer]"); if(defer){ deferDemand(defer.dataset.demDefer); return; }
+    var forceClose = e.target.closest("[data-dem-force-close]"); if(forceClose){ cancelDemand(forceClose.dataset.demForceClose); return; }
     var menuBtn = e.target.closest("[data-dem-menu-btn]"); if(menuBtn){ openDemandRowMenu(menuBtn, d); return; }
     var ed = e.target.closest("[data-dem-edit]");
     if(ed){ closeDemandDetailIfOpen(); setTimeout(function(){ openDemandDialog(d); }, 40); return; }
@@ -9008,9 +9886,13 @@ if($("btnDemandConfirm")) $("btnDemandConfirm").addEventListener("click", functi
   if(demWork.active && demWork.status === "confirm") return;
   openDemandConfirm();
 });
+if($("btnDemandRecycle")) $("btnDemandRecycle").addEventListener("click", function(){
+  if(demRecycle.active) return;
+  openDemRecycle();
+});
 /* 需求池页头专属动作（与项目页共用 #pageActions，按各自 data-* 分发） */
 if($("pageActions")) $("pageActions").addEventListener("click", function(e){
-  if(e.target.closest("[data-dem-head-export]")){ exportDemCsv(); return; }
+  if(e.target.closest("[data-dem-head-export]")){ demExportStart(); return; }
   if(e.target.closest("[data-dem-head-new]")){
     if(!rt.reqList.length){ toast("先在「项目」里创建项目", "warn"); return; }
     openDemandDialog(null);
@@ -9190,6 +10072,18 @@ if(demandGanttBar){
 if(demandBody) demandBody.addEventListener("click", function(e){
   var back = e.target.closest("[data-dem-work-back]");
   if(back){ returnDemandBoard(); return; }
+  /* 回收站视图内的动作优先于需求池卡片/菜单 */
+  if(e.target.closest("[data-dem-rec-back]")){ closeDemRecycle(); return; }
+  if(e.target.closest("[data-dem-rec-clear]")){
+    demRecycle.q = ""; demRecycle.reqId = ""; demRecycle.deletedBy = ""; demRecycle.days = 30;
+    loadDemRecycle();
+    return;
+  }
+  var recRestore = e.target.closest("[data-dem-rec-restore]");
+  if(recRestore){ restoreRecycleDemand(recRestore.dataset.demRecRestore); return; }
+  var recPurge = e.target.closest("[data-dem-rec-purge]");
+  if(recPurge){ purgeRecycleDemand(recPurge.dataset.demRecPurge); return; }
+  if(e.target.closest("[data-dem-rec-more]")){ loadMoreDemRecycle(); return; }
   var decFilter = e.target.closest("[data-dec-filter]");
   if(decFilter){
     if(demConfirm.filter === decFilter.dataset.decFilter) return;
@@ -9226,6 +10120,11 @@ if(demandBody) demandBody.addEventListener("click", function(e){
   }
   var wr = e.target.closest("[data-dem-work-reset]");
   if(wr){ resetDemWorkFilters(); return; }
+  if(e.target.closest("[data-dem-work-watching]")){
+    demSmart.watching = !demSmart.watching;
+    loadDemands();
+    return;
+  }
   var wl = e.target.closest("[data-dem-work-layout]");
   if(wl){ setDemWorkLayout(wl.dataset.demWorkLayout); return; }
   var ws = e.target.closest("[data-dem-work-sort]");
@@ -9275,8 +10174,12 @@ if(demandBody) demandBody.addEventListener("click", function(e){
   if(sb){ startDemSourceEdit(sb); return; }
   var dt = e.target.closest("[data-dem-detail]");
   if(dt){ showDemandDetail(dt.dataset.demDetail); return; }
+  var star = e.target.closest("[data-dem-star]");
+  if(star){ toggleDemandWatch(star.dataset.demStar, star); return; }
   var restore = e.target.closest("[data-dem-restore]");
   if(restore){ restoreDemand(restore.dataset.demRestore); return; }
+  var unhold = e.target.closest("[data-dem-unhold]");
+  if(unhold){ unholdDemand(unhold.dataset.demUnhold); return; }
   var mb = e.target.closest("[data-dem-menu-btn]");
   if(mb){ openDemandRowMenu(mb, findDemand(mb.dataset.demMenuBtn)); return; }
   var cl = e.target.closest("[data-dem-claim]");
@@ -9300,6 +10203,12 @@ if(demandBody) demandBody.addEventListener("click", function(e){
   }
 });
 if(demandBody) demandBody.addEventListener("change", function(e){
+  var recProject = e.target.closest("[data-dem-rec-project]");
+  if(recProject){ demRecycle.reqId = recProject.value; loadDemRecycle(); return; }
+  var recBy = e.target.closest("[data-dem-rec-by]");
+  if(recBy){ demRecycle.deletedBy = recBy.value; loadDemRecycle(); return; }
+  var recDays = e.target.closest("[data-dem-rec-days]");
+  if(recDays){ demRecycle.days = Number(recDays.value) || 30; loadDemRecycle(); return; }
   var head = e.target.closest("[data-dem-check-all]");
   if(head){
     var on = !!head.checked;
@@ -9322,9 +10231,12 @@ if(demandBody){
   demandBody.addEventListener("keydown", function(e){
     if(e.key !== "Enter" && e.key !== " ") return;
     var row = e.target.closest(".dem-work-row[data-dem-card]");
-    if(!row || e.target.closest("button,a,input,select,textarea")) return;
+    /* 看板卡片本身也可聚焦：焦点在卡片上时回车打开；焦点在卡内按钮/输入时交给控件自己 */
+    var card = e.target.closest("[data-dem-card]");
+    var target = row || (card && e.target === card ? card : null);
+    if(!target || e.target.closest("button,a,input,select,textarea")) return;
     e.preventDefault();
-    showDemandDetail(row.dataset.demCard);
+    showDemandDetail(target.dataset.demCard);
   });
 }
 if(demandBody){
@@ -9370,6 +10282,16 @@ if(demandBody){
     if(key === "group") render(); else loadDemands();
   });
   demandBody.addEventListener("input", function(e){
+    var recQ = e.target.closest("[data-dem-rec-q]");
+    if(recQ){
+      if(demRecycle.timer) clearTimeout(demRecycle.timer);
+      demRecycle.timer = setTimeout(function(){
+        demRecycle.timer = null;
+        demRecycle.q = recQ.value.trim();
+        loadDemRecycle();
+      }, 300);
+      return;
+    }
     var decQ = e.target.closest("[data-dec-q]");
     if(decQ && demWork.status === "confirm"){
       if(demConfirm.timer) clearTimeout(demConfirm.timer);

@@ -334,6 +334,10 @@ public class AiAssistantDraft {
     private List<AiAssistantOption> reminderRecipientOptions = new ArrayList<AiAssistantOption>();
     private String reminderNote;
 
+    /* ---- 关注/取关：watch_object（对象复用 reminderObject* 字段） ---- */
+    /** follow|unfollow；空按 follow 处理 */
+    private String watchAction;
+
     /* ---- 风险登记：save_risk ---- */
     private String riskId;
     private String riskQuery;

@@ -5,6 +5,8 @@
    不写进 Markdown。 */
 import { icon } from "./icons.js";
 import { UI } from "./ui.js";
+import { openImageElementPreview } from "./att-preview.js";
+import { htmlToMarkdownRich } from "../lib/doc-markdown.js";
 const VD_BASE = new URL("../../vendor/vditor", import.meta.url).href;
 const VD_CONTENT_THEME_PATH = VD_BASE + "/dist/css/content-theme";
 /* Vditor 把内联 HTML 显示成「标签芯片」：芯片里装的是标签源码，不是正文文字 */
@@ -565,6 +567,30 @@ function vdUnwrapStyleSpans(root) {
   });
   return n;
 }
+/* 粘贴走 insertMD：Lute 在行内上下文里不会把 <span style> 转成芯片，
+   而序列化只认芯片，保存后样式会丢。粘贴完把裸样式 span 补成芯片对，
+   与 setValue / 正常输入落到同一套事实层。 */
+function vdAdoptRawStyleSpans(root) {
+  if (!root) return 0;
+  const spans = Array.prototype.slice.call(root.querySelectorAll("span[style]:not([data-hg-style])"));
+  let n = 0;
+  spans.forEach(function(span) {
+    if (span.closest("pre")) return;
+    const props = vdParseProps('<span style="' + String(span.getAttribute("style") || "") + '">');
+    const style = vdStyleText(props || {});
+    if (!style) return;
+    const parent = span.parentNode;
+    if (!parent) return;
+    const open = vdMakeChip('<span style="' + style + '">');
+    const close = vdMakeChip("</span>");
+    parent.insertBefore(open, span);
+    while (span.firstChild) parent.insertBefore(span.firstChild, span);
+    parent.insertBefore(close, span);
+    parent.removeChild(span);
+    n++;
+  });
+  return n;
+}
 /* 块（段落）在正文纯文本里的区间 */
 function vdBlockRange(block, nodes) {
   let start = -1, end = -1;
@@ -910,12 +936,34 @@ function vdReadImageWidths(root) {
 }
 
 /* ================= 表格：标准 pipe table + 布局元数据 ================= */
+/* 元数据来自正文，可能是外部文档自带的手写注释：只认本工具的字段形状，
+   越界值留给后面的 vdTableMerges 按实际行列再裁一次 */
+function vdTableNormMeta(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const widths = function(list) {
+    return Array.isArray(list) ? list.slice(0, 200).map(function(v) {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+    }) : [];
+  };
+  const merges = Array.isArray(raw.merges) ? raw.merges.slice(0, 500).map(function(m) {
+    if (!m || typeof m !== "object") return null;
+    const r = Math.round(Number(m.r)), c = Math.round(Number(m.c));
+    const rs = Math.round(Number(m.rs)), cs = Math.round(Number(m.cs));
+    if (!(r >= 0) || !(c >= 0) || !(rs > 0) || !(cs > 0)) return null;
+    return { r: r, c: c, rs: rs, cs: cs };
+  }).filter(Boolean) : [];
+  return { cols: widths(raw.cols), rows: widths(raw.rows), merges: merges };
+}
+/* 返回的 metas 与正文里的表格一一对应（位置对齐、无元数据的表格占 null）：
+   只带注释的表格单独成项会让 seed 把合并 / 列宽错套到别的表上 */
 function vdTableStripMeta(markdown) {
   const metas = [];
   const lines = String(markdown || "").split("\n");
   const kept = [];
   let fence = "";
-  lines.forEach(function(line) {
+  let pending = null;
+  lines.forEach(function(line, i) {
     const mark = /^\s*(```+|~~~+)/.exec(line);
     if (mark) {
       if (!fence) fence = mark[1].charAt(0);
@@ -925,8 +973,12 @@ function vdTableStripMeta(markdown) {
     }
     const hit = !fence && /^\s*<!--\s*hg-table:(.*?)\s*-->\s*$/.exec(line);
     if (hit) {
-      try { metas.push(JSON.parse(hit[1])); } catch (e) { metas.push(null); }
+      try { pending = vdTableNormMeta(JSON.parse(hit[1])); } catch (e) { pending = null; }
       return;
+    }
+    if (!fence && line.indexOf("|") >= 0 && vdTableSeparator(lines[i + 1] || "")) {
+      metas.push(pending);
+      pending = null;
     }
     kept.push(line);
   });
@@ -936,7 +988,7 @@ function vdTableSeparator(line) {
   const text = String(line || "").trim();
   if (text.indexOf("|") < 0) return false;
   const cells = text.replace(/^\|/, "").replace(/\|$/, "").split("|");
-  return cells.length > 0 && cells.every(function(cell) { return /^:?-{3,}:?$/.test(cell.trim()); });
+  return cells.length > 0 && cells.every(function(cell) { return /^:?-+:?$/.test(cell.trim()); });
 }
 function vdTableHasCustom(meta) {
   return !!(meta && ((meta.cols || []).some(function(v) { return v > 0; })
@@ -976,8 +1028,16 @@ function vdTableCells(row) {
     return cell.tagName === "TD" || cell.tagName === "TH";
   });
 }
+/* 列数按网格列算：合并单元格那一行的单元格个数不等于列数 */
 function vdTableColumnCount(table) {
-  return vdTableRows(table).reduce(function(n, row) { return Math.max(n, vdTableCells(row).length); }, 0);
+  return vdTableRows(table).reduce(function(n, row) {
+    let c = 0;
+    vdTableCells(row).forEach(function(cell) {
+      if (cell.hasAttribute("data-hg-covered")) return;
+      c += Math.max(1, parseInt(cell.getAttribute("colspan") || "1", 10) || 1);
+    });
+    return Math.max(n, c);
+  }, 0);
 }
 function vdTableWidths(meta, count) {
   const cols = meta && Array.isArray(meta.cols) ? meta.cols : [];
@@ -1012,6 +1072,7 @@ function vdTableApply(table, meta) {
   const count = vdTableColumnCount(table);
   if (!rows.length || !count) return;
   meta.merges = vdTableMerges(meta, rows.length, count);
+  table.setAttribute("data-hg-table-meta", JSON.stringify(meta));
   const old = table.querySelector("colgroup[data-hg-table-layout]");
   if (old) old.remove();
   const group = document.createElement("colgroup");
@@ -1059,6 +1120,7 @@ function vdTableApply(table, meta) {
   });
 }
 function vdTableCleanClone(root) {
+  root.querySelectorAll("table[data-hg-table-meta]").forEach(function(el) { el.removeAttribute("data-hg-table-meta"); });
   root.querySelectorAll("colgroup[data-hg-table-layout]").forEach(function(el) { el.remove(); });
   root.querySelectorAll("table tr").forEach(function(row) { row.style.removeProperty("height"); });
   root.querySelectorAll("table td,table th").forEach(function(cell) {
@@ -1117,7 +1179,16 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   root.appendChild(tip);
   root.appendChild(menu);
   const buttons = {};
-  [["merge", "合并单元格"], ["split", "拆分单元格"], ["equal", "均分列宽"]].forEach(function(item) {
+  [["merge", "合并单元格"], ["split", "拆分单元格"], ["equal", "均分列宽"],
+    ["row-above", "上方插入行"], ["row-below", "下方插入行"],
+    ["col-left", "左侧插入列"], ["col-right", "右侧插入列"],
+    ["row-delete", "删除行"], ["col-delete", "删除列"]].forEach(function(item) {
+    if (item[0] === "row-above" || item[0] === "row-delete") {
+      const sep = document.createElement("span");
+      sep.className = "hg-table-sep";
+      sep.setAttribute("aria-hidden", "true");
+      menu.appendChild(sep);
+    }
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.action = item[0];
@@ -1132,6 +1203,22 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       return !table.closest(".vditor-wysiwyg__preview") && !table.closest('[data-type="html-block"]');
     });
   }
+  /* 版面一变（评论栏开合、字号调整、内容重排）列边界就跟着挪，
+     竖线和菜单要跟着重画，否则停在旧坐标上 */
+  let sizeObserver = null;
+  function observeSizes() {
+    if (typeof ResizeObserver === "undefined") return;
+    if (!sizeObserver) {
+      sizeObserver = new ResizeObserver(function() {
+        if (drag) placeGuide(drag);
+        else if (hover) placeGuide(hover);
+        placeMenu();
+      });
+    }
+    const el = getEl();
+    if (el) sizeObserver.observe(el);
+    tables(el).forEach(function(table) { sizeObserver.observe(table); });
+  }
   function sync() {
     const el = getEl();
     if (!el) return;
@@ -1140,7 +1227,12 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     const used = new Set();
     const next = [];
     list.forEach(function(table, i) {
-      let meta = states.get(table);
+      let meta = null;
+      const snapshot = table.getAttribute("data-hg-table-meta");
+      if (snapshot) {
+        try { meta = vdTableState(JSON.parse(snapshot)); } catch (e) { /* 非法编辑层快照按无自定义布局处理 */ }
+      }
+      if (!meta) meta = states.get(table);
       if (!meta && !seeded && seeds && seeds[i]) meta = vdTableState(seeds[i]);
       if (!meta) {
         const signature = vdTableSignature(table);
@@ -1163,15 +1255,60 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     });
     seeded = true;
     records = next;
+    observeSizes();
     if (selected && list.indexOf(selected.table) < 0) clearSelection();
     else if (selected) { paintSelection(); placeMenu(); }
+    /* 表格被重绘（Vditor 重新 spin）后位置会变，竖线要跟着重画 */
+    if (drag) placeGuide(drag);
+    else if (hover) placeGuide(hover);
   }
   function coord(table, cell) {
     const rows = vdTableRows(table);
     const row = cell && cell.closest("tr");
     const r = rows.indexOf(row);
-    const c = vdTableCells(row).indexOf(cell);
+    const c = cellColumn(row, cell);
     return r >= 0 && c >= 0 ? { r: r, c: c } : null;
+  }
+  /* 单元格所在的网格列：前面被合并盖住的格子不占列 */
+  function cellColumn(row, cell) {
+    if (!row || !cell) return -1;
+    let col = 0;
+    const cells = vdTableCells(row);
+    for (let i = 0; i < cells.length; i++) {
+      const item = cells[i];
+      if (item === cell) return col;
+      if (item.hasAttribute("data-hg-covered")) continue;
+      col += Math.max(1, parseInt(item.getAttribute("colspan") || "1", 10) || 1);
+    }
+    return -1;
+  }
+  /* 列边界的真实屏幕坐标：模型里的百分比只是意图，
+     合并单元格、最小内容宽、边框盒都可能让浏览器落到别处，
+     竖线必须按真实边界画，拖拽也按真实边界换算 */
+  function columnEdges(table) {
+    const starts = [];
+    const ends = [];
+    vdTableRows(table).forEach(function(row) {
+      let col = 0;
+      vdTableCells(row).forEach(function(cell) {
+        if (cell.hasAttribute("data-hg-covered")) return;
+        const span = Math.max(1, parseInt(cell.getAttribute("colspan") || "1", 10) || 1);
+        const rect = cell.getBoundingClientRect();
+        if (starts[col] === undefined || rect.left < starts[col]) starts[col] = rect.left;
+        if (ends[col + span] === undefined || rect.right > ends[col + span]) ends[col + span] = rect.right;
+        col += span;
+      });
+    });
+    let last = 0;
+    Object.keys(starts).forEach(function(k) { last = Math.max(last, Number(k)); });
+    Object.keys(ends).forEach(function(k) { last = Math.max(last, Number(k)); });
+    const edges = [];
+    for (let k = 0; k <= last; k++) {
+      if (k === last) edges[k] = ends[last] !== undefined ? ends[last] : edges[k - 1];
+      else if (starts[k] !== undefined) edges[k] = starts[k];
+      else edges[k] = ends[k - 1] !== undefined ? ends[k - 1] : undefined;
+    }
+    return edges;
   }
   function mergeAt(meta, r, c) {
     return (meta.merges || []).find(function(m) {
@@ -1221,6 +1358,8 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     const area = (selected.r1 - selected.r0 + 1) * (selected.c1 - selected.c0 + 1);
     buttons.merge.disabled = area <= 1 || !!exactMerge();
     buttons.split.disabled = !exactMerge();
+    buttons["row-delete"].disabled = vdTableRows(selected.table).length <= 2;
+    buttons["col-delete"].disabled = vdTableColumnCount(selected.table) <= 1;
   }
   function placeMenu() {
     if (!enabled || !selected || !selected.table.isConnected) { menu.hidden = true; return; }
@@ -1265,6 +1404,24 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     paintSelection();
     placeMenu();
   }
+  function openAtCaret() {
+    if (!enabled) return false;
+    const el = getEl();
+    const sel = window.getSelection();
+    let node = sel && sel.rangeCount ? sel.getRangeAt(0).commonAncestorContainer : null;
+    if (node && node.nodeType !== 1) node = node.parentElement;
+    let cell = node && node.closest ? node.closest("td,th") : null;
+    let table = cell && cell.closest("table");
+    if ((!cell || !table || !el.contains(table) || tables(el).indexOf(table) < 0) && selected) {
+      table = selected.table;
+      cell = vdTableCells(vdTableRows(table)[selected.r0])[selected.c0];
+    }
+    if (!cell || !table || cell.hasAttribute("data-hg-covered")) return false;
+    const at = coord(table, cell);
+    if (!at) return false;
+    choose(table, at, at);
+    return true;
+  }
   function hideGuide(force) {
     if (drag && !force) return;
     hover = null;
@@ -1280,25 +1437,32 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     guide.style.width = "0";
     guide.style.height = "0";
     if (hit.type === "col") {
-      const widths = vdTableWidths(states.get(hit.table), vdTableColumnCount(hit.table));
-      let sum = 0;
-      for (let i = 0; i <= hit.index; i++) sum += widths[i] || 0;
-      guide.style.left = Math.round(tr.left - rr.left + tr.width * sum / 100 - 1) + "px";
-      guide.style.top = Math.round(tr.top - rr.top) + "px";
+      const edges = columnEdges(hit.table);
+      const real = edges[hit.index + 1];
+      let x = null;
+      if (real !== undefined) x = real - rr.left;
+      else {
+        const widths = vdTableWidths(states.get(hit.table), vdTableColumnCount(hit.table));
+        let sum = 0;
+        for (let i = 0; i <= hit.index; i++) sum += widths[i] || 0;
+        x = tr.left - rr.left + tr.width * sum / 100;
+      }
+      guide.style.left = (x - 1) + "px";
+      guide.style.top = (tr.top - rr.top) + "px";
       guide.style.width = "2px";
-      guide.style.height = Math.round(tr.height) + "px";
-      tip.style.left = Math.round(tr.left - rr.left + tr.width * sum / 100 + 7) + "px";
-      tip.style.top = Math.round(tr.top - rr.top + 5) + "px";
+      guide.style.height = tr.height + "px";
+      tip.style.left = (x + 7) + "px";
+      tip.style.top = (tr.top - rr.top + 5) + "px";
     } else {
       const row = vdTableRows(hit.table)[hit.index];
       if (!row) return;
       const br = row.getBoundingClientRect();
-      guide.style.left = Math.round(tr.left - rr.left) + "px";
-      guide.style.top = Math.round(br.bottom - rr.top - 1) + "px";
-      guide.style.width = Math.round(tr.width) + "px";
+      guide.style.left = (tr.left - rr.left) + "px";
+      guide.style.top = (br.bottom - rr.top - 1) + "px";
+      guide.style.width = tr.width + "px";
       guide.style.height = "2px";
-      tip.style.left = Math.round(tr.left - rr.left + 7) + "px";
-      tip.style.top = Math.round(br.bottom - rr.top + 5) + "px";
+      tip.style.left = (tr.left - rr.left + 7) + "px";
+      tip.style.top = (br.bottom - rr.top + 5) + "px";
     }
     tip.textContent = label || (hit.type === "col" ? "拖动调整列宽" : "拖动调整行高");
     guide.hidden = false;
@@ -1343,6 +1507,126 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     out[out.length - 1] = Math.round((100 - sum) * 100) / 100;
     return out;
   }
+  function tableData(table) {
+    return vdTableRows(table).map(function(row) {
+      return vdTableCells(row).map(function(cell) {
+        const clone = cell.cloneNode(true);
+        clone.removeAttribute("rowspan");
+        clone.removeAttribute("colspan");
+        clone.removeAttribute("data-hg-merge");
+        clone.removeAttribute("data-hg-covered");
+        clone.removeAttribute("data-hg-selected");
+        clone.removeAttribute("aria-hidden");
+        clone.style.removeProperty("display");
+        return { html: clone.innerHTML };
+      });
+    });
+  }
+  function rebuildTable(table, data) {
+    table.querySelectorAll("thead,tbody,tfoot").forEach(function(part) { part.remove(); });
+    Array.from(table.children).filter(function(part) { return part.tagName === "TR"; }).forEach(function(part) { part.remove(); });
+    const head = document.createElement("thead");
+    const body = document.createElement("tbody");
+    data.forEach(function(cells, r) {
+      const row = document.createElement("tr");
+      cells.forEach(function(item) {
+        const cell = document.createElement(r === 0 ? "th" : "td");
+        cell.innerHTML = item.html;
+        row.appendChild(cell);
+      });
+      (r === 0 ? head : body).appendChild(row);
+    });
+    if (data.length) table.appendChild(head);
+    if (data.length > 1) table.appendChild(body);
+  }
+  function mergeInsert(meta, axis, at) {
+    meta.merges.forEach(function(m) {
+      if (axis === "row") {
+        if (m.r >= at) m.r++;
+        else if (m.r + m.rs > at) m.rs++;
+      } else {
+        if (m.c >= at) m.c++;
+        else if (m.c + m.cs > at) m.cs++;
+      }
+    });
+  }
+  function mergeDelete(meta, axis, at) {
+    meta.merges.forEach(function(m) {
+      if (axis === "row") {
+        const start = m.r > at ? m.r - 1 : m.r;
+        const end = m.r + m.rs - (m.r + m.rs > at ? 1 : 0);
+        m.r = start;
+        m.rs = end - start;
+      } else {
+        const start = m.c > at ? m.c - 1 : m.c;
+        const end = m.c + m.cs - (m.c + m.cs > at ? 1 : 0);
+        m.c = start;
+        m.cs = end - start;
+      }
+    });
+    meta.merges = meta.merges.filter(function(m) { return m.rs >= 1 && m.cs >= 1 && m.rs * m.cs > 1; });
+  }
+  function changeStructure(action) {
+    if (!selected || !enabled) return;
+    const table = selected.table;
+    const meta = vdTableState(states.get(table));
+    const data = tableData(table);
+    const rowCount = data.length;
+    const colCount = vdTableColumnCount(table);
+    let r = selected.r0;
+    let c = selected.c0;
+    if (action === "row-above" || action === "row-below") {
+      const at = action === "row-above" ? selected.r0 : selected.r1 + 1;
+      data.splice(at, 0, Array.from({ length: colCount }, function() { return { html: "" }; }));
+      const heights = Array.from({ length: rowCount }, function(_, i) { return Number(meta.rows && meta.rows[i]) || 0; });
+      heights.splice(at, 0, 0);
+      meta.rows = heights;
+      mergeInsert(meta, "row", at);
+      r = at;
+    } else if (action === "col-left" || action === "col-right") {
+      const at = action === "col-left" ? selected.c0 : selected.c1 + 1;
+      data.forEach(function(cells) { cells.splice(at, 0, { html: "" }); });
+      const added = 100 / (colCount + 1);
+      const widths = vdTableWidths(meta, colCount).map(function(v) { return v * (100 - added) / 100; });
+      widths.splice(at, 0, added);
+      meta.cols = roundWidths(widths);
+      mergeInsert(meta, "col", at);
+      c = at;
+    } else if (action === "row-delete") {
+      if (rowCount <= 2) return;
+      data.splice(selected.r0, 1);
+      const heights = Array.from({ length: rowCount }, function(_, i) { return Number(meta.rows && meta.rows[i]) || 0; });
+      heights.splice(selected.r0, 1);
+      meta.rows = heights;
+      mergeDelete(meta, "row", selected.r0);
+      r = Math.min(selected.r0, data.length - 1);
+    } else if (action === "col-delete") {
+      if (colCount <= 1) return;
+      data.forEach(function(cells) { cells.splice(selected.c0, 1); });
+      const widths = vdTableWidths(meta, colCount);
+      widths.splice(selected.c0, 1);
+      meta.cols = roundWidths(vdTableWidths({ cols: widths }, widths.length));
+      mergeDelete(meta, "col", selected.c0);
+      c = Math.min(selected.c0, colCount - 2);
+    } else return;
+    states.set(table, meta);
+    rebuildTable(table, data);
+    vdTableApply(table, meta);
+    r = Math.max(0, Math.min(r, data.length - 1));
+    c = Math.max(0, Math.min(c, vdTableColumnCount(table) - 1));
+    choose(table, { r: r, c: c }, { r: r, c: c });
+    const cell = vdTableCells(vdTableRows(table)[r])[c];
+    const el = getEl();
+    if (cell && el) {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      range.collapse(true);
+      const sel = window.getSelection();
+      if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+      try { el.focus({ preventScroll: true }); } catch (e) {}
+    }
+    if (onChange) onChange();
+  }
   function stopDrag(changed) {
     if (!drag) return;
     const current = drag;
@@ -1368,16 +1652,22 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     const meta = states.get(drag.table);
     if (!meta) return;
     if (drag.type === "col") {
-      const width = drag.table.getBoundingClientRect().width;
+      const rect = drag.table.getBoundingClientRect();
+      const width = rect.width;
       if (!(width > 0)) return;
-      const cols = drag.start.slice();
+      const edges = columnEdges(drag.table);
       const i = drag.index;
-      const delta = (e.clientX - drag.startX) * 100 / width;
-      const total = cols[i] + cols[i + 1];
-      const min = Math.min(18, Math.max(3, 44 * 100 / width), total / 2);
-      const left = Math.max(min, Math.min(total - min, cols[i] + delta));
-      cols[i] = left;
-      cols[i + 1] = total - left;
+      const left = edges[i];
+      const right = edges[i + 2] !== undefined ? edges[i + 2] : edges[edges.length - 1];
+      const total = right - left;
+      if (!(total > 0)) return;
+      const minPct = Math.min(18, Math.max(3, 44 * 100 / width), total / 2 / (width / 100));
+      const min = minPct / 100 * width;
+      const target = e.clientX - drag.grabOffset;
+      const moved = Math.max(min, Math.min(total - min, target - left));
+      const cols = drag.start.slice();
+      cols[i] = moved / width * 100;
+      cols[i + 1] = (total - moved) / width * 100;
       meta.cols = cols;
       vdTableApply(drag.table, meta);
       placeGuide(drag, Math.round(cols[i]) + "% / " + Math.round(cols[i + 1]) + "%");
@@ -1399,8 +1689,19 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     hideGuide(true);
     const meta = states.get(hit.table);
     const before = vdTableState(meta);
+    const count = vdTableColumnCount(hit.table);
+    /* 以真实渲染出来的列宽为基准，模型百分比只当参考 */
+    const rect = hit.table.getBoundingClientRect();
+    const edges = columnEdges(hit.table);
+    const start = [];
+    for (let k = 0; k < count; k++) {
+      const w = rect.width > 0 && edges[k] !== undefined && edges[k + 1] !== undefined
+        ? (edges[k + 1] - edges[k]) / rect.width * 100 : 100 / Math.max(1, count);
+      start.push(w > 0 ? w : 100 / Math.max(1, count));
+    }
+    const boundary = edges[hit.index + 1] !== undefined ? edges[hit.index + 1] : e.clientX;
     drag = { type: hit.type, table: hit.table, index: hit.index, startX: e.clientX, startY: e.clientY,
-      start: vdTableWidths(meta, vdTableColumnCount(hit.table)), before: before,
+      start: start, before: before, grabOffset: e.clientX - boundary,
       startHeight: vdTableRows(hit.table)[hit.index].getBoundingClientRect().height };
     hover = hit;
     root.classList.add("is-table-resizing");
@@ -1536,6 +1837,9 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     placeMenu();
     if (onChange) onChange();
   });
+  ["row-above", "row-below", "col-left", "col-right", "row-delete", "col-delete"].forEach(function(action) {
+    buttons[action].addEventListener("click", function() { changeStructure(action); });
+  });
   const el = getEl();
   if (el) {
     el.addEventListener("mousemove", onMove);
@@ -1547,9 +1851,18 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   document.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onScroll);
   setEditable(canEdit());
+  observeSizes();
   return {
     sync: sync,
     setEditable: setEditable,
+    openAtCaret: openAtCaret,
+    /* 整篇正文被替换（导入）后重新喂一次表格布局：换完正文还没有 editing 快照，
+       直接按新正文里的 <!-- hg-table --> 元数据重放合并与列宽 */
+    seed: function(metas) {
+      seeds = Array.isArray(metas) ? metas.slice() : [];
+      seeded = false;
+      sync();
+    },
     getMetaList: function() {
       return tables(getEl()).map(function(table) { return states.get(table) || vdTableState(null); });
     },
@@ -1564,6 +1877,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       }
       document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onScroll);
+      if (sizeObserver) { sizeObserver.disconnect(); sizeObserver = null; }
       guide.remove(); tip.remove(); menu.remove();
       records = [];
     }
@@ -1667,6 +1981,7 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   root.appendChild(frame);
   root.appendChild(tip);
   let active = null;
+  let activeKey = null;
   let dragging = false;
   let pinned = false;
   let corner = "";
@@ -1677,30 +1992,67 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   let dead = false;
   let dragMove = null;
   let dragUp = null;
+  let sizeObserver = null;
+  const watchedImages = new WeakSet();
+  /* 版面变了（评论栏开合、字号、上一段变长）图片会挪位，
+     框和把手要跟着重画，否则停在旧坐标 */
+  function observeSizes() {
+    if (typeof ResizeObserver === "undefined") return;
+    if (!sizeObserver) {
+      sizeObserver = new ResizeObserver(function() { place(); });
+    }
+    const el = getEl();
+    if (el) sizeObserver.observe(el);
+    if (active) sizeObserver.observe(active);
+  }
+  function watchImage(img) {
+    if (!img || watchedImages.has(img)) return;
+    watchedImages.add(img);
+    img.addEventListener("load", place);
+    if (sizeObserver) sizeObserver.observe(img);
+  }
+  /* 正文被重新渲染时图片元素会换新的，旧节点上的框就停在旧坐标；
+     按图片键重新找到新节点，框跟着走 */
+  function reattach(el) {
+    if (!activeKey || !el) return false;
+    const list = vdImageKeys(el);
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].key === activeKey) {
+        if (list[i].img !== active) { active = list[i].img; watchImage(active); }
+        return true;
+      }
+    }
+    return false;
+  }
 
   function place() {
     if (dead) return;
     const el = getEl();
     if (!active || !el || !el.contains(active)) {
-      frame.hidden = true;
-      active = null;
-      pinned = false;
-      return;
+      if (!reattach(el)) {
+        frame.hidden = true;
+        active = null;
+        pinned = false;
+        return;
+      }
     }
     const rr = root.getBoundingClientRect();
     const ir = active.getBoundingClientRect();
     if (!ir.width || !ir.height) { frame.hidden = true; return; }
-    frame.style.left = Math.round(ir.left - rr.left) + "px";
-    frame.style.top = Math.round(ir.top - rr.top) + "px";
-    frame.style.width = Math.round(ir.width) + "px";
-    frame.style.height = Math.round(ir.height) + "px";
+    /* 不取整：根容器位置带小数，取整会让框和图片差半个到一像素 */
+    frame.style.left = (ir.left - rr.left) + "px";
+    frame.style.top = (ir.top - rr.top) + "px";
+    frame.style.width = ir.width + "px";
+    frame.style.height = ir.height + "px";
     frame.hidden = false;
+    watchImage(active);
   }
   function hide() {
     if (dragging) return;
     frame.hidden = true;
     tip.hidden = true;
     active = null;
+    activeKey = null;
     pinned = false;
   }
   function applyWidth(w) {
@@ -1767,7 +2119,12 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     if (dragging || dead) return;
     const img = e.target && e.target.closest ? e.target.closest("img") : null;
     if (img && el0.contains(img)) {
-      if (!pinned || active !== img) { active = img; pinned = false; place(); }
+      if (!pinned || active !== img) {
+        active = img;
+        activeKey = vdImageKeyOf(el0, img);
+        pinned = false;
+        place();
+      }
       return;
     }
     if (!pinned) hide();
@@ -1782,6 +2139,7 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     const img = e.target && e.target.closest ? e.target.closest("img") : null;
     if (img && el0.contains(img)) {
       active = img;
+      activeKey = vdImageKeyOf(el0, img);
       pinned = true;
       place();
     } else hide();
@@ -1796,6 +2154,7 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     e.preventDefault();
     e.stopPropagation();
     active = img;
+    activeKey = vdImageKeyOf(el0, img);
     pinned = true;
     place();
   };
@@ -1808,6 +2167,7 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   document.addEventListener("mousedown", onDocumentDown);
   window.addEventListener("scroll", place, true);
   window.addEventListener("resize", place);
+  observeSizes();
   return { dispose: function() {
     if (dead) return;
     dead = true;
@@ -1826,9 +2186,97 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     document.removeEventListener("mousedown", onDocumentDown);
     window.removeEventListener("scroll", place, true);
     window.removeEventListener("resize", place);
+    if (sizeObserver) { sizeObserver.disconnect(); sizeObserver = null; }
     frame.remove();
     tip.remove();
   } };
+}
+
+/* 只有会丢样式 / 转坏表格的粘贴才走自研转换：
+   颜色、底色、字号写在 style 里，或表格带 rowspan / colspan，或用了 mark / u。
+   普通富文本（标题、加粗、列表、代码块、无合并表格）仍交给 Vditor 原生粘贴。 */
+function vdNeedsRichPaste(html) {
+  if (!html) return false;
+  if (!/rowspan|colspan|<mark[\s>]|<u[\s>]|<font[\s>]|style\s*=|width\s*=|height\s*=/i.test(html)) return false;
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  if (box.querySelector("table [rowspan], table [colspan]")) return true;
+  if (box.querySelector("mark, u, font[color]")) return true;
+  /* 图片自带宽高（企微 / 网页排版）：原生粘贴会把尺寸一起丢掉 */
+  if (box.querySelector("img[width], img[height], img[style]")) return true;
+  return Array.prototype.some.call(box.querySelectorAll("[style]"), function(el) {
+    return /(^|;)\s*(color|background(-color)?|font-size|font-family|font-weight|text-decoration)\s*:/i.test(el.getAttribute("style") || "");
+  });
+}
+/* 行内反引号包住的文字原样保留，别把代码示例里的 <mark> 也当标记处理 */
+function vdMapOutsideCode(line, fn) {
+  return String(line || "").split(/(`+[^`]*`+)/).map(function(part) {
+    return /^`+/.test(part) ? part : fn(part);
+  }).join("");
+}
+/* Markdown 源里的 <mark> / <u> / <font> 是外部导入的常见写法：
+   编辑器只认 span 样式层，先归一成等价 span，阅读态才有高亮 / 下划线 / 颜色 */
+function vdNormalizeInlineFormatting(md) {
+  const lines = String(md == null ? "" : md).split("\n");
+  let fence = "";
+  return lines.map(function(line) {
+    const mark = /^\s*(```+|~~~+)/.exec(line);
+    if (mark) {
+      if (!fence) fence = mark[1].charAt(0);
+      else if (mark[1].charAt(0) === fence) fence = "";
+      return line;
+    }
+    if (fence) return line;
+    return vdMapOutsideCode(line, function(part) {
+      return part
+        .replace(/<mark(?:\s[^>]*)?>([\s\S]*?)<\/mark>/gi, function(all, inner) {
+          return '<span style="background-color:#FEF0C7">' + inner + "</span>";
+        })
+        .replace(/<u(?:\s[^>]*)?>([\s\S]*?)<\/u>/gi, function(all, inner) {
+          return '<span style="text-decoration:underline">' + inner + "</span>";
+        })
+        .replace(/<font\b([^>]*)>([\s\S]*?)<\/font>/gi, function(all, attrs, inner) {
+          const m = /color\s*=\s*["']?([^"'\s>]+)/i.exec(attrs || "");
+          return m ? '<span style="color:' + m[1] + '">' + inner + "</span>" : inner;
+        });
+    });
+  }).join("\n");
+}
+/* 剪贴板里的 blob: / data: 图片只是当前页面的临时地址，直接落进正文，
+   保存后就是死链（data: 还会把整张图塞进数据库）。能转成文件就走附件上传。 */
+function vdDataUrlFile(src) {
+  try {
+    const m = /^data:([^;,]+)?((?:;[^,]*)*),([\s\S]*)$/i.exec(String(src || ""));
+    if (!m || !/^image\//i.test(m[1] || "")) return null;
+    const mime = m[1];
+    const raw = /;base64/i.test(m[2] || "") ? atob(m[3]) : decodeURIComponent(m[3]);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const ext = (mime.split("/")[1] || "png").replace(/[^a-z0-9]/gi, "").slice(0, 8) || "png";
+    return new File([bytes], "粘贴图片." + ext, { type: mime });
+  } catch (e) { return null; }
+}
+async function vdBlobFile(src) {
+  try {
+    const res = await fetch(src);
+    const blob = await res.blob();
+    if (!blob || !blob.size) return null;
+    const type = blob.type || "image/png";
+    const ext = (type.split("/")[1] || "png").replace(/[^a-z0-9]/gi, "").slice(0, 8) || "png";
+    return new File([blob], "粘贴图片." + ext, { type: type });
+  } catch (e) { return null; }
+}
+function vdStripBlobImages(md) {
+  return String(md || "")
+    .replace(/!\[[^\]]*\]\(\s*blob:[^)\s]*\s*\)/gi, "")
+    .replace(/<img\b[^>]*\bsrc\s*=\s*["']blob:[\s\S]*?["'][^>]*>/gi, "");
+}
+function vdRemoveImageSrc(text, src) {
+  const s = String(src || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!s) return String(text || "");
+  return String(text || "")
+    .replace(new RegExp("!\\[[^\\]]*\\]\\(\\s*" + s + "\\s*\\)", "g"), "")
+    .replace(new RegExp("<img\\b[^>]*?\\bsrc\\s*=\\s*[\"']" + s + "[\"'][^>]*>", "g"), "");
 }
 
 export async function openVditorDocView(opts) {
@@ -1854,7 +2302,7 @@ export async function openVditorDocView(opts) {
   let toolbarListener = null;
   let imgResize = null;
   let tableTools = null;
-  const tableSeed = vdTableStripMeta(repairStrongEmMd(String(opts.markdown == null ? "" : opts.markdown)));
+  const tableSeed = vdTableStripMeta(vdNormalizeInlineFormatting(repairStrongEmMd(String(opts.markdown == null ? "" : opts.markdown))));
   let readyResolve = null;
   const ready = new Promise(function(resolve) { readyResolve = resolve; });
   try {
@@ -1882,6 +2330,9 @@ export async function openVditorDocView(opts) {
       toolbarConfig: { hide: false, pin: false },
       comment: { enable: false },
       theme: { current: vdThemeName() },
+      /* Vditor 自带的图片预览是整屏浮层，和「正文内弹框」的口径冲突：
+         关掉它，双击改由下面的 openImageElementPreview 弹正文内的小框 */
+      image: { isPreview: false },
       preview: {
         markdown: { sanitize: true },
         theme: { current: vdThemeName(), path: VD_CONTENT_THEME_PATH }
@@ -1916,7 +2367,10 @@ export async function openVditorDocView(opts) {
     throw ex;
   }
   tableTools = vdBindTableTools(root, contentEl, tableSeed.metas, function() { return !readOnly; }, function() {
-    if (!readOnly && opts.onDirty) opts.onDirty();
+    if (readOnly) return;
+    if (tableTools) tableTools.sync();
+    try { vd.vditor.undo.addToUndoStack(vd.vditor); } catch (e) { /* 旧版无撤销接口时仍保留表格编辑 */ }
+    if (opts.onDirty) opts.onDirty();
   });
   if (opts.readOnly) {
     try { vd.disabled(); } catch (e) { /* 版本差异忽略 */ }
@@ -1931,6 +2385,71 @@ export async function openVditorDocView(opts) {
 
   function contentEl() {
     return vd && vd.vditor && vd.vditor.wysiwyg ? vd.vditor.wysiwyg.element : null;
+  }
+  function vdUploadOne(file) {
+    if (!opts.onUpload || !file) return Promise.resolve(null);
+    return Promise.resolve(opts.onUpload(file)).then(function(img) {
+      return img && img.url ? img : null;
+    }).catch(function() { return null; });
+  }
+  /* 正文里的 blob: / data: 图片转成附件：上传成功换成附件地址，
+     blob: 读不出文件（另一个应用给的临时地址）时直接删掉，别留死链 */
+  async function vdResolveClipboardImages(md) {
+    let text = String(md || "");
+    const swap = async function(src, factory) {
+      const file = await factory();
+      const img = file ? await vdUploadOne(file) : null;
+      if (!img) return false;
+      text = text.split(src).join(img.url);
+      return true;
+    };
+    const collect = function(re) {
+      const out = [];
+      let m;
+      while ((m = re.exec(text))) if (m[2] && out.indexOf(m[2]) < 0) out.push(m[2]);
+      return out;
+    };
+    const dataSources = collect(/!\[([^\]]*)\]\(\s*(data:image\/[^)\s]+)\s*\)/gi)
+      .concat(collect(/(<img\b[^>]*?\bsrc\s*=\s*["'])(data:image\/[\s\S]*?)(["'])/gi));
+    for (let i = 0; i < dataSources.length; i++) {
+      const src = dataSources[i];
+      await swap(src, function() { return vdDataUrlFile(src); });
+    }
+    const blobSources = collect(/!\[([^\]]*)\]\(\s*(blob:[^)\s]+)\s*\)/gi)
+      .concat(collect(/(<img\b[^>]*?\bsrc\s*=\s*["'])(blob:[\s\S]*?)(["'])/gi));
+    for (let i = 0; i < blobSources.length; i++) {
+      const src = blobSources[i];
+      const done = await swap(src, function() { return vdBlobFile(src); });
+      if (!done) text = vdRemoveImageSrc(text, src);
+    }
+    return text;
+  }
+  /* 剪贴板文件（截图 / 图片）在正文之后按顺序补进附件地址 */
+  async function vdInsertPastedFiles(files) {
+    if (!files || !files.length || !opts.onUpload) return;
+    for (let i = 0; i < files.length; i++) {
+      const img = await vdUploadOne(files[i]);
+      if (!img) continue;
+      const alt = String(img.name || "图片").replace(/[\[\]]/g, "");
+      try { vd.insertValue("![" + alt + "](" + img.url + ")"); } catch (e) { /* 插入失败由用户重试 */ }
+    }
+  }
+  /* 剪贴板里的文件是图片还是普通附件：类型缺失时按扩展名兜底 */
+  function vdIsImageFile(file) {
+    const type = String((file && file.type) || "").toLowerCase();
+    if (type.indexOf("image/") === 0) return true;
+    const ext = /\.([a-z0-9]+)$/i.exec(String((file && file.name) || ""));
+    return !!ext && /^(jpe?g|png|gif|webp)$/i.test(ext[1]);
+  }
+  function vdRestorePasteRange(saved) {
+    const body = contentEl();
+    if (!saved || !body) return;
+    try {
+      const s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(saved);
+      try { body.focus({ preventScroll: true }); } catch (err) { /* 焦点失败仍按当前选区插入 */ }
+    } catch (err) { /* 选区丢了就按当前光标插入 */ }
   }
 
   /* 每次输入后把「显示层」补回去：
@@ -1993,8 +2512,93 @@ export async function openVditorDocView(opts) {
     setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
   }
   root.addEventListener("mousedown", prepareNativeStyleCommand, true);
+  /* 外部正文粘贴（企业微信 / 网页）：Vditor 会先剥掉所有内联 style，还会把带
+     rowspan 的表格转成 kramdown IAL 字面量写进正文。带样式或合并表格的粘贴
+     改走 htmlToMarkdownRich：颜色 / 底色保留成内联 HTML，合并表格原样保留。 */
+  root.addEventListener("paste", function(e) {
+    if (readOnly) return;
+    const el = contentEl();
+    const dt = e.clipboardData;
+    if (!el || !dt || !el.contains(e.target)) return;
+    const files = dt.files ? Array.prototype.slice.call(dt.files) : [];
+    const imageFiles = files.filter(vdIsImageFile);
+    const attachFiles = files.filter(function(f) { return !vdIsImageFile(f); });
+    const html = dt.getData("text/html");
+    const rich = vdNeedsRichPaste(html);
+    const attach = attachFiles.length > 0 && typeof opts.onPasteAttachments === "function";
+    /* 普通富文本与纯图片粘贴仍交给 Vditor 原生；
+       带普通附件时接管：图片照旧内联上传，其余文件交给宿主按附件插入 */
+    if (!rich && !attach) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!rich) {
+      /* 纯文件粘贴：没有正文要转换，图片补图后直接把附件交给宿主 */
+      Promise.resolve().then(function() {
+        return vdInsertPastedFiles(imageFiles);
+      }).then(function() {
+        return attach ? opts.onPasteAttachments(attachFiles) : null;
+      }).catch(function() { /* 单个文件失败由上传方提示 */ }).then(function() {
+        if (!root.isConnected) return;
+        vdSyncLayers(true);
+        if (opts.onDirty) opts.onDirty();
+      });
+      return;
+    }
+    const plain = dt.getData("text/plain") || "";
+    /* 等转换组件加载期间选区可能被挪动：先记下来，插入前恢复 */
+    let saved = null;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      try { saved = sel.getRangeAt(0).cloneRange(); } catch (err) { saved = null; }
+    }
+    htmlToMarkdownRich(html).then(async function(md) {
+      if (!root.isConnected) return;
+      vdRestorePasteRange(saved);
+      let text = String(md || "");
+      /* 同时带了图片文件时，HTML 里的 blob: 就是这些文件的临时地址：
+         先摘掉，正文写完后再把文件传上去按顺序补图 */
+      if (imageFiles.length) text = vdStripBlobImages(text);
+      text = await vdResolveClipboardImages(text);
+      if (String(text || "").trim()) {
+        try {
+          vd.insertMD(text);
+        } catch (err) {
+          try { vd.insertValue(text); } catch (err2) { /* 插入失败由用户重试 */ }
+        }
+        vdAdoptRawStyleSpans(el);
+      }
+      await vdInsertPastedFiles(imageFiles);
+      if (attach) await opts.onPasteAttachments(attachFiles);
+      /* collect：把粘贴进来的图片宽度记进内存表，保存时才会写回源码 */
+      vdSyncLayers(true);
+      if (opts.onDirty) opts.onDirty();
+    }).catch(function() {
+      if (!plain || !root.isConnected) return;
+      try { vd.insertMD(plain); } catch (err) { /* 插入失败由用户重试 */ }
+      vdInsertPastedFiles(imageFiles).then(function() {
+        return attach ? opts.onPasteAttachments(attachFiles) : null;
+      }).then(function() {
+        vdSyncLayers(true);
+        if (opts.onDirty) opts.onDirty();
+      });
+    });
+  }, true);
   vdSyncLayers(true);
 
+  /* 整篇替换（导入文件）：先把 hg-table 元数据摘出来，Vditor 只吃 pipe table，
+     换完正文再按元数据把合并 / 列宽重放回去 */
+  function applyMarkdown(md) {
+    const stripped = vdTableStripMeta(vdNormalizeInlineFormatting(repairStrongEmMd(String(md == null ? "" : md))));
+    try {
+      vd.setValue(stripped.markdown);
+    } catch (e) {
+      return false;
+    }
+    if (tableTools) tableTools.seed(stripped.metas);
+    vdSyncLayers(true);
+    if (opts.onDirty) opts.onDirty();
+    return true;
+  }
   const view = {
     kind: "vditor",
     el: root,
@@ -2004,6 +2608,14 @@ export async function openVditorDocView(opts) {
       return vdTableInjectMeta(md, tableTools ? tableTools.getMetaList() : []);
     },
     getHTML: function() { return serialize(vd, "html"); },
+    setMarkdown: applyMarkdown,
+    /* 导入正文：临时图片先转附件再整篇替换（导入的 HTML / Word 里常有 data: 图片） */
+    importMarkdown: function(md) {
+      return vdResolveClipboardImages(String(md == null ? "" : md)).then(function(clean) {
+        return applyMarkdown(clean);
+      });
+    },
+    openTableMenu: function() { return tableTools ? tableTools.openAtCaret() : false; },
     setReadOnly: function(on) {
       readOnly = !!on;
       if (tableTools) tableTools.setEditable(!on);
@@ -2298,6 +2910,52 @@ export async function openVditorDocView(opts) {
       if (opts.onDirty) opts.onDirty();
       return true;
     },
+    /* 在光标所在段落之后新起一段再插入：附件链接是行内语法，
+       直接 insertMD 会和后一段文字粘在同一段里。
+       afterBlock：调用方在打开文件选择框前记下的段落（段尾偏移和下一段段首相同，
+       只靠纯文本偏移会落到下一段开头） */
+    insertBlockMarkdown: function(md, at, afterBlock) {
+      const text = String(md == null ? "" : md);
+      if (!text) return false;
+      const el = contentEl();
+      if (!el) return false;
+      let block = afterBlock && afterBlock.isConnected && el.contains(afterBlock) ? afterBlock : null;
+      if (!block) {
+        if (typeof at === "number" && !this.setCaretAt(at)) return false;
+        const sel = window.getSelection();
+        const range = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+        block = range ? vdBlockOf(range.startContainer, el) : null;
+      }
+      if (!block) {
+        try { vd.insertMD(text); } catch (e) { return false; }
+        if (opts.onDirty) opts.onDirty();
+        return true;
+      }
+      /* 新段落要挂在正文容器下：光标在列表里时上浮到最外层块 */
+      while (block.parentNode && block.parentNode !== el) block = block.parentNode;
+      const p = document.createElement("p");
+      p.setAttribute("data-block", "0");
+      block.parentNode.insertBefore(p, block.nextSibling);
+      try { el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍按新段落插入 */ }
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      r.collapse(true);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      try { vd.insertMD(text); } catch (e) {
+        if (p.parentNode) p.parentNode.removeChild(p);
+        return false;
+      }
+      /* 多段插入时 Vditor 会重建块节点：p 断开属正常，内容已经进正文；
+         只有“新段落还在、却被插成空段”才需要清掉占位，不能重插一次，
+         否则正文会出现两份附件链接 */
+      if (p.isConnected && !p.textContent.trim() && !p.querySelector("img,input")) {
+        if (p.parentNode) p.parentNode.removeChild(p);
+      }
+      if (opts.onDirty) opts.onDirty();
+      return true;
+    },
     /* 插入代码块：落纯文本空块并把光标放进代码里，省掉「先选语言 / 再点进块」两步 */
     insertCodeBlock: function(at) {
       const el = contentEl();
@@ -2508,5 +3166,15 @@ export async function openVditorDocView(opts) {
       if (opts.onDirty) opts.onDirty();
     });
   }
+  /* 正文图片双击：在正文列内弹框看大图，不整屏铺满。
+     捕获阶段拦下事件，避免 Vditor 自己的整屏预览抢在前面 */
+  root.addEventListener("dblclick", function(ev) {
+    const img = ev.target && ev.target.closest ? ev.target.closest("img") : null;
+    const el = contentEl();
+    if (!img || !el || !el.contains(img) || img.closest("a")) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openImageElementPreview(img, opts.container);
+  }, true);
   return view;
 }

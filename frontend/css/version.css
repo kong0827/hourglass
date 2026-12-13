@@ -1051,6 +1051,8 @@ button.vd-link-v:hover{color:var(--primary-fg);}
 .vd-sub-h .step-no{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
   background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:700;flex:0 0 auto;align-self:center;}
 .vd-sub-h .hint{font-weight:400;}
+/* 提测说明起草：与步骤标题同排，贴右；窄屏自然换行 */
+.vd-sub-h .ai-field-btn{align-self:center;margin-left:auto;font-weight:600;}
 .vd-sub-list{max-height:260px;overflow:auto;}
 .vd-sub-channels{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;}
 .vd-sub-channels .sw{font-size:12.5px;}

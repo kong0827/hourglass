@@ -72,6 +72,9 @@ public class ProjectVersionService {
     /** 状态同步规则：工作项开始处理后自动开始版本；测试环境可缺省（按开启处理）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AutomationSettingsService automation;
+    /** 版本关注关系：列表/详情回填当前查看者的星标状态；缺省时留空。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionWatchMapper versionWatchMapper;
 
     public ProjectVersionService(ProjectVersionMapper versionMapper, VersionTaskMapper versionTaskMapper,
                                  TaskMapper taskMapper, RequirementMapper reqMapper,
@@ -111,6 +114,8 @@ public class ProjectVersionService {
                     && !isEnded(version.getStatus());
             version.setCanManageReleasePlan(manage);
             version.setCanPublish(manage);
+            version.setWatching(versionWatchMapper != null
+                    && versionWatchMapper.countMine(workspaceId, version.getId(), userId) > 0);
         }
         enrichCoverage(workspaceId, Collections.singletonList(version), userId);
         return version;
@@ -193,6 +198,13 @@ public class ProjectVersionService {
                         && !isEnded(version.getStatus());
                 version.setCanManageReleasePlan(manage);
                 version.setCanPublish(manage);
+            }
+        }
+        if (userId != null && versionWatchMapper != null) {
+            java.util.Set<String> watched = new java.util.HashSet<String>(
+                    versionWatchMapper.selectWatchedVersionIds(workspaceId, userId));
+            for (ProjectVersion version : versions) {
+                version.setWatching(watched.contains(version.getId()));
             }
         }
         enrichCoverage(workspaceId, versions, userId);

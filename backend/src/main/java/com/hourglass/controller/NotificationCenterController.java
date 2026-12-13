@@ -1,6 +1,7 @@
 package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
+import com.hourglass.common.AppException;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.entity.AppNotification;
 import com.hourglass.service.AppNotificationService;
@@ -65,6 +66,17 @@ public class NotificationCenterController {
     @PostMapping("/api/notifications/{id}/read")
     public ApiResult<Void> markRead(@PathVariable Long id) {
         notificationService.markRead(CurrentUser.id(), id);
+        return ApiResult.ok();
+    }
+
+    /** 稍后提醒：days 缺省 1 天；到点前这条通知从列表与角标里消失，到点后再浮回 */
+    @PostMapping("/api/notifications/{id}/snooze")
+    public ApiResult<Void> snooze(@PathVariable Long id,
+                                  @RequestParam(required = false) Integer days) {
+        boolean ok = notificationService.snooze(CurrentUser.id(), id, days == null ? 1 : days);
+        if (!ok) {
+            throw AppException.notFound("通知不存在或不属于当前用户");
+        }
         return ApiResult.ok();
     }
 

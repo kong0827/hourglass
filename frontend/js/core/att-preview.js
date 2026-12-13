@@ -13,6 +13,9 @@ var frameEl = null, pdfEl = null, imgEl = null, stageEl = null, textEl = null, s
 var current = null; /* { attachment, kind } */
 var mdLibPromise = null;
 var localUrl = null; /* 本地待上传文件的 objectURL，关闭预览时释放 */
+var scopeEl = null; /* 正文弹框的范围容器：正文里的图只在正文区域弹框，不遮整屏 */
+var scopeSyncOn = false;
+var openedAt = 0; /* 本次打开的时刻：用于忽略打开瞬间的遮罩点击 */
 
 /* 图片变换：scale 以「适配窗口」为 1 倍，tx/ty 为屏幕位移（px） */
 var MIN_ZOOM = 0.2, MAX_ZOOM = 8, WHEEL_STEP = 1.15, BTN_STEP = 1.25;
@@ -120,6 +123,15 @@ function ensureDom(){
     ".att-modal.is-image .att-img-stage img{width:auto;height:auto;max-width:min(1094px,calc(100vw - 74px));max-height:min(746px,calc(100vh - 140px));}",
     /* 加载中/加载失败时先给个占位高度，卡片不会只剩一条头部 */
     ".att-modal.is-image.is-loading .att-modal-body,.att-modal.is-image.is-img-error .att-modal-body{height:160px;}",
+    /* 正文弹框：贴在正文区域上（left/top/width/height 由 JS 按正文可见区给），
+       遮罩只盖正文，目录树与工具条照常可见可用 */
+    ".att-modal.is-scoped{position:fixed;inset:auto;padding:20px;background:var(--scrim);}",
+    ".att-modal.is-scoped .att-modal-card{max-width:100%;max-height:100%;}",
+    ".att-modal.is-scoped.is-image .att-modal-card{width:auto;max-width:100%;min-width:min(340px,100%);}",
+    ".att-modal.is-scoped .att-img-stage img{max-width:100%;max-height:100%;}",
+    /* 头部在窄卡片里换行会折成三行，这里保持单行；正文图片的文件名意义不大，直接不显示 */
+    ".att-modal.is-scoped .att-modal-head{flex-wrap:nowrap;}",
+    ".att-modal.is-scoped .att-modal-head .ap-name{display:none;}",
     "@media (max-width:700px){.att-modal{padding:12px;}.att-modal-card{max-width:100%;max-height:100%;}.att-modal.is-image .att-modal-card{width:auto;height:auto;min-width:min(240px,100%);}.att-modal.is-image .att-img-stage img{max-width:calc(100vw - 50px);max-height:calc(100vh - 100px);}.att-modal-head .ap-meta{display:none;}}",
     ".att-modal-head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--surface);}",
     ".att-modal-head .ap-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
@@ -217,7 +229,8 @@ function ensureDom(){
   var downOnScrim = false;
   rootEl.addEventListener("pointerdown", function(e){ downOnScrim = e.target === rootEl; });
   rootEl.addEventListener("click", function(e){
-    if(downOnScrim && e.target === rootEl) closeAttPreview();
+    /* 刚打开的一小段时间内不认遮罩点击：双击图片时第二击会落在遮罩上，否则弹框开了又被自己关掉 */
+    if(downOnScrim && e.target === rootEl && Date.now() - openedAt > 500) closeAttPreview();
     downOnScrim = false;
   });
 
@@ -264,6 +277,85 @@ function ensureDom(){
 
 function isImageMode(){
   return !!current && current.kind === "image" && !!rootEl && !rootEl.hidden;
+}
+
+/** 正文元素真正可见的那一块：被祖先 overflow 裁掉的部分用户看不见，弹框不该盖上去 */
+function visibleRect(el){
+  var r = el.getBoundingClientRect();
+  var box = { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+  var p = el.parentElement;
+  while(p && p !== document.body && p !== document.documentElement){
+    if(getComputedStyle(p).overflow !== "visible"){
+      var pr = p.getBoundingClientRect();
+      box.top = Math.max(box.top, pr.top);
+      box.bottom = Math.min(box.bottom, pr.bottom);
+      box.left = Math.max(box.left, pr.left);
+      box.right = Math.min(box.right, pr.right);
+    }
+    p = p.parentElement;
+  }
+  return box;
+}
+
+/** 正文弹框的范围：正文可见区与视口求交；正文太短或太窄时补一块够用的地方 */
+function scopeBox(){
+  if(!scopeEl || !scopeEl.isConnected) return null;
+  var r = visibleRect(scopeEl);
+  var vw = document.documentElement.clientWidth || window.innerWidth;
+  var vh = window.innerHeight;
+  var top = Math.max(0, r.top), bottom = Math.min(vh, r.bottom);
+  var left = Math.max(0, r.left), right = Math.min(vw, r.right);
+  if(bottom - top < 320){
+    var mid = Math.max(0, Math.min(vh, r.top + r.height / 2));
+    top = Math.max(0, mid - 160);
+    bottom = Math.min(vh, top + 320);
+    top = Math.max(0, bottom - 320);
+  }
+  if(right - left < 280){
+    left = Math.max(0, Math.min(vw - 280, r.left));
+    right = Math.min(vw, left + 280);
+  }
+  if(right - left < 40 || bottom - top < 40) return null;
+  return { left: left, top: top, width: right - left, height: bottom - top };
+}
+
+/** 把弹框贴到正文区域：遮罩只覆盖正文，弹框居中落在正文上 */
+function applyScopeBox(){
+  if(!rootEl) return;
+  var box = scopeBox();
+  if(!box){
+    rootEl.classList.remove("is-scoped");
+    rootEl.style.left = ""; rootEl.style.top = ""; rootEl.style.width = ""; rootEl.style.height = "";
+    return;
+  }
+  rootEl.classList.add("is-scoped");
+  rootEl.style.left = Math.round(box.left) + "px";
+  rootEl.style.top = Math.round(box.top) + "px";
+  rootEl.style.width = Math.round(box.width) + "px";
+  rootEl.style.height = Math.round(box.height) + "px";
+}
+
+var scopeRaf = null;
+function onScopeChange(){
+  if(!rootEl || rootEl.hidden || !scopeEl) return;
+  if(scopeRaf) cancelAnimationFrame(scopeRaf);
+  scopeRaf = requestAnimationFrame(function(){
+    scopeRaf = null;
+    applyScopeBox();
+    fitImageCard();
+  });
+}
+function bindScopeSync(){
+  if(scopeSyncOn) return;
+  scopeSyncOn = true;
+  window.addEventListener("scroll", onScopeChange, true);
+  window.addEventListener("resize", onScopeChange);
+}
+function unbindScopeSync(){
+  if(!scopeSyncOn) return;
+  scopeSyncOn = false;
+  window.removeEventListener("scroll", onScopeChange, true);
+  window.removeEventListener("resize", onScopeChange);
 }
 
 /** 按住拖动平移：放大或旋转后看图的其他部位；缩放回 1 倍时自动归位 */
@@ -338,6 +430,7 @@ function resetImageFit(){
   if(!rootEl) return;
   rootEl.querySelector(".att-modal-card").style.paddingTop = "";
   imgEl.style.maxHeight = "";
+  imgEl.style.maxWidth = "";
 }
 
 /** 图片模式：卡片宽度由图片显示宽度决定；头部换行后同步顶部留白与图片可用高度 */
@@ -347,13 +440,17 @@ function fitImageCard(){
   if(!imgEl.naturalWidth) return;
   var card = rootEl.querySelector(".att-modal-card");
   var head = rootEl.querySelector(".att-modal-head");
-  /* 卡片大图封顶 820；小屏只留 12px 遮罩边，直接按视口算 */
+  /* 卡片大图封顶 820；正文弹框按正文区域算，小屏只留 12px 遮罩边，直接按视口算 */
   var mobile = window.innerWidth <= 700;
-  var maxCardH = Math.min(820, window.innerHeight - (mobile ? 24 : 64));
+  var box = scopeBox();
+  var availW = box ? box.width : window.innerWidth;
+  var availH = box ? box.height : window.innerHeight;
+  var maxCardH = Math.min(820, availH - (mobile ? 24 : 64));
   for(var i = 0; i < 4; i++){
     var headH = head.offsetHeight || 48;
     card.style.paddingTop = headH + "px";
     imgEl.style.maxHeight = Math.max(100, maxCardH - headH - 26) + "px";
+    if(box) imgEl.style.maxWidth = Math.max(120, availW - 74) + "px";
     head.offsetHeight; /* 触发重排，下一轮按新宽度重新量头部 */
   }
   card.style.paddingTop = (head.offsetHeight || 48) + "px";
@@ -511,6 +608,8 @@ function showDocPreview(att){
 function openAttPreview(opts){
   var file = opts && opts.file;
   var directSrc = opts && opts.src;
+  var scope = opts && opts.scope;
+  var forcedKind = opts && opts.kind;
   var att = file
     ? { filename: file.name || "附件", size: file.size }
     : (opts && opts.attachment);
@@ -519,7 +618,9 @@ function openAttPreview(opts){
   ensureDom();
   releaseLocalUrl();
   resetImageFit();
-  var kind = kindOf(att.filename);
+  /* 调用方已经知道这是什么类型时按调用方的来：
+     正文里的 <img> 靠 alt 文字判断不出是不是图片（alt 常是「样图」这种没有扩展名的说明） */
+  var kind = forcedKind || kindOf(att.filename);
   current = { attachment: att, kind: kind };
   rootEl.classList.toggle("is-image", kind === "image");
   rootEl.classList.toggle("is-loading", kind === "image");
@@ -531,6 +632,10 @@ function openAttPreview(opts){
   hideBody();
   setStatus("正在加载预览…");
   resetSilently();
+  scopeEl = (scope && scope.isConnected) ? scope : null;
+  applyScopeBox();
+  if(scopeEl) bindScopeSync(); else unbindScopeSync();
+  openedAt = Date.now();
   rootEl.hidden = false;
   document.body.style.overflow = "hidden";
   if(file) localUrl = window.URL.createObjectURL(file);
@@ -585,7 +690,10 @@ function closeAttPreview(){
   if(!rootEl || rootEl.hidden) return;
   rootEl.hidden = true;
   current = null;
-  rootEl.classList.remove("is-image", "is-loading", "is-img-error");
+  scopeEl = null;
+  unbindScopeSync();
+  rootEl.classList.remove("is-image", "is-loading", "is-img-error", "is-scoped");
+  rootEl.style.left = ""; rootEl.style.top = ""; rootEl.style.width = ""; rootEl.style.height = "";
   resetImageFit();
   toolsEl.hidden = true;
   frameEl.removeAttribute("srcdoc");
@@ -604,23 +712,113 @@ function closeAttPreview(){
 
 /**
  * 正文图片点击/双击的统一入口：站内附件走 id，历史内联图（data:/blob:）与外链图直接用地址。
+ * scope 传正文容器时，弹框只落在正文区域（不遮整屏）。
  * 返回 true 表示已打开预览，调用方据此决定是否继续处理（如进入编辑态）。
  */
-function openImageElementPreview(img){
+function openImageElementPreview(img, scope){
   if(!img) return false;
   var src = String(img.getAttribute("src") || "");
   if(!src) return false;
   var name = img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png";
   var m = src.match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
   if(m){
-    openAttPreview({ attachment: { id: m[1], filename: name } });
+    openAttPreview({ attachment: { id: m[1], filename: name }, scope: scope, kind: "image" });
     return true;
   }
   if(/^(?:data:image\/|blob:|https?:\/\/)/i.test(src)){
-    openAttPreview({ src: src, filename: /\.(?:jpe?g|png|gif|webp|bmp|svg)$/i.test(name) ? name : "图片.png" });
+    openAttPreview({ src: src, filename: /\.(?:jpe?g|png|gif|webp|bmp|svg)$/i.test(name) ? name : "图片.png",
+      scope: scope, kind: "image" });
     return true;
   }
   return false;
 }
 
-export { openAttPreview, closeAttPreview, previewable, kindOf, localPreviewable, openImageElementPreview };
+/**
+ * 正文图片的下载地址：站内相对地址补应用根路径；data/blob 原样用。
+ */
+function imageElementUrl(img){
+  if(!img) return "";
+  var src = String(img.currentSrc || img.getAttribute("src") || "");
+  if(!src) return "";
+  if(/^(?:data:|blob:)/i.test(src)) return src;
+  return API.url(src);
+}
+/** 下载时的文件名：取正文里的文件名或替代文字，没有就按图片.png */
+function imageElementName(img){
+  var name = "";
+  try{ name = String(img.getAttribute("data-file-name") || img.getAttribute("alt") || ""); }catch(e){ name = ""; }
+  name = name.trim();
+  if(!name) return "图片.png";
+  if(!/\.[A-Za-z0-9]{2,4}$/.test(name)) name += ".png";
+  return name;
+}
+function imageElementBlob(img){
+  var url = imageElementUrl(img);
+  if(!url) return Promise.reject(new Error("图片地址无效"));
+  return fetch(url, { credentials: "same-origin" }).then(function(res){
+    if(!res.ok) throw new Error("图片读取失败");
+    return res.blob();
+  });
+}
+/* 剪贴板只收 PNG：其它格式先过一遍 canvas 转成 PNG */
+function imageBlobAsPng(blob){
+  if(blob.type === "image/png") return Promise.resolve(blob);
+  return new Promise(function(resolve, reject){
+    var url = URL.createObjectURL(blob);
+    var im = new Image();
+    im.onload = function(){
+      try{
+        var c = document.createElement("canvas");
+        c.width = im.naturalWidth || im.width || 1;
+        c.height = im.naturalHeight || im.height || 1;
+        c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+        c.toBlob(function(b){
+          URL.revokeObjectURL(url);
+          if(b) resolve(b); else reject(new Error("图片转换失败"));
+        }, "image/png");
+      }catch(e){ URL.revokeObjectURL(url); reject(e); }
+    };
+    im.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("图片读取失败")); };
+    im.src = url;
+  });
+}
+/**
+ * 下载正文里的图片：附件接口是 inline 语义，window.open 只会开预览，
+ * 真下载要走 fetch → blob → <a download>。
+ */
+function downloadImageElement(img){
+  return imageElementBlob(img).then(function(blob){
+    var name = imageElementName(img);
+    var href = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(href); }, 5000);
+    return name;
+  });
+}
+/**
+ * 复制正文里的图片到剪贴板。浏览器不支持图片剪贴板时退回复制图片地址。
+ * 返回 "image" 表示复制的是图片，"url" 表示复制的是地址。
+ */
+function copyImageElement(img){
+  var url = imageElementUrl(img);
+  return imageElementBlob(img).then(imageBlobAsPng).then(function(blob){
+    if(!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === "undefined")
+      throw new Error("NO_IMAGE_CLIPBOARD");
+    return navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  }).then(function(){ return "image"; }, function(err){
+    if(err && err.message === "NO_IMAGE_CLIPBOARD"){
+      if(!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("当前浏览器不支持复制图片");
+      return navigator.clipboard.writeText(url).then(function(){ return "url"; });
+    }
+    throw err;
+  });
+}
+
+export { openAttPreview, closeAttPreview, previewable, kindOf, localPreviewable, openImageElementPreview,
+  downloadImageElement, copyImageElement };

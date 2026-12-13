@@ -662,9 +662,10 @@ try{
   await closeEditor();
 
   console.log("\n[C] 阅读就地编辑：浮条 + 右键表格菜单");
-  await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocComments(${JSON.stringify(docId)}))`);
-  await waitFor(`!!document.getElementById("reqDocReaderBody")
-    && (document.getElementById("reqDocReaderBody").textContent || "").indexOf("a1") !== -1`, "阅读页渲染正文", 25000);
+  await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(docId) + "&view=read" });
+  await waitFor(`(() => { const el = document.getElementById("reqDocReaderBody");
+    return !!el && el.getBoundingClientRect().width > 0 && (el.textContent || "").indexOf("a1") !== -1; })()`,
+    "阅读页渲染正文", 30000);
   {
     const readHtml = await evaluate(`document.getElementById("reqDocReaderBody").innerHTML`);
     assert(/text-align:\s*center/i.test(readHtml), "阅读态渲染水平居中（text-align: center）");

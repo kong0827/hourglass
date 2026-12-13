@@ -18,6 +18,10 @@ public class ReminderView {
     private String creatorId;
     private String creatorName;
     private String note;
+    /** 相对/重复规则原文；一次性提醒为 null */
+    private String repeatRule;
+    /** 规则展示文案：每周一 9:00 / 截止前 1 天 9:00 / 期望交付前 3 天 9:00 */
+    private String repeatLabel;
     private LocalDateTime fireAt;
     private String status;
     private LocalDateTime sentAt;

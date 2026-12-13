@@ -62,6 +62,8 @@ public interface ReleaseMapper {
                                                                   @Param("viewerId") String viewerId,
                                                                   @Param("setId") String setId,
                                                                   @Param("limit") int limit);
+    /** 当前用户在空间内关注的全部计划 ID（列表批量回填 watching 用） */
+    List<String> selectWatchedPlanIds(@Param("workspaceId") String workspaceId, @Param("userId") String userId);
     VersionReleasePlan selectPlanForUpdate(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
     /** 只读取计划：交付说明聚合不占计划行锁 */
     VersionReleasePlan selectPlan(@Param("workspaceId") String workspaceId, @Param("planId") String planId);

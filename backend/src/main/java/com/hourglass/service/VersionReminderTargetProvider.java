@@ -35,7 +35,10 @@ public class VersionReminderTargetProvider implements ReminderTargetProvider {
         if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
             return null;
         }
-        return new ReminderService.Target(objectId, version.getName(), version.getReqId());
+        String status = version.getStatus();
+        boolean done = "released".equals(status) || "closed".equals(status) || "canceled".equals(status);
+        return new ReminderService.Target(objectId, version.getName(), version.getReqId(),
+                version.getTargetDate(), null, done);
     }
 
     @Override
