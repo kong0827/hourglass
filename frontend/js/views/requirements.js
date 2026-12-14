@@ -21137,8 +21137,6 @@ function populateReqDocSelect(keep){
   var st = $("reqDocSplitTree");
   if(st){
     st.addEventListener("click", function(e){
-      if(e.target.closest("[data-rs-expand-all]")){ expandReqDocTreeAll(); return; }
-      if(e.target.closest("[data-rs-collapse-all]")){ collapseReqDocTreeAll(); return; }
       /* 空间根行：整体展开/收起，不改变任何对象归属 */
       if(e.target.closest("[data-rsp-space]")){
         rspRootOpen = !rspRootOpen;
@@ -21196,6 +21194,14 @@ function populateReqDocSelect(keep){
     });
     initReqDocSplitDrag();
     st.addEventListener("contextmenu", reqDocTreeContextMenu);
+  }
+  /* 底部控制条是列表的兄弟节点（不在左树内），委托必须单独挂，否则「全部展开/收起」点了没反应 */
+  var stFoot = $("reqDocTreeFoot");
+  if(stFoot){
+    stFoot.addEventListener("click", function(e){
+      if(e.target.closest("[data-rs-expand-all]")){ expandReqDocTreeAll(); return; }
+      if(e.target.closest("[data-rs-collapse-all]")){ collapseReqDocTreeAll(); return; }
+    });
   }
   var rd = $("reqDocReader"), split = $("reqDocSplit");
   /* 意图预热：鼠标移到阅读正文或「编辑」按钮上就开始建只读实例，不再等空闲窗口 */
