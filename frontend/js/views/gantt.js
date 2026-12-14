@@ -581,6 +581,16 @@ function ganttGroupFieldValue(t, field){
     return { v: sid || "__none", name: setNameById(sid) || "未归组" };
   }
   if(field === "priority") return { v: t.priority || "P2", name: priName(t.priority || "P2") };
+  if(field === "type"){
+    var it = t.itemType || "task";
+    return { v: it, name: typeName(it) };
+  }
+  if(field === "epic"){
+    if(t.itemType === "epic") return { v: "__epic", name: "史诗（本级）" };
+    if(!t.epicId) return { v: "__none", name: "未挂史诗" };
+    var ep = ganttState.byId[t.epicId] || taskById(t.epicId);
+    return { v: t.epicId, name: (ep && ep.title) || "史诗详情" };
+  }
   return { v: "__all", name: "" };
 }
 function ganttBuildGroups(rows){
@@ -2168,7 +2178,7 @@ function renderGanttViewsMenu(){
 }
 /* ---- 保存视图：甘特布局（筛选之外的部分）随视图一起存取 ---- */
 var GANTT_VIEW_SORTS = ["start", "due", "priority", "owner", "progress"];
-var GANTT_VIEW_GROUPS = ["none", "owner", "priority", "project", "set", "status"];
+var GANTT_VIEW_GROUPS = ["none", "type", "epic", "owner", "priority", "project", "set", "status"];
 function ganttViewParams(){
   var cols = [];
   for(var k in GANTT_DEFAULT_COLS) if(ganttState.cols[k]) cols.push(k);
