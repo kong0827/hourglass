@@ -65,6 +65,17 @@
   <section class="login-panel" aria-label="账号登录">
     <div class="auth-card">
       <div class="auth-brand">
+        <div class="login-mobile-brand" aria-hidden="true">
+          <span class="login-mobile-mark">
+            <svg width="20" height="20" viewBox="0 0 32 32" fill="none">
+              <path d="M8 5h16M8 27h16M10 5c0 5 2.2 8 6 11-3.8 3-6 6-6 11M22 5c0 5-2.2 8-6 11 3.8 3 6 6 6 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12 23h8l-4 3Z" fill="currentColor" opacity=".35"/>
+              <circle cx="16" cy="18.5" r=".9" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="login-mobile-name">沙漏</span>
+          <span class="login-mobile-en">HOURGLASS</span>
+        </div>
         <h1>欢迎登录</h1>
         <p class="sub">登录沙漏，继续推进团队计划</p>
       </div>
@@ -84,15 +95,15 @@
           </div>
           <div class="field" id="fPass">
             <label for="uPass">密码</label>
-            <input id="uPass" name="password" type="password" autocomplete="current-password" placeholder="密码" />
+            <input id="uPass" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" />
           </div>
-          <div class="auth-err" id="loginErr" hidden>
+          <div class="auth-err" id="loginErr" role="alert" hidden>
             <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="7.6"/><path d="M10 6.2v4.2"/><path d="M10 13.6h.01"/></svg>
             <span id="loginErrMsg"></span>
           </div>
           <button class="btn primary lg" type="submit" id="btnLogin">登 录</button>
         </div>
-        <p class="auth-tip">登录状态保持 30 天，浏览器无需反复登录。账号由管理员创建下发。</p>
+        <p class="auth-tip">登录状态保持 30 天 · 账号由管理员创建下发</p>
       </form>
 
       <a class="login-promo-link login-promo-mobile" href="promo.html" target="_blank" rel="noopener">
@@ -118,6 +129,8 @@ import { API } from "./js/core/api.js";
   function showError(msg) {
     errMsg.textContent = msg;
     err.hidden = false;
+    fUser.querySelector("input").setAttribute("aria-invalid", fUser.classList.contains("invalid") ? "true" : "false");
+    fPass.querySelector("input").setAttribute("aria-invalid", fPass.classList.contains("invalid") ? "true" : "false");
     card.classList.remove("shake");
     void card.offsetWidth;              // 强制重排以重启抖动动画
     card.classList.add("shake");
@@ -126,6 +139,8 @@ import { API } from "./js/core/api.js";
     err.hidden = true;
     fUser.classList.remove("invalid");
     fPass.classList.remove("invalid");
+    fUser.querySelector("input").removeAttribute("aria-invalid");
+    fPass.querySelector("input").removeAttribute("aria-invalid");
   }
   ["uName", "uPass"].forEach(function (id) {
     document.getElementById(id).addEventListener("input", clearError);
