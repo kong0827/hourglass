@@ -373,9 +373,8 @@ try{
     assert(z.drawerZ > z.modalZ, "缺陷抽屉层级高于执行弹框（" + z.drawerZ + " > " + z.modalZ + "）");
     const iEnv = await evaluate(`(() => { const el = document.getElementById('iEnvironment'); return el ? el.__dsCombo === true : false; })()`);
     assert(iEnv, "工作项环境字段同为 combo 共享候选");
-    /* 评论区被搬入「动态」页签，先切到该页签让评论框可见，再拖入与截图 */
-    await evaluate(`(() => { const t = document.querySelector('[data-drawer-tab="activity"]'); if(t) t.click(); return true; })()`);
-    await waitFor(`(() => { const c = document.querySelector('.comment-compose'); return c && c.offsetParent !== null; })()`, "评论区可见（动态页签）");
+    /* 评论区已搬到「概览」页签底部（对齐需求抽屉），概览是默认页签，直接确认可见再拖入与截图 */
+    await waitFor(`(() => { const c = document.querySelector('.comment-compose'); return c && c.offsetParent !== null; })()`, "评论区可见（概览页签）");
     const dropped = await evaluate(dropPng('.comment-compose', 'b3-评论证据.png', '#175CD3'));
     assert(dropped, "向评论区拖入 PNG");
     await waitFor(`document.querySelectorAll('.comment-attach-chip').length > 0`, "评论待传附件 chip", 8000);

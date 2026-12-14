@@ -103,7 +103,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
 
     <div class="drawer-body" id="drawerBody">
       <!-- ==================== 概览 ==================== -->
-      <div class="drawer-pane" data-drawer-pane="overview">
+      <div class="drawer-pane" data-drawer-pane="overview" id="paneOverview">
         <!-- 阅读态概览：一屏看全状态与进度 -->
         <div class="read-overview" id="drawerReadOverview" hidden>
           <!-- 一句话修改：贴在概览顶部，先生成变更草稿，人确认后才写入 -->

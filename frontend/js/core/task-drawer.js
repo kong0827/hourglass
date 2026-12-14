@@ -96,8 +96,8 @@ function drawerColMeta(id){
   return { id: id, name: id || "未设置", color: "#98A2B3" };
 }
 function relocateDrawerSections(){
-  var exec = $("paneExec"), rel = $("paneRel"), act = $("paneActivity"), edit = $("drawerEditOverview");
-  if(!exec || !rel || !act || !edit) return;
+  var exec = $("paneExec"), rel = $("paneRel"), act = $("paneActivity"), edit = $("drawerEditOverview"), ov = $("paneOverview");
+  if(!exec || !rel || !act || !edit || !ov) return;
   function stackOf(box){
     var s = box.querySelector(".stack");
     if(!s){ s = document.createElement("div"); s.className = "stack"; box.appendChild(s); }
@@ -106,7 +106,9 @@ function relocateDrawerSections(){
   var execBox = stackOf(exec), relBox = rel.querySelector(".stack") || rel, actBox = stackOf(act);
   [$("fSubtasks"), $("fWork"), $("fAttach"), $("fDeps")].forEach(function(el){ if(el) execBox.appendChild(el); });
   [$("drawerSource"), $("assocEditBox"), $("taskPublication")].forEach(function(el){ if(el) relBox.appendChild(el); });
-  [$("fComments"), $("fTimeline")].forEach(function(el){ if(el) actBox.appendChild(el); });
+  if($("fTimeline")) actBox.appendChild($("fTimeline"));
+  /* 评论跟需求抽屉对齐：整块搬到概览底部，讨论与详情一屏读完 */
+  if($("fComments")) ov.appendChild($("fComments"));
   var note = $("afterCreateNote");
   if(note) edit.appendChild(note);
   var layout = taskDrawer.querySelector(".task-detail-layout");
@@ -939,7 +941,8 @@ function syncDrawerCounts(){
   if(ec) ec.textContent = list.length ? done + "/" + list.length : "";
   var ac = $("tabActivityCount");
   if(ac){
-    var n = (commentsCache || []).length + (timelineCache || []).length;
+    /* 评论在概览页签，动态徽标只数操作时间线 */
+    var n = (timelineCache || []).length;
     ac.textContent = n ? String(n) : "";
   }
 }
@@ -5316,12 +5319,12 @@ function hideTransferNoteHint(){
   if(el) el.hidden = true;
   transferNoteToken = "";
 }
-/* 「附一句说明」：切到动态页签，评论框预填 @新负责人，发送时按普通评论与 @提及通知 */
+/* 「附一句说明」：评论在概览页签，切过去后评论框预填 @新负责人，发送时按普通评论与 @提及通知 */
 function startTransferNote(p){
   if(!p || !iComment) return;
   if(!rt.editingId || rt.editingId !== p.taskId){ toast("详情已关闭或已切换到其他工作项，请重新打开后补充说明", "warn"); return; }
   if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
-  if(drawerTab !== "activity") setDrawerTab("activity");
+  if(drawerTab !== "overview") setDrawerTab("overview");
   var token = "";
   var currentId = p.kind === "test"
     ? selectedOwnerInfo(iTestOwner).id
