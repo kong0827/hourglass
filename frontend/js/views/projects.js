@@ -6,6 +6,7 @@ import { loadCategories } from "../core/app.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { icon } from "../core/icons.js";
 import { showProjectCockpit, showView } from "../core/router.js";
+import { copyDeepLink, deepLink } from "../core/deep-link.js";
 import { canEditReq, canManageProject, reqNameById, roleReadOnly, rt, state, taskCacheExtra } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, populateReqSelect } from "../core/task-drawer.js";
@@ -853,7 +854,22 @@ function syncReqStatusSeg(){
 var projectFormBaseline = null;
 /* 一次打开对应一个序号：关掉 A 再打开 B 后，A 迟到的保存响应不能关闭/清空 B；
    editingReqUpdatedAt 是打开时的版本令牌，服务端据此拒绝覆盖别人刚保存的修改 */
-var projectFormSeq = 0, editingReqUpdatedAt = null;
+var projectFormSeq = 0, editingReqUpdatedAt = null, policySavedInForm = false;
+/* 统一编辑令牌刷新：发布策略等旁路写操作会 bump 项目 updated_at，
+   绕过 ETag 缓存按页扫描 /api/reqs 取回最新 updatedAt；guardSeq 防止串到下一次编辑会话 */
+function refreshEditingToken(reqId, guardSeq){
+  function scan(offset){
+    return API.get("/api/reqs", { offset: offset, limit: 100, _ts: Date.now() }).then(function(page){
+      if(!reqId || rt.editingReqId !== reqId) return;
+      if(guardSeq !== undefined && guardSeq !== projectFormSeq) return;
+      var rows = (page && page.items) || [];
+      var hit = rows.filter(function(x){ return x.id === reqId; })[0];
+      if(hit){ if(hit.updatedAt) editingReqUpdatedAt = hit.updatedAt; return; }
+      if(page && page.hasMore && rows.length) return scan(offset + rows.length);
+    });
+  }
+  return scan(0);
+}
 function projectFormSnapshot(){
   return JSON.stringify([
     rName.value, rDesc.value,
@@ -891,6 +907,7 @@ function resetReqForm(){
   projectFormSeq++;
   rt.editingReqId = null;
   editingReqUpdatedAt = null;
+  policySavedInForm = false;
   projCatReqId = "";
   btnSaveReq.disabled = false;
   rName.value = ""; rDesc.value = "";
@@ -1017,8 +1034,6 @@ function ungroupedDropZoneHTML(){
 function renderReqList(){
   var list = sortedProjects(visibleReqs());
   var unitIdx = projectUnitIndex();
-  var countEl = $("reqCount");
-  if(countEl) countEl.textContent = list.length ? "共 " + list.length + " 个" : "";
   syncProjectsPageHead(list);
   renderReqSumm(list);
   syncArchivedToggle();
@@ -1221,6 +1236,7 @@ function openProjectRowMenu(anchor, reqId){
     '<button class="menu-item" type="button" role="menuitem" data-proj-act="docs">' + icon("folder", 14) + '管理文档</button>',
     readOnly ? '' : '<button class="menu-item" type="button" role="menuitem" data-proj-act="doc-new">' + icon("projects", 14) + '新建文档</button>',
     '<button class="menu-item" type="button" role="menuitem" data-proj-act="activity">' + icon("clock", 14) + '活动轨迹</button>',
+    '<button class="menu-item" type="button" role="menuitem" data-proj-act="copy-link">' + icon("link", 14) + '复制项目链接</button>',
     '<div class="menu-sep"></div>',
     canManage ? '<button class="menu-item" type="button" role="menuitem" data-proj-act="archive">' + icon("inbox", 14) + (r.archivedAt ? "取消归档" : "归档项目") + '</button>' : '',
     canManage ? '<button class="menu-item" type="button" role="menuitem" data-proj-act="edit">' + icon("edit", 14) + '编辑项目</button>' : '',
@@ -1241,6 +1257,10 @@ function openProjectRowMenu(anchor, reqId){
     }
     if(act === "activity"){
       activityUI.openDialog(r.name || "项目", "/api/projects/" + encodeURIComponent(reqId) + "/activities");
+      return;
+    }
+    if(act === "copy-link"){
+      copyDeepLink(deepLink("project", { id: reqId }), "已复制项目链接");
       return;
     }
     if(act === "archive"){ toggleArchive(reqId); return; }
@@ -1364,9 +1384,18 @@ function saveReq(){
     });
   }).catch(function(ex){
     if(seq === projectFormSeq) btnSaveReq.disabled = false;
+    if(ex.code === 409){
+      var selfAuto = !!editing && policySavedInForm;
+      toast(selfAuto
+        ? "发布策略刚由本页自动保存并更新了项目版本，已刷新编辑令牌，请再点一次保存"
+        : (ex.message || "项目已被其他人修改，请刷新后重试"), selfAuto ? "warn" : "bad");
+      /* 409：刷新编辑令牌与列表，避免下一次保存继续撞旧版本或覆盖别人修改 */
+      var conflictId = rt.editingReqId;
+      if(conflictId) refreshEditingToken(conflictId, seq).catch(function(){ /* 刷新失败保留旧值，交给下一次 409 兜底 */ });
+      loadReqs().then(function(){ renderReqList(); });
+      return;
+    }
     toast(ex.message || "保存失败", "bad");
-    /* 409：项目已被别人修改，刷新列表让下次打开拿到最新内容 */
-    if(ex.code === 409) loadReqs().then(function(){ renderReqList(); });
   });
 }
 function toggleArchive(id){
@@ -1686,6 +1715,7 @@ function openProjectDialog(id){
   btnSaveReq.disabled = false;
   rt.editingReqId = id || null;
   editingReqUpdatedAt = null;
+  policySavedInForm = false;
   rName.value = "";
   rDesc.value = "";
   if(rObjective) rObjective.value = "";
@@ -1847,22 +1877,15 @@ if(rReleasePolicy) rReleasePolicy.addEventListener("change", function(){
   if(!reqId || !canManageProject(reqId)) return;
   var next = rReleasePolicy.value, prev = rReleasePolicy.dataset.saved || "standard";
   var seq = ++policySeq;
+  var formSeq = projectFormSeq;
   rReleasePolicy.disabled = true;
   var p = API.put("/api/projects/" + encodeURIComponent(reqId) + "/release-policy?policy=" + encodeURIComponent(next), null).then(function(saved){
     if(seq !== policySeq || rt.editingReqId !== reqId) return;
     rReleasePolicy.value = saved; rReleasePolicy.dataset.saved = saved; rReleasePolicy.disabled = false;
+    policySavedInForm = true;
     toast("发布检查策略已改为「" + ({strict:"严格", loose:"宽松"}[saved] || "标准") + "」，下次检查立即生效", "fs");
-    /* 策略写入会更新项目 updated_at：绕过 ETag 缓存重取最新编辑令牌，避免紧接着保存表单被 409 拦下 */
-    function scan(offset){
-      return API.get("/api/reqs", { offset: offset, limit: 100, _ts: Date.now() }).then(function(page){
-        if(seq !== policySeq || rt.editingReqId !== reqId) return;
-        var rows = (page && page.items) || [];
-        var hit = rows.filter(function(x){ return x.id === reqId; })[0];
-        if(hit){ if(hit.updatedAt) editingReqUpdatedAt = hit.updatedAt; return; }
-        if(page && page.hasMore && rows.length) return scan(offset + rows.length);
-      });
-    }
-    return scan(0).catch(function(){ /* 令牌刷新失败保留旧值，保存时由服务端 409 兜底 */ });
+    /* 策略写入会更新项目 updated_at：用统一令牌刷新重取最新 updatedAt，避免紧接着保存表单被 409 拦下 */
+    return refreshEditingToken(reqId, formSeq).catch(function(){ /* 令牌刷新失败保留旧值，保存时由服务端 409 兜底 */ });
   }, function(ex){
     if(seq !== policySeq || rt.editingReqId !== reqId) return;
     rReleasePolicy.value = prev; rReleasePolicy.disabled = false;

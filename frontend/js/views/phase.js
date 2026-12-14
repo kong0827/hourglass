@@ -9,6 +9,7 @@ import { updateBrand } from "../core/filters.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { mountSingleScope } from "../core/project-scope-selector.js";
 import { showView } from "../core/router.js";
+import { scopeBarHTML, scopeChipHTML } from "../core/scope-chip-bar.js";
 import { canEditReq, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
@@ -683,6 +684,36 @@ function vlistToolbarHTML(){
     + '<input type="search" data-vlist-q value="' + esc(listUi.q) + '" placeholder="搜索版本名称" aria-label="搜索版本名称" autocomplete="off"></div>'
     + '</div>';
 }
+/* 作用域芯片条：只在已收窄到单项目 / 项目集时出现，与测试用例、分支等页面共用同一套样式 */
+function vlistScopeChipBarHTML(){
+  if(listUi.scopeType === "all") return "";
+  var isSet = listUi.scopeType === "set";
+  var label = vlistScopeLabel();
+  if(isSet) label = label.replace(/^项目集 · /, "");
+  return scopeBarHTML({
+    cls: "vlist-scope-bar",
+    id: "vlistScopeBar",
+    ariaLabel: "当前版本范围",
+    chips: [scopeChipHTML({
+      kind: isSet ? "项目集" : "项目",
+      text: label,
+      attrs: "data-vlist-scope-chip",
+      title: "取消范围，查看全部项目版本"
+    })],
+    actions: '<button class="btn sm ghost" type="button" data-vlist-scope-clear>清空范围</button>'
+  });
+}
+function clearVlistScope(){
+  listUi.scopeType = "all";
+  listUi.scopeId = "";
+  allVersionsSel = [];
+  viewMode = "allversions";
+  syncPhaseModeHash(viewMode);
+  syncModeSeg();
+  syncReqSel();
+  if(allVersionsCache) renderVersionList();
+  else loadVersionList();
+}
 function vlistSelectionBarHTML(multi){
   if(!multi || !allVersionsSel.length) return "";
   var map = allVersionRowMap();
@@ -950,7 +981,7 @@ function renderVersionList(){
       + '<button class="btn sm primary" type="button" data-vlist-set-versions="' + esc(listUi.scopeId) + '">打开项目集版本</button>'
       + '</div></div>'
     : "";
-  phaseBody.innerHTML = roBanner + setBanner + vlistToolbarHTML() + card + '<p class="vlist-foot">' + esc(note) + '</p>';
+  phaseBody.innerHTML = roBanner + setBanner + vlistToolbarHTML() + vlistScopeChipBarHTML() + card + '<p class="vlist-foot">' + esc(note) + '</p>';
   wireVersionList();
 }
 function openNewVersionFromList(){
@@ -1023,6 +1054,9 @@ function wireVersionList(){
     anMenu.hidden = true;
     anBtn.setAttribute("aria-expanded", "false");
     applyPhaseMode(ab.getAttribute("data-vlist-analysis"));
+  });
+  phaseBody.querySelectorAll("[data-vlist-scope-chip],[data-vlist-scope-clear]").forEach(function(el){
+    el.addEventListener("click", clearVlistScope);
   });
   phaseBody.querySelectorAll("[data-vlist-status]").forEach(function(b){
     b.addEventListener("click", function(){ listUi.status = b.getAttribute("data-vlist-status"); renderVersionList(); });

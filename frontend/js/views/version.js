@@ -15,6 +15,7 @@ import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { updateBrand } from "../core/filters.js";
 import { activeView, setReturnOrigin, showProjectCockpit, showView } from "../core/router.js";
+import { copyDeepLink, deepLinkBase, deepLinkHash } from "../core/deep-link.js";
 import { canEditReq, canFileDefect, canManageProject, canManageTestPlan, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
 import { openImportDialog } from "../core/import-wizard.js";
 import { createMentionPicker } from "../core/mention-picker.js";
@@ -797,12 +798,13 @@ function filterQuery(){
   return parts.join("&");
 }
 function routeHash(){
-  var h = "#/version?id=" + encodeURIComponent(st.id);
-  if(st.reqId) h += "&reqId=" + encodeURIComponent(st.reqId);
-  /* 记住从哪进来，页内「版本」返回按钮据此回到项目集版本或版本列表 */
-  if(st.from) h += "&from=" + encodeURIComponent(st.from);
-  if(st.setId) h += "&set=" + encodeURIComponent(st.setId);
-  if(st.tab !== DEFAULT_TAB) h += "&tab=" + encodeURIComponent(st.tab);
+  var h = deepLinkHash("version", {
+    id: st.id,
+    reqId: st.reqId,
+    from: st.from,
+    set: st.setId,
+    tab: st.tab !== DEFAULT_TAB ? st.tab : ""
+  });
   /* 筛选只在工作项页有意义：换页签不把它带进 URL，避免分享出去的链接自相矛盾 */
   if(st.tab === "scope"){
     var q = filterQuery();
@@ -1446,6 +1448,7 @@ function headHTML(){
     + statusTag(v.status, statusTagTip(v.status)) + lock
     + '<span class="sp"></span>' + switcherHTML()
     + '<button class="icon-btn sm" type="button" data-vd-refresh title="刷新版本详情" aria-label="刷新版本详情">' + icon("refresh", 15) + '</button>'
+    + '<button class="icon-btn sm" type="button" data-vd-copy-link title="复制版本链接" aria-label="复制版本链接">' + icon("link", 15) + '</button>'
     + '</div>'
     + '<div class="vd-sub">'
     + '<button class="vd-proj" type="button" data-vd-project title="打开该项目驾驶舱">' + icon("projects", 12) + esc(reqNameById(st.reqId) || "项目") + '</button>'
@@ -5996,6 +5999,7 @@ function wire(){
   host.addEventListener("click", function(e){
     if(e.target.closest("[data-vd-back]")){ backToVersions(); return; }
     if(e.target.closest("[data-vd-refresh]")){ reload(); return; }
+    if(e.target.closest("[data-vd-copy-link]")){ copyDeepLink(deepLinkBase() + routeHash(), "已复制版本链接"); return; }
     /* 页头「问沙漏」与其他页面一致：打开右下角浮层，不再停靠版本页右栏 */
     if(e.target.closest("[data-ai-open]")){
       if(!isAssistantEnabled()) return;

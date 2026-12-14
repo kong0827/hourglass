@@ -2,7 +2,10 @@
 
 import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
-import { showView } from "../core/router.js";
+import { activeView, showView } from "../core/router.js";
+import { hashParam } from "../core/task-actions.js";
+import { copyDeepLink, deepLink, deepLinkHash } from "../core/deep-link.js";
+import { scopeBarHTML, scopeChipHTML } from "../core/scope-chip-bar.js";
 import { rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { avatarHTML } from "../lib/format.js";
@@ -15,6 +18,7 @@ var cache = null, seq = 0;
 var filter = { status: "active", reqId: "", q: "" };
 var optionsCache = {};
 var pendingOpenId = "";
+var activeRiskId = "", riskHashCurrent = null, activeRiskLayer = null;
 var STATUS_META = {
   open: { name: "待处理", cls: "open" },
   monitoring: { name: "跟进中", cls: "monitoring" },
@@ -23,22 +27,82 @@ var STATUS_META = {
 var LEVEL_NAME = { low: "低", medium: "中", high: "高" };
 var SOURCE_NAME = { manual: "手工登记", overdue: "逾期转入", blocked: "被阻塞转入", stagnant: "停滞转入" };
 
+function syncRiskHash(){
+  if(activeView !== "riskregister") return;
+  var h = deepLinkHash("riskregister", {
+    project: filter.reqId,
+    status: filter.status === "active" ? "" : filter.status,
+    q: String(filter.q || "").trim(),
+    risk: activeRiskId
+  });
+  riskHashCurrent = h;
+  if(String(window.location.hash || "") === h) return;
+  try{ history.replaceState(null, "", window.location.pathname + window.location.search + h); }
+  catch(e){ /* file:// 等受限环境：仅状态生效 */ }
+}
+function applyHashParams(){
+  riskHashCurrent = String(window.location.hash || "");
+  var st = hashParam("status") || "active";
+  if(st !== "active" && st !== "closed" && st !== "all") st = "active";
+  filter.reqId = hashParam("project") || "";
+  filter.status = st;
+  filter.q = hashParam("q") || "";
+  activeRiskId = hashParam("risk") || "";
+  pendingOpenId = activeRiskId;
+}
 function enterRiskRegisterView(){
-  if(rt.riskRegisterReqId !== undefined){
-    filter.reqId = rt.riskRegisterReqId || "";
-    delete rt.riskRegisterReqId;
+  var hasExplicit = rt.riskRegisterReqId !== undefined || !!rt.riskOpenRiskId;
+  if(hasExplicit){
+    if(rt.riskRegisterReqId !== undefined){
+      filter.reqId = rt.riskRegisterReqId || "";
+      delete rt.riskRegisterReqId;
+    }
+    filter.status = "active";
+    filter.q = "";
+    activeRiskId = "";
+    if(rt.riskOpenRiskId){
+      activeRiskId = rt.riskOpenRiskId;
+      pendingOpenId = rt.riskOpenRiskId;
+      delete rt.riskOpenRiskId;
+    }else{
+      pendingOpenId = "";
+    }
+  }else if(String(window.location.hash || "").indexOf("?") !== -1){
+    applyHashParams();
   }
-  if(rt.riskOpenRiskId){
-    pendingOpenId = rt.riskOpenRiskId;
-    delete rt.riskOpenRiskId;
+  syncRiskHash();
+  loadRiskRegister();
+}
+function refreshFromHash(){
+  if(activeView !== "riskregister") return;
+  var h = String(window.location.hash || "");
+  if(h === riskHashCurrent) return;
+  applyHashParams();
+  if(activeRiskLayer && activeRiskId !== (activeRiskLayer.__riskId || "")){
+    UI.closeModal(activeRiskLayer);
   }
   loadRiskRegister();
 }
 /* 组合概览 / 项目驾驶舱下钻：带项目范围打开风险登记，指定 id 时再直接打开这一条 */
 function openRiskRegister(scope){
   if(scope && Object.prototype.hasOwnProperty.call(scope, "reqId")) filter.reqId = scope.reqId || "";
-  if(scope && scope.openId) pendingOpenId = scope.openId;
+  if(scope && scope.openId){ pendingOpenId = scope.openId; activeRiskId = scope.openId; }
   showView("riskregister");
+}
+function openRiskFormClosed(id){
+  if(id && activeRiskId !== id) return;
+  activeRiskId = "";
+  syncRiskHash();
+}
+function openRiskById(id){
+  return API.get("/api/project-risks/" + encodeURIComponent(id)).then(function(risk){
+    if(!risk || !risk.id) return;
+    activeRiskId = risk.id;
+    syncRiskHash();
+    openRiskForm(risk);
+  }).catch(function(){
+    if(activeRiskId === id){ activeRiskId = ""; syncRiskHash(); }
+  });
 }
 function loadRiskRegister(opts){
   opts = opts || {};
@@ -54,7 +118,13 @@ function loadRiskRegister(opts){
     pendingOpenId = "";
     if(openId){
       var hit = ((cache && cache.items) || []).filter(function(r){ return r.id === openId; })[0];
-      if(hit) openRiskForm(hit);
+      if(hit){
+        activeRiskId = hit.id;
+        syncRiskHash();
+        openRiskForm(hit);
+      }else{
+        openRiskById(openId);
+      }
     }
   }).catch(function(ex){
     if(current === seq) body.innerHTML = UI.errorState(ex.message);
@@ -113,7 +183,9 @@ function rowHTML(r){
     + '<span class="rk-review-cell">' + reviewText(r) + '</span>'
     + statusTag(r)
     + '</button>'
-    + '<span class="rk-actions">' + (r.status === "closed" ? "" : '<button class="btn sm ghost" type="button" data-rk-close="' + esc(r.id) + '">关闭</button>') + '</span>'
+    + '<span class="rk-actions">'
+    + '<button class="btn sm ghost" type="button" data-rk-copy="' + esc(r.id) + '" title="复制风险链接" aria-label="复制风险链接">' + icon("link", 12) + '</button>'
+    + (r.status === "closed" ? "" : '<button class="btn sm ghost" type="button" data-rk-close="' + esc(r.id) + '">关闭</button>') + '</span>'
     + '</div>';
 }
 function kpiCard(label, value, hint, tone){
@@ -156,6 +228,11 @@ function renderRiskRegister(){
     + '<button class="btn sm primary" type="button" data-rk-new>新建风险</button>'
     + fullscreenButtonHTML()
     + '</div>'
+    + (filter.reqId ? scopeBarHTML({
+        cls:"rk-scope",
+        chips:[scopeChipHTML({ kind:"项目", text: projectNameOf(filter.reqId), attrs:"data-rk-scope-proj", title:"取消项目范围，查看全部项目风险" })],
+        actions:'<button class="btn sm ghost" type="button" data-rk-scope-reset>清空范围</button>'
+      }) : "")
     + listHTML(rows);
   body.innerHTML = html;
 }
@@ -178,15 +255,28 @@ function openRiskForm(risk){
     toast("还没有可见项目，先创建项目", "bad");
     return;
   }
+  var memberList = rt.wsMembersCache || [];
   var layer = document.createElement("div");
   layer.className = "modal-layer";
   layer.setAttribute("role", "dialog");
   layer.setAttribute("aria-modal", "true");
   layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
+  var riskIdForHash = risk && risk.id || "";
+  if(riskIdForHash){
+    activeRiskLayer = layer;
+    layer.__riskId = riskIdForHash;
+    var baseOnClose = layer.__uiOnClose;
+    layer.__uiOnClose = function(){
+      baseOnClose();
+      if(activeRiskLayer === layer) activeRiskLayer = null;
+      openRiskFormClosed(riskIdForHash);
+    };
+  }
   var current = risk || { reqId: filter.reqId || projects[0].id, probability: "medium", impact: "medium", status: "open" };
   layer.innerHTML = '<div class="sheet rk-sheet"><div class="sheet-head"><div style="flex:1;min-width:0">'
     + '<h2>' + (isEdit ? "编辑风险" : "新建风险") + '</h2>'
     + '<p class="rk-sheet-sub">概率与影响都选「高」即标为高风险；复盘日用于提醒，不做自动流转。</p></div>'
+    + (isEdit ? '<button class="icon-btn sm" type="button" data-rk-form-copy title="复制风险链接" aria-label="复制风险链接">' + icon("link", 14) + '</button>' : '')
     + '<button class="icon-btn sm" type="button" data-rk-cancel aria-label="关闭">' + icon("close", 15) + '</button></div>'
     + '<div class="sheet-body"><div class="rk-form">'
     + '<label class="rk-field rk-span2"><span>标题</span><input class="input" data-rk-f="title" maxlength="200" value="' + esc(current.title || "") + '" placeholder="一句话说清风险或问题"></label>'
@@ -219,7 +309,6 @@ function openRiskForm(risk){
   document.body.appendChild(layer);
   UI.openModal(layer, "[data-rk-f=title]");
 
-  var memberList = rt.wsMembersCache || [];
   function ownerOpt(id){
     if(!id) return null;
     return memberList.map(memberToOption).filter(function(o){ return o.id === id; })[0] || null;
@@ -260,6 +349,10 @@ function openRiskForm(risk){
   });
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-rk-cancel]")){ UI.closeModal(layer); return; }
+    if(e.target.closest("[data-rk-form-copy]")){
+      copyDeepLink(deepLink("riskregister", { project: current.reqId, risk: current.id }), "已复制风险链接");
+      return;
+    }
     var ownerBtn = e.target.closest("[data-rk-owner-btn]");
     if(ownerBtn){ openOwnerPicker(ownerBtn); return; }
     if(e.target.closest("[data-rk-save]")) saveRiskForm(layer, current, isEdit);
@@ -305,6 +398,7 @@ function saveRiskForm(layer, current, isEdit){
       filter.q = "";
     }
     toast(isEdit ? "风险已更新" : "风险已登记", "ok");
+    syncRiskHash();
     loadRiskRegister({ silent: true });
   }).catch(function(ex){
     showFormHint(layer, ex.message || "保存失败");
@@ -361,10 +455,17 @@ function exportRisks(){
   toast("已导出风险登记", "fs");
 }
 function onClick(e){
+  if(e.target.closest("[data-rk-scope-proj]") || e.target.closest("[data-rk-scope-reset]")){
+    filter.reqId = "";
+    syncRiskHash();
+    loadRiskRegister();
+    return;
+  }
   var statusBtn = e.target.closest("[data-rk-status]");
   if(statusBtn){
     if(filter.status === statusBtn.dataset.rkStatus) return;
     filter.status = statusBtn.dataset.rkStatus;
+    syncRiskHash();
     loadRiskRegister();
     return;
   }
@@ -372,6 +473,13 @@ function onClick(e){
   if(newBtn){ openRiskForm(null); return; }
   var exportBtn = e.target.closest("[data-rk-export]");
   if(exportBtn){ exportRisks(); return; }
+  var copyBtn = e.target.closest("[data-rk-copy]");
+  if(copyBtn){
+    var copyId = copyBtn.dataset.rkCopy;
+    var copyHit = ((cache && cache.items) || []).filter(function(r){ return r.id === copyId; })[0];
+    if(copyHit) copyDeepLink(deepLink("riskregister", { project: copyHit.reqId, risk: copyHit.id }), "已复制风险链接");
+    return;
+  }
   var closeBtn = e.target.closest("[data-rk-close]");
   if(closeBtn){
     var closeHit = ((cache && cache.items) || []).filter(function(r){ return r.id === closeBtn.dataset.rkClose; })[0];
@@ -381,19 +489,25 @@ function onClick(e){
   var openBtn = e.target.closest("[data-rk-open]");
   if(openBtn){
     var hit = ((cache && cache.items) || []).filter(function(r){ return r.id === openBtn.dataset.rkOpen; })[0];
-    if(hit) openRiskForm(hit);
+    if(hit){
+      activeRiskId = hit.id;
+      syncRiskHash();
+      openRiskForm(hit);
+    }
   }
 }
 function onChange(e){
   var proj = e.target.closest("[data-rk-project]");
   if(proj){
     filter.reqId = proj.value;
+    syncRiskHash();
     loadRiskRegister();
     return;
   }
   var q = e.target.closest("[data-rk-q]");
   if(q){
     filter.q = q.value;
+    syncRiskHash();
     renderRiskRegister();
     /* 整页重绘后把焦点和光标还给搜索框，否则每敲一个字都会失焦 */
     var again = $("riskRegisterBody") && $("riskRegisterBody").querySelector("[data-rk-q]");
@@ -414,4 +528,4 @@ if(body){
 function aiContext(){
   return filter.reqId ? { projectId: filter.reqId } : {};
 }
-export { enterRiskRegisterView, loadRiskRegister, openRiskRegister, openRiskForm, aiContext };
+export { enterRiskRegisterView, loadRiskRegister, openRiskRegister, openRiskForm, refreshFromHash, aiContext };

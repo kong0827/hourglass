@@ -16,6 +16,7 @@ import { icon } from "../core/icons.js";
 import { openOwnerMenu, openPriorityMenu, openStatusMenu, openTaskById, taskLink } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { canonicalMulti, expandedProjects, mountMultiScope, multiLabel, openProjectScope } from "../core/project-scope-selector.js";
+import { scopeBarHTML, scopeChipHTML } from "../core/scope-chip-bar.js";
 import { canEditTask, canCloseBug, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { loadViews, reloadFilteredViews, savedViewsFor } from "../core/filters-ui.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -13670,16 +13671,31 @@ function syncScopeBar(){
   if(caseAllSet && !caseAllEntry(caseAllProj)) ensureCaseAllSets();
   var pname = reqNameOf(caseAllProj);
   var setName = caseAllSet ? caseAllSetName(caseAllProj, caseAllSet) : "";
-  bar.innerHTML = '<span class="tc-scope-label">范围</span>'
-    + '<button class="tc-scope-chip" type="button" data-tc-scope-proj title="回到全部项目概览">'
-    + '项目 <b>' + esc(cut(pname, 18)) + '</b><span class="tc-scope-x" aria-hidden="true">×</span></button>'
-    + (caseAllSet
-      ? '<button class="tc-scope-chip" type="button" data-tc-scope-set title="取消分组，只看整个项目">'
-        + '分组 <b>' + esc(cut(setName, 18)) + '</b><span class="tc-scope-x" aria-hidden="true">×</span></button>'
-      : "")
-    + '<button class="btn sm ghost tc-scope-reset" type="button" data-tc-scope-reset>清空范围</button>'
-    + '<span class="tc-lh-grow"></span>'
-    + '<button class="btn sm ghost tc-scope-enter" type="button" data-tc-all-enter>进入项目 →</button>';
+  bar.innerHTML = scopeBarHTML({
+    cls:"tc-scope",
+    labelCls:"tc-scope-label",
+    growCls:"tc-lh-grow",
+    chips:[
+      scopeChipHTML({
+        kind:"项目",
+        text:pname,
+        cls:"tc-scope-chip",
+        xCls:"tc-scope-x",
+        attrs:"data-tc-scope-proj",
+        title:"回到全部项目概览"
+      }),
+      caseAllSet ? scopeChipHTML({
+        kind:"分组",
+        text:setName,
+        cls:"tc-scope-chip",
+        xCls:"tc-scope-x",
+        attrs:"data-tc-scope-set",
+        title:"取消分组，只看整个项目"
+      }) : ""
+    ],
+    actions:'<button class="btn sm ghost tc-scope-reset" type="button" data-tc-scope-reset>清空范围</button>',
+    right:'<button class="btn sm ghost tc-scope-enter" type="button" data-tc-all-enter>进入项目 →</button>'
+  });
 }
 /* ---------- 分组右键菜单：与文档分类树同款；只读项目只留「只看该分组」 ---------- */
 var tcSetCtxEl = null;

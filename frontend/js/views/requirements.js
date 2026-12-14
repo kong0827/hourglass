@@ -9,6 +9,7 @@ import { openAttPreview, previewable, kindOf, localPreviewable, openImageElement
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
 import { attachEmojiButton } from "../core/emoji-kit.js";
 import { activeView, showView, VIEWS } from "../core/router.js";
+import { copyDeepLink, deepLinkBase, deepLinkHash } from "../core/deep-link.js";
 import { isMobile } from "../core/layout.js";
 import { isFullscreen } from "../core/fullscreen.js";
 import { canEditDoc, canEditDocBody, canEditReq, canTestProject, currentRole, projectAccess, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
@@ -4082,19 +4083,23 @@ function rrdHashParam(name){
 }
 /* 深链约定：#/requirements?doc=<id>&view=read[&h=标题序号]，h 是阅读大纲里的序号 */
 function rrdDocLinkUrl(id, headIndex){
-  var base = window.location.origin + window.location.pathname;
-  if(location.protocol === "file:") base = String(window.location.href).split("#")[0];
-  return base + "#/requirements?doc=" + encodeURIComponent(id) + "&view=read"
-    + (headIndex >= 0 ? "&h=" + headIndex : "");
+  return deepLinkBase()
+    + deepLinkHash("requirements", {
+      doc: id,
+      view: "read",
+      h: headIndex >= 0 ? headIndex : ""
+    });
 }
 /* 选区深链：q 是选区开头的一段文字（截断），阅读页按文本查找定位并闪烁。
    不写 sel 偏移：编辑器的 dataStream 偏移与阅读页渲染文本的偏移不是同一套坐标 */
 function rrdDocSelLinkUrl(id, text){
-  var base = window.location.origin + window.location.pathname;
-  if(location.protocol === "file:") base = String(window.location.href).split("#")[0];
   var q = String(text || "").replace(/\s+/g, " ").trim().slice(0, 120);
-  return base + "#/requirements?doc=" + encodeURIComponent(id) + "&view=read"
-    + (q ? "&q=" + encodeURIComponent(q) : "");
+  return deepLinkBase()
+    + deepLinkHash("requirements", {
+      doc: id,
+      view: "read",
+      q: q
+    });
 }
 function rrdPlainText(){
   if(rrdDocDetail && rrdDocDetail.format === "sheet" && reqSheetReaderView){
@@ -4121,7 +4126,7 @@ function copyRrdBody(){
 }
 function copyRrdLink(){
   if(!splitDocId) return;
-  UI.copyText(rrdDocLinkUrl(splitDocId, -1), "已复制文档链接");
+  copyDeepLink(rrdDocLinkUrl(splitDocId, -1), "已复制文档链接");
 }
 /* 显式优化图片存储：长期只读的热门文档不必进编辑也能把内联 base64 转成附件 */
 function docHasInlineImages(d){

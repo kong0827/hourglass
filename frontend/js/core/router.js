@@ -226,6 +226,7 @@ function setReturnOrigin(origin){
   returnOrigin = origin || null;
   syncReturnPill();
 }
+function hasReturnOrigin(){ return !!returnOrigin; }
 
 var routeSeq = 0;
 var scrollMemo = Object.create(null);
@@ -504,7 +505,7 @@ function syncViewHash(name){
   if(window.location.hash === h) return;
   /* 分支、工作项列、需求主状态工作页、版本详情与文档深链：保留查询参数，避免 showView 抹掉下钻位置；
      phase/testcases/requirements/branches/demands 还承载全局「新建」菜单的 ?new=1 跨视图创建参数 */
-  if((name === "branches" || name === "workcolumn" || name === "canceled" || name === "delivery" || name === "demands" || name === "version" || name === "record" || name === "release" || name === "plan-wizard" || name === "requirements" || name === "dochistory" || name === "workload" || name === "phase" || name === "set-versions" || name === "testcases" || name === "health" || name === "project")
+  if((name === "branches" || name === "workcolumn" || name === "canceled" || name === "delivery" || name === "demands" || name === "version" || name === "record" || name === "release" || name === "plan-wizard" || name === "requirements" || name === "dochistory" || name === "workload" || name === "phase" || name === "set-versions" || name === "testcases" || name === "health" || name === "project" || name === "riskregister")
       && String(window.location.hash || "").indexOf(h + "?") === 0) return;
   /* pushState：让浏览器后退能回到上一个视图；file:// 等受限环境降级为直接改 hash */
   try{ history.pushState(null, "", h); }
@@ -582,6 +583,10 @@ window.addEventListener("popstate", function(){
     /* 项目驾驶舱：同一视图内后退/前进换 ?id= 或回到全部项目透视 */
     var pjMod = viewModule("project");
     if(pjMod && pjMod.refreshFromHash) pjMod.refreshFromHash();
+  }else if(n === "riskregister"){
+    /* 风险登记：深链参数变化时让页面按 hash 对齐筛选与详情 */
+    var rrMod = viewModule("riskregister");
+    if(rrMod && rrMod.refreshFromHash) rrMod.refreshFromHash();
   }else if(n === "demands"){
     enterDemandRoute();
   }
@@ -619,6 +624,11 @@ window.addEventListener("hashchange", function(){
   if(viewFromHash() === "project" && activeView === "project"){
     var pjHashMod = viewModule("project");
     if(pjHashMod && pjHashMod.refreshFromHash) pjHashMod.refreshFromHash();
+    return;
+  }
+  if(viewFromHash() === "riskregister" && activeView === "riskregister"){
+    var rrHashMod = viewModule("riskregister");
+    if(rrHashMod && rrHashMod.refreshFromHash) rrHashMod.refreshFromHash();
     return;
   }
   if(activeView !== "demands" || viewFromHash() !== "demands") return;
@@ -820,4 +830,4 @@ function showProjectCockpit(reqId){
   return showView("project", { cockpit:true, projectId:reqId || "" });
 }
 
-export { VIEWS, activeView, refreshActiveView, showView, showProjectCockpit, syncNavState, updateSubnavState, viewFromHash, setReturnOrigin };
+export { VIEWS, activeView, refreshActiveView, showView, showProjectCockpit, syncNavState, updateSubnavState, viewFromHash, setReturnOrigin, hasReturnOrigin };

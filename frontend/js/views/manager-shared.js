@@ -79,6 +79,8 @@ function openTaskTable(title, tasks, description, pager, opts){
   var searchTimer = null;
   var searchable = !pager; /* 服务端分页时数据不完整，不提供前端搜索与发布筛选，避免误导 */
   var pubFilterable = searchable || serverPub;
+  var CLIENT_PAGE = 20;
+  var visibleCount = CLIENT_PAGE;
   function matchesFilter(t){
     if(searchable && filterPub !== "all" && taskIsPublished(t) !== (filterPub === "published")) return false;
     if(!filterText.trim()) return true;
@@ -93,6 +95,7 @@ function openTaskTable(title, tasks, description, pager, opts){
   }
   function applyFilter(){
     filtered = all.filter(matchesFilter);
+    visibleCount = CLIENT_PAGE;
   }
   function descText(){
     var base = description || ("共 " + total + " 项 · 点击工作项行打开详情");
@@ -103,13 +106,22 @@ function openTaskTable(title, tasks, description, pager, opts){
   function rowsHTML(){
     if(!filtered.length) return '<tr><td colspan="' + cols + '" class="manager-empty-cell">' +
       (loading ? "加载中…" : ((filterText.trim() || filterPub !== "all") ? "没有匹配的工作项" : "该口径下暂无工作项")) + '</td></tr>';
-    return filtered.map(function(t){ return managerTaskRowHTML(t, split); }).join("")
-      + (hasMore
-        ? '<tr><td colspan="' + cols + '" class="manager-more-cell"><button class="btn sm block" type="button" data-manager-more'
-          + (loading ? ' disabled' : '') + '>'
-          + (loading ? '加载中…' : '加载更多（已加载 ' + all.length + ' / 共 ' + total + ' 项）')
-          + '</button></td></tr>'
-        : "");
+    var shown = filtered;
+    var moreHTML = "";
+    if(!pager){
+      shown = filtered.slice(0, visibleCount);
+      if(filtered.length > visibleCount){
+        moreHTML = '<tr><td colspan="' + cols + '" class="manager-more-cell"><button class="btn sm block" type="button" data-manager-more>'
+          + '加载更多（已加载 ' + shown.length + ' / 共 ' + filtered.length + ' 项）'
+          + '</button></td></tr>';
+      }
+    }else if(hasMore){
+      moreHTML = '<tr><td colspan="' + cols + '" class="manager-more-cell"><button class="btn sm block" type="button" data-manager-more'
+        + (loading ? ' disabled' : '') + '>'
+        + (loading ? '加载中…' : '加载更多（已加载 ' + all.length + ' / 共 ' + total + ' 项）')
+        + '</button></td></tr>';
+    }
+    return shown.map(function(t){ return managerTaskRowHTML(t, split); }).join("") + moreHTML;
   }
   function renderBody(){
     if(tbody) tbody.innerHTML = rowsHTML();
@@ -188,6 +200,12 @@ function openTaskTable(title, tasks, description, pager, opts){
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-manager-close]")){ UI.closeModal(layer); return; }
     if(e.target.closest("[data-manager-more]")){
+      if(searchable){
+        if(visibleCount >= filtered.length) return;
+        visibleCount += CLIENT_PAGE;
+        renderBody();
+        return;
+      }
       if(loading || !hasMore) return;
       loading = true;
       renderBody();

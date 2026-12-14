@@ -5,7 +5,7 @@
 import { API } from "./api.js";
 import { $ } from "./dom.js";
 import { isMobile } from "./layout.js";
-import { activeView, showView } from "./router.js";
+import { activeView, hasReturnOrigin, showView } from "./router.js";
 import { rt } from "./state.js";
 import { loadView } from "./view-loader.js";
 
@@ -393,14 +393,18 @@ function syncReplay(){
   if(btn) btn.style.display = inVersionScope() ? "" : "none";
 }
 function maybeAutoWelcome(){
-  /* 自动欢迎卡只在版本列表出现：向导、记录页等深链打开时不遮挡正在填写的表单 */
+  /* 自动欢迎卡只在版本列表出现：跨模块联动、深链带参或向导/记录页打开时不遮挡落点 */
   if(activeView !== "phase") return;
   if(aiOverlayOpen()) return;
+  if(hasReturnOrigin()) return;
+  if(String(window.location.hash || "").indexOf("?") !== -1) return;
   var seen = null;
   try{ seen = localStorage.getItem(SEEN_KEY); }catch(e){ seen = null; }
   if(seen) return;
   setTimeout(function(){
     if(activeView !== "phase" || isMobile()) return;
+    if(hasReturnOrigin()) return;
+    if(String(window.location.hash || "").indexOf("?") !== -1) return;
     markSeen();
     openWelcome();
   }, 500);

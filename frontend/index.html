@@ -1424,9 +1424,9 @@
               <button class="rm-btn" type="button" role="tab" data-rdscope="mine" aria-selected="false">我负责的</button>
               <button class="rm-btn" type="button" role="tab" data-rdscope="watch" aria-selected="false">我关注的</button>
             </span>
-            <span class="reqdoc-filter" id="reqDocProjFilter" hidden>
-              <span class="rpf-label">项目：</span><span id="reqDocProjFilterName"></span>
-              <button class="rpf-clear" type="button" id="reqDocProjFilterClear" aria-label="清除项目筛选" title="清除项目筛选">&times;</button>
+            <span class="reqdoc-filter hg-scope-chip" id="reqDocProjFilter" hidden title="当前按项目筛选文档">
+              <span class="rpf-label">项目：</span><b id="reqDocProjFilterName"></b>
+              <button class="rpf-clear hg-scope-x" type="button" id="reqDocProjFilterClear" aria-label="清除项目筛选" title="清除项目筛选">&times;</button>
             </span>
             <span class="sv-seg-label">筛选</span>
             <button class="chip" type="button" id="reqDocDraftChip" aria-pressed="false" title="只看草稿：尚未发布的文档"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.6 6.2h12.8M5.8 10h8.4M8 13.8h4"/></svg>草稿</button>
@@ -3397,6 +3397,8 @@
               <button class="btn sm soft" type="button" id="branchClearFilter" hidden title="清空筛选：状态、负责人、版本、搜索与深链来源；保留当前项目"><span data-icon="close"></span>&nbsp;清空筛选</button>
             </span>
           </div>
+
+          <div class="br-scope" id="brScopeBar" hidden></div>
 
           <div class="br-pending" id="branchPending" hidden></div>
 

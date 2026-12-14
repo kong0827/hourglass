@@ -4,6 +4,7 @@ import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { activeView } from "../core/router.js";
+import { scopeBarHTML, scopeChipHTML } from "../core/scope-chip-bar.js";
 import { mountSingleScope } from "../core/project-scope-selector.js";
 import { loadViews, savedViewsFor } from "../core/filters-ui.js";
 import { canEditReq, projectOptionsHTML, roleReadOnly, rt, state } from "../core/state.js";
@@ -915,11 +916,9 @@ function renderBranches(){
   box.classList.toggle("br-list-mode", branchViewMode === "list");
   var st = branchStat();
   var meta = $("branchMeta");
-  var projectFilterName = branchProjectFilterName();
-  /* 计数只留在列头（原型 BR-2）：这里只写筛选上下文，没筛选就整行收起 */
+  /* 项目 / 项目集范围由范围条承担，这里不再重复；其余筛选上下文仍写在一行 */
   if(meta){
     var extra = [];
-    if(branchProjectFilter) extra.push("项目「" + esc(projectFilterName) + "」");
     if(branchRepoFilter) extra.push("仓库「" + esc(branchRepoFilter === "__none__" ? "未归属仓库" : branchRepoName(branchRepoFilter)) + "」");
     if(branchOwnerFilter) extra.push("负责人「" + esc(branchOwnerFilterName()) + "」");
     if(branchVersionFilter) extra.push("版本「" + esc(branchVersionFilterName()) + "」");
@@ -938,6 +937,29 @@ function renderBranches(){
     cycleEl.hidden = cycle === null;
   }
 
+  var scopeEl = $("brScopeBar");
+  if(scopeEl){
+    if(branchProjectFilter){
+      var isSetScope = branchProjectFilter.indexOf(BRANCH_SET_PREFIX) === 0;
+      var scopeName = branchProjectFilterName();
+      if(isSetScope) scopeName = scopeName.replace(/^项目集 · /, "");
+      scopeEl.hidden = false;
+      scopeEl.innerHTML = scopeBarHTML({
+        cls: "br-scope",
+        ariaLabel: "当前分支范围",
+        chips: [scopeChipHTML({
+          kind: isSetScope ? "项目集" : "项目",
+          text: scopeName,
+          attrs: "data-br-scope-proj",
+          title: "取消项目范围，查看全部分支"
+        })],
+        actions: '<button class="btn sm ghost" type="button" data-br-scope-clear>清空范围</button>'
+      });
+    }else{
+      scopeEl.hidden = true;
+      scopeEl.innerHTML = "";
+    }
+  }
   var isList = branchViewMode === "list";
   if(isList) pruneBranchSelection();
   var listRows = isList ? filteredBranchRows() : null;
@@ -2099,6 +2121,18 @@ function syncBranchFilterControls(){
     cnt.textContent = n;
   }
 }
+function clearBranchScope(){
+  branchProjectFilter = "";
+  branchVersionFilter = "";
+  if($("branchProjectFilter")) $("branchProjectFilter").value = "";
+  if($("branchVersionFilter")) $("branchVersionFilter").value = "";
+  scopeRepoToProject();
+  populateProjectFilter();
+  populateRepoFilter();
+  syncBranchFilterControls();
+  clearBranchDeepLink();
+  if(branchViewMode === "list") loadBranchRows(); else loadBranches(true);
+}
 /* 一键清空状态 / 负责人 / 版本 / 仓库 / 关键词与深链来源，保留当前项目范围 */
 function clearBranchFilters(){
   var had = branchHasClearable();
@@ -2696,6 +2730,11 @@ function clearGroupOver(){
         syncBranchFilterControls();
         if(branchViewMode === "list") loadBranchRows(); else loadBranches(true);
       }
+    });
+  }
+  if($("brScopeBar")){
+    $("brScopeBar").addEventListener("click", function(e){
+      if(e.target.closest("[data-br-scope-proj]") || e.target.closest("[data-br-scope-clear]")) clearBranchScope();
     });
   }
   if($("branchMeta")){

@@ -7,6 +7,7 @@ import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
 import { hashParam, openTaskById } from "../core/task-actions.js";
+import { copyDeepLink, deepLink } from "../core/deep-link.js";
 import { canEditReq, canManageProject, catNameById, dueState, projectOptionsHTML, reqNameById, rt, state, statusBucket } from "../core/state.js";
 import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -97,7 +98,7 @@ function projectContentDefaults(){
   };
 }
 function freshDemandState(reqId){
-  return { reqId:reqId, versions:[], versionsReqId:"", loading:false, loaded:false, error:"", items:[], total:0,
+  return { reqId:reqId, versions:[], versionsReqId:"", loading:false, loaded:false, error:"", items:[], total:0, projectTotal:null,
     page:1, size:pcPageSize(), counts:{}, seq:0,
     q:"", status:"all", pri:"all", kind:"all", cat:"all", version:"all", group:"none" };
 }
@@ -132,6 +133,8 @@ window.addEventListener("ds:delivery-changed", function(e){
 var projectWorkspaceId = "", memberFilter = { companyName:"", department:"", roleTitle:"" };
 function workspaceId(){ return rt.currentWs && rt.currentWs.id || ""; }
 var effectiveMode = null, drillSort = "default", drillOnlyRisk = false, drillInitialized = false;
+var DRILL_PAGE = 20, drillLimits = {};
+function drillLimit(key){ return drillLimits[key] || DRILL_PAGE; }
 /* 页面标题承载项目名：面包屑只表示所在位置（项目 / 驾驶舱） */
 function setPageTitle(text){
   if(viewTitle) viewTitle.textContent = text;
@@ -142,26 +145,53 @@ function setPageTitle(text){
 /* 未接入 Git 的空间不露出分支入口 */
 var gitOn = false;
 var hashRefreshHash = null;
-/* 驾驶舱地址栏与内容保持一致：单项目带 ?id=，全部项目透视不带参数。
+var activeMilestoneId = "", activeMilestoneProjId = "", activeMilestoneLayer = null, pendingMsOpen = "";
+/* 驾驶舱地址栏与内容保持一致：单项目带 ?id=，全部项目透视不带参数；打开里程碑详情时追加 &ms=。
    只 replaceState，避免切换项目/视图产生多余历史项，也不触发 hashchange 重进。 */
 function syncProjectHash(pid, mode){
   if(activeView !== "project") return;
-  var h = mode === "drill" ? "#/project" : (pid ? "#/project?id=" + encodeURIComponent(pid) : "#/project");
+  var ms = activeMilestoneId && activeMilestoneProjId === pid ? activeMilestoneId : "";
+  var h = mode === "drill"
+    ? "#/project"
+    : (pid ? "#/project?id=" + encodeURIComponent(pid) + (ms ? "&ms=" + encodeURIComponent(ms) : "") : "#/project");
   hashRefreshHash = h;
   if(String(window.location.hash || "") === h) return;
   try{ history.replaceState(null, "", window.location.pathname + window.location.search + h); }
   catch(e){ /* file:// 等受限环境：模式仍生效，只是不写地址栏 */ }
 }
+function openActiveMilestone(id, pid){
+  if(!id) return;
+  activeMilestoneId = id;
+  activeMilestoneProjId = pid || rt.managerProjectId || "";
+  var cur = rt.managerProjectId || activeMilestoneProjId;
+  if(cur) syncProjectHash(cur, currentMode());
+}
+function closeActiveMilestone(id){
+  if(id && activeMilestoneId !== id) return;
+  activeMilestoneId = "";
+  activeMilestoneProjId = "";
+  activeMilestoneLayer = null;
+  syncProjectHash(rt.managerProjectId, currentMode());
+}
+function maybeOpenPendingMilestone(){
+  var mid = pendingMsOpen;
+  pendingMsOpen = "";
+  if(!mid || activeMilestoneId === mid) return;
+  openMilestoneById(mid);
+}
 function enterProjectView(opts){
   opts = opts || {};
   var hashId = hashParam("id") || "";
+  var hashMs = hashParam("ms") || "";
   var explicitId = opts.cockpit ? (opts.projectId || hashId || "") : hashId;
   if(explicitId){
     /* 深链或显式点开某个项目：临时切到单项目驾驶舱，不改写用户持久化的视图偏好 */
     rt.managerProjectId = explicitId;
     effectiveMode = "board";
+    pendingMsOpen = hashMs;
   }else{
     effectiveMode = opts.cockpit ? "board" : null;
+    pendingMsOpen = "";
   }
   hashRefreshHash = String(window.location.hash || "");
   gitEnabled().then(function(on){
@@ -181,12 +211,25 @@ function refreshFromHash(){
   if(h === hashRefreshHash) return;
   hashRefreshHash = h;
   var id = hashParam("id") || "";
+  var msId = hashParam("ms") || "";
   if(id){
-    if(rt.managerProjectId === id && currentMode() === "board" && cache && cache.project && cache.project.id === id) return;
+    if(rt.managerProjectId === id && currentMode() === "board" && cache && cache.project && cache.project.id === id){
+      if(msId === activeMilestoneId) return;
+      if(!msId){
+        if(activeMilestoneId && activeMilestoneLayer){ UI.closeModal(activeMilestoneLayer); return; }
+        activeMilestoneId = "";
+        return;
+      }
+      activeMilestoneId = "";
+      openMilestoneById(msId);
+      return;
+    }
     rt.managerProjectId = id;
     effectiveMode = "board";
+    pendingMsOpen = msId;
   }else{
     effectiveMode = null;
+    pendingMsOpen = "";
   }
   if(rt.reqsLoaded) loadProject(); else loadReqs().then(loadProject);
 }
@@ -237,7 +280,7 @@ function loadProject(opts){
   if(!opts.silent) body.innerHTML = UI.skeletonCards(3);
   API.get("/api/manager/projects/" + encodeURIComponent(selected.id)).then(function(data){
     if(current !== seq || wsId !== workspaceId() || selected.id !== rt.managerProjectId) return;
-    cache = data; renderProject();
+    cache = data; renderProject(); maybeOpenPendingMilestone();
   }).catch(function(ex){ if(current === seq && wsId === workspaceId() && selected.id === rt.managerProjectId) body.innerHTML = UI.errorState(ex.message); });
 }
 /* ---------- 阶段投入：与版本页同一份口径，只换范围 ---------- */
@@ -799,12 +842,14 @@ function openMilestoneDetailById(id){
   var hit = (milestoneState.data || []).filter(function(m){ return m.id === id; })[0];
   if(!hit) return;
   var reqId = hit.reqId || milestoneState.reqId;
-  openMilestoneDetail(hit, {
+  openActiveMilestone(id, reqId);
+  activeMilestoneLayer = openMilestoneDetail(hit, {
     canWrite: !!(cache && cache.canWriteProject),
     onChanged: function(changedReqId){
       loadMilestones(changedReqId || reqId, true);
       notifyMilestonesChanged(changedReqId || reqId);
-    }
+    },
+    onClose: function(){ closeActiveMilestone(id); }
   });
 }
 /* 通知深链：只带里程碑 ID，先读详情换出所属项目，再按项目写权限决定操作按钮 */
@@ -822,12 +867,14 @@ function openMilestoneById(id, provided){
         .catch(function(){ return false; });
     }
     return canWrite.then(function(ok){
-      openMilestoneDetail(ms, {
+      openActiveMilestone(ms.id, ms.reqId);
+      activeMilestoneLayer = openMilestoneDetail(ms, {
         canWrite: ok,
         onChanged: function(reqId){
           loadMilestones(reqId || ms.reqId, true);
           notifyMilestonesChanged(reqId || ms.reqId);
-        }
+        },
+        onClose: function(){ closeActiveMilestone(ms.id); }
       });
     });
   }).catch(function(ex){
@@ -1511,12 +1558,17 @@ function pcTaskFiltersHTML(){
 }
 function pcDemandSummaryHTML(){
   var d = projectContent.dem, counts = d.counts || {};
-  var total = counts.all === undefined ? d.total : (Number(counts.all) || 0);
+  var total = d.projectTotal != null ? d.projectTotal : (counts.all === undefined ? d.total : (Number(counts.all) || 0));
+  var filtered = !!(d.q || d.status !== "all" || d.pri !== "all" || d.kind !== "all" || d.cat !== "all" || d.version !== "all");
+  var shown = Number(d.total) || 0;
   var chips = PC_DEMAND_STATUS.map(function(s){
     return '<span class="pc-count' + (d.status === s[0] ? " on" : "") + '"><i>' + esc(s[1]) + '</i><b>' + (Number(counts[s[0]]) || 0) + '</b></span>';
   }).join("");
   var regroup = d.group !== "none" ? '<span class="pc-summary-note">分组与组内统计基于本页</span>' : "";
-  return '<div class="pc-summary" role="status"><span class="pc-summary-total">共 <b>' + total + '</b> 条</span>'
+  var totalText = filtered && shown !== total
+    ? '项目共 <b>' + total + '</b> 条 · 当前筛选 <b>' + shown + '</b> 条'
+    : '共 <b>' + total + '</b> 条';
+  return '<div class="pc-summary" role="status"><span class="pc-summary-total">' + totalText + '</span>'
     + chips + regroup + '</div>';
 }
 function pcTaskSummaryHTML(total, list){
@@ -1803,7 +1855,7 @@ function pcTaskInner(){
 }
 function projectContentInner(){
   var d = projectContent.dem;
-  var demTotal = d.reqId === projectReqId() && d.loaded ? (d.counts.all === undefined ? d.total : (Number(d.counts.all) || 0)) : null;
+  var demTotal = d.reqId === projectReqId() && d.loaded ? (d.projectTotal != null ? d.projectTotal : (d.counts.all === undefined ? d.total : (Number(d.counts.all) || 0))) : null;
   var taskTotal = (cache && cache.tasks || []).length;
   var demandOn = projectContent.tab === "demands";
   return '<div class="pc-top"><div class="seg mini pc-tabs">'
@@ -1885,6 +1937,8 @@ function loadDemandPage(page, reset, focusKey){
     d.items = pageData.items || [];
     d.total = total;
     d.counts = pageData.counts || {};
+    /* counts 是筛选后的口径：项目总数只在无筛选时记录，筛选期间用它对照「共 X 条 / 当前筛选 Y 条」 */
+    if(!d.q && d.status === "all" && d.pri === "all" && d.kind === "all" && d.cat === "all" && d.version === "all") d.projectTotal = total;
     d.loading = false; d.loaded = true;
     paintProjectContent(focusKey);
   }).catch(function(ex){
@@ -2067,6 +2121,7 @@ function renderProject(){
   var toolbar = '<div class="manager-toolbar"><div>' + projectSwitchButton() + '</div>'
     + '<div class="toolbar-right">' + setTag + modeSeg()
     + '<button class="btn sm ghost" type="button" data-project-gantt title="在工作项甘特中查看本项目排期，可调整起止与依赖">' + icon("calendar", 14) + '排期</button>'
+    + '<button class="icon-btn sm" type="button" data-project-copy-link title="复制项目驾驶舱链接" aria-label="复制项目驾驶舱链接">' + icon("link", 14) + '</button>'
     + '<span class="tag tag-primary">整体完成 ' + progress + '%</span>' + fullscreenButtonHTML() + '</div></div>';
   var overview = caliberHTML('整体进度 = Σ工作项完成度 ÷ 工作项数；指标由工作项流转、预估与自动计时汇总，不提供手填项目进度。各指标卡右上角的 ? / ! 说明该数字的细分口径与边界。分布按看板列的处理规则归类：待处理含「等待接续」列，进行中含「正常处理」的自定义列，「执行结束」列单独计数、不计未完成。')
     + projectBrief(p, m, c, cache.members)
@@ -2095,7 +2150,7 @@ function renderProject(){
     }).join("") : '<div class="manager-empty-cell">该项目还没有史诗</div>') + '</section>';
   var membersPanel = '<section class="manager-panel"><div class="manager-panel-head"><b>成员负载</b><span>（开发剩余 + 测试剩余）÷ 调整后容量；容量按真实工作日折算：扣法定节假日、计调休上班日 × 各成员每日容量（未设置按 ' + ((Math.round((Number(cache.capacityMinutesPerDay) || 480) / 6) / 10) + 'h') + '）</span></div>'
     + memberLabelFilters(cache.members || [], memberFilter, "project-member")
-    + '<p class="roster-note">悬停「调整后容量」可看基准容量与具体扣减原因；缺口为负表示本项目剩余已超出该成员调整后容量。项目角色匹配本项目有效主角色或兼岗；下钻与导出使用相同成员范围。</p><button class="btn sm" type="button" data-project-member-export>导出当前成员负载</button>'
+    + '<p class="roster-note">悬停「调整后容量」可看基准容量与具体扣减原因；缺口为负表示本项目剩余已超出该成员调整后容量。项目角色匹配本项目有效主角色或兼岗；下钻与导出使用相同成员范围。仅列出有未完成工作项的成员，不等于下方「项目成员与角色」的完整花名册。</p><button class="btn sm" type="button" data-project-member-export>导出当前成员负载</button>'
     + '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>成员</th><th class="num">未完成工作项</th><th class="num">待完成 / 调整后容量</th><th class="num">本周已计</th><th>负载</th><th>状态</th></tr></thead><tbody>'
     + memberRows(filteredProjectMembers()) + '</tbody></table></div></section>';
   /* 四个分区改为顺序分组：分组标题即原先的页内 Tab，导航只保留侧栏 + 二级导航两层 */
@@ -2115,7 +2170,7 @@ function loadDrill(opts){
   if(!body) return;
   syncProjectHash("", "drill");
   var wsId = workspaceId();
-  if(projectWorkspaceId !== wsId){ pfCache = null; expanded = {}; projectWorkspaceId = wsId; }
+  if(projectWorkspaceId !== wsId){ pfCache = null; expanded = {}; drillLimits = {}; projectWorkspaceId = wsId; }
   var current = ++seq;
   if(!opts.silent && !pfCache) body.innerHTML = UI.skeletonCards(3);
   API.get("/api/manager/portfolio").then(function(data){
@@ -2212,6 +2267,12 @@ function drillTaskRow(t){
 }
 function drillGroupRow(level, key, open, badge, title, kids, openAttr){
   var c = countCols(kids);
+  var limit = drillLimit(key);
+  var shown = open ? kids.slice(0, limit) : [];
+  var more = open && kids.length > shown.length
+    ? '<tr class="drill-more"><td colspan="11" class="manager-more-cell"><button class="btn sm block" type="button" data-drill-more="' + esc(key) + '">'
+      + '加载更多（已加载 ' + shown.length + ' / 共 ' + kids.length + ' 项）</button></td></tr>'
+    : "";
   var head = (kids.length ? caretBtn(key, open, "展开") : caretPlaceholder())
     + (badge || "")
     + (openAttr
@@ -2227,7 +2288,7 @@ function drillGroupRow(level, key, open, badge, title, kids, openAttr){
     + '<td class="num">' + esc(fmtDate(maxDue(kids))) + '</td>'
     + '<td class="num drill-cost">' + fmtHours(sumMinutes(kids, "estimateMinutes")) + '</td>'
     + '<td class="num drill-cost">' + fmtHours(sumMinutes(kids, "totalMinutes")) + '</td></tr>'
-    + (open ? kids.map(drillTaskRow).join("") : "");
+    + shown.map(drillTaskRow).join("") + more;
 }
 function drillProjectRow(p){
   var key = "p:" + p.reqId, open = !!expanded[key];
@@ -2318,6 +2379,7 @@ function expandAllDrill(){
 }
 function collapseAllDrill(){
   expanded = {};
+  drillLimits = {};
   renderDrill();
 }
 function hoursNum(minutes){
@@ -2385,6 +2447,11 @@ function onClick(e){
   if(pcDemandRow){ openProjectDemand(pcDemandRow.dataset.pcDemand); return; }
   var pcTaskRow = e.target.closest("[data-pc-task]");
   if(pcTaskRow){ openTaskById(pcTaskRow.dataset.pcTask); return; }
+  if(e.target.closest("[data-project-copy-link]")){
+    var cpPid = (cache && cache.project && cache.project.id) || rt.managerProjectId || "";
+    if(cpPid) copyDeepLink(deepLink("project", { id: cpPid }), "已复制项目驾驶舱链接");
+    return;
+  }
   if(e.target.closest("[data-project-gantt]")){
     var ganttPid = (cache && cache.project && cache.project.id) || rt.managerProjectId;
     if(ganttPid) openProjectGantt(ganttPid);
@@ -2485,6 +2552,14 @@ function onClick(e){
     if(toggle){
       var key = toggle.dataset.drillToggle;
       expanded[key] = !expanded[key];
+      if(!expanded[key]) delete drillLimits[key];
+      renderDrill();
+      return;
+    }
+    var drillMore = e.target.closest("[data-drill-more]");
+    if(drillMore){
+      var mkey = drillMore.dataset.drillMore;
+      drillLimits[mkey] = drillLimit(mkey) + DRILL_PAGE;
       renderDrill();
       return;
     }

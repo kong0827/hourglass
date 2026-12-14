@@ -3855,3 +3855,23 @@ button.bd-more:focus-visible{outline:none;box-shadow:var(--ring-focus);}
 .de-x-badge:hover{color:var(--text);background:var(--surface-hover);}
 .de-x-badge:focus-visible{outline:none;box-shadow:var(--shadow-sm),var(--ring-focus);}
 .de-x-badge svg{width:8px;height:8px;}
+
+/* 统一范围条 / 作用域芯片：测试用例、需求文档、分支、风险、版本列表共用 */
+.hg-scope-bar{
+  display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;row-gap:6px;min-height:36px;
+  margin:0 0 8px;padding:var(--space-1) 10px;
+  border:1px solid var(--primary-border);border-radius:var(--r-md);background:var(--primary-soft);
+}
+.hg-scope-label{flex:0 0 auto;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--primary-fg);}
+.hg-scope-chip{
+  display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 8px;max-width:260px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
+  font:inherit;font-size:12px;color:var(--text-2);cursor:pointer;white-space:nowrap;
+}
+.hg-scope-chip b{font-weight:650;color:var(--text);overflow:hidden;text-overflow:ellipsis;}
+.hg-scope-chip:hover{border-color:var(--primary);}
+.hg-scope-chip:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.hg-scope-x{flex:0 0 auto;font-size:13px;line-height:1;color:var(--text-3);}
+.hg-scope-chip:hover .hg-scope-x{color:var(--primary-fg);}
+.hg-scope-grow{flex:1 1 auto;}
+.hg-scope-bar .btn.sm{height:26px;font-size:12px;}

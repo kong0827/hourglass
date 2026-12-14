@@ -2,6 +2,7 @@
 import { API } from "../core/api.js";
 import { icon } from "../core/icons.js";
 import { UI, esc, toast } from "../core/ui.js";
+import { copyDeepLink, deepLink } from "../core/deep-link.js";
 import { assocLinkHTML, fmtMD, fmtTs, addDays, iso } from "./format.js";
 
 var KIND_NAMES = { version: "版本发布后", tasks: "工作项完成后", manual: "人工确认" };
@@ -103,7 +104,8 @@ function detailHTML(m, canWrite){
       + esc(log.detail || log.action) + (log.operatorName ? ' · ' + esc(log.operatorName) : '') + '</span></li>';
   }).join("");
   return '<div class="ms-detail-head"><b>' + esc(m.name) + '</b>' + tag
-    + (m.keyMilestone ? '<span class="tag tag-primary">关键</span>' : '') + '</div>'
+    + (m.keyMilestone ? '<span class="tag tag-primary">关键</span>' : '')
+    + '<button class="icon-btn sm" type="button" data-ms-copy-link title="复制里程碑链接" aria-label="复制里程碑链接">' + icon("link", 14) + '</button></div>'
     + '<dl class="ms-detail-meta">' + rows.map(function(r){
       return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>';
     }).join("") + '</dl>'
@@ -146,6 +148,11 @@ export function openMilestoneDetail(milestone, opts){
   var canWrite = opts.canWrite !== false;
   var current = milestone;
   var layer = layerEl("里程碑详情", "状态由条件或证据推导，不提供手改。", detailHTML(current, canWrite));
+  var baseOnClose = layer.__uiOnClose;
+  layer.__uiOnClose = function(){
+    baseOnClose();
+    if(opts.onClose) opts.onClose(current);
+  };
   function body(){ return layer.querySelector(".sheet-body"); }
   function repaint(){ body().innerHTML = detailHTML(current, canWrite); }
   function refresh(){
@@ -160,6 +167,10 @@ export function openMilestoneDetail(milestone, opts){
   function actionBox(){ return layer.querySelector("#msActionBox"); }
   layer.addEventListener("click", function(e){
     if(e.target === layer || e.target.closest("[data-ms-close]")){ UI.closeModal(layer); return; }
+    if(e.target.closest("[data-ms-copy-link]")){
+      copyDeepLink(deepLink("project", { id: current.reqId, ms: current.id }), "已复制里程碑链接");
+      return;
+    }
     var act = e.target.closest("[data-ms-act]");
     if(act){
       var name = act.getAttribute("data-ms-act");
