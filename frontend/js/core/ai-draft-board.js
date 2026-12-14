@@ -61,6 +61,8 @@ export function mountDraftBoard(opts) {
     busy: false
   };
   var options = mergeOptions(opts.options);
+  /* 归因空态的外部出口：调用方负责打开新建需求（归因板只出按钮，不写库） */
+  var onCreateDemand = kind === "attr" && typeof opts.onCreateDemand === "function" ? opts.onCreateDemand : null;
   var nextIndex = state.items.reduce(function (max, it) {
     return Math.max(max, Number(it.index) || 0);
   }, -1) + 1;
@@ -715,7 +717,9 @@ export function mountDraftBoard(opts) {
     var cands = it.candidates || [];
     var rows = "";
     if (!cands.length) {
-      rows = '<p class="gov-cand-none">同项目没有在办需求可比对；可能要先建需求，或补全工作项标题。</p>';
+      rows = '<p class="gov-cand-none">同项目没有在办需求可比对；可能要先建需求，或补全工作项标题。'
+        + (onCreateDemand ? '<button class="btn ghost xs" type="button" style="margin-left:8px" data-act="create-demand">新建需求</button>' : "")
+        + "</p>";
     } else {
       rows = '<label class="gov-cand is-skip">'
         + '<input type="radio" name="ga-' + it.key + '" data-attr-demand value=""' + (it.demandId ? "" : " checked") + ">"
@@ -1109,6 +1113,7 @@ export function mountDraftBoard(opts) {
       it.steps.splice(Number(btn.dataset.si), 1);
       render();
     }
+    if (act === "create-demand" && it && onCreateDemand) { onCreateDemand(it); return; }
   }
 
   function onInput(e) {

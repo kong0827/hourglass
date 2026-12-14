@@ -652,6 +652,17 @@ function openAttributionDialog(ids, opts){
     }
   }
 
+  /* 归因空态出口：带工作项标题打开新建需求；建好后重新生成，新需求即可参与匹配 */
+  function createDemandFor(task){
+    import("../views/demands.js").then(function(m){
+      m.openNewDemand({
+        title: (task && task.title) || "",
+        reqId: (task && task.projectId) || "",
+        onCreated: function(){ generate(); }
+      });
+    }).catch(function(){ toast("打不开新建需求，请到需求池新建", "warn"); });
+  }
+
   function generate(){
     if(busy) return;
     if(ref.board){ ref.board.destroy(); ref.board = null; }
@@ -660,7 +671,7 @@ function openAttributionDialog(ids, opts){
       if(!layer.isConnected) return Promise.resolve();
       return boardReady.then(function(m){
         if(!layer.isConnected || !busy) return;
-        ref.board = renderAttrBody(layer, res || {}, m.mountDraftBoard);
+        ref.board = renderAttrBody(layer, res || {}, m.mountDraftBoard, createDemandFor);
       });
     }).catch(function(ex){
       if(!layer.isConnected) return;
@@ -676,7 +687,7 @@ function openAttributionDialog(ids, opts){
   generate();
 }
 
-function renderAttrBody(layer, res, mount){
+function renderAttrBody(layer, res, mount, onCreateDemand){
   var body = layer.querySelector("[data-gov-attr-body]");
   if(!body) return null;
   var items = (res && res.items) || [];
@@ -700,6 +711,7 @@ function renderAttrBody(layer, res, mount){
     root: body.querySelector("[data-gov-attr-board]"),
     drafts: items,
     options: {},
+    onCreateDemand: onCreateDemand,
     onChange: function(){ syncAttrFoot(layer, holder.board); }
   });
   syncAttrFoot(layer, holder.board);
