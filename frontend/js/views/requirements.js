@@ -9990,7 +9990,7 @@ function renderRrdComments(){
     if(liveUnresolved.length) onlyStale += rrdRenderCommentGroups(liveUnresolved);
     else if(staleUnresolved.length) onlyStale += '<div class="rrdc-none-open">没有可定位的未解决评论</div>';
     onlyStale += rrdStaleSectionHTML(staleUnresolved);
-    list.innerHTML = onlyStale || rrdFilterEmptyHTML();
+    setList(onlyStale || rrdFilterEmptyHTML());
     return;
   }
   var html = liveUnresolved.length
@@ -10075,11 +10075,26 @@ function rrdSyncInlineCommentDecorations(view){
   });
   try{ view.setCommentDecorations(items); }catch(e){ /* 版本差异忽略 */ }
 }
-function loadRrdComments(){
+function loadRrdComments(opts){
+  opts = opts || {};
   var list = $("rrdCommentList");
   if(!list || !rrdCommentsDocId) return;
   var docId = rrdCommentsDocId;
-  list.innerHTML = '<div class="reqdoc-comment-empty">加载中…</div>';
+  /* 已有列表时刷新不再铺「加载中…」：innerHTML 重置会连带把滚动条弹回顶部，
+     回复 / 解决 / 编辑后整列跳回最上面。改记锚点评论在视口内的位置，
+     渲染完按相对位置回填，内容在当前位置上下增删也留在原处。 */
+  var keep = null;
+  if(list.firstChild){
+    var anchorId = opts.anchorId ? String(opts.anchorId) : null;
+    var anchorEl = anchorId ? list.querySelector('[data-rrd-comment-id="' + anchorId + '"]') : null;
+    keep = {
+      top: list.scrollTop,
+      anchorId: anchorEl ? anchorId : null,
+      anchorTop: anchorEl ? anchorEl.getBoundingClientRect().top - list.getBoundingClientRect().top : 0
+    };
+  }else{
+    list.innerHTML = '<div class="reqdoc-comment-empty">加载中…</div>';
+  }
   API.getAllPages("/api/req-docs/" + encodeURIComponent(docId) + "/comments").then(function(rows){
     if(rrdCommentsDocId !== docId) return;
     rrdComments = rows || [];
@@ -10089,6 +10104,13 @@ function loadRrdComments(){
     /* 先算锚点状态，评论卡与失效分组才能一次渲染到位 */
     rrdApplyHighlights();
     renderRrdComments();
+    if(keep){
+      list.scrollTop = keep.top;
+      if(keep.anchorId){
+        var held = list.querySelector('[data-rrd-comment-id="' + keep.anchorId + '"]');
+        if(held) list.scrollTop += (held.getBoundingClientRect().top - list.getBoundingClientRect().top) - keep.anchorTop;
+      }
+    }
     rrdSyncInlineCommentDecorations();
     /* 编辑态正文条由评论侧栏改版（213be951）整体移除，这里曾有旧的
        rrdInlineRenderCommentStrip() 调用残留；函数已不存在，就地编辑打开评论必报
@@ -10285,8 +10307,12 @@ function postRrdComment(content, pending, ta){
   if(rrdReplyTo) body.parentId = rrdReplyTo;
   var mentionIds = rrdMentionPicker ? rrdMentionPicker.idsInText(content) : [];
   if(mentionIds.length) body.mentionUserIds = mentionIds;
+  /* 回复时锚到被回复的那条，发表后列表留在这条的位置，不跳回顶部 */
+  var anchorCommentId = rrdReplyTo || null;
   API.post("/api/req-docs/" + encodeURIComponent(docId) + "/comments", body).then(function(created){
-    if(!pending.length || !created || !created.id) return 0;
+    if(!created || !created.id) return 0;
+    if(!anchorCommentId) anchorCommentId = created.id;
+    if(!pending.length) return 0;
     return uploadDocCommentFiles(created.id, pending);
   }).then(function(failed){
     if(ta) ta.value = "";
@@ -10297,7 +10323,7 @@ function postRrdComment(content, pending, ta){
     cmtAiClearDraftTag("reader");
     if(failed) toast("评论已发表，" + failed + " 个附件上传失败", "warn");
     else if(pending.length) toast("评论已发表，附件已上传", "fs");
-    loadRrdComments();
+    loadRrdComments({ anchorId: anchorCommentId });
     loadRrdCommentCount(docId);
   }).catch(function(ex){ toast(ex.message || "评论发表失败", "bad"); })
   .then(function(){ if(btn) btn.disabled = false; });
@@ -10320,7 +10346,7 @@ function resolveRrdComment(commentId, resolved){
   if(!rrdCommentsDocId || !commentId) return;
   API.put("/api/req-docs/" + encodeURIComponent(rrdCommentsDocId) + "/comments/" + encodeURIComponent(commentId) + "/resolve",
     { resolved: !resolved }).then(function(){
-    loadRrdComments();
+    loadRrdComments({ anchorId: commentId });
     loadRrdCommentCount(rrdCommentsDocId);
     toast(resolved ? "已重新打开" : "已标记为解决，可在「全部」里查看或重新打开", "fs");
   }).catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
@@ -10348,7 +10374,7 @@ function saveRrdCommentEdit(commentId){
   API.put("/api/req-docs/" + encodeURIComponent(rrdCommentsDocId) + "/comments/" + encodeURIComponent(commentId),
     { content: content }).then(function(){
     rrdCommentEditingId = null;
-    loadRrdComments();
+    loadRrdComments({ anchorId: commentId });
     loadRrdCommentCount(rrdCommentsDocId);
     toast("评论已更新", "fs");
   }).catch(function(ex){
@@ -10362,7 +10388,7 @@ function toggleRrdReaction(commentId, emoji){
   if(!rrdCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
   API.post("/api/req-docs/" + encodeURIComponent(rrdCommentsDocId) + "/comments/"
     + encodeURIComponent(commentId) + "/reaction", { emoji: emoji }).then(function(){
-    loadRrdComments();
+    loadRrdComments({ anchorId: commentId });
   }).catch(function(ex){ toast(ex.message || "表情回应失败", "bad"); });
 }
 /* 空间级文档没有所属项目：转工作项前先让用户选一个自己有写权限的项目 */
@@ -17295,18 +17321,33 @@ function toggleReqDocFollow(){
     })
     .catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
 }
-function loadReqDocComments(docId){
+function loadReqDocComments(docId, opts){
+  opts = opts || {};
   var list = $("reqDocCommentList");
   var count = $("reqDocCommentsCount");
   var form = $("reqDocCommentForm");
   if(!list) return;
-  if(edCommentRowsDocId !== docId){
+  var sameDoc = edCommentRowsDocId === docId;
+  if(!sameDoc){
     edCommentRowsDocId = docId;
     edCommentRows = [];
     cmtAiReset("editor");
   }
   syncReqDocCommentBadge();
-  list.innerHTML = '<div class="reqdoc-comment-empty">加载中…</div>';
+  /* 同篇文档刷新不铺「加载中…」：innerHTML 重置会把滚动条弹回顶部，
+     回复后整列跳回最上面；记锚点评论在视口内的位置，渲染完回填 */
+  var keep = null;
+  if(sameDoc && list.firstChild){
+    var anchorId = opts.anchorId ? String(opts.anchorId) : null;
+    var anchorEl = anchorId ? list.querySelector('[data-comment-id="' + (window.CSS && CSS.escape ? CSS.escape(anchorId) : anchorId) + '"]') : null;
+    keep = {
+      top: list.scrollTop,
+      anchorId: anchorEl ? anchorId : null,
+      anchorTop: anchorEl ? anchorEl.getBoundingClientRect().top - list.getBoundingClientRect().top : 0
+    };
+  }else{
+    list.innerHTML = '<div class="reqdoc-comment-empty">加载中…</div>';
+  }
   if(form) form.style.display = reqDocCanComment ? "" : "none";
   syncCmtAiSummaryBtn("editor");
   renderCmtAi("editor");
@@ -17317,6 +17358,13 @@ function loadReqDocComments(docId){
     var sum = edCommentTreeCounts();
     reqDocApplyCommentCount(docId, sum.total, sum.unresolved);
     renderEdComments();
+    if(keep){
+      list.scrollTop = keep.top;
+      if(keep.anchorId){
+        var held = list.querySelector('[data-comment-id="' + (window.CSS && CSS.escape ? CSS.escape(keep.anchorId) : keep.anchorId) + '"]');
+        if(held) list.scrollTop += (held.getBoundingClientRect().top - list.getBoundingClientRect().top) - keep.anchorTop;
+      }
+    }
   }).catch(function(ex){
     if(editingDocId !== docId) return;
     list.innerHTML = '<div class="reqdoc-comment-empty">' + esc(ex.message || "评论加载失败") + '</div>';
@@ -17372,15 +17420,17 @@ function renderEdComments(){
     if(rrdMentionedToMe(c, uid)) counts.mine++;
   });
   syncEdCommentFilterBar(counts);
+  var keepTop = list.scrollTop;
+  var setList = function(html){ list.innerHTML = html; list.scrollTop = keepTop; };
   var scope = edCommentFilter === "mine"
     ? edCommentRows.filter(function(c){ return rrdMentionedToMe(c, uid); })
     : (edCommentFilter === "unresolved" ? edCommentRows.filter(function(c){ return !c.resolved; }) : edCommentRows);
   if(!scope.length){
-    list.innerHTML = edCommentFilterEmptyHTML();
+    setList(edCommentFilterEmptyHTML());
     syncReqDocCommentDecorations();
     return;
   }
-  list.innerHTML = scope.map(function(c){ return renderCommentThread(c); }).join("");
+  setList(scope.map(function(c){ return renderCommentThread(c); }).join(""));
   syncReqDocCommentDecorations();
 }
 /* 编辑态评论锚点：未解决且有引用原文的评论，在 Univer 正文里渲染成黄色高亮。
@@ -17504,8 +17554,12 @@ function postReqDocComment(content, pending, ta){
   if(reqDocReplyTo) body.parentId = reqDocReplyTo;
   var mentionIds = reqDocCommentMention ? reqDocCommentMention.idsInText(content) : [];
   if(mentionIds.length) body.mentionUserIds = mentionIds;
+  /* 回复时锚到被回复的那条，发表后列表留在这条的位置，不跳回顶部 */
+  var anchorCommentId = reqDocReplyTo || null;
   API.post("/api/req-docs/" + encodeURIComponent(docId) + "/comments", body).then(function(created){
-    if(!pending.length || !created || !created.id) return 0;
+    if(!created || !created.id) return 0;
+    if(!anchorCommentId) anchorCommentId = created.id;
+    if(!pending.length) return 0;
     return uploadDocCommentFiles(created.id, pending);
   }).then(function(failed){
     if(ta) ta.value = "";
@@ -17516,7 +17570,7 @@ function postReqDocComment(content, pending, ta){
     cmtAiClearDraftTag("editor");
     if(failed) toast("评论已发表，" + failed + " 个附件上传失败", "warn");
     else if(pending.length) toast("评论已发表，附件已上传", "fs");
-    loadReqDocComments(docId);
+    loadReqDocComments(docId, { anchorId: anchorCommentId });
   }).catch(function(ex){ toast(ex.message || "评论发表失败", "bad"); })
   .then(function(){ if(btn) btn.disabled = false; });
 }
@@ -17524,7 +17578,7 @@ function resolveReqDocComment(commentId, resolved){
   if(!editingDocId) return;
   API.put("/api/req-docs/" + encodeURIComponent(editingDocId) + "/comments/" + encodeURIComponent(commentId) + "/resolve",
     { resolved: !resolved }).then(function(){
-    loadReqDocComments(editingDocId);
+    loadReqDocComments(editingDocId, { anchorId: commentId });
     toast(resolved ? "已重新打开" : "已标记为解决", "fs");
   }).catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
 }
