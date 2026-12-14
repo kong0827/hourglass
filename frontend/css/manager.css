@@ -1154,3 +1154,42 @@ button.manager-overload-note:hover{border-color:var(--warning);}
   .risk-row-state{grid-column:2;grid-row:2;justify-self:end;}
   .risk-row-chev{grid-column:3;grid-row:1 / span 2;align-self:center;}
 }
+.roster-head-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;min-width:0;}
+.roster-head-meta>span:not(.hg-save-state){font-size:12px;color:var(--text-3);}
+
+/* —— 项目健康趋势 / 环比：组合结论条、项目卡片与项目简报共用 —— */
+.hg-trend-strip{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--border);}
+.hg-trend-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:11.5px;line-height:16px;color:var(--text-3);}
+.hg-trend-head b{font-size:12px;font-weight:600;color:var(--text-2);}
+.hg-trend-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.hg-trend-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:8px 11px;
+  border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);font:inherit;text-align:left;color:inherit;}
+button.hg-trend-item{cursor:pointer;}
+button.hg-trend-item:hover{border-color:var(--primary-border);background:var(--primary-soft);}
+button.hg-trend-item:hover .hg-trend-main b{color:var(--primary-fg);}
+.hg-trend-label{font-size:11px;line-height:15px;color:var(--text-3);}
+.hg-trend-main{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;min-width:0;}
+.hg-trend-main b{font-size:16px;line-height:22px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums;}
+.hg-trend-main em{font-style:normal;font-size:11.5px;line-height:16px;font-weight:600;color:var(--text-3);}
+.hg-trend-main em.is-bad{color:var(--danger-fg);}
+.hg-trend-main em.is-warn{color:var(--warning-fg);}
+.hg-trend-main em.is-good{color:var(--success-fg);}
+.hg-trend-main em.is-flat{color:var(--text-3);}
+.hg-trend-foot{font-size:11px;line-height:15px;color:var(--text-3);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pf-card-trend{display:flex;align-items:center;flex-wrap:wrap;gap:3px 10px;padding-top:7px;border-top:1px dashed var(--border);
+  font-size:11px;line-height:16px;color:var(--text-3);}
+.pf-ct-label{color:var(--text-3);}
+.pf-ct-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+.pf-ct-item i{font-style:normal;color:var(--text-3);}
+.pf-ct-item b{font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums;}
+.pf-ct-item b.is-bad{color:var(--danger-fg);}
+.pf-ct-item b.is-warn{color:var(--warning-fg);}
+.pf-ct-item b.is-good{color:var(--success-fg);}
+.pf-ct-item b.is-flat{color:var(--text-3);}
+.project-brief-trend{flex:1 1 100%;display:flex;flex-direction:column;gap:6px;min-width:0;padding-top:10px;border-top:1px dashed var(--border);}
+.project-brief-trend .hg-trend-item{background:var(--surface);}
+@media(max-width:639.5px){
+  .hg-trend-grid{grid-template-columns:1fr;}
+  .hg-trend-item{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:2px 8px;padding:7px 10px;}
+  .hg-trend-foot{margin-left:auto;}
+}

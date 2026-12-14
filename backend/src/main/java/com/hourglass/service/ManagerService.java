@@ -16,6 +16,7 @@ import com.hourglass.entity.ProjectMilestone;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Task;
+import com.hourglass.entity.TaskLog;
 import com.hourglass.entity.TimeAgg;
 import com.hourglass.entity.TimeLog;
 import com.hourglass.entity.WorkspaceMember;
@@ -24,6 +25,7 @@ import com.hourglass.mapper.ProjectMemberRoleMapper;
 import com.hourglass.mapper.ProjectMilestoneMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.RequirementMapper;
+import com.hourglass.mapper.TaskLogMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TimeLogMapper;
 import com.hourglass.mapper.UserMapper;
@@ -126,6 +128,10 @@ public class ManagerService {
     @Autowired(required = false)
     private UserMapper userMapper;
 
+    /** 工作项时间线：健康趋势回放 7 天前阻塞状态用；测试与旧调用方可不注入，缺省退回当前阻塞标记。 */
+    @Autowired(required = false)
+    private TaskLogMapper taskLogMapper;
+
     /** 组合路线图：只读版本与里程碑，测试与旧调用方可不注入，缺省返回空时间线。 */
     @Autowired(required = false)
     private ProjectVersionMapper roadmapVersionMapper;
@@ -175,6 +181,8 @@ public class ManagerService {
         Map<String, String> reqNames = requirementNames(snapshot.requirements);
         /* 成员负载容量按个人计时上限折算，项目卡片一次取回账号设置 */
         Map<String, AppUser> users = workloadUsers(snapshot.members);
+        /* 健康趋势要对比 7 天前：阻塞状态按事件回放一次，项目卡片共用 */
+        BlockedHistory blockedHistory = blockedHistory(workspaceId, today.minusDays(TREND_DAYS));
 
         List<Map<String, Object>> projects = new ArrayList<Map<String, Object>>();
         int activeProjects = 0;
@@ -183,7 +191,7 @@ public class ManagerService {
                 activeProjects++;
             }
             List<Task> projectTasks = tasksForReq(snapshot.tasks, requirement.getId());
-            projects.add(projectCard(requirement, projectTasks, snapshot, today, users, weekLogs));
+            projects.add(projectCard(requirement, projectTasks, snapshot, today, users, weekLogs, blockedHistory));
         }
 
         Counts counts = countTasks(snapshot.tasks, today);
@@ -209,6 +217,7 @@ public class ManagerService {
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("today", today);
         result.put("kpis", kpis);
+        result.put("trend", trend(snapshot.tasks, today, blockedHistory));
         result.put("weekWorkByTask", weekWorkByTask);
         result.put("projects", projects);
         result.put("tasks", taskMaps(snapshot.tasks, reqNames));
@@ -320,6 +329,7 @@ public class ManagerService {
         enrichVersions(workspaceId, tasks);
         enrichDemandTitles(workspaceId, requirement.getId(), tasks);
         Counts counts = countTasks(tasks, today);
+        BlockedHistory blockedHistory = blockedHistory(workspaceId, today.minusDays(TREND_DAYS));
 
         Map<String, Object> project = new LinkedHashMap<String, Object>();
         project.put("id", requirement.getId());
@@ -380,6 +390,7 @@ public class ManagerService {
         result.put("project", project);
         result.put("metrics", metrics);
         result.put("counts", countsMap(counts));
+        result.put("trend", trend(tasks, today, blockedHistory));
         result.put("modules", moduleStats);
         result.put("unassigned", bucketMetrics(unassignedTasks, today));
         result.put("canManageModules", releasePermission.canManageProject(
@@ -1596,7 +1607,7 @@ public class ManagerService {
 
     private Map<String, Object> projectCard(Requirement requirement, List<Task> tasks,
                                             Snapshot snapshot, LocalDate today, Map<String, AppUser> users,
-                                            List<TimeLog> weekLogs) {
+                                            List<TimeLog> weekLogs, BlockedHistory blockedHistory) {
         Counts counts = countTasks(tasks, today);
         LocalDate lastCompletedAt = lastCompletedAt(tasks);
         int stagnantDays = stagnantDays(tasks, lastCompletedAt, today);
@@ -1651,7 +1662,130 @@ public class ManagerService {
         item.put("overloadedMembers", overloadedMembers);
         item.put("members", new ArrayList<String>(ownerNames));
         item.put("memberLoad", compactMemberLoad(members));
+        item.put("trend", trend(tasks, today, blockedHistory));
         return item;
+    }
+
+    /** 7 天环比窗口：当前滚动 7 天 vs 前 7 天，状态对比取 7 天前那天的起点 */
+    private static final int TREND_DAYS = 7;
+
+    private BlockedHistory blockedHistory(String workspaceId, LocalDate cutoff) {
+        if (taskLogMapper == null) {
+            return null;
+        }
+        List<TaskLog> events;
+        try {
+            events = emptyIfNull(taskLogMapper.selectBlockedEvents(workspaceId));
+        } catch (Exception e) {
+            log.warn("读取阻塞事件失败（workspace={}）：{}，趋势退回当前阻塞标记", workspaceId, e.toString());
+            return null;
+        }
+        BlockedHistory history = new BlockedHistory();
+        LocalDateTime until = cutoff.atStartOfDay();
+        for (TaskLog event : events) {
+            if (event == null || !hasText(event.getTaskId())) {
+                continue;
+            }
+            history.touched.add(event.getTaskId());
+            if (event.getCreatedAt() == null || !event.getCreatedAt().isBefore(until)) {
+                continue;
+            }
+            String detail = event.getDetail() == null ? "" : event.getDetail();
+            if (detail.contains("解除阻塞")) {
+                history.stateBefore.put(event.getTaskId(), Boolean.FALSE);
+            } else if (detail.contains("标记为被阻塞")) {
+                history.stateBefore.put(event.getTaskId(), Boolean.TRUE);
+            }
+        }
+        return history;
+    }
+
+    /**
+     * 健康趋势 / 环比：当前快照对比 7 天前。
+     * 逾期按截止日与创建/完成时间还原 7 天前的状态；阻塞按时间线事件回放；
+     * 工时偏差按「近 7 天完成」与「前 7 天完成」两批已完成工作项分别计算（实际−预估）÷预估。
+     */
+    private Map<String, Object> trend(List<Task> tasks, LocalDate today, BlockedHistory history) {
+        LocalDate cutoff = today.minusDays(TREND_DAYS);
+        LocalDate weekFrom = today.minusDays(6);
+        LocalDate weekTo = today.plusDays(1);
+        LocalDate prevFrom = today.minusDays(13);
+        int overdueNow = 0, overduePrev = 0;
+        int blockedNow = 0, blockedPrev = 0;
+        int completedNow = 0, completedPrev = 0;
+        int completedEstimateNow = 0, completedActualNow = 0;
+        int completedEstimatePrev = 0, completedActualPrev = 0;
+        for (Task task : tasks) {
+            if (task == null) {
+                continue;
+            }
+            boolean done = isDone(task);
+            if (!done && isOverdue(task, today)) {
+                overdueNow++;
+            }
+            if (!done && Boolean.TRUE.equals(task.getBlocked())) {
+                blockedNow++;
+            }
+            LocalDate created = date(task.getCreatedAt());
+            boolean existed = created == null || !created.isAfter(cutoff);
+            LocalDate completed = date(task.getCompletedAt());
+            boolean doneAtCutoff = done && (completed == null || !completed.isAfter(cutoff));
+            if (existed && !doneAtCutoff && !"ended".equals(task.getProcessingRule())
+                    && task.getDueDate() != null && task.getDueDate().isBefore(cutoff)) {
+                overduePrev++;
+            }
+            if (existed) {
+                String taskId = task.getId();
+                boolean wasBlocked;
+                if (history != null && taskId != null && history.touched.contains(taskId)) {
+                    wasBlocked = Boolean.TRUE.equals(history.stateBefore.get(taskId));
+                } else {
+                    wasBlocked = Boolean.TRUE.equals(task.getBlocked());
+                }
+                if (wasBlocked) {
+                    blockedPrev++;
+                }
+            }
+            if (done && completed != null) {
+                boolean inNow = !completed.isBefore(weekFrom) && completed.isBefore(weekTo);
+                boolean inPrev = !completed.isBefore(prevFrom) && completed.isBefore(weekFrom);
+                if (inNow) {
+                    completedNow++;
+                    completedEstimateNow += Math.max(0, minutes(task.getEstimateMinutes()));
+                    completedActualNow += actual(task);
+                } else if (inPrev) {
+                    completedPrev++;
+                    completedEstimatePrev += Math.max(0, minutes(task.getEstimateMinutes()));
+                    completedActualPrev += actual(task);
+                }
+            }
+        }
+        Double deviationNow = completedEstimateNow == 0 ? null
+                : round1((completedActualNow - completedEstimateNow) * (double) PERCENT / completedEstimateNow);
+        Double deviationPrev = completedEstimatePrev == 0 ? null
+                : round1((completedActualPrev - completedEstimatePrev) * (double) PERCENT / completedEstimatePrev);
+        Double deviationDelta = deviationNow == null || deviationPrev == null ? null
+                : round1(deviationNow - deviationPrev);
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("days", TREND_DAYS);
+        result.put("since", cutoff);
+        result.put("overdueNow", overdueNow);
+        result.put("overduePrev", overduePrev);
+        result.put("overdueDelta", overdueNow - overduePrev);
+        result.put("blockedNow", blockedNow);
+        result.put("blockedPrev", blockedPrev);
+        result.put("blockedDelta", blockedNow - blockedPrev);
+        result.put("completedNow", completedNow);
+        result.put("completedPrev", completedPrev);
+        result.put("completedDelta", completedNow - completedPrev);
+        result.put("completedEstimateNow", completedEstimateNow);
+        result.put("completedActualNow", completedActualNow);
+        result.put("completedEstimatePrev", completedEstimatePrev);
+        result.put("completedActualPrev", completedActualPrev);
+        result.put("deviationPctNow", deviationNow);
+        result.put("deviationPctPrev", deviationPrev);
+        result.put("deviationDelta", deviationDelta);
+        return result;
     }
 
     /* 组合首页成员下钻：每个项目带一份精简负载，前端按成员去重后再算「超载人数」 */
@@ -3615,6 +3749,11 @@ public class ManagerService {
         private String jobTitle;
         private String effectiveRoleTitle;
         private final List<String> secondaryRoleTitles = new ArrayList<String>();
+    }
+
+    private static class BlockedHistory {
+        private final Set<String> touched = new HashSet<String>();
+        private final Map<String, Boolean> stateBefore = new HashMap<String, Boolean>();
     }
 
     private static class Snapshot {

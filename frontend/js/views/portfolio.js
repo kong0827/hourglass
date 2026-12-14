@@ -14,7 +14,7 @@ import { avatarHTML, fmtShortMD, parseDate } from "../lib/format.js";
 import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { icon } from "../core/icons.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
-import { downloadCsv, fmtHours, openTaskTable } from "./manager-shared.js";
+import { downloadCsv, fmtDeviationPct, fmtHours, openTaskTable, trendCountDeltaText, trendDeltaClass, trendDeviationDeltaClass, trendDeviationDeltaText, trendSigned } from "./manager-shared.js";
 import { aiReqBoxHTML, aiReqValue, bindAiReq } from "../core/ai-req.js";
 var cache = null, seq = 0;
 var roadmapCache = null, roadmapSeq = 0;
@@ -272,6 +272,84 @@ function projectNameOf(task){
   var p = pfProjects().filter(function(x){ return x.reqId === task.reqId; })[0];
   return p ? p.name : (reqById(task.reqId) || {}).name || "未归属项目";
 }
+/* ---------- 健康趋势 / 环比 ---------- */
+function round1(v){ return Math.round(v * 10) / 10; }
+/* 全部项目直接用后端按工作区快照算好的 trend；按项目集 / 单项目 / 我负责的收窄时，
+   用各项目卡上的 trend 汇总（完成项预估值与实际值按分钟相加后再算偏差，避免平均的偏差） */
+function pfTrend(){
+  if(!cache) return null;
+  if(!pfScopeActive()) return cache.trend || null;
+  var rows = pfSetProjects().filter(function(p){ return p && p.trend; });
+  if(!rows.length) return null;
+  var agg = {
+    days: rows[0].trend.days || 7, since: rows[0].trend.since || "",
+    overdueNow:0, overduePrev:0, blockedNow:0, blockedPrev:0,
+    completedNow:0, completedPrev:0,
+    completedEstimateNow:0, completedActualNow:0, completedEstimatePrev:0, completedActualPrev:0
+  };
+  rows.forEach(function(p){
+    var t = p.trend;
+    agg.overdueNow += Number(t.overdueNow) || 0;
+    agg.overduePrev += Number(t.overduePrev) || 0;
+    agg.blockedNow += Number(t.blockedNow) || 0;
+    agg.blockedPrev += Number(t.blockedPrev) || 0;
+    agg.completedNow += Number(t.completedNow) || 0;
+    agg.completedPrev += Number(t.completedPrev) || 0;
+    agg.completedEstimateNow += Number(t.completedEstimateNow) || 0;
+    agg.completedActualNow += Number(t.completedActualNow) || 0;
+    agg.completedEstimatePrev += Number(t.completedEstimatePrev) || 0;
+    agg.completedActualPrev += Number(t.completedActualPrev) || 0;
+  });
+  agg.overdueDelta = agg.overdueNow - agg.overduePrev;
+  agg.blockedDelta = agg.blockedNow - agg.blockedPrev;
+  agg.completedDelta = agg.completedNow - agg.completedPrev;
+  agg.deviationPctNow = agg.completedEstimateNow
+    ? round1((agg.completedActualNow - agg.completedEstimateNow) * 100 / agg.completedEstimateNow) : null;
+  agg.deviationPctPrev = agg.completedEstimatePrev
+    ? round1((agg.completedActualPrev - agg.completedEstimatePrev) * 100 / agg.completedEstimatePrev) : null;
+  agg.deviationDelta = agg.deviationPctNow === null || agg.deviationPctPrev === null
+    ? null : round1(agg.deviationPctNow - agg.deviationPctPrev);
+  return agg;
+}
+function trendItemHTML(kind, label, value, deltaText, deltaCls, foot, title, asButton){
+  var inner = '<span class="hg-trend-label">' + esc(label) + '</span>'
+    + '<span class="hg-trend-main"><b>' + esc(String(value)) + '</b><em class="' + deltaCls + '">' + esc(deltaText) + '</em></span>'
+    + '<small class="hg-trend-foot">' + esc(foot) + '</small>';
+  if(asButton){
+    return '<button class="hg-trend-item" type="button" data-pf-drill="' + esc(kind) + '" title="' + esc(title || label + " · 查看明细") + '">' + inner + '</button>';
+  }
+  return '<div class="hg-trend-item">' + inner + '</div>';
+}
+function verdictTrendHTML(){
+  var t = pfTrend();
+  if(!t) return "";
+  var since = t.since ? "（" + fmtShortMD(parseDate(t.since)) + "）" : "";
+  var od = Number(t.overdueDelta) || 0, bd = Number(t.blockedDelta) || 0;
+  var devNow = t.deviationPctNow, devPrev = t.deviationPctPrev, devDelta = t.deviationDelta;
+  var overdueNow = Number(t.overdueNow) || 0, overduePrev = Number(t.overduePrev) || 0;
+  var blockedNow = Number(t.blockedNow) || 0, blockedPrev = Number(t.blockedPrev) || 0;
+  var devFoot;
+  if(devNow !== null && devNow !== undefined && devPrev !== null && devPrev !== undefined){
+    devFoot = "前 7 天 " + fmtDeviationPct(devPrev) + " · 近 7 天完成 " + (Number(t.completedNow) || 0) + " 项";
+  }else if(devNow !== null && devNow !== undefined){
+    devFoot = "前 7 天无完成项 · 近 7 天完成 " + (Number(t.completedNow) || 0) + " 项";
+  }else if(devPrev !== null && devPrev !== undefined){
+    devFoot = "近 7 天无完成项 · 前 7 天 " + fmtDeviationPct(devPrev);
+  }else{
+    devFoot = "近 14 天没有带预估的完成项";
+  }
+  return '<div class="hg-trend-strip" role="group" aria-label="近 7 天健康趋势">'
+    + '<div class="hg-trend-head"><b>近 7 天趋势</b><span>对比 7 天前' + since + ' · 点击查看明细</span></div>'
+    + '<div class="hg-trend-grid">'
+    + trendItemHTML("overdue", "逾期工作项", overdueNow, trendCountDeltaText(od), trendDeltaClass(od, "bad"),
+        "7 天前 " + overduePrev, "逾期 " + overdueNow + " 项，7 天前 " + overduePrev + " 项 · 查看明细", true)
+    + trendItemHTML("blocked", "被阻塞", blockedNow, trendCountDeltaText(bd), trendDeltaClass(bd, "warn"),
+        "7 天前 " + blockedPrev, "被阻塞 " + blockedNow + " 项，7 天前 " + blockedPrev + " 项 · 查看明细", true)
+    + trendItemHTML("week", "工时偏差", devNow === null || devNow === undefined ? "—" : fmtDeviationPct(devNow),
+        trendDeviationDeltaText(devDelta), trendDeviationDeltaClass(devDelta), devFoot,
+        "工时偏差 =（实际−预估）÷预估，取各窗口内完成的工作项 · 查看近 7 天完成明细", true)
+    + '</div></div>';
+}
 /* ---------- 结论条 ---------- */
 function verdictHTML(){
   if(!cache) return "";
@@ -317,6 +395,7 @@ function verdictHTML(){
     + stat("risk", "未关闭风险", risks.length, risks.length ? (high ? "高风险 " + high : "按复盘日期排") + (late ? " · 复盘逾期 " + late : "") : "没有未关闭风险", late ? "danger" : (risks.length ? "warn" : ""), late ? "danger" : "")
     + stat("week", "近 7 天完成", weekDone, "前 7 天 " + weekDonePrev + " 项 · 计时 " + fmtHours(minutes), "", "")
     + '</div>'
+    + verdictTrendHTML()
     + '<div class="pf-v-note">'
     + '<span>负载口径：全周期 = 未完成工时 ÷ 到各自最晚截止日的可用产能；成员负载页默认按本周看计时。</span>'
     + '<button class="btn sm ghost" type="button" data-pf-week>去成员负载按本周查看' + icon("chevronRight", 12) + '</button>'
@@ -594,6 +673,20 @@ function pfOwnerName(p){
   var hit = (rt.wsMembersCache || []).filter(function(m){ return m.userId === r.ownerUserId; })[0];
   return hit ? (hit.displayName || hit.username || "") : (r.ownerName || "");
 }
+function cardTrendHTML(p){
+  var t = p && p.trend;
+  if(!t) return "";
+  var od = Number(t.overdueDelta) || 0, bd = Number(t.blockedDelta) || 0;
+  function item(label, text, cls){
+    return '<span class="pf-ct-item"><i>' + esc(label) + '</i><b class="' + cls + '">' + esc(text) + '</b></span>';
+  }
+  return '<div class="pf-card-trend" title="对比 7 天前' + (t.since ? "（" + esc(t.since) + "）" : "") + '">'
+    + '<span class="pf-ct-label">较 7 天前</span>'
+    + item("逾期", od ? trendSigned(od) : "持平", trendDeltaClass(od, "bad"))
+    + item("阻塞", bd ? trendSigned(bd) : "持平", trendDeltaClass(bd, "warn"))
+    + item("偏差", trendDeviationDeltaText(t.deviationDelta), trendDeviationDeltaClass(t.deviationDelta))
+    + '</div>';
+}
 function projectCard(p, grouped){
   var owner = pfOwnerName(p);
   var empty = !Number(p.total);
@@ -628,7 +721,7 @@ function projectCard(p, grouped){
     + '<span class="tag ' + tagCls + '">' + esc(healthName) + '</span>'
     + (!grouped && p.setId ? '<span class="tag ghost" title="所属项目集">' + esc(setNameById(p.setId) || "项目集") + '</span>' : '')
     + (owner ? '<span class="pf-card-owner" title="项目负责人">' + esc(owner) + '</span>' : '') + '</div>'
-    + main + stats + '</article>';
+    + main + stats + (empty ? "" : cardTrendHTML(p)) + '</article>';
 }
 function statusName(st){
   return { active:"进行中", done:"已交付", hold:"已搁置" }[st] || st || "—";
@@ -787,6 +880,12 @@ function exportPortfolio(){
   rows.push([], ["关注汇总", "数量"], ["逾期工作项", overdue.length], ["被阻塞", blocked.length],
     ["超载成员（按人去重）", over.length], ["交付节点已过期", past.length], ["7 天内交付节点", due.length], ["未关闭风险", risks.length],
     ["近 7 天完成", pfWeekDone()], ["前 7 天完成", pfWeekDonePrev()], ["近 7 天工时(小时)", fmtHours(pfWeekMinutes())]);
+  var trend = pfTrend();
+  if(trend){
+    rows.push(["逾期较 7 天前(当前/7天前)", trend.overdueNow + " / " + trend.overduePrev],
+      ["被阻塞较 7 天前(当前/7天前)", trend.blockedNow + " / " + trend.blockedPrev],
+      ["工时偏差较前 7 天(当前/前7天)", "当前 " + fmtDeviationPct(trend.deviationPctNow) + " / 前 7 天 " + fmtDeviationPct(trend.deviationPctPrev) + "（" + trendDeviationDeltaText(trend.deviationDelta) + "）"]);
+  }
   if(over.length){
     rows.push([], ["超载成员", "涉及项目", "最高负载", "剩余工时(小时)"]);
     over.forEach(function(m){ rows.push([m.name, m.projects.map(function(x){ return x.name + " " + x.loadPct + "%"; }).join(" / "), m.loadPct + "%", fmtHours(m.remainingMinutes)]); });

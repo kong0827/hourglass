@@ -22,6 +22,9 @@ public interface TaskLogMapper {
     List<TaskBlockedAt> selectLastBlockedAt(@Param("workspaceId") String workspaceId,
                                             @Param("taskIds") List<String> taskIds);
 
+    /** 空间内阻塞 / 解除阻塞事件（按 id 升序），用于还原 7 天前的阻塞状态做环比。 */
+    List<TaskLog> selectBlockedEvents(@Param("workspaceId") String workspaceId);
+
     /** 该任务最近一次“移入已完成列”之前所在的列；没有结构化日志时返回 null */
     String selectLastDoneFromColumn(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);
 

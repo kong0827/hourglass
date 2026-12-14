@@ -3875,3 +3875,22 @@ button.bd-more:focus-visible{outline:none;box-shadow:var(--ring-focus);}
 .hg-scope-chip:hover .hg-scope-x{color:var(--primary-fg);}
 .hg-scope-grow{flex:1 1 auto;}
 .hg-scope-bar .btn.sm{height:26px;font-size:12px;}
+
+/* 即改即存小状态：保存中… / 已保存 · HH:mm / 保存失败，统一就地反馈 */
+.hg-save-state{
+  display:inline-flex;align-items:center;gap:6px;min-height:18px;
+  font-size:12px;line-height:18px;color:var(--text-3);white-space:nowrap;
+}
+.hg-save-state:empty{display:none;}
+.hg-save-state::before{
+  content:"";flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--text-4);
+}
+.hg-save-state[data-kind="saving"]{color:var(--primary-fg);}
+.hg-save-state[data-kind="saving"]::before{background:var(--primary);animation:hgSavePulse 1s ease-in-out infinite;}
+.hg-save-state[data-kind="saved"]{color:var(--text-3);}
+.hg-save-state[data-kind="saved"]::before{background:var(--success-fg);}
+.hg-save-state[data-kind="error"]{color:var(--danger-fg);}
+.hg-save-state[data-kind="error"]::before{background:var(--danger-fg);}
+@keyframes hgSavePulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+@media(prefers-reduced-motion:reduce){.hg-save-state[data-kind="saving"]::before{animation:none;}}
+.cfg-list + .hg-save-state{margin-top:6px;}

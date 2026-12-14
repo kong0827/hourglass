@@ -22,7 +22,8 @@ import { milestoneEvidence, milestoneKindName, milestoneStatusTag, openMilestone
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { stagePanelHTML, stageDrillRows, openStageDrill } from "../lib/stage-panel.js";
 import { summarizeStages } from "../lib/stage-hours.js";
-import { caliberHTML, downloadCsv, fmtDate, fmtHours, loadBarHTML, openTaskTable, taskStatusName } from "./manager-shared.js";
+import { caliberHTML, downloadCsv, fmtDate, fmtDeviationPct, fmtHours, loadBarHTML, openTaskTable, taskStatusName,
+  trendCountDeltaText, trendDeltaClass, trendDeviationDeltaClass, trendDeviationDeltaText } from "./manager-shared.js";
 
 registerHelp({
   "project.span": {
@@ -413,7 +414,9 @@ function memberLabelFilters(list, f, prefix){
     + '<button class="btn sm soft" type="button" data-' + prefix + '-clear>' + icon("close", 13) + '清除筛选</button></div>';
 }
 function rosterPanel(){
-  return '<section class="manager-panel roster-panel"><div class="manager-panel-head"><b>成员与项目角色</b><span id="rosterSummary" aria-live="polite">加载中…</span></div>'
+  return '<section class="manager-panel roster-panel"><div class="manager-panel-head"><b>成员与项目角色</b>'
+    + '<div class="roster-head-meta"><span class="hg-save-state" id="rosterSaveState" data-save-state role="status" aria-live="polite"></span>'
+    + '<span id="rosterSummary" aria-live="polite">加载中…</span></div>'
     + '<p class="roster-note">公司与默认岗位在空间设置中维护；项目主角色留空时沿用空间默认岗位，可另设最多 5 个兼岗。项目角色只影响展示与筛选，不改变权限；空间查看者不参与项目。</p>'
     + '<div id="rosterTools"></div><div class="tbl-wrap"><table class="manager-tbl roster-tbl"><thead id="rosterHeader"></thead>'
     + '<tbody id="rosterBody"><tr><td colspan="8" class="manager-empty-cell">加载中…</td></tr></tbody></table></div></section>';
@@ -529,6 +532,9 @@ function startRosterWrite(ctx){
   rosterWrites.add(ctx.key); paintRoster(); return true;
 }
 function finishRosterWrite(ctx){ rosterWrites.delete(ctx.key); if(sameRoster(ctx)) paintRoster(); }
+function rosterSaving(){ UI.setSaveState($("rosterSaveState"), "saving", "保存中…"); }
+function rosterSaved(){ UI.setSaveState($("rosterSaveState"), "saved", "已保存 · " + UI.clockNow()); }
+function rosterSaveFailed(){ UI.setSaveState($("rosterSaveState"), "error", "保存失败，已恢复原值"); }
 function announceRosterChange(ctx, message){
   toast(message, "fs");
   window.dispatchEvent(new CustomEvent("ds:project-roles-changed", { detail:{ projectId:ctx.projectId, workspaceId:ctx.workspaceId } }));
@@ -543,20 +549,25 @@ function saveRosterRole(sel){
   if(!m || !startRosterWrite(ctx)) return;
   customRole(value, m.roleTitle).then(function(title){
     if(title === null || !editableRoster(ctx)) return;
+    rosterSaving();
     return API.put(ctx.base + "/" + encodeURIComponent(m.userId), { roleTitle:title }).then(function(){
       rosterWrites.delete(ctx.key);
+      rosterSaved();
       announceRosterChange(ctx, title ? "已设置项目主角色「" + title + "」" : "已沿用空间默认岗位，兼岗保持不变");
     });
-  }).catch(function(ex){ toast(ex.message || "项目角色设置失败，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
+  }).catch(function(ex){ rosterSaveFailed(); toast(ex.message || "项目角色设置失败，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
 }
 function saveRosterAccess(sel){
   var m = rosterMember(sel.dataset.rosterAccess), ctx = rosterContext(), value = sel.value;
   if(!m || !startRosterWrite(ctx)) return;
+  rosterSaving();
   API.put("/api/workspaces/" + encodeURIComponent(ctx.workspaceId) + "/project-access",
     { userId:m.userId, projectId:ctx.projectId, access:value }).then(function(){
       rosterWrites.delete(ctx.key);
+      rosterSaved();
       announceRosterChange(ctx, "已调整 " + (m.displayName || m.userId) + " 在本项目的权限");
     }).catch(function(ex){
+      rosterSaveFailed();
       toast(ex.message || "权限调整失败，请重试", "bad");
     }).finally(function(){ finishRosterWrite(ctx); });
 }
@@ -568,10 +579,11 @@ function saveRosterSecondary(id){
       if(value === null || !editableRoster(ctx)) return;
       var roles = uniqueLabels(value.split(/[,，]/).map(function(s){ return s.trim(); }));
       if(roles.length > 5 || roles.some(function(r){ return Array.from(r).length > 32; })) throw new Error("最多 5 个兼岗，每个最多 32 字；请重新编辑");
+      rosterSaving();
       return API.put(ctx.base + "/" + encodeURIComponent(id), { roleTitle:m.roleTitle || "", secondaryRoleTitles:roles }).then(function(){
-        rosterWrites.delete(ctx.key); announceRosterChange(ctx, "已更新兼岗，项目主角色保持不变");
+        rosterWrites.delete(ctx.key); rosterSaved(); announceRosterChange(ctx, "已更新兼岗，项目主角色保持不变");
       });
-    }).catch(function(ex){ toast(ex.message || "兼岗设置失败，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
+    }).catch(function(ex){ rosterSaveFailed(); toast(ex.message || "兼岗设置失败，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
 }
 function chooseRosterBatchRole(sel){
   var value = sel.value, ctx = rosterContext();
@@ -588,13 +600,15 @@ function saveRosterBatch(){
     return UI.showConfirm({ title:"批量设置 " + ids.length + " 位成员", danger:false, okText:"确认设置",
       msg:esc(title ? "将项目主角色设为「" + title + "」。" : "只清除本项目主角色覆盖，沿用各自空间默认岗位。") + "<br>不修改兼岗、公司或权限。" }).then(function(ok){
         if(!ok || !editableRoster(ctx)) return;
+        rosterSaving();
         return API.put(ctx.base, { userIds:ids, roleTitle:title }).then(function(result){
           rosterWrites.delete(ctx.key);
+          rosterSaved();
           if(sameRoster(ctx)){ rosterUi.selected.clear(); rosterUi.batchRole = title; }
           announceRosterChange(ctx, "已批量更新 " + (result.updated || 0) + " 位成员；兼岗保持不变");
         });
       });
-  }).catch(function(ex){ toast(ex.message || "批量设置失败，未更新，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
+  }).catch(function(ex){ rosterSaveFailed(); toast(ex.message || "批量设置失败，未更新，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
 }
 function openRosterCopy(){
   var ctx = rosterContext();
@@ -683,6 +697,31 @@ function dayDiff(from, to){
   function utc(s){ var a = String(s).slice(0, 10).split("-"); return Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2])); }
   return Math.round((utc(to) - utc(from)) / 86400000);
 }
+function projectTrendHTML(t){
+  if(!t) return "";
+  var od = Number(t.overdueDelta) || 0, bd = Number(t.blockedDelta) || 0;
+  var devNow = t.deviationPctNow, devPrev = t.deviationPctPrev, devDelta = t.deviationDelta;
+  var hasDevNow = devNow !== null && devNow !== undefined;
+  var hasDevPrev = devPrev !== null && devPrev !== undefined;
+  var devFoot;
+  if(hasDevNow && hasDevPrev) devFoot = "前 7 天 " + fmtDeviationPct(devPrev) + " · 近 7 天完成 " + (Number(t.completedNow) || 0) + " 项";
+  else if(hasDevNow) devFoot = "前 7 天无完成项 · 近 7 天完成 " + (Number(t.completedNow) || 0) + " 项";
+  else if(hasDevPrev) devFoot = "近 7 天无完成项 · 前 7 天 " + fmtDeviationPct(devPrev);
+  else devFoot = "近 14 天没有带预估的完成项";
+  function item(label, value, deltaText, deltaCls, foot){
+    return '<div class="hg-trend-item"><span class="hg-trend-label">' + esc(label) + '</span>'
+      + '<span class="hg-trend-main"><b>' + esc(String(value)) + '</b><em class="' + deltaCls + '">' + esc(deltaText) + '</em></span>'
+      + '<small class="hg-trend-foot">' + esc(foot) + '</small></div>';
+  }
+  var since = t.since ? " · 7 天前即 " + fmtDate(t.since) : "";
+  return '<div class="project-brief-trend">'
+    + '<span class="project-brief-label">近 7 天趋势' + esc(since) + '</span>'
+    + '<div class="hg-trend-grid">'
+    + item("逾期工作项", Number(t.overdueNow) || 0, trendCountDeltaText(od), trendDeltaClass(od, "bad"), "7 天前 " + (Number(t.overduePrev) || 0))
+    + item("被阻塞", Number(t.blockedNow) || 0, trendCountDeltaText(bd), trendDeltaClass(bd, "warn"), "7 天前 " + (Number(t.blockedPrev) || 0))
+    + item("工时偏差", hasDevNow ? fmtDeviationPct(devNow) : "—", trendDeviationDeltaText(devDelta), trendDeviationDeltaClass(devDelta), devFoot)
+    + '</div></div>';
+}
 function projectBrief(p, m, c, members){
   var facts = [];
   facts.push('<span><i>负责人</i><b>' + esc(p.ownerName || "未指定") + '</b></span>');
@@ -711,6 +750,7 @@ function projectBrief(p, m, c, members){
     + '<p class="project-brief-goal' + (p.objective ? "" : " muted") + '">' + esc(p.objective || p.description || "未填写项目目标，可在「编辑项目」中补充") + '</p>'
     + '<div class="project-brief-facts">' + facts.join("") + '</div></div>'
     + '<div class="project-brief-risk"><span class="project-brief-label">风险信号</span><div>' + risks.join("") + '</div></div>'
+    + projectTrendHTML(cache.trend)
     + '</section>';
 }
 function deliveryPanel(p){

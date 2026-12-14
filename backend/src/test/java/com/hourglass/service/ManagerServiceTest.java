@@ -12,6 +12,7 @@ import com.hourglass.entity.ProjectMilestone;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Task;
+import com.hourglass.entity.TaskLog;
 import com.hourglass.entity.TimeAgg;
 import com.hourglass.entity.TimeLog;
 import com.hourglass.entity.WorkspaceMember;
@@ -20,6 +21,7 @@ import com.hourglass.mapper.ProjectMemberRoleMapper;
 import com.hourglass.mapper.ProjectMilestoneMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.RequirementMapper;
+import com.hourglass.mapper.TaskLogMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TimeLogMapper;
 import com.hourglass.mapper.UserMapper;
@@ -61,6 +63,7 @@ class ManagerServiceTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-11T08:00:00Z"), ZoneId.of("UTC"));
 
     private final TaskMapper taskMapper = mock(TaskMapper.class);
+    private final TaskLogMapper taskLogMapper = mock(TaskLogMapper.class);
     private final RequirementMapper requirementMapper = mock(RequirementMapper.class);
     private final TimeLogMapper timeLogMapper = mock(TimeLogMapper.class);
     private final WorkspaceMemberMapper memberMapper = mock(WorkspaceMemberMapper.class);
@@ -613,6 +616,69 @@ class ManagerServiceTest {
         assertEquals(60, byTask.get("T1"));
         assertFalse(byTask.containsKey("T2"), "前 7 天的计时只进对比值，不进本周明细");
         assertFalse(byTask.containsKey("T3"));
+    }
+
+    @Test
+    void portfolioTrendComparesOverdueBlockedAndDeviationWithSevenDaysAgo() {
+        Requirement req = requirement("R1", "项目一");
+        Task overdueLong = openTask("T1", "R1", Consts.COL_DOING, 100);
+        overdueLong.setCreatedAt(TODAY.minusDays(20).atStartOfDay());
+        overdueLong.setDueDate(TODAY.minusDays(8));
+        Task overdueNew = openTask("T2", "R1", Consts.COL_DOING, 100);
+        overdueNew.setCreatedAt(TODAY.minusDays(20).atStartOfDay());
+        overdueNew.setDueDate(TODAY.minusDays(5));
+        Task blockedLong = openTask("T3", "R1", Consts.COL_DOING, 100);
+        blockedLong.setCreatedAt(TODAY.minusDays(20).atStartOfDay());
+        blockedLong.setBlocked(true);
+        Task blockedNew = openTask("T4", "R1", Consts.COL_DOING, 100);
+        blockedNew.setCreatedAt(TODAY.minusDays(20).atStartOfDay());
+        blockedNew.setBlocked(true);
+        Task doneNow = openTask("T5", "R1", Consts.COL_DONE, 1000);
+        doneNow.setCreatedAt(TODAY.minusDays(20).atStartOfDay());
+        doneNow.setCompletedAt(TODAY.minusDays(2).atStartOfDay());
+        Task donePrev = openTask("T6", "R1", Consts.COL_DONE, 500);
+        donePrev.setCreatedAt(TODAY.minusDays(20).atStartOfDay());
+        donePrev.setCompletedAt(TODAY.minusDays(8).atStartOfDay());
+        Task resolved = openTask("T7", "R1", Consts.COL_DOING, 100);
+        resolved.setCreatedAt(TODAY.minusDays(20).atStartOfDay());
+        Task blockedAfterCutoff = openTask("T8", "R1", Consts.COL_DOING, 100);
+        blockedAfterCutoff.setCreatedAt(TODAY.minusDays(3).atStartOfDay());
+        blockedAfterCutoff.setBlocked(true);
+
+        List<TimeAgg> actual = Arrays.asList(actual("T5", 1200), actual("T6", 400));
+        ManagerService service = service(
+                Arrays.asList(overdueLong, overdueNew, blockedLong, blockedNew, doneNow, donePrev, resolved, blockedAfterCutoff),
+                Collections.singletonList(req), actual, Collections.<TimeLog>emptyList(), Collections.<WorkspaceMember>emptyList());
+        when(taskLogMapper.selectBlockedEvents(WORKSPACE)).thenReturn(Arrays.asList(
+                blockedEvent("T3", "标记为被阻塞（等接口）", TODAY.minusDays(12).atStartOfDay()),
+                blockedEvent("T4", "标记为被阻塞", TODAY.minusDays(1).atStartOfDay()),
+                blockedEvent("T7", "标记为被阻塞", TODAY.minusDays(12).atStartOfDay()),
+                blockedEvent("T7", "解除阻塞", TODAY.minusDays(9).atStartOfDay())));
+
+        Map<String, Object> portfolio = service.portfolio(WORKSPACE, VIEWER);
+        Map<String, Object> trend = castMap(portfolio.get("trend"));
+        assertEquals(TODAY.minusDays(7), trend.get("since"), "对比基点是 7 天前");
+        assertEquals(2, trend.get("overdueNow"));
+        assertEquals(1, trend.get("overduePrev"), "7 天前只有截止日早于基点的 T1 已逾期");
+        assertEquals(1, trend.get("overdueDelta"));
+        assertEquals(3, trend.get("blockedNow"), "T3、T4、T8 当前被阻塞");
+        assertEquals(1, trend.get("blockedPrev"), "T3 在 7 天前已阻塞；T4 是之后才标记；T7 之前已解除；T8 当时还不存在");
+        assertEquals(2, trend.get("blockedDelta"));
+        assertEquals(1, trend.get("completedNow"));
+        assertEquals(1, trend.get("completedPrev"));
+        assertEquals(20.0, trend.get("deviationPctNow"), "近 7 天完成：(1200-1000)/1000");
+        assertEquals(-20.0, trend.get("deviationPctPrev"), "前 7 天完成：(400-500)/500");
+        assertEquals(40.0, trend.get("deviationDelta"), "偏差扩大 40 个百分点");
+
+        Map<String, Object> cardTrend = castMap(project(castList(portfolio.get("projects")), "R1").get("trend"));
+        assertEquals(2, cardTrend.get("overdueNow"));
+        assertEquals(3, cardTrend.get("blockedNow"));
+        assertEquals(20.0, cardTrend.get("deviationPctNow"));
+
+        Map<String, Object> projectTrend = castMap(service.project(WORKSPACE, "R1", VIEWER).get("trend"));
+        assertEquals(1, projectTrend.get("overdueDelta"));
+        assertEquals(2, projectTrend.get("blockedDelta"));
+        assertEquals(40.0, projectTrend.get("deviationDelta"));
     }
 
     @Test
@@ -1611,6 +1677,7 @@ class ManagerServiceTest {
         when(timeLogMapper.selectByWorkspaceBetween(eq(WORKSPACE), any(LocalDateTime.class), any(LocalDateTime.class)))
                 .thenReturn(logs);
         when(memberMapper.selectByWorkspace(WORKSPACE)).thenReturn(members);
+        when(taskLogMapper.selectBlockedEvents(WORKSPACE)).thenReturn(Collections.<TaskLog>emptyList());
         when(categoryService.list(eq(WORKSPACE), any())).thenReturn(Collections.<Category>emptyList());
         when(releasePermission.canManageProject(any(), eq(WORKSPACE), any())).thenReturn(false);
         ManagerService service = new ManagerService(taskMapper, requirementMapper, timeLogMapper, memberMapper,
@@ -1621,6 +1688,7 @@ class ManagerServiceTest {
         ReflectionTestUtils.setField(service, "userMapper", userMapper);
         ReflectionTestUtils.setField(service, "roadmapVersionMapper", roadmapVersionMapper);
         ReflectionTestUtils.setField(service, "roadmapMilestoneMapper", roadmapMilestoneMapper);
+        ReflectionTestUtils.setField(service, "taskLogMapper", taskLogMapper);
         return service;
     }
 
@@ -1665,6 +1733,16 @@ class ManagerServiceTest {
         category.setColor("#2563eb");
         category.setSortOrder(0);
         return category;
+    }
+
+    private TaskLog blockedEvent(String taskId, String detail, LocalDateTime at) {
+        TaskLog log = new TaskLog();
+        log.setTaskId(taskId);
+        log.setWorkspaceId(WORKSPACE);
+        log.setAction("update");
+        log.setDetail(detail);
+        log.setCreatedAt(at);
+        return log;
     }
 
     private Task openTask(String id, String reqId, String column, Integer estimateMinutes) {

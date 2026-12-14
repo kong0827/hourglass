@@ -308,4 +308,36 @@ function openLogTable(title, logs, description, opts){
   UI.openModal(layer);
 }
 
-export { caliberHTML, daysBetween, downloadCsv, fmtDate, fmtHours, loadBarHTML, openLogTable, openTaskTable, taskStatusName };
+/* 健康趋势 / 环比文案：前后端字段见 ManagerService.trend；数字增加或偏差扩大用警示色 */
+function trendSigned(value){
+  var n = Number(value) || 0;
+  return n > 0 ? "+" + n : String(n);
+}
+function trendCountDeltaText(delta){
+  return delta ? "较 7 天前 " + trendSigned(delta) : "与 7 天前持平";
+}
+function trendDeltaClass(delta, kind){
+  var n = Number(delta) || 0;
+  if(!n) return "is-flat";
+  if(n > 0) return kind === "warn" ? "is-warn" : "is-bad";
+  return "is-good";
+}
+function fmtDeviationPct(value){
+  if(value === null || value === undefined || value === "" || isNaN(Number(value))) return "—";
+  var n = Number(value);
+  return (n > 0 ? "+" : "") + n.toFixed(1) + "%";
+}
+function trendDeviationDeltaText(delta){
+  if(delta === null || delta === undefined) return "暂无可比";
+  var n = Number(delta);
+  if(!n) return "持平";
+  return (n > 0 ? "扩大 " : "收窄 ") + Math.abs(n).toFixed(1) + " 个百分点";
+}
+function trendDeviationDeltaClass(delta){
+  if(delta === null || delta === undefined) return "is-flat";
+  var n = Number(delta);
+  if(!n) return "is-flat";
+  return n > 0 ? "is-warn" : "is-good";
+}
+export { caliberHTML, daysBetween, downloadCsv, fmtDate, fmtDeviationPct, fmtHours, loadBarHTML, openLogTable, openTaskTable, taskStatusName,
+  trendCountDeltaText, trendDeltaClass, trendDeviationDeltaClass, trendDeviationDeltaText, trendSigned };

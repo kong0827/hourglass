@@ -35,6 +35,22 @@ var wsNameInput = $("wsNameInput"), wsWebhook = $("wsWebhook"), wsIdInput = $("w
 var transMatrix = $("colTransMatrix"), transSummary = $("colTransSummary"),
     transHint = $("colTransHint"), btnTransReset = $("btnTransReset");
 var transData = null;
+/* 即改即存小状态：在静态锚点后按需插一个 .hg-save-state，不改 index.html */
+var saveStateEls = {};
+function saveStateAfter(anchor, id){
+  var el = saveStateEls[id];
+  if(el && el.isConnected) return el;
+  if(!anchor || !anchor.parentNode) return null;
+  el = document.createElement("span");
+  el.className = "hg-save-state";
+  el.id = id;
+  el.setAttribute("data-save-state", "");
+  el.setAttribute("role", "status");
+  el.setAttribute("aria-live", "polite");
+  anchor.insertAdjacentElement("afterend", el);
+  saveStateEls[id] = el;
+  return el;
+}
 var TRANS_LABELS = { allow:"允许", reason:"需填原因", deny:"禁止" };
 var TRANS_FULL = { allow:"允许", reason:"需填原因", deny:"禁止" };
 var TRANS_NEXT = { allow:"reason", reason:"deny", deny:"allow" };
@@ -2142,8 +2158,11 @@ wsMemberList.addEventListener("change", function(e){
   var userId = row.dataset.mid;
   var role = sel.value;
   sel.disabled = true;
+  var st = saveStateAfter($("memFootText"), "memberRoleSaveState");
+  UI.setSaveState(st, "saving", "保存中…");
   API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/members/" +
     encodeURIComponent(userId) + "/role", { role: role }).then(function(){
+    UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     toast("空间角色已改为「" + roleLabel(role) + "」", "fs");
     /* 改了自己的角色：当前空间角色已变，整页重载拿到新的权限口径 */
     if(rt.currentUser && userId === rt.currentUser.id){ window.location.reload(); return; }
@@ -2156,6 +2175,7 @@ wsMemberList.addEventListener("change", function(e){
     sel.value = (rt.wsMembersCache || []).reduce(function(prev, m){
       return m.userId === userId ? (m.role || "member") : prev;
     }, "member");
+    UI.setSaveState(st, "error", "保存失败，已恢复原角色");
     toast(ex.message || "空间角色修改失败", "bad");
   });
 });
@@ -3113,8 +3133,11 @@ function saveColRow(id){
   var processingRule = ruleEl ? ruleEl.value : null;
   if(!name){ toast("列名不能为空", "warn"); loadColCfg(); return; }
   row.setAttribute("aria-busy", "true");
+  var st = saveStateAfter(colCfgList, "colCfgSaveState");
+  UI.setSaveState(st, "saving", "保存中…");
   API.put("/api/columns/" + encodeURIComponent(id), { name: name, color: color, processingRule: processingRule }).then(function(saved){
     row.removeAttribute("aria-busy");
+    UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     var d = null;
     for(var i = 0; i < rt.colDefsCache.length; i++) if(rt.colDefsCache[i].id === id) d = rt.colDefsCache[i];
     if(d && saved){
@@ -3130,6 +3153,7 @@ function saveColRow(id){
     loadBoard({silent:true});
   }).catch(function(ex){
     row.removeAttribute("aria-busy");
+    UI.setSaveState(st, "error", "保存失败，已恢复原值");
     toast(ex.message || "保存失败", "bad");
     loadColCfg();
   });
@@ -3204,12 +3228,16 @@ if(transMatrix){
     var from = cell.dataset.transFrom, to = cell.dataset.transTo;
     var next = TRANS_NEXT[transRuleOf(from, to)] || "allow";
     cell.disabled = true;
+    var st = saveStateAfter(transHint, "colTransSaveState");
+    UI.setSaveState(st, "saving", "保存中…");
     API.put("/api/columns/transitions", { from: from, to: to, rule: next }).then(function(){
       transData.map[from + "|" + to] = next;
       invalidateRules();
       renderColTrans();
+      UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     }).catch(function(ex){
       cell.disabled = false;
+      UI.setSaveState(st, "error", "保存失败，已恢复原规则");
       toast(ex.message || "保存失败", "bad");
     });
   });
@@ -3223,11 +3251,14 @@ if(btnTransReset){
       okText: "恢复默认"
     }).then(function(ok){
       if(!ok) return;
+      var st = saveStateAfter(transHint, "colTransSaveState");
+      UI.setSaveState(st, "saving", "保存中…");
       API.post("/api/columns/transitions/reset", {}).then(function(){
         invalidateRules();
+        UI.setSaveState(st, "saved", "已恢复默认 · " + UI.clockNow());
         toast("已恢复默认流转规则", "fs");
         loadColTrans();
-      }).catch(function(ex){ toast(ex.message || "恢复失败", "bad"); });
+      }).catch(function(ex){ UI.setSaveState(st, "error", "恢复失败"); toast(ex.message || "恢复失败", "bad"); });
     });
   });
 }
@@ -3249,10 +3280,14 @@ colCfgList.addEventListener("click", function(e){
     if(to < 0 || to >= rt.colDefsCache.length) return;
     var moved = rt.colDefsCache.splice(idx, 1)[0];
     rt.colDefsCache.splice(to, 0, moved);
+    var st = saveStateAfter(colCfgList, "colCfgSaveState");
+    UI.setSaveState(st, "saving", "保存中…");
     API.put("/api/columns/order", { ids: rt.colDefsCache.map(function(d){ return d.id; }) }).then(function(){
+      UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
       loadColCfg({silent:true});
       loadBoard({silent:true});
     }).catch(function(ex){
+      UI.setSaveState(st, "error", "保存失败，已恢复原顺序");
       toast(ex.message || "排序失败", "bad");
       loadColCfg({silent:true});
     });
@@ -3280,13 +3315,16 @@ $("btnColAdd").addEventListener("click", function(){
   if(roleReadOnly()) return;
   var name = colNewName.value.trim();
   if(!name){ toast("请填写新列名", "warn"); return; }
+  var st = saveStateAfter(colCfgList, "colCfgSaveState");
+  UI.setSaveState(st, "saving", "保存中…");
   API.post("/api/columns", { name: name, color: colNewColor.value, processingRule: colNewRule.value || "normal" }).then(function(){
+    UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     toast("已添加列「" + name + "」", "fs");
     colNewName.value = "";
     if(colNewRule) colNewRule.value = "normal";
     loadColCfg({silent:true});
     loadBoard({silent:true});
-  }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
+  }).catch(function(ex){ UI.setSaveState(st, "error", "添加失败"); toast(ex.message || "添加失败", "bad"); });
 });
 /* 分类配置：分类挂在项目下，设置页提供统一入口（项目页编辑项目里也有同一份配置） */
 var wsCatProjectSel = $("wsCatProject"), wsCatList = $("wsCatList"),
@@ -3385,11 +3423,14 @@ function saveWsCatRow(id){
   var name = row.querySelector("[data-wscat-name]").value.trim();
   var color = row.querySelector("[data-wscat-color]").value;
   if(!name){ toast("分类名不能为空", "warn"); loadWsCatCfg({silent:true}); return; }
+  var st = saveStateAfter(wsCatList, "wsCatSaveState");
+  UI.setSaveState(st, "saving", "保存中…");
   API.put("/api/categories/" + encodeURIComponent(id), { name: name, color: color }).then(function(){
+    UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     toast("已更新分类「" + name + "」", "fs");
     loadWsCatCfg({silent:true});
     wsCatRefreshDependents();
-  }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); loadWsCatCfg({silent:true}); });
+  }).catch(function(ex){ UI.setSaveState(st, "error", "保存失败，已恢复原值"); toast(ex.message || "保存失败", "bad"); loadWsCatCfg({silent:true}); });
 }
 if(wsCatProjectSel) wsCatProjectSel.addEventListener("change", function(){ loadWsCatCfg(); });
 if(wsCatList) wsCatList.addEventListener("change", function(e){
@@ -3410,10 +3451,13 @@ if(wsCatList) wsCatList.addEventListener("click", function(e){
     if(to < 0 || to >= wsCatCache.length) return;
     var moved = wsCatCache.splice(idx, 1)[0];
     wsCatCache.splice(to, 0, moved);
+    var st = saveStateAfter(wsCatList, "wsCatSaveState");
+    UI.setSaveState(st, "saving", "保存中…");
     API.put("/api/categories/order?project=" + encodeURIComponent(wsCatProjectId()), { ids: wsCatCache.map(function(c){ return c.id; }) }).then(function(){
+      UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
       loadWsCatCfg({silent:true});
       wsCatRefreshDependents();
-    }).catch(function(ex){ toast(ex.message || "排序失败", "bad"); loadWsCatCfg({silent:true}); });
+    }).catch(function(ex){ UI.setSaveState(st, "error", "保存失败，已恢复原顺序"); toast(ex.message || "排序失败", "bad"); loadWsCatCfg({silent:true}); });
     return;
   }
   if(e.target.closest("[data-wscat-del]")){
@@ -3457,12 +3501,15 @@ if(btnWsCatAdd) btnWsCatAdd.addEventListener("click", function(){
   if(!pid){ toast("请先选择项目", "warn"); return; }
   var name = wsCatNewName.value.trim();
   if(!name){ toast("请填写分类名称", "warn"); return; }
+  var st = saveStateAfter(wsCatList, "wsCatSaveState");
+  UI.setSaveState(st, "saving", "保存中…");
   API.post("/api/categories?project=" + encodeURIComponent(pid), { name: name, color: wsCatNewColor.value }).then(function(){
+    UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     toast("已添加分类「" + name + "」", "fs");
     wsCatNewName.value = "";
     loadWsCatCfg({silent:true});
     wsCatRefreshDependents();
-  }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
+  }).catch(function(ex){ UI.setSaveState(st, "error", "添加失败"); toast(ex.message || "添加失败", "bad"); });
 });
 var priorityCfgCache = [];
 var priorityCfgBusy = false;

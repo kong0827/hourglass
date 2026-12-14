@@ -64,11 +64,37 @@ var PROJECT_SORT_DEFAULT_DIR = {
 var PROJECT_STATUS_ORDER = { active:0, done:1, hold:2 };
 var projectSort = { key:"", dir:"asc" };
 var policySeq = 0, policyPending = null;
+var policyStateEl = null, catSaveStateEl = null;
+function ensurePolicyStateEl(){
+  if(policyStateEl && policyStateEl.isConnected) return policyStateEl;
+  if(!rReleasePolicy) return null;
+  policyStateEl = document.createElement("span");
+  policyStateEl.className = "hg-save-state";
+  policyStateEl.id = "rReleasePolicyState";
+  policyStateEl.setAttribute("data-save-state", "");
+  policyStateEl.setAttribute("role", "status");
+  policyStateEl.setAttribute("aria-live", "polite");
+  rReleasePolicy.insertAdjacentElement("afterend", policyStateEl);
+  return policyStateEl;
+}
+function ensureCatSaveStateEl(){
+  if(catSaveStateEl && catSaveStateEl.isConnected) return catSaveStateEl;
+  if(!projCatList) return null;
+  catSaveStateEl = document.createElement("span");
+  catSaveStateEl.className = "hg-save-state";
+  catSaveStateEl.id = "projCatSaveState";
+  catSaveStateEl.setAttribute("data-save-state", "");
+  catSaveStateEl.setAttribute("role", "status");
+  catSaveStateEl.setAttribute("aria-live", "polite");
+  projCatList.insertAdjacentElement("afterend", catSaveStateEl);
+  return catSaveStateEl;
+}
 function loadReleasePolicy(reqId){
   if(!projReleasePolicy || !rReleasePolicy) return;
   var seq = ++policySeq;
   projReleasePolicy.hidden = false;
   rReleasePolicy.disabled = true;
+  UI.setSaveState(ensurePolicyStateEl(), "", "");
   API.get("/api/projects/" + encodeURIComponent(reqId) + "/release-policy").then(function(policy){
     if(seq !== policySeq || rt.editingReqId !== reqId) return;
     rReleasePolicy.value = policy || "standard";
@@ -929,6 +955,8 @@ function resetReqForm(){
   syncProjectMembers(false);
   if($("dlgProject")) UI.closeModal($("dlgProject"));
   if(projReleasePolicy) projReleasePolicy.hidden = true;
+  UI.setSaveState(policyStateEl, "", "");
+  UI.setSaveState(catSaveStateEl, "", "");
   policySeq++;
   renderReqList();
 }
@@ -1494,6 +1522,7 @@ var projCatReqId = "";
 function loadProjCats(reqId, opts){
   var forReq = reqId || "";
   projCatReqId = forReq;
+  if(!(opts && opts.silent)) UI.setSaveState(ensureCatSaveStateEl(), "", "");
   if(!(opts && opts.silent) && projCatList) projCatList.innerHTML = UI.skeletonRows(2);
   return API.get("/api/categories?project=" + encodeURIComponent(forReq)).then(function(list){
     /* 已切到另一个项目：旧项目的分类不能填进新弹窗（否则排序/新增会写错项目） */
@@ -1547,11 +1576,14 @@ function saveProjCatRow(id){
     row.querySelector("[data-pcat-name]").value = old ? old.name : "";
     return;
   }
+  var st = ensureCatSaveStateEl();
+  UI.setSaveState(st, "saving", "保存中…");
   API.put("/api/categories/" + encodeURIComponent(id), { name: name, color: color }).then(function(){
+    UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     toast("已更新分类「" + name + "」", "fs");
     loadProjCats(projCatReqId, {silent:true});
     refreshCatDependents();
-  }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); loadProjCats(projCatReqId, {silent:true}); });
+  }).catch(function(ex){ UI.setSaveState(st, "error", "保存失败"); toast(ex.message || "保存失败", "bad"); loadProjCats(projCatReqId, {silent:true}); });
 }
 projCatList.addEventListener("change", function(e){
   var row = e.target.closest("[data-proj-cat-id]");
@@ -1571,9 +1603,12 @@ projCatList.addEventListener("click", function(e){
     if(to < 0 || to >= projCatCache.length) return;
     var moved = projCatCache.splice(idx, 1)[0];
     projCatCache.splice(to, 0, moved);
+    var st = ensureCatSaveStateEl();
+    UI.setSaveState(st, "saving", "保存中…");
     API.put("/api/categories/order?project=" + encodeURIComponent(projCatReqId), { ids: projCatCache.map(function(c){ return c.id; }) }).then(function(){
+      UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
       loadProjCats(projCatReqId, {silent:true});
-    }).catch(function(ex){ toast(ex.message || "排序失败", "bad"); loadProjCats(projCatReqId, {silent:true}); });
+    }).catch(function(ex){ UI.setSaveState(st, "error", "保存失败"); toast(ex.message || "排序失败", "bad"); loadProjCats(projCatReqId, {silent:true}); });
     return;
   }
   if(e.target.closest("[data-pcat-del]")){
@@ -1615,12 +1650,15 @@ $("btnProjCatAdd").addEventListener("click", function(){
   if(roleReadOnly()) return;
   var name = projCatNewName.value.trim();
   if(!name){ toast("请填写分类名称", "warn"); return; }
+  var st = ensureCatSaveStateEl();
+  UI.setSaveState(st, "saving", "保存中…");
   API.post("/api/categories?project=" + encodeURIComponent(projCatReqId), { name: name, color: projCatNewColor.value }).then(function(){
+    UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     toast("已添加分类「" + name + "」", "fs");
     projCatNewName.value = "";
     loadProjCats(projCatReqId, {silent:true});
     refreshCatDependents();
-  }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
+  }).catch(function(ex){ UI.setSaveState(st, "error", "保存失败"); toast(ex.message || "添加失败", "bad"); });
 });
 
 /* ---------- 项目集弹窗：名称/负责人/计划只是集自身展示，不改项目权限 ---------- */
@@ -1765,6 +1803,7 @@ function openProjectDialog(id){
   else {
     policySeq++;
     if(projReleasePolicy) projReleasePolicy.hidden = true;
+    UI.setSaveState(policyStateEl, "", "");
   }
   projectFormBaseline = projectFormSnapshot();
   UI.openModal($("dlgProject"), "input");
@@ -1879,9 +1918,12 @@ if(rReleasePolicy) rReleasePolicy.addEventListener("change", function(){
   var seq = ++policySeq;
   var formSeq = projectFormSeq;
   rReleasePolicy.disabled = true;
+  var st = ensurePolicyStateEl();
+  UI.setSaveState(st, "saving", "保存中…");
   var p = API.put("/api/projects/" + encodeURIComponent(reqId) + "/release-policy?policy=" + encodeURIComponent(next), null).then(function(saved){
     if(seq !== policySeq || rt.editingReqId !== reqId) return;
     rReleasePolicy.value = saved; rReleasePolicy.dataset.saved = saved; rReleasePolicy.disabled = false;
+    UI.setSaveState(st, "saved", "已保存 · " + UI.clockNow());
     policySavedInForm = true;
     toast("发布检查策略已改为「" + ({strict:"严格", loose:"宽松"}[saved] || "标准") + "」，下次检查立即生效", "fs");
     /* 策略写入会更新项目 updated_at：用统一令牌刷新重取最新 updatedAt，避免紧接着保存表单被 409 拦下 */
@@ -1889,6 +1931,7 @@ if(rReleasePolicy) rReleasePolicy.addEventListener("change", function(){
   }, function(ex){
     if(seq !== policySeq || rt.editingReqId !== reqId) return;
     rReleasePolicy.value = prev; rReleasePolicy.disabled = false;
+    UI.setSaveState(st, "error", "保存失败，已恢复原值");
     toast(ex.message || "策略保存失败", "bad");
   });
   policyPending = p;

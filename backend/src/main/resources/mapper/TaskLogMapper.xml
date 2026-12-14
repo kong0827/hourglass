@@ -50,6 +50,16 @@
     GROUP BY task_id
   </select>
 
+  <!-- 组合健康趋势：阻塞状态没有独立快照，只能按时间线事件回放到 7 天前 -->
+  <select id="selectBlockedEvents" resultType="TaskLog">
+    SELECT id, task_id, workspace_id, action, detail, created_at
+    FROM task_log
+    WHERE workspace_id = #{workspaceId}
+      AND action = 'update'
+      AND (detail LIKE '%标记为被阻塞%' OR detail LIKE '%解除阻塞%')
+    ORDER BY id ASC
+  </select>
+
   <!-- 取消完成时还原“完成前所在列”：取最近一次进入 done 的跨列移动 -->
   <select id="selectLastDoneFromColumn" resultType="string">
     SELECT from_column

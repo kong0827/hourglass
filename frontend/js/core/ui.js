@@ -744,7 +744,27 @@ import { icon } from "./icons.js";
     document.addEventListener("DOMContentLoaded", wire);
   } else { wire(); }
 
+  function clockNow() {
+    var d = new Date();
+    function p(n) { return n < 10 ? "0" + n : String(n); }
+    return p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  function saveStateHTML(id) {
+    return '<span class="hg-save-state" id="' + esc2(id) + '" data-save-state role="status" aria-live="polite"></span>';
+  }
+  function setSaveState(el, kind, text) {
+    if (typeof el === "string") el = document.getElementById(el);
+    if (!el) return;
+    if (el.classList) el.classList.add("hg-save-state");
+    if (kind) el.setAttribute("data-kind", kind);
+    else el.removeAttribute("data-kind");
+    el.textContent = text || "";
+  }
+
   const UI = {
+    clockNow: clockNow,
+    saveStateHTML: saveStateHTML,
+    setSaveState: setSaveState,
     esc: esc2,
     toast: toast,
     toastAction: toastAction,
