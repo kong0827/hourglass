@@ -1121,8 +1121,19 @@ function ganttStatusText(t){
 function ganttCsvText(scope, rowsOverride){
   var rows = rowsOverride || ((scope === "all") ? ganttAllTasks() : ganttState.rows);
   var lines = [];
-  lines.push(["工作项","状态","优先级","项目","负责人","开始","截止","工期(天)","进度%","估时(小时)","实际(小时)","子任务","里程碑","基线偏差(天)","标签","看板列"]
+  lines.push(["工作项","状态","优先级","项目","负责人","开始","截止","工期(天)","进度%","估时(小时)","实际(小时)","子任务","里程碑","基线偏差(天)","标签","看板列","类型","所属史诗"]
     .map(ganttCsvCell).join(","));
+  /* 史诗列：优先用导出集内已含的史诗行解析标题，其次已加载缓存，最后兜底 */
+  var epicTitleById = {};
+  rows.forEach(function(it){
+    var et = it.t || it;
+    if(et.itemType === "epic" && et.id) epicTitleById[et.id] = et.title;
+  });
+  function epicTitleOf(t){
+    if(t.itemType === "epic" || !t.epicId) return "";
+    var ep = epicTitleById[t.epicId] || ganttState.byId[t.epicId] || taskById(t.epicId);
+    return (ep && ep.title) || "史诗详情";
+  }
   rows.forEach(function(it){
     var t = it.t || it;
     var s = parseDate(t.startDate) || parseDate(t.dueDate);
@@ -1146,7 +1157,9 @@ function ganttCsvText(scope, rowsOverride){
       t.isMilestone ? "是" : "",
       (function(){ var dv = ganttBaselineDelta(t); return dv === null ? "" : dv; })(),
       (t.tags || []).join(" "),
-      colName(t.boardColumn)
+      colName(t.boardColumn),
+      typeName(t.itemType),
+      epicTitleOf(t)
     ].map(ganttCsvCell).join(","));
   });
   return lines.join("\r\n");
