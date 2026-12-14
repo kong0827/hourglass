@@ -12,6 +12,7 @@ import com.hourglass.dto.DemandCheckResponse;
 import com.hourglass.dto.DemandDeliveryJudgementRequest;
 import com.hourglass.dto.DemandDocLinkRequest;
 import com.hourglass.dto.DemandGanttPage;
+import com.hourglass.dto.DemandLinkSuggestResponse;
 import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.DemandReorderRequest;
@@ -27,6 +28,7 @@ import com.hourglass.entity.ExportTask;
 import com.hourglass.entity.Task;
 import com.hourglass.service.DemandDeliveryJudgementService;
 import com.hourglass.service.DemandExportService;
+import com.hourglass.service.DemandLinkService;
 import com.hourglass.service.DemandQualityService;
 import com.hourglass.service.DemandService;
 import com.hourglass.service.DemandWatchService;
@@ -65,18 +67,21 @@ public class DemandController {
     private final DemandWatchService watchService;
     private final DemandQualityService qualityService;
     private final DemandExportService exportService;
+    private final DemandLinkService linkService;
 
     public DemandController(DemandService demandService, RequirementDocService docService,
                             DemandDeliveryJudgementService judgementService,
                             DemandWatchService watchService,
                             DemandQualityService qualityService,
-                            DemandExportService exportService) {
+                            DemandExportService exportService,
+                            DemandLinkService linkService) {
         this.demandService = demandService;
         this.docService = docService;
         this.judgementService = judgementService;
         this.watchService = watchService;
         this.qualityService = qualityService;
         this.exportService = exportService;
+        this.linkService = linkService;
     }
 
     /** 需求池看板首屏：每个状态一列，只下发前 limit 条；搜索/优先级/类型/模块与列表同一口径 */
@@ -99,6 +104,15 @@ public class DemandController {
         query.setHeld(Boolean.TRUE.equals(held));
         query.setWatchingOnly(Boolean.TRUE.equals(watching));
         return ApiResult.ok(demandService.board(ctx.getWsId(), ctx.getUserId(), query));
+    }
+
+    /** 工作项抽屉的「推荐关联需求」：同项目在办需求做字面匹配，只读、不写库 */
+    @GetMapping("/api/demands/link-suggestions")
+    public ApiResult<DemandLinkSuggestResponse> linkSuggestions(@RequestParam(required = false) String projectId,
+                                                                @RequestParam(required = false) String title,
+                                                                @RequestParam(required = false) String description,
+                                                                @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(linkService.suggest(ctx.getUserId(), ctx.getWsId(), projectId, title, description));
     }
 
     /** 需求池分页：看板单列滚动加载 + 列表模式的筛选/排序/分页；statuses 为多状态筛选（与 status 互斥） */

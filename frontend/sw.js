@@ -78,6 +78,7 @@ var SHELL = [
   "js/core/comment-ai.js",
   "js/core/date-picker.js",
   "js/core/delete-task-dialog.js",
+  "js/core/demand-link-hint.js",
   "js/core/desc-image.js",
   "js/core/desktop-entry.js",
   "js/core/doc-editor.js",

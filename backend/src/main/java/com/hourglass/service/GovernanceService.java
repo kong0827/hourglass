@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Ids;
-import com.hourglass.common.SimilarityText;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiUsage;
@@ -290,36 +289,25 @@ public class GovernanceService {
 
     private List<GovernanceSuggestResponse.Candidate> ruleCandidates(GovernanceTaskRow task,
                                                                      List<DemandCandidateRow> demands) {
-        List<GovernanceSuggestResponse.Candidate> scored = new ArrayList<GovernanceSuggestResponse.Candidate>();
-        String taskDesc = SimilarityText.normalize(SimilarityText.plainSnippet(task.getDescription(), 300));
-        for (DemandCandidateRow d : demands) {
-            double title = SimilarityText.titleScore(d.getTitle(), task.getTitle());
-            double desc = taskDesc.isEmpty() ? 0 : SimilarityText.dice(taskDesc,
-                    SimilarityText.normalize(SimilarityText.plainSnippet(d.getDescription(), 300)));
-            double score = round(title * 0.85 + desc * 0.15);
-            if (score <= 0) {
-                continue;
-            }
+        List<DemandLinkScorer.Scored> ranked = DemandLinkScorer.rankTaskToDemands(
+                task.getTitle(), task.getDescription(), demands, CANDIDATES_PER_TASK);
+        List<GovernanceSuggestResponse.Candidate> scored =
+                new ArrayList<GovernanceSuggestResponse.Candidate>(ranked.size());
+        for (DemandLinkScorer.Scored s : ranked) {
+            DemandCandidateRow d = s.getDemand();
             GovernanceSuggestResponse.Candidate c = new GovernanceSuggestResponse.Candidate();
             c.setDemandId(d.getId());
             c.setDemandNo(d.getDemandNo());
             c.setTitle(d.getTitle());
             c.setProjectId(d.getProjectId());
             c.setProjectName(d.getProjectName());
-            c.setScore(score);
-            c.setConfidence(score);
-            c.setReason("标题字面重合 " + Math.round(score * 100) + "%");
-            c.setLowConfidence(score < LOW_CONFIDENCE);
+            c.setScore(s.getScore());
+            c.setConfidence(s.getScore());
+            c.setReason("标题字面重合 " + Math.round(s.getScore() * 100) + "%");
+            c.setLowConfidence(s.getScore() < LOW_CONFIDENCE);
             scored.add(c);
         }
-        Collections.sort(scored, new java.util.Comparator<GovernanceSuggestResponse.Candidate>() {
-            @Override
-            public int compare(GovernanceSuggestResponse.Candidate a, GovernanceSuggestResponse.Candidate b) {
-                return Double.compare(b.getScore(), a.getScore());
-            }
-        });
-        return scored.size() <= CANDIDATES_PER_TASK
-                ? scored : new ArrayList<GovernanceSuggestResponse.Candidate>(scored.subList(0, CANDIDATES_PER_TASK));
+        return scored;
     }
 
     /**
@@ -463,8 +451,8 @@ public class GovernanceService {
                     if (c == null) {
                         continue;
                     }
-                    double confidence = clamp(pick.path("confidence").asDouble(c.getConfidence()));
-                    c.setConfidence(round(confidence));
+                    c.setConfidence(DemandLinkScorer.round(
+                            pick.path("confidence").asDouble(c.getConfidence())));
                     c.setLowConfidence(c.getConfidence() < LOW_CONFIDENCE);
                     String reason = Texts.trimToNull(pick.path("reason").asText(null));
                     if (reason != null) {
@@ -477,8 +465,8 @@ public class GovernanceService {
             if (owner != null && item.getOwner() != null) {
                 String uid = owner.path("userId").asText("");
                 if (uid.equals(item.getOwner().getUserId())) {
-                    double confidence = clamp(owner.path("confidence").asDouble(item.getOwner().getConfidence()));
-                    item.getOwner().setConfidence(round(confidence));
+                    item.getOwner().setConfidence(DemandLinkScorer.round(
+                            owner.path("confidence").asDouble(item.getOwner().getConfidence())));
                     String reason = Texts.trimToNull(owner.path("reason").asText(null));
                     if (reason != null) {
                         item.getOwner().setReason(shorten(reason, 40));
@@ -787,12 +775,9 @@ public class GovernanceService {
         List<GovernanceTaskRow> tasks = governanceMapper.selectProjectUnlinkedTasks(
                 workspaceId, d.getReqId(), viewerId, 100);
         List<GovernanceDemandView.TaskSuggestion> scored = new ArrayList<GovernanceDemandView.TaskSuggestion>();
-        String demandDesc = SimilarityText.normalize(SimilarityText.plainSnippet(d.getDescription(), 300));
         for (GovernanceTaskRow t : tasks) {
-            double title = SimilarityText.titleScore(d.getTitle(), t.getTitle());
-            double desc = demandDesc.isEmpty() ? 0 : SimilarityText.dice(demandDesc,
-                    SimilarityText.normalize(SimilarityText.plainSnippet(t.getDescription(), 300)));
-            double score = round(title * 0.85 + desc * 0.15);
+            double score = DemandLinkScorer.pairScore(d.getTitle(), d.getDescription(),
+                    t.getTitle(), t.getDescription());
             if (score <= 0) {
                 continue;
             }
@@ -850,14 +835,6 @@ public class GovernanceService {
 
     private boolean sameValue(String a, String b) {
         return Objects.equals(Texts.trimToNull(a), Texts.trimToNull(b));
-    }
-
-    private double clamp(double v) {
-        return v < 0 ? 0 : (v > 1 ? 1 : v);
-    }
-
-    private double round(double v) {
-        return Math.round(clamp(v) * 100.0) / 100.0;
     }
 
     private String shorten(String s, int max) {

@@ -4999,6 +4999,8 @@ function syncDemandCatOptions(reqId, selectedId, fallbackFirst){
 }
 /* 弹窗一次打开对应一个序号：关掉 A 再打开 B 后，A 迟到的保存响应不能关闭/改写 B */
 var demandFormSeq = 0, demandFormBaseline = null, demandAttKit = null;
+/* 外部（工作项抽屉 / 治理归因）带着推荐标题打开新建：只预填，成功后回调一次 */
+var demandPrefill = null, demandCreatedHook = null;
 function demandFormAttFiles(){
   return demandAttKit ? demandAttKit.files() : [];
 }
@@ -5165,6 +5167,8 @@ function openDemandFormReviewerPicker(anchor){
 function closeDemandDialog(){
   demandFormSeq++;
   demandFormBaseline = null;
+  demandPrefill = null;
+  demandCreatedHook = null;
   if(demandAttKit) demandAttKit.clear();
   editingDemandId = null;
   editingDemandStatus = null;
@@ -5191,6 +5195,10 @@ function openDemandDialog(d){
   if(!rt.reqList.length){ toast("先在「项目」里创建项目", "warn"); return; }
   var opts = writableReqs();
   if(!opts.length){ toast("你在当前空间没有可写项目，无法提需求", "warn"); return; }
+  /* 预填只在新建态生效且用一次；编辑态不带外部回调 */
+  var prefill = d ? null : demandPrefill;
+  demandPrefill = null;
+  if(d) demandCreatedHook = null;
   editingDemandId = d ? d.id : null;
   editingDemandRevision = d ? d.revision : null;
   editingDemandStatus = d ? d.status : "review";
@@ -5199,7 +5207,8 @@ function openDemandDialog(d){
   editingPlannedEnd = d ? d.plannedEnd : null;
   /* 编辑态候选与列表行内切换同口径：当前项目 + 其他未归档且可写的项目 */
   dReq.innerHTML = projectOptionsHTML(d ? demandMoveTargets(d.reqId) : opts);
-  dReq.value = d ? d.reqId : (rt.demandReqId && canEditReq(rt.demandReqId) ? rt.demandReqId : opts[0].id);
+  var presetReq = prefill && prefill.reqId && canEditReq(prefill.reqId) ? prefill.reqId : "";
+  dReq.value = d ? d.reqId : (presetReq || (rt.demandReqId && canEditReq(rt.demandReqId) ? rt.demandReqId : opts[0].id));
   /* 编辑态可换项目：仅在还有第二个可写项目时放开；迁移范围在提交前二次确认 */
   var canMove = !!d && demandProjectMovable(d) && demandMoveTargets(d.reqId).length > 1;
   dReq.disabled = !!d && !canMove;
@@ -5221,7 +5230,7 @@ function openDemandDialog(d){
       reqHint.textContent = "没有其他可写项目可迁移";
     }
   }
-  dTitle.value = d ? d.title : "";
+  dTitle.value = d ? d.title : (prefill && prefill.title ? prefill.title : "");
   ensureDemandDescEditor().then(function(){
     dDesc.style.display = "none";
     demandSetDescContent(d ? d.description : "");
@@ -5380,6 +5389,8 @@ function doSaveDemand(body){
   var title = body.title;
   btnSaveDemand.disabled = true;
   var seq = demandFormSeq, wasEdit = !!editingDemandId;
+  /* 外部入口（工作项抽屉 / 治理归因）只关心“新建成功一次”，失败时保留以便重试 */
+  var createdHook = !wasEdit && typeof demandCreatedHook === "function" ? demandCreatedHook : null;
   var moved = wasEdit && !!editingDemandReqId && body.reqId !== editingDemandReqId;
   var fail = function(ex){
     if(seq === demandFormSeq) btnSaveDemand.disabled = false;
@@ -5439,6 +5450,12 @@ function doSaveDemand(body){
     return write().then(function(created){
       var targetId = wasEdit ? editId : (created && created.id);
       if(!targetId) return attachMissing();
+      if(createdHook && !wasEdit){
+        demandCreatedHook = null;
+        try{
+          createdHook(targetId, { title:title, reqId:body.reqId, itemNo:(created && created.itemNo) || "" });
+        }catch(e){ /* 调用方异常不影响需求已保存的事实 */ }
+      }
       return attachThenDone(targetId);
     });
   };
@@ -10736,6 +10753,17 @@ function ensureDemandOptions(keep, reqId){
   });
 }
 
+/* 外部入口（工作项抽屉「新建需求」、治理归因空态）带推荐标题打开新建：
+   只预填标题与项目，用户仍需自己确认提交；onCreated 在写库成功后回调一次 */
+function openNewDemand(prefill){
+  var reqId = prefill && prefill.reqId;
+  if(reqId && !canEditReq(reqId)){ toast("你对这个项目没有写权限，无法新建需求", "warn"); return; }
+  demandPrefill = prefill || null;
+  demandCreatedHook = prefill && typeof prefill.onCreated === "function" ? prefill.onCreated : null;
+  openDemandDialog(null);
+  if(!$("dlgDemand").classList.contains("open")){ demandPrefill = null; demandCreatedHook = null; }
+}
+
 /* AI 拆需求：弹窗是常驻骨架，按钮只绑一次 */
 function bindDemandAiDialog(){
   var dlg = $("dlgDemandAiSplit");
@@ -10750,4 +10778,4 @@ function openDemandSplitById(id){
   return showDemandDetail(id, { autoSplit:true });
 }
 
-export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById, openDemandCommentSummary };
+export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, openNewDemand, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById, openDemandCommentSummary };
