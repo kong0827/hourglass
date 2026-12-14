@@ -27,6 +27,7 @@ public class MemberLabelLogService {
         activity.setTaskId(ActivityService.CONFIG_TASK_ID);
         activity.setWorkspaceId(workspaceId);
         activity.setActorId(actorId);
+        activity.setActorType(com.hourglass.common.AuditSourceContext.current());
         activity.setAction("config");
         activity.setDetail(Texts.cut(detail, 250));
         if (activities.insert(activity) != 1) {

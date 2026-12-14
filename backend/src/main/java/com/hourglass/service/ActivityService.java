@@ -60,6 +60,7 @@ public class ActivityService {
             l.setTaskId(CONFIG_TASK_ID);
             l.setWorkspaceId(workspaceId);
             l.setActorId(actorId);
+            l.setActorType(com.hourglass.common.AuditSourceContext.current());
             l.setAction("config");
             l.setDetail(Texts.cut(detail, 250));
             logMapper.insert(l);

@@ -1649,6 +1649,7 @@ public class VersionReleaseService {
         entry.setWorkspaceId(record.getWorkspaceId());
         entry.setTaskId(task.getId());
         entry.setActorId(userId);
+        entry.setActorType(com.hourglass.common.AuditSourceContext.current());
         entry.setAction("release");
         entry.setDetail(Texts.cut("随版本「" + record.getVersionName() + "」发布到" + environmentName(record.getEnvironment())
                 + " · 发布时间 " + releaseMinuteText(record.getOccurredAt())

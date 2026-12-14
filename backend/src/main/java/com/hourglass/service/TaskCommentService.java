@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.AuditSourceContext;
 import com.hourglass.common.Mentions;
 import com.hourglass.common.Texts;
 import com.hourglass.entity.AppUser;
@@ -152,6 +153,7 @@ public class TaskCommentService {
         taskLog.setTaskId(taskId);
         taskLog.setWorkspaceId(workspaceId);
         taskLog.setActorId(userId);
+        taskLog.setActorType(AuditSourceContext.current());
         taskLog.setAction("update");
         taskLog.setDetail(Texts.cut(author + " 发表评论：" + Texts.cut(text, 80), 250));
         logMapper.insert(taskLog);
@@ -265,6 +267,7 @@ public class TaskCommentService {
         taskLog.setTaskId(c.getTaskId());
         taskLog.setWorkspaceId(workspaceId);
         taskLog.setActorId(userId);
+        taskLog.setActorType(AuditSourceContext.current());
         taskLog.setAction("update");
         taskLog.setDetail("编辑了一条评论");
         logMapper.insert(taskLog);
@@ -294,6 +297,7 @@ public class TaskCommentService {
             taskLog.setTaskId(c.getTaskId());
             taskLog.setWorkspaceId(workspaceId);
             taskLog.setActorId(userId);
+            taskLog.setActorType(AuditSourceContext.current());
             taskLog.setAction("update");
             taskLog.setDetail("删除了一条评论");
             logMapper.insert(taskLog);

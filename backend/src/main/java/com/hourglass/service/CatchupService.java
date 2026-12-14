@@ -1057,6 +1057,7 @@ public class CatchupService {
         log.setTaskId(taskId);
         log.setWorkspaceId(ctx.workspaceId);
         log.setActorId(ctx.userId);
+        log.setActorType(com.hourglass.common.AuditSourceContext.current());
         log.setAction("catchup");
         log.setDetail(Texts.cut(detail, 500));
         Map<String, Object> change = new LinkedHashMap<String, Object>();

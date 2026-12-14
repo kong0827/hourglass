@@ -144,6 +144,7 @@ public class SubtaskService {
         taskLog.setTaskId(taskId);
         taskLog.setWorkspaceId(workspaceId);
         taskLog.setActorId(userId);
+        taskLog.setActorType(com.hourglass.common.AuditSourceContext.current());
         taskLog.setAction("update");
         taskLog.setDetail(detail);
         logMapper.insert(taskLog);
