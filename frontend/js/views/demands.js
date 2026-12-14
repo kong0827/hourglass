@@ -5603,6 +5603,80 @@ function openDemandCheck(res, body){
   }).join("");
   $("dqSkip").checked = false;
   UI.openModal($("dlgDemandCheck"), "#dqBack");
+  mountStage1DemandPrecheck(body);
+}
+function mountStage1DemandPrecheck(body){
+  import("../core/ai-stage1.js").then(function(m){
+    if(!m || !m.mountDemandPrecheck) return;
+    m.mountDemandPrecheck({
+      dialog: $("dlgDemandCheck"),
+      payload: {
+        reqId: body.reqId || "",
+        title: body.title || "",
+        description: body.description ? demandDescText(body.description) : "",
+        acceptText: body.acceptText || "",
+        priority: body.priority || "",
+        expectDate: body.expectDate || "",
+        excludeId: editingDemandId || ""
+      },
+      onApply: function(sug){
+        demandCheckCtx = null;
+        UI.closeModal($("dlgDemandCheck"));
+        applyDemandPrecheckSuggestion(sug);
+      },
+      onViewSimilar: function(id){
+        demandCheckCtx = null;
+        UI.closeModal($("dlgDemandCheck"));
+        showDemandDetail(id);
+      }
+    });
+  }).catch(function(){ /* 预审增强失败不拦截提交 */ });
+}
+function applyDemandPrecheckSuggestion(sug){
+  if(!sug) return;
+  var field = sug.field;
+  var val = sug.applyValue == null ? "" : String(sug.applyValue);
+  var replaceIfEmpty = sug.applyMode === "replaceIfEmpty";
+  if(field === "acceptText"){
+    if(!dAccept) return;
+    if(replaceIfEmpty && String(dAccept.value || "").trim()){
+      toast("验收标准已有内容，已保留原文，可参考预审建议手动补充", "warn");
+      focusDemandCheckField("acceptText");
+      return;
+    }
+    dAccept.value = val;
+    dAccept.dispatchEvent(new Event("input", { bubbles: true }));
+    dAccept.dispatchEvent(new Event("change", { bubbles: true }));
+    toast("已填入验收标准建议，可继续修改后提交", "fs");
+    return;
+  }
+  if(field === "description"){
+    var curHtml = demandGetDescContent ? demandGetDescContent() : "";
+    var curText = curHtml ? String(demandDescText(curHtml) || "").trim() : "";
+    if(replaceIfEmpty && curText){
+      toast("需求说明已有内容，已保留原文，可参考预审建议手动补充", "warn");
+      focusDemandCheckField("description");
+      return;
+    }
+    var html = val.split(/\r?\n/).map(function(line){ return "<p>" + esc(line) + "</p>"; }).join("");
+    if(demandSetDescContent) demandSetDescContent(html);
+    toast("已填入需求说明结构建议，可继续修改后提交", "fs");
+    return;
+  }
+  if(field === "expectDate"){
+    if(!dExpect) return;
+    if(replaceIfEmpty && String(dExpect.value || "").trim()){
+      toast("期望日期已有值，已保留原值，可参考预审建议手动调整", "warn");
+      focusDemandCheckField("expectDate");
+      return;
+    }
+    dExpect.value = val;
+    dExpect.dispatchEvent(new Event("input", { bubbles: true }));
+    dExpect.dispatchEvent(new Event("change", { bubbles: true }));
+    toast("已填入期望日期建议，可继续修改后提交", "fs");
+    return;
+  }
+  focusDemandCheckField(field);
 }
 function focusDemandCheckField(field){
   var el = field === "acceptText" ? dAccept : field === "description" ? dDesc : field === "expectDate" ? dExpect : null;

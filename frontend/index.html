@@ -23,39 +23,28 @@
 <link rel="stylesheet" href="css/layout.css" />
 <link rel="stylesheet" href="css/components.css" />
 <link rel="stylesheet" href="css/views-workitems.css" />
-<link rel="stylesheet" href="css/views-projects-settings.css" />
 <link rel="stylesheet" href="css/views-drawer-blocks.css" />
-<link rel="stylesheet" href="css/views-req-docs.css" />
 <link rel="stylesheet" href="css/views-analysis-branches.css" />
-<link rel="stylesheet" href="css/views-phase-demands.css" />
-<link rel="stylesheet" href="css/views-testcases.css" />
-<link rel="stylesheet" href="css/stage-hours.css" />
 <link rel="stylesheet" href="css/workcolumn.css" />
-<link rel="stylesheet" href="css/version.css" />
-<link rel="stylesheet" href="css/set-versions.css" />
-<link rel="stylesheet" href="css/release-feed.css" />
-<link rel="stylesheet" href="css/version-guide.css" />
 <link rel="stylesheet" href="css/tour.css" />
 <link rel="stylesheet" href="css/ai-tour.css" />
-<link rel="stylesheet" href="css/plan-wizard.css" />
 <link rel="stylesheet" href="css/gantt.css" />
-<link rel="stylesheet" href="css/manager.css" />
-<link rel="stylesheet" href="css/investment.css" />
 <link rel="stylesheet" href="css/smart-table.css" />
 <link rel="stylesheet" href="css/auth.css" />
 <link rel="stylesheet" href="css/my-work.css" />
-<link rel="stylesheet" href="css/mobile.css" />
+<link rel="stylesheet" href="css/responsive-base.css" />
+<script>if((window.innerWidth||0)<=1023)document.write('<link rel="stylesheet" href="css/mobile.css" id="cssMobile" />');</script>
 <link rel="stylesheet" href="css/assistant.css" />
+<link rel="stylesheet" href="css/ai-trust.css" />
+<link rel="stylesheet" href="css/ai-stage1.css" />
 <link rel="stylesheet" href="css/ornament.css" />
 <link rel="stylesheet" href="css/sand-say.css" />
-<link rel="stylesheet" href="css/delivery.css" />
-<link rel="stylesheet" href="css/views-review.css" />
 <link rel="stylesheet" href="css/catchup.css" />
 <link rel="stylesheet" href="css/reminders.css" />
 <link rel="stylesheet" href="css/chain-health.css" />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#2563EB" />
-<link rel="apple-touch-icon" href="icons/icon-1024.png" />
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="沙漏" />
@@ -117,6 +106,7 @@
 <link rel="modulepreload" href="js/core/transitions.js" />
 <link rel="modulepreload" href="js/core/ui.js" />
 <link rel="modulepreload" href="js/core/utils.js" />
+<link rel="modulepreload" href="js/core/view-css.js" />
 <link rel="modulepreload" href="js/core/view-loader.js" />
 <link rel="modulepreload" href="js/core/view-params.js" />
 <link rel="modulepreload" href="js/lib/caliber-help.js" />
@@ -666,6 +656,7 @@
         <div class="view-page wide mw-page">
           <nav class="mw-tabs" id="mineTabs" role="tablist" aria-label="我的工作页签"></nav>
           <div class="mw-catchup" id="mineCatchup" hidden></div>
+          <div id="mineBriefAi"></div>
           <div class="mw-brief" id="mineBrief" aria-live="polite"></div>
           <div class="ss-line" id="mineSays" hidden></div>
           <div class="mw-toolbar" id="mineToolbar" hidden>
@@ -5143,6 +5134,7 @@
                 <span class="meta-right" id="meAiState">—</span>
               </div>
               <p class="set-hint">用于问沙漏、文档拆成工作项、完成度检查、生成测试用例和 AI 周报。管理员开通团队 AI 后，打开开关即可使用；也可以继续用自己的 API Key，费用从个人额度扣除。</p>
+              <p class="set-hint ai-outbound-note" id="meAiOutboundNote"><b>发送给模型的内容：</b>只有当你提问或点击 AI 生成时，才会把问题文本、上下文栏里保留的「当前依据」chips（对象标题、状态与摘要字段）和必要上下文包发送给所配置的模型服务；关掉的依据不发送，文档正文只发送摘要，不发送成员联系方式；所有写入仍由你确认，并记入 AI 操作台账。</p>
               <div class="ai-assist-row">
                 <span class="ai-assist-ic" id="meAiAssistantIc" aria-hidden="true"></span>
                 <div class="ai-assist-txt">
@@ -5345,6 +5337,14 @@
                     <span class="foot-note" id="meAiGovernanceResult" role="status"></span>
                   </div>
                 </div>
+              </section>
+
+              <section class="ai-governance ai-ledger-section" aria-label="AI 操作台账与指标">
+                <div class="ai-governance-head">
+                  <h4>AI 操作台账与指标</h4>
+                  <span class="foot-note">按人 / 项目查看 AI 写入记录、字段 diff 与撤销状态；指标含采纳率、重复录入时长与 AI 失败率。</span>
+                </div>
+                <div id="aiLedgerPanel"></div>
               </section>
             </div>
 
@@ -5669,6 +5669,7 @@
       </button>
     </div>
     <div class="sheet-body dq-body">
+      <div id="aqPrecheck"></div>
       <div id="dqIssueSec" hidden>
         <div class="dq-sec">建议补充 <span class="dq-sec-n" id="dqIssueCount"></span></div>
         <div class="dq-list" id="dqIssueList"></div>

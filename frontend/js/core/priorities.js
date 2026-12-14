@@ -9,9 +9,12 @@ var loadedAt = {};
 
 function loadPriorities(workspaceId, force){
   var wsId = workspaceId || (rt.currentWs && rt.currentWs.id) || "";
+  /* 空间尚未解析时先不发全局兜底请求：空间就绪后由 loadWorkspaces / 视图
+     统一按 ?workspace= 拉一次，避免启动时「不带空间 + 带空间」双发 */
+  if(!wsId) return Promise.resolve(null);
   if(!force && Date.now() - (loadedAt[wsId] || 0) < CACHE_MS) return Promise.resolve();
   loadedAt[wsId] = Date.now();
-  var req = wsId ? API.getWs(wsId, "/api/priorities") : API.get("/api/priorities");
+  var req = API.getWs(wsId, "/api/priorities");
   return req.then(function(defs){
     syncPriorities(defs, wsId);
     return defs;

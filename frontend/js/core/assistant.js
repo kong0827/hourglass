@@ -21,6 +21,7 @@ import { loadBoard, loadReqs } from "../views/board.js";
 import { refreshGanttIfOpen } from "../views/calendar.js";
 import { aiContext as mineAiContext } from "../views/mine.js";
 import { initAiFields, runPageCapability } from "./ai-field.js";
+import { initAiTrust, syncContext, packetFor, decorateResultCard, afterConfirmLedger, saveServerSession, deleteServerSessions } from "./ai-trust.js";
 import { openReleaseSummary } from "./release-ai.js";
 import { openAttPreview } from "./att-preview.js";
 import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
@@ -139,6 +140,15 @@ function initAssistant(){
   restoreHistory();
   mountPageEntry();
   mountHeaderEntry();
+  initAiTrust({
+    openPanel: openPanel,
+    openAssistantWith: openAssistantWith,
+    closePanel: closePanel,
+    goHref: goHref,
+    currentContext: currentContext,
+    refreshAfterUndo: refreshAfterUndo
+  });
+  try{ syncContext(currentContext()); }catch(e){ /* 上下文依据读取失败不影响对话 */ }
   /* 版本详情等页面把页头自己渲染，用 data-ai-open 标记统一接到同一个面板 */
   document.addEventListener("click", function(e){
     if(e.target.closest("[data-ai-open]")){
@@ -224,6 +234,7 @@ function persistSession(){
   list = list.filter(function(s){ return s.id !== sessionId; });
   list.unshift(entry);
   writeSessions(list);
+  try{ saveServerSession(entry); }catch(e){ /* 服务端会话备份失败不影响本机会话 */ }
 }
 /* 兼容旧版 sessionStorage：升级后第一次对话会把这段历史续进本机会话 */
 function readLegacyHistory(){
@@ -289,7 +300,7 @@ function restoreHistory(){
   els.welcome.hidden = true;
   stored.forEach(function(m){
     if(m.role === "user") appendUser(m.content);
-    else appendBot(m.content, []);
+    else appendBot(m.content, [], { skipDecorate: true });
   });
   if(latest) restorePlanSnapshot(latest.plan);
   scrollBottom();
@@ -380,7 +391,7 @@ function openSession(sid){
   els.welcome.hidden = transcript.length > 0;
   transcript.forEach(function(m){
     if(m.role === "user") appendUser(m.content);
-    else appendBot(m.content, []);
+    else appendBot(m.content, [], { skipDecorate: true });
   });
   restorePlanSnapshot(target.plan);
   toggleHistory(false);
@@ -393,6 +404,7 @@ function clearLocalHistory(){
     return;
   }
   if(!window.confirm("清空后，本机保存的助手会话会全部删除且无法恢复。继续？")) return;
+  var clearedIds = readSessions().map(function(s){ return s.id; });
   /* 先作废在途回答、确认和轮询，再清 UI；迟到的回调不能把旧会话写回来。 */
   chatSeq++;
   if(abortCtrl){ try{ abortCtrl.abort(); }catch(e){ /* noop */ } }
@@ -403,6 +415,7 @@ function clearLocalHistory(){
   planSeq++;
   if(planPollTimer){ clearTimeout(planPollTimer); planPollTimer = null; }
   try{ localStorage.removeItem(storeKey()); }catch(e){ /* 受限环境忽略 */ }
+  try{ deleteServerSessions(clearedIds); }catch(e){ /* 服务端会话删除失败不影响本机清空 */ }
   sessionId = "";
   history = [];
   transcript = [];
@@ -446,6 +459,7 @@ function buildDom(){
         '<div class="ai-head-sub" id="aiHeadSub">正在读取当前空间…</div>' +
       '</div>' +
       '<button class="ai-what-btn" type="button" data-ai-tour-open title="AI 能做什么">AI 能做什么</button>' +
+      '<button class="ai-what-btn" type="button" data-ai-open-shelf title="查看已保存的 AI 草稿，关闭面板后也能从这里恢复">草稿架</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-history aria-label="历史会话" title="历史会话">' + icon("clock", 16) + '</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-reset aria-label="新对话" title="新对话">' + icon("plus", 16) + '</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-close aria-label="关闭助手">' + icon("close", 16) + '</button>' +
@@ -458,6 +472,7 @@ function buildDom(){
         '<button type="button" data-ai-clear-history>清空本机会话</button>' +
       '</div>' +
     '</div>' +
+    '<div class="ai-ctx-bar" id="aiCtxBar" hidden></div>' +
     '<div class="ai-body" id="aiBody">' +
       '<div class="ai-welcome" id="aiWelcome">' +
         '<p class="ai-welcome-title">可以帮你找到入口，也能按自然语言建工作项、提需求、推进需求状态和移动工作项。</p>' +
@@ -683,6 +698,7 @@ function openPanel(){
   document.body.classList.add("ai-open");
   syncTabExpanded(true);
   restoreHistory();
+  try{ syncContext(currentContext()); }catch(e){ /* 上下文依据刷新失败不影响打开面板 */ }
   /* 面板常驻，打开时重算一次建议，保证页签切换后问法是最新的 */
   if(els) renderSuggestions();
   loadBootstrap();
@@ -1009,7 +1025,11 @@ function requestChat(){
     messages: history.slice(-MAX_HISTORY).map(function(m){
       return { role: m.role, content: String(m.content || "").slice(0, 2000) };
     }),
-    context: currentContext()
+    context: (function(){
+      var ctx = currentContext();
+      try{ ctx.packet = packetFor(ctx); }catch(e){ ctx.packet = []; }
+      return ctx;
+    })()
   };
   /* 只带最新一轮的图片：更早的图片不重发，控制请求体积与图片 token 费用 */
   var lastMsg = body.messages[body.messages.length - 1];
@@ -1528,6 +1548,9 @@ function appendBot(text, links, meta){
     el.appendChild(prov);
   }
   appendBotActions(el);
+  if(!meta.skipDecorate){
+    try{ decorateResultCard(el, meta); }catch(e){ /* 结果卡增强失败不影响回答展示 */ }
+  }
   scrollBottom();
   return el;
 }
@@ -13043,6 +13066,8 @@ function afterConfirm(action, res, policyAction){
     links.push({ label: "打开工作项", href: "#/board?task=" + encodeURIComponent(res.taskId) });
   }
   appendBot((res.title ? "「" + res.title + "」" : "") + msg, links);
+  var botEl = els && els.msgs && els.msgs.lastElementChild;
+  try{ afterConfirmLedger(botEl, res); }catch(e){ /* 台账条显示失败不影响写入结果提示 */ }
   var successText = {
     create_task: "已创建工作项", create_demand: "需求已提交", demand_action: "需求已更新",
     move_task: "工作项已移动", update_task: "工作项已更新", update_demand: "需求已更新",
@@ -13752,6 +13777,12 @@ function planStepHTML(step, eff){
             : step.result.kind === "release_plan" ? "查看发布计划"
             : step.result.kind === "version" ? "查看版本" : "打开工作项") + '</button>' : "";
     meta += '<div class="ai-plan-msg ok">' + esc(step.statusText || "已完成") + href + '</div>';
+    if(step.result && step.result.ledgerId){
+      meta += '<div class="ai-undo-bar" data-ledger-bar data-ledger-id="' + esc(step.result.ledgerId) + '">'
+        + '<span class="ai-undo-msg">已记入 <b>AI 操作台账</b>，可查看变更或撤销。</span>'
+        + '<span class="ai-undo-acts"><button type="button" data-ledger-toggle>查看变更</button>'
+        + '<button type="button" class="ai-undo-btn" data-ledger-undo>撤销这一步</button></span></div>';
+    }
     if(step.result && step.result.verified === false){
       meta += '<div class="ai-plan-msg warn">' +
         esc(step.result.verifyNote || "已提交，但未能核对结果，请打开目标确认。") + '</div>';
@@ -13968,7 +13999,7 @@ function planLoadDemand(step, id){
     var cur = planStepByIndex(step.index);
     if(!cur || cur.action !== "demand_action" || cur.draft.demandId !== id) return;
     var canWrite = writableProjects().some(function(p){ return p.id === d.reqId; });
-    var acts = previewDemandActions(d.status, d.closeReason, canWrite, !!d.canSchedule);
+    var acts = previewDemandActions(d, canWrite, !!d.canSchedule);
     cur.draft.demandTitle = d.title || "";
     cur.draft.demandStatus = d.status;
     cur.draft.demandStatusName = STATUS_NAME[d.status] || d.status || "";
@@ -14371,6 +14402,18 @@ function refreshDemands(demandId){
   if(m && activeView === "demands" && m.loadDemands) m.loadDemands();
 }
 
+function refreshAfterUndo(detail){
+  try{ loadReqs(); }catch(e){ /* noop */ }
+  try{ if(activeView === "board") loadBoard({ silent: true }); }catch(e){ /* noop */ }
+  try{ refreshDemands(detail && detail.objectId ? detail.objectId : ""); }catch(e){ /* noop */ }
+  try{
+    var m = viewModule(activeView);
+    if(m && typeof m.reload === "function") m.reload();
+    if(activeView === "demands" && m && typeof m.refreshDemandsInline === "function") m.refreshDemandsInline();
+  }catch(e){ /* noop */ }
+  try{ window.dispatchEvent(new CustomEvent("ds:refresh-mine")); }catch(e){ /* noop */ }
+}
+
 function cssEscape(v){
   return window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&");
 }
@@ -14630,6 +14673,37 @@ function goHref(href){
   }
   if(view === "board" && params.new === "1"){
     showView("board").then(function(){ openTaskDrawer("backlog"); closePanel(); });
+    return;
+  }
+  if(view === "board" && params.newTask === "1"){
+    showView("board").then(function(){ openTaskDrawer("backlog"); closePanel(); });
+    return;
+  }
+  if(view === "testcases" && params.newCase === "1"){
+    try{ history.replaceState(null, "", window.location.pathname + window.location.search + "#/testcases?new=1"); }catch(e){ /* noop */ }
+    showView("testcases").then(function(){ closePanel(); });
+    return;
+  }
+  if(view === "testcases" && params.action === "defect"){
+    showView("testcases").then(function(){ return loadView("testcases"); }).then(function(m){
+      if(m && typeof m.setTcMode === "function") m.setTcMode("defects");
+      closePanel();
+    });
+    return;
+  }
+  if(view === "version" && params.releaseNote === "1"){
+    var vq = [];
+    if(params.id) vq.push("id=" + encodeURIComponent(params.id));
+    if(params.reqId) vq.push("reqId=" + encodeURIComponent(params.reqId));
+    vq.push("releaseNote=1");
+    try{ history.replaceState(null, "", window.location.pathname + window.location.search + "#/version?" + vq.join("&")); }catch(e){ /* noop */ }
+    showView("version").then(function(){
+      setTimeout(function(){
+        var noteBtn = document.querySelector('#view-version [data-vd-tool="note"]');
+        if(noteBtn) noteBtn.click();
+      }, 140);
+      closePanel();
+    });
     return;
   }
   showView(view).then(function(){ closePanel(); });

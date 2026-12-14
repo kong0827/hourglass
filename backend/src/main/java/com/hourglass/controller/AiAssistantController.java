@@ -27,6 +27,8 @@ import com.hourglass.entity.AiAgentTrigger;
 import com.hourglass.service.AiAgentGovernanceService;
 import com.hourglass.service.AiAgentTriggerService;
 import com.hourglass.service.AiAssistantService;
+import com.hourglass.service.AiTrustService;
+import com.hourglass.dto.AiAssistantDraft;
 import com.hourglass.service.AiDomainSettingService;
 import com.hourglass.service.AiRuntimeSettings;
 import com.hourglass.service.AiUsageService;
@@ -84,11 +86,13 @@ public class AiAssistantController {
     private final AiDomainSettingService domainSettings;
     /** 流式回答的 SseEmitter 超时由「设置 → 团队 AI」控制，且不要超过 nginx 的读超时 */
     private final AiRuntimeSettings runtime;
+    private final AiTrustService trustService;
 
     public AiAssistantController(AiAssistantService assistantService, WorkspaceService workspaceService,
                                  AuditService audit, AiUsageService usageService,
                                  AiAgentGovernanceService governance, AiAgentTriggerService triggers,
-                                 AiDomainSettingService domainSettings, AiRuntimeSettings runtime) {
+                                 AiDomainSettingService domainSettings, AiRuntimeSettings runtime,
+                                 AiTrustService trustService) {
         this.assistantService = assistantService;
         this.workspaceService = workspaceService;
         this.audit = audit;
@@ -97,6 +101,7 @@ public class AiAssistantController {
         this.triggers = triggers;
         this.domainSettings = domainSettings;
         this.runtime = runtime;
+        this.trustService = trustService;
     }
 
     @GetMapping("/api/ai/assistant/bootstrap")
@@ -204,14 +209,36 @@ public class AiAssistantController {
                                                          HttpServletRequest request) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        /* 业务留痕（task_log / demand_log）由复用的服务写入；这里另记一条系统审计，标明是经 AI 助手确认执行的，失败也留痕 */
+        /* 业务留痕（task_log / demand_log）由复用的服务写入；这里另记一条系统审计，并写入统一 AI 操作台账（变更 diff + 可撤销基线） */
+        AiAssistantDraft draft = null;
+        try {
+            draft = assistantService.peekDraft(userId, ws.getId(), req.getRequestId());
+        } catch (Exception ignored) {
+            /* 草稿读取失败交由 confirm 给出明确错误 */
+        }
+        String ledgerAction = draft == null ? null : draft.getAction();
+        AiAssistantPreview preview = null;
+        if (draft != null) {
+            try {
+                preview = assistantService.preview(userId, ws.getId(), req);
+            } catch (Exception ignored) {
+                /* 预检失败不阻塞确认；台账仍记录结果但无 diff */
+            }
+        }
+        AiTrustService.LedgerCapture cap = trustService.captureBefore(userId, ws.getId(), ledgerAction, draft, req);
         AiAssistantConfirmResponse out;
         try {
             out = assistantService.confirm(userId, ws.getId(), req);
         } catch (AppException e) {
             audit.recordCurrent(ws.getId(), "ai_assistant_exec", "assistant", req.getRequestId(), null, false,
                     "AI 助手确认执行被拒绝（" + e.getCode() + "）：" + e.getMessage(), request);
+            trustService.recordConfirmFailure(userId, ws.getId(), req.getRequestId(), preview, draft, req, cap,
+                    e.getCode() + "：" + e.getMessage());
             throw e;
+        }
+        String ledgerId = trustService.recordConfirmSuccess(userId, ws.getId(), req.getRequestId(), preview, draft, req, out, cap, "assistant");
+        if (out != null && ledgerId != null) {
+            out.setLedgerId(ledgerId);
         }
         String targetId = "demand".equals(out.getKind()) ? out.getDemandId()
                 : "version".equals(out.getKind()) ? out.getVersionId() : out.getTaskId();

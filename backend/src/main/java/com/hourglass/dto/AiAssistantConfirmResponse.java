@@ -28,4 +28,6 @@ public class AiAssistantConfirmResponse {
     private Boolean verified;
     /** 核对说明；未核对通过时提示打开目标人工确认 */
     private String verifyNote;
+    /** 本次写入的 AI 操作台账 id，界面用它展示「查看 diff / 撤销」 */
+    private String ledgerId;
 }

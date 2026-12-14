@@ -11,6 +11,7 @@ import { aiReqBoxHTML, aiReqValue, bindAiReq } from "./ai-req.js";
 import { icon } from "./icons.js";
 import { rt } from "./state.js";
 import { esc, toast } from "./ui.js";
+import { saveShelfDraft, openShelf } from "./ai-trust.js";
 
 var DRAFT = {
   acceptance: {
@@ -62,6 +63,10 @@ var T_LABEL = { title: "标题", description: "工作项描述", priority: "优�
 
 function initAiFields(){
   if(observer) return;
+  if(!window.__aiFieldShelfBound){
+    window.__aiFieldShelfBound = true;
+    window.addEventListener("ds:ai-shelf-insert", onShelfInsert);
+  }
   observer = new MutationObserver(scheduleScan);
   observer.observe(document.body, { childList: true, subtree: true });
   layerObserver = new MutationObserver(function(muts){
@@ -331,6 +336,13 @@ function onClick(e){
     && !t.closest(".ai-task-pop") && !t.closest("[data-ai-task-entry]")){
     closeTaskPop();
   }
+  var shelfBtn = t && t.closest && t.closest("[data-ai-shelf-open]");
+  if(shelfBtn){
+    e.preventDefault();
+    e.stopPropagation();
+    openShelfForCurrent();
+    return;
+  }
   var dentry = t && t.closest && t.closest("[data-ai-drawer-entry]");
   if(dentry){
     e.preventDefault();
@@ -582,6 +594,8 @@ function renderResult(field, kind, res, payload){
     + '<div class="ai-field-acts">' + actions(kind) + '</div>'
     + '<p class="ai-field-tip">条目可以直接改、删或再加一条，采用时以面板里的内容为准；仍需你点保存。</p>';
   renderFieldReq(field, kind, panel);
+  saveFieldShelf(kind, panel, items.map(function(s, i){ return (i + 1) + ". " + s; }).join("\n"),
+    (payload && payload.title) || "", "field", "ai-field:" + kind);
 }
 
 /* 补充要求：只调整条目的角度、数量与措辞；留空即原样重跑 */
@@ -614,6 +628,7 @@ function actions(kind){
         : '<button class="btn sm primary" type="button" data-ai-field-act="replace">采用</button>');
   return adopt
     + '<button class="btn sm ghost" type="button" data-ai-field-act="again">重新生成</button>'
+    + '<button class="btn sm ghost" type="button" data-ai-shelf-open title="查看已保存的 AI 草稿">草稿架</button>'
     + '<button class="btn sm ghost" type="button" data-ai-field-close>关闭</button>';
 }
 
@@ -690,6 +705,7 @@ function applyAction(act){
     try{ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){ /* noop */ }
     toast(how === "append" ? "已追加到验收标准末尾" : "已写入验收标准", "fs");
   }
+  markShelfAdopted(panel);
   panel.remove();
 }
 
@@ -914,9 +930,15 @@ function renderFormResult(panel, ctx, res){
     + '<div class="ai-field-req" data-ai-form-req></div>'
     + '<div class="ai-field-acts"><button class="btn sm primary" type="button" data-ai-form-act="all">采用空字段</button>'
       + '<button class="btn sm ghost" type="button" data-ai-form-act="again">重新生成</button>'
+      + '<button class="btn sm ghost" type="button" data-ai-shelf-open title="查看已保存的 AI 草稿">草稿架</button>'
       + '<button class="btn sm ghost" type="button" data-ai-form-act="close">关闭</button></div>'
     + '<p class="ai-field-tip">草稿可以直接修改；采用只写入当前表单，仍需你点保存。</p>';
   renderFormReq(panel, ctx);
+  filled.forEach(function(f){
+    var fm = formFields(ctx.entityType).filter(function(x){ return x.key === f.key; })[0] || f;
+    saveFieldShelf(ctx.mode === "demand" ? "acceptance" : "task", panel, res[f.key],
+      ctx.title || "", "form", "ai-form:" + fm.target);
+  });
 }
 
 /* 补充要求：只调整字段写法与重点；留空即原样重跑 */
@@ -998,7 +1020,7 @@ function onFormAction(act){
         section.remove();
       }
     });
-    if(applied) toast("已写入 " + applied + " 个空字段，记得保存", "fs");
+    if(applied){ markShelfAdopted(panel); toast("已写入 " + applied + " 个空字段，记得保存", "fs"); }
     else toast("没有可采用的空字段；已有内容请逐项选择替换或追加", "warn");
     if(!panel.querySelector("[data-ai-form-field]")) panel.remove();
     return;
@@ -1010,6 +1032,7 @@ function onFormAction(act){
     var text = input ? String(input.value || "").trim() : "";
     if(!text){ toast("草稿不能为空", "warn"); return; }
     if(applyFormDraft(panel, panel.__ctx, key, act.getAttribute("data-ai-form-how") || "replace", text)){
+      markShelfAdopted(panel);
       if(section) section.remove();
     }
   }
@@ -1227,6 +1250,7 @@ function demandPopHTML(){
   return '<div class="ai-demand-pop-head">'
     + '<span class="ai-demand-brand">' + icon("ai", 15) + '问沙漏</span>'
     + '<span class="ai-demand-status" data-demand-status aria-live="polite"></span>'
+    + '<button class="ai-ctx-link" type="button" data-ai-shelf-open title="查看已保存的 AI 草稿">草稿架</button>'
     + '<button class="icon-btn sm" type="button" data-demand-close aria-label="收起">'
     + '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>'
     + '</button></div>'
@@ -1471,6 +1495,8 @@ function demandPresent(changes, direct, locked){
     if(locked && locked.length) demandPushAi(demandBubble("这些字段当前已锁定，未写入：" + locked.join("、")));
     return;
   }
+  var shelfPanel = (dstate && (dstate.__shelfPanel || (dstate.__shelfPanel = {}))) || null;
+  if(shelfPanel) saveFieldShelf("demand", shelfPanel, intentDraftText(changes), value("dTitle"), "demand", "ai-intent:demand");
   if(direct){
     var applied = [];
     changes.forEach(function(ch){
@@ -1482,6 +1508,7 @@ function demandPresent(changes, direct, locked){
       return;
     }
     if(dstate) dstate.pending = { mode: "applied", changes: applied };
+    if(shelfPanel) markShelfAdopted(shelfPanel);
     demandPushAi(demandCardHTML(applied, "applied"));
     toast("已按 AI 填写 " + applied.length + " 项，记得保存", "fs");
   }else{
@@ -1559,6 +1586,7 @@ function onDemandAct(btn){
     }
     pending.mode = "applied";
     pending.changes = applied;
+    if(st.__shelfPanel) markShelfAdopted(st.__shelfPanel);
     var oldCard = btn.closest("[data-demand-card]");
     if(oldCard){
       var wrap = document.createElement("div");
@@ -1938,6 +1966,7 @@ function taskPopHTML(){
   return '<div class="ai-demand-pop-head">'
     + '<span class="ai-demand-brand">' + icon("ai", 15) + '问沙漏</span>'
     + '<span class="ai-demand-status" data-task-status aria-live="polite"></span>'
+    + '<button class="ai-ctx-link" type="button" data-ai-shelf-open title="查看已保存的 AI 草稿">草稿架</button>'
     + '<button class="icon-btn sm" type="button" data-task-close aria-label="收起">'
     + '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>'
     + '</button></div>'
@@ -2154,6 +2183,8 @@ function taskPresent(changes, direct, locked){
     if(locked && locked.length) taskPushAi(taskBubble("这些字段当前已锁定，未写入：" + locked.join("、")));
     return;
   }
+  var shelfPanel = (tstate && (tstate.__shelfPanel || (tstate.__shelfPanel = {}))) || null;
+  if(shelfPanel) saveFieldShelf("task", shelfPanel, intentDraftText(changes), value("iTitle"), "task", "ai-intent:task");
   if(direct){
     var applied = [];
     changes.forEach(function(ch){
@@ -2165,6 +2196,7 @@ function taskPresent(changes, direct, locked){
       return;
     }
     if(tstate) tstate.pending = { mode: "applied", changes: applied };
+    if(shelfPanel) markShelfAdopted(shelfPanel);
     taskPushAi(drawerCardHTML(applied, "applied", "task"));
     toast("已按 AI 填写 " + applied.length + " 项，记得保存", "fs");
   }else{
@@ -2204,6 +2236,7 @@ function onTaskAct(btn){
     }
     pending.mode = "applied";
     pending.changes = applied;
+    if(st.__shelfPanel) markShelfAdopted(st.__shelfPanel);
     var oldCard = btn.closest("[data-task-card]");
     if(oldCard){
       var wrap = document.createElement("div");
@@ -2649,6 +2682,7 @@ function daiPopHTML(kind){
   return '<div class="ai-demand-pop-head">'
     + '<span class="ai-demand-brand">' + icon("ai", 15) + '问沙漏</span>'
     + '<span class="ai-demand-status" data-dai-status aria-live="polite"></span>'
+    + '<button class="ai-ctx-link" type="button" data-ai-shelf-open title="查看已保存的 AI 草稿">草稿架</button>'
     + '<button class="icon-btn sm" type="button" data-dai-close aria-label="收起">'
     + '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>'
     + '</button></div>'
@@ -2962,6 +2996,8 @@ function daiPresent(kind, changes, direct, locked){
     if(locked && locked.length) daiPushAi(kind, daiBubble("这些字段当前已锁定，未写入：" + locked.join("、")));
     return;
   }
+  var shelfPanel = (daiStates[kind] && (daiStates[kind].__shelfPanel || (daiStates[kind].__shelfPanel = {}))) || null;
+  if(shelfPanel) saveFieldShelf(kind, shelfPanel, intentDraftText(changes), daiShelfTitle(kind), kind, "ai-intent:" + kind);
   if(direct){
     var applied = [];
     /* 先统一抓快照再写入：分类切换会重置可见范围等副作用，逐项抓会把旧值算错 */
@@ -2975,6 +3011,7 @@ function daiPresent(kind, changes, direct, locked){
     }
     var st = daiState(kind);
     if(st) st.pending = { mode: "applied", changes: applied };
+    if(shelfPanel) markShelfAdopted(shelfPanel);
     daiPushAi(kind, drawerCardHTML(applied, "applied", "dai"));
     toast("已按 AI 填写 " + applied.length + " 项，" + DAI[kind].saveTip, "fs");
   }else{
@@ -3018,6 +3055,7 @@ function onDrawerAct(btn){
     }
     pending.mode = "applied";
     pending.changes = applied;
+    if(st.__shelfPanel) markShelfAdopted(st.__shelfPanel);
     var oldCard = btn.closest("[data-dai-card]");
     if(oldCard){
       var wrap = document.createElement("div");
@@ -3525,6 +3563,201 @@ function plain(x, max){
 
 function text(s){
   return s == null ? "" : String(s).trim();
+}
+
+/* ==================== 草稿架：结果保存与恢复 ==================== */
+
+function aiFieldObject(kind){
+  if(kind === "demand" || kind === "acceptance"){
+    var dlg = id("dlgDemand");
+    return {
+      objectType: "demand",
+      objectId: (dlg && dlg.dataset && dlg.dataset.aiDemand) || "",
+      projectId: value("dReq")
+    };
+  }
+  if(kind === "doc" || kind === "version" || kind === "case"){
+    var layers = { doc: "dlgNewReqDoc", version: "dlgVersion", case: "dlgCase" };
+    var layer = id(layers[kind]);
+    return {
+      objectType: kind,
+      objectId: (layer && layer.dataset && layer.dataset.aiObject) || "",
+      projectId: daiProjectId(kind)
+    };
+  }
+  return {
+    objectType: "task",
+    objectId: rt.editingId ? String(rt.editingId) : "",
+    projectId: value("iReq")
+  };
+}
+
+function daiShelfTitle(kind){
+  if(kind === "doc") return value("newReqDocTitle");
+  if(kind === "version") return value("vName");
+  return value("cTitle");
+}
+
+function saveFieldShelf(kind, panel, content, title, source, field){
+  content = String(content || "").trim();
+  if(!panel || !content) return;
+  panel.__shelfSeen = panel.__shelfSeen || {};
+  var key = (field || "") + "\n" + content;
+  if(panel.__shelfSeen[key]) return;
+  panel.__shelfSeen[key] = true;
+  var o = aiFieldObject(kind);
+  panel.__shelfIds = panel.__shelfIds || [];
+  saveShelfDraft({
+    objectType: o.objectType, objectId: o.objectId, projectId: o.projectId,
+    field: field || ("ai-field:" + kind), title: title || "", content: content,
+    source: source || "field"
+  }).then(function(d){
+    if(!d || !d.id) return;
+    panel.__shelfIds.push(d.id);
+    panel.__shelfId = panel.__shelfId || d.id;
+    if(panel.__shelfAdopted){
+      API.post("/api/ai/shelf/" + encodeURIComponent(d.id) + "/feedback", { adopted: true }).catch(function(){ /* noop */ });
+    }else if(panel.__shelfAdoptedPending){
+      markShelfAdopted(panel);
+    }
+  }).catch(function(){ /* 草稿架保存失败不打断主流程 */ });
+}
+
+function markShelfAdopted(panel){
+  if(!panel) return;
+  var ids = panel.__shelfIds || [];
+  if(!ids.length){ panel.__shelfAdoptedPending = true; return; }
+  if(panel.__shelfAdopted) return;
+  panel.__shelfAdopted = true;
+  panel.__shelfAdoptedPending = false;
+  ids.forEach(function(sid){
+    API.post("/api/ai/shelf/" + encodeURIComponent(sid) + "/feedback", { adopted: true }).catch(function(){ /* noop */ });
+  });
+}
+
+function intentDraftText(changes){
+  return (changes || []).map(function(ch){
+    if(ch.rows && ch.rows.length){
+      return "【" + ch.label + "】\n" + ch.rows.map(function(r, i){
+        return (i + 1) + ". " + r.action + (r.expected ? " → " + r.expected : "");
+      }).join("\n");
+    }
+    return "【" + ch.label + "】\n" + (ch.nextText || ch.next || "");
+  }).join("\n\n");
+}
+
+function openShelfForCurrent(){
+  var kind = "";
+  var anchor = document.activeElement && document.activeElement.closest
+    ? document.activeElement.closest(".ai-field-panel,.ai-form-panel,.ai-demand-pop") : null;
+  if(anchor){
+    if(anchor.classList.contains("ai-form-panel")){
+      var ctxF = formContext();
+      kind = ctxF ? (ctxF.mode === "demand" ? "demand" : "task") : "task";
+    }else if(anchor.classList.contains("ai-field-panel")){
+      kind = anchor.__kind === "acceptance" ? "acceptance" : "task";
+    }else{
+      kind = anchor.getAttribute("data-dai-kind") || "demand";
+    }
+  }
+  if(!kind){
+    if(id("dlgDemand") && id("dlgDemand").classList.contains("open")) kind = "demand";
+    else if(id("dlgNewReqDoc") && id("dlgNewReqDoc").classList.contains("open")) kind = "doc";
+    else if(id("dlgVersion") && id("dlgVersion").classList.contains("open")) kind = "version";
+    else if(id("dlgCase") && id("dlgCase").classList.contains("open")) kind = "case";
+    else kind = "task";
+  }
+  var o = aiFieldObject(kind);
+  var opts = {};
+  if(o.objectId){
+    var title = kind === "demand" || kind === "acceptance" ? value("dTitle")
+      : (kind === "doc" || kind === "version" || kind === "case" ? daiShelfTitle(kind) : value("iTitle"));
+    opts = { objectType: o.objectType, objectId: o.objectId, title: title };
+  }
+  openShelf(opts);
+}
+
+function insertFieldText(ta, content){
+  var prev = String(ta.value || "");
+  var next = prev.trim() ? prev.replace(/\s+$/, "") + "\n" + content : content;
+  if(next.length > 2000) next = next.slice(0, 2000);
+  ta.value = next;
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  try{ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){ /* noop */ }
+}
+
+function insertDescriptionContent(mode, content){
+  var ed = mode === "demand" ? demandDescEditable() : taskDescEditable();
+  var has = !!plain(ed, 1);
+  return writeDescription({ mode: mode }, content, has ? "append" : "replace");
+}
+
+function onShelfInsert(ev){
+  var d = ev && ev.detail;
+  if(!d || d.handled) return;
+  var content = String(d.content || "").trim();
+  if(!content) return;
+  var field = String(d.field || "");
+  var objType = String(d.objectType || "general");
+  var demandOpen = !!(id("dlgDemand") && id("dlgDemand").classList.contains("open"));
+  var taskOpen = !!(id("taskDrawer") && id("taskDrawer").classList.contains("on"));
+  if(demandOpen && (objType === "demand" || objType === "general" || !objType)){
+    var formCtx = formContext();
+    if(/repro|复现/.test(field)) return;
+    if(/acceptance|验收/.test(field)){
+      var ta = id("dAccept");
+      if(ta && !ta.disabled){
+        insertFieldText(ta, content);
+        d.handled = true;
+        toast("已从草稿架恢复到验收标准", "fs");
+        return;
+      }
+    }
+    if(insertDescriptionContent("demand", content)){
+      d.handled = true;
+      toast("已从草稿架恢复到需求描述", "fs");
+      return;
+    }
+  }
+  if(taskOpen && (objType === "task" || objType === "bug" || objType === "general" || !objType)){
+    if(/repro|复现/.test(field)){
+      var ta2 = id("iReproSteps");
+      if(ta2 && !ta2.disabled){
+        insertFieldText(ta2, content);
+        d.handled = true;
+        toast("已从草稿架恢复到复现步骤", "fs");
+        return;
+      }
+    }
+    if(/completion|完成标准|taskdone/i.test(field)){
+      if(appendDescriptionHtml({ mode: "task" }, textToHtml(content))){
+        d.handled = true;
+        toast("已从草稿架恢复到描述末尾", "fs");
+        return;
+      }
+    }
+    if(insertDescriptionContent("task", content)){
+      d.handled = true;
+      toast("已从草稿架恢复到工作项描述", "fs");
+      return;
+    }
+  }
+  if(objType === "doc" || /doc/.test(field)){
+    if(/title|标题/i.test(field) && id("newReqDocTitle") && !id("newReqDocTitle").disabled){
+      insertFieldText(id("newReqDocTitle"), content.split(/\n/)[0].slice(0, 100));
+      d.handled = true;
+      toast("已从草稿架恢复到文档名称", "fs");
+      return;
+    }
+  }
+  if(objType === "version" || /version/.test(field)){
+    if(/desc|说明/.test(field) && id("vDesc") && !id("vDesc").disabled){
+      insertFieldText(id("vDesc"), content);
+      d.handled = true;
+      toast("已从草稿架恢复到版本说明", "fs");
+      return;
+    }
+  }
 }
 
 /* ==================== 助手页能力桥 ====================

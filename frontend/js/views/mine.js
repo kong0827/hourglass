@@ -760,10 +760,13 @@ function loadTab(tab, opts) {
     return Promise.resolve();
   }
   return runJobs(tab, jobs, append, seq).then(function (r) {
-    if (seq !== mw.seq[tab] || !r.ok) return;
-    if (r.spaces.length) return loadPrioritySpaces(r.spaces);
-  }).then(function () {
     if (seq !== mw.seq[tab]) return;
+    if (r.ok && r.spaces.length) {
+      /* 跨空间优先级标签不阻塞列表首屏：定义回来后若仍停在本页签再补画一次 */
+      loadPrioritySpaces(r.spaces).then(function () {
+        if (seq === mw.seq[tab]) render();
+      });
+    }
     render();
   });
 }
@@ -2093,9 +2096,16 @@ function render() {
     renderNote();
   }
   publishFortuneSignals();
+  syncMineAiBrief(mw.tab === "team");
   /* 页头副标题全站共用：只有当前就在「我的工作」时才写，
      否则异步计数返回后会把别的页面（如逾期与阻塞）的副标题覆盖成个人待处理摘要 */
   if (document.body.dataset.view === "mine") syncPageHead();
+}
+
+function syncMineAiBrief(isTeam) {
+  import("../core/ai-stage1.js").then(function (m) {
+    if (m && m.mountMineBrief) m.mountMineBrief({ team: !!isTeam });
+  }).catch(function () { /* 今日简报是增强模块，加载失败不影响我的工作主流程 */ });
 }
 
 /* ---------------- 团队页签（仅移动端负责人 / 管理员） ---------------- */

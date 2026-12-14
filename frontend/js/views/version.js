@@ -4430,9 +4430,16 @@ function openTestSubmit(){
     });
   });
   sync();
+  mountStage1TestRequestDraft(layer, st.id, state, sync);
 }
 
-/* ==================== 评论 ==================== */
+function mountStage1TestRequestDraft(layer, versionId, state, sync){
+  import("../core/ai-stage1.js").then(function(m){
+    if(!m || !m.mountTestRequestDraft) return;
+    if(!layer.isConnected) return;
+    m.mountTestRequestDraft({ layer: layer, versionId: versionId, state: state, sync: sync });
+  }).catch(function(){ /* 提测起草增强失败不拦截手动提测 */ });
+}
 
 /* 版本评论：一层回复 + 解决 / 重开 + @提及；查看版本即可阅读，发表与互动需项目测试或写权限。
    评论正文单独维护在 extra.comments，更新时只重画列表与筛选条，避免整页重画打断输入。 */

@@ -67,6 +67,9 @@ function enterProfileView(){
   /* AI 配置每次进页面都重新拉：可能在别的设备上改过 */
   loadAiConfig();
   loadAiGovernance();
+  import("../core/ai-trust.js").then(function(m){
+    if(m && m.mountLedgerPanel) m.mountLedgerPanel();
+  }).catch(function(){ /* 台账面板是增强模块，失败不影响个人设置 */ });
   loadNotificationPreferences();
   hideMeTokenReveal();
   loadMeTokens();

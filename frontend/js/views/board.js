@@ -395,8 +395,9 @@ function loadBoard(opts){
     render({animate: !!opts.animate});
     /* 计时状态加载后由 ds:running-timer 监听统一重绘，避免这里与监听器各渲染一次 */
     loadRunningTimer();
-    /* 卡片上的需求名来自需求列表（首次加载后会重绘一次） */
-    loadReqDocsLazy();
+    /* 卡片上的需求名来自需求列表（首次加载后会重绘一次）；
+       只在看板/列表/日历确实展示卡片时懒加载需求文档模块（1MB），我的工作等页面不预取 */
+    if(activeView === "board" || activeView === "list" || activeView === "calendar") loadReqDocsLazy();
   }).catch(function(ex){
     if(opts._busy) UI.syncBusy(false);
     if(seq !== state.loadSeq) return;

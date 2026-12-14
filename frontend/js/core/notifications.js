@@ -482,6 +482,7 @@ function jumpMsgScope(filter, type){
 function refreshMsgBrief(){
   if(document.body.dataset.view !== "messages") return;
   if(msgType || rt.alertTab === "due" || rt.noticeFilter === "mention") return;
+  refreshStage1Digest();
   var box = $("messagesBody");
   if(!box) return;
   var el = box.querySelector(".msg-brief");
@@ -572,7 +573,13 @@ function renderMessagesPage(){
       + msgRailItem('data-msg-due', "", "截止提醒", dueCount, isDue) + '</div>'
     + '<div class="msg-rail-note">提及是未读的子集，读过之后两边同时减少。</div>'
     + '</aside><section class="msg-pane">' + mainHead + '<div class="msg-list">' + body + '</div>' + foot + '</section></div>';
+  if(!(isDue || msgType || rt.noticeFilter === "mention")) refreshStage1Digest();
   if(view) view.scrollTop = view.scrollTop || 0;
+}
+function refreshStage1Digest(){
+  import("./ai-stage1.js").then(function(m){
+    if(m && m.renderMessageDigest) m.renderMessageDigest();
+  }).catch(function(){ /* 未读摘要是增强模块，失败不影响消息列表 */ });
 }
 function enterMessagesView(){
   renderMessagesPage();

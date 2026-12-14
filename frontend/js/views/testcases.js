@@ -9918,6 +9918,7 @@ function mountDefectDialog(c, run){
   });
   defectFormBaseline = defectFormSnapshot();
   UI.openModal($("dlgCaseDefect"), "select");
+  mountStage1FailureTriage(id, run);
   /* 「AI 起草」也走 field.form_draft：不可用时置灰并说明原因，额度剩余写进 title */
   aiApplyCapabilities($("dlgCaseDefect"), {
     hasProject: !!(c.reqId || caseReqId),
@@ -9925,6 +9926,47 @@ function mountDefectDialog(c, run){
     titles: { "field.form_draft": "根据用例步骤与本次失败记录起草补充说明；只写入表单，仍需你确认后新建" }
   });
   loadDefectVersions(c.reqId || caseReqId, fv, fpref.id);
+}
+function mountStage1FailureTriage(caseId, run){
+  import("../core/ai-stage1.js").then(function(m){
+    if(!m || !m.mountFailureTriage) return;
+    m.mountFailureTriage({
+      dialogEl: $("dlgCaseDefect"),
+      caseId: caseId,
+      runId: (run && run.id) || "",
+      onPrefill: function(pre){
+        if(!pre) return;
+        var t = $("defectTitle");
+        if(t && !String(t.value || "").trim() && pre.title) t.value = String(pre.title).slice(0, 60);
+        var sev = $("defectSeverity");
+        if(sev && !String(sev.value || "").trim() && pre.severity){
+          var has = false;
+          Array.prototype.forEach.call(sev.options, function(o){ if(o.value === pre.severity) has = true; });
+          if(has) sev.value = pre.severity;
+        }
+        var env = $("defectEnvironment");
+        if(env && !String(env.value || "").trim() && pre.environment) env.value = String(pre.environment).slice(0, 120);
+        var fv = $("defectFoundVersion");
+        if(fv && !String(fv.value || "").trim() && pre.foundVersionId){
+          var hasV = false;
+          Array.prototype.forEach.call(fv.options, function(o){ if(o.value === pre.foundVersionId) hasV = true; });
+          if(hasV) fv.value = pre.foundVersionId;
+        }
+        var note = $("defectNote");
+        if(note && !String(note.value || "").trim() && pre.note) note.value = String(pre.note).slice(0, 500);
+        var carry = $("defectCarry");
+        if(carry && !carry.disabled && pre.carryEvidence !== false) carry.checked = true;
+        ["defectTitle","defectSeverity","defectEnvironment","defectFoundVersion","defectNote","defectCarry"].forEach(function(id2){
+          var el = $(id2);
+          if(!el) return;
+          try{
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          }catch(e){ /* noop */ }
+        });
+      }
+    });
+  }).catch(function(){ /* 分诊增强失败不拦截手动填写缺陷 */ });
 }
 function renderDefectEvidence(){
   var n = defectEvidence.length;

@@ -76,8 +76,7 @@ body.tour-lock{overflow:hidden;}
 .tour-nav{display:flex;justify-content:space-between;gap:8px;margin-top:13px;}
 .tour-nav .btn{height:32px;}
 
-/* 向导的吸底操作条在手机上会被底部 Tab 与 AI 悬浮入口压住 */
-body[data-view="plan-wizard"] .ai-fab{display:none;}
+/* 向导的吸底操作条在手机上由底部 Tab 承担；AI 入口不再按页隐藏，面板打开时自行避让 */
 [data-layout="mobile"] .pw-foot{bottom:calc(var(--tabbar-space) + 4px);}
 [data-layout="mobile"] .tour-replay{display:none;}
 [data-layout="mobile"] .wc-steps{grid-template-columns:repeat(2,minmax(0,1fr));}

@@ -15,4 +15,6 @@ public class AiAssistantPlanStepResult {
     private String title;
     private String href;
     private String message;
+    /** AI 操作台账记录 ID（可查看变更与撤销） */
+    private String ledgerId;
 }

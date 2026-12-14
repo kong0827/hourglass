@@ -1,0 +1,1421 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI 智能化路线图 · 阶段 1 高频闭环 · 交互原型 · 2026-12-14</title>
+<style>
+  :root{
+    --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+    --border:#E4E7EC; --border-strong:#D0D5DD; --tbl-head:#F9FAFB;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+    --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+    --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+    --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+    --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+    --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+    --p0:#C4453C; --p0-soft:#FDF2F1; --p0-fg:#963B34; --p0-border:#EFC7C3;
+    --p1:#B4752F; --p1-soft:#FBF4EA; --p1-fg:#8A5A24; --p1-border:#EBD5B7;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-xl:16px; --r-pill:999px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+    --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+    --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+    --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+    --ring-focus:0 0 0 3px rgba(37,99,235,.16);
+    --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box;}
+  [hidden]{display:none !important;}
+  html,body{margin:0;height:100%;}
+  body{font-family:var(--font);background:var(--bg-app);color:var(--text);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;overflow:hidden;}
+  button,select,input,textarea{font-family:inherit;}
+  button{cursor:pointer;}
+  svg{display:block;flex:none;}
+
+  .topbar{height:46px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border);z-index:20;}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;letter-spacing:.2px;white-space:nowrap;}
+  .logo{width:23px;height:23px;border-radius:7px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;}
+  .proto-tag{font-size:10px;font-weight:600;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:999px;padding:1px 6px;}
+  .tabs{display:flex;gap:2px;background:var(--surface-sunken);border-radius:9px;padding:3px;margin-left:6px;}
+  .tab{border:0;background:transparent;color:var(--text-3);font-size:12px;font-weight:500;padding:5px 10px;border-radius:7px;display:flex;align-items:center;gap:5px;white-space:nowrap;}
+  .tab:hover{color:var(--text);}
+  .tab.active{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+  .tab-n{font-size:10px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--surface-active);color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;font-weight:600;}
+  .tab.active .tab-n{background:var(--primary);color:#fff;}
+  .sp{flex:1;}
+  .kbd-hint{position:relative;font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px;border:1px solid var(--border);background:var(--surface);border-radius:7px;padding:4px 8px;}
+  .kbd-hint kbd{font-family:inherit;font-size:10.5px;color:var(--text-2);background:var(--surface-sunken);border-radius:4px;padding:0 4px;}
+  .icon-btn{position:relative;width:29px;height:29px;border:1px solid var(--border);background:var(--surface);border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);}
+  .icon-btn:hover{background:var(--surface-hover);color:var(--text-2);}
+  .dot{position:absolute;top:-4px;right:-4px;min-width:14px;height:14px;padding:0 3px;border-radius:8px;background:var(--danger);color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center;border:2px solid var(--surface);}
+  .avatar{width:27px;height:27px;border-radius:50%;background:linear-gradient(135deg,#2563EB,#7B9FFF);color:#fff;font-size:10.5px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none;}
+
+  .subbar{flex:none;min-height:31px;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--primary-soft);border-bottom:1px solid var(--primary-border);color:var(--text-2);font-size:11.5px;}
+  .sub-dot{width:6px;height:6px;border-radius:50%;background:var(--primary);flex:none;}
+  .subbar b{color:var(--primary-fg);font-weight:600;}
+  .sub-kbd{font-size:10px;color:var(--text-3);border:1px solid var(--primary-border);background:var(--surface);border-radius:5px;padding:1px 5px;white-space:nowrap;}
+
+  .stage{flex:1;min-height:0;overflow:auto;position:relative;}
+  .scene{display:none;}
+  .scene.active{display:block;}
+  .page{max-width:1120px;margin:0 auto;padding:20px 26px 90px;}
+  .page.wide{max-width:1180px;}
+  .crumb{font-size:11.5px;color:var(--text-4);margin-bottom:10px;display:flex;align-items:center;gap:6px;}
+  .crumb b{color:var(--text-2);font-weight:500;}
+  .page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:14px;}
+  .page-head h1{margin:0;font-size:20px;line-height:27px;letter-spacing:.1px;font-weight:650;}
+  .page-sub{margin:4px 0 0;font-size:12px;color:var(--text-3);}
+  .head-actions{margin-left:auto;display:flex;gap:6px;align-items:center;}
+
+  .btn{height:30px;padding:0 11px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:12px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;}
+  .btn.primary:hover{background:var(--primary-hover);}
+  .btn.ghost{border-color:transparent;background:transparent;}
+  .btn.ghost:hover{background:var(--surface-sunken);}
+  .btn.sm{height:26px;font-size:11.5px;padding:0 9px;}
+  .btn.xs{height:23px;font-size:11px;padding:0 7px;border-radius:6px;}
+  .btn.ai{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg);font-weight:600;}
+  .btn.ai:hover{background:#ECE9FF;}
+  .btn[disabled]{opacity:.45;cursor:default;}
+  .pill{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--r-pill);font-size:10.5px;font-weight:600;white-space:nowrap;}
+  .pill.blue{background:var(--primary-soft);color:var(--primary-fg);}
+  .pill.green{background:var(--success-soft);color:var(--success-fg);}
+  .pill.plum{background:var(--plum-soft);color:var(--plum-fg);}
+  .pill.orange{background:var(--warning-soft);color:var(--warning-fg);}
+  .pill.red{background:var(--danger-soft);color:var(--danger-fg);}
+  .pill.gray{background:var(--surface-sunken);color:var(--text-2);}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);}
+  .card-pad{padding:16px 18px;}
+  .ai-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--plum-fg);}
+  .ai-mark.sm{font-size:12px;}
+  .ai-head-ic{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);font-size:15px;flex:none;}
+  .muted{color:var(--text-3);}
+
+  /* ---------- 我的工作 · 今日简报 ---------- */
+  .brief-card{border:1px solid var(--plum-border);border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-sm);overflow:hidden;margin-bottom:14px;}
+  .brief-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);background:linear-gradient(90deg,#FBFAFF,#fff 60%);}
+  .brief-title{font-size:14px;font-weight:650;display:flex;align-items:center;gap:7px;}
+  .brief-sub{font-size:11px;color:var(--text-3);margin-top:2px;}
+  .brief-head-actions{margin-left:auto;display:flex;align-items:center;gap:6px;}
+  .brief-body{padding:14px 16px 12px;}
+  .brief-grid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:14px;}
+  .brief-sec{border:1px solid var(--border);border-radius:10px;padding:11px 12px;background:#FCFCFD;min-width:0;}
+  .brief-sec.wide{grid-column:span 1;}
+  .brief-sec h3{margin:0 0 8px;font-size:11.5px;font-weight:650;color:var(--text-2);display:flex;align-items:center;gap:6px;}
+  .brief-sec h3 .n{font-size:10px;font-weight:600;color:var(--text-3);background:var(--surface-sunken);border-radius:999px;padding:0 6px;line-height:16px;}
+  .b-item{display:flex;align-items:flex-start;gap:7px;padding:6px 0;border-top:1px dashed var(--border);font-size:12px;line-height:18px;color:var(--text-2);}
+  .b-item:first-of-type{border-top:0;padding-top:0;}
+  .b-item .b-main{flex:1;min-width:0;}
+  .b-item .b-main b{color:var(--text);font-weight:600;}
+  .b-item .b-meta{display:block;font-size:10.5px;color:var(--text-3);margin-top:2px;}
+  .b-item .b-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;}
+  .b-item .ev-chip{height:20px;font-size:10px;}
+  .b-item.done{opacity:.45;text-decoration:line-through;}
+  .prio-dot{width:6px;height:6px;border-radius:50%;background:var(--text-4);margin-top:6px;flex:none;}
+  .prio-dot.high{background:var(--danger);}
+  .prio-dot.mid{background:var(--warning);}
+  .prio-dot.low{background:var(--info);}
+  .wait-row{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px dashed var(--border);font-size:12px;line-height:18px;}
+  .wait-row:first-of-type{border-top:0;padding-top:0;}
+  .wait-row b{color:var(--text);font-weight:600;}
+  .brief-sec.blocked{background:var(--warning-soft);border-color:var(--warning-border);}
+  .brief-sec.blocked h3{color:var(--warning-fg);}
+  .brief-sec.blocked p{margin:0;font-size:12px;line-height:18px;color:var(--text-2);}
+  .brief-sec.blocked .b-actions{margin-top:7px;display:flex;gap:5px;flex-wrap:wrap;}
+  .delta-row{display:flex;flex-wrap:wrap;gap:6px;}
+  .delta{display:inline-flex;align-items:baseline;gap:4px;padding:4px 8px;border-radius:7px;background:var(--surface);border:1px solid var(--border);font-size:10.5px;color:var(--text-3);}
+  .delta b{font-size:13px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums;}
+  .delta.good b{color:var(--success-fg);}
+  .delta.warn b{color:var(--warning-fg);}
+  .brief-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 16px;border-top:1px solid var(--border);background:#FCFCFD;font-size:11px;color:var(--text-3);}
+  .brief-foot b{color:var(--text-2);font-weight:600;}
+  .sub-pop{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:11px 12px;margin-top:10px;box-shadow:var(--shadow-sm);}
+  .sub-pop h4{margin:0 0 8px;font-size:11.5px;font-weight:650;color:var(--text-2);}
+  .sub-channels{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;color:var(--text-2);}
+  .sub-channels label{display:inline-flex;align-items:center;gap:5px;}
+  .sub-row{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap;}
+  .sub-row select,.sub-row input{height:27px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--text-2);padding:0 7px;background:var(--surface);}
+  .work-list{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);overflow:hidden;}
+  .group-head{display:flex;align-items:center;gap:7px;padding:8px 14px;background:var(--tbl-head);border-top:1px solid var(--border);font-size:11px;font-weight:600;color:var(--text-2);}
+  .group-head:first-child{border-top:0;}
+  .group-n{font-size:10px;color:var(--text-3);background:var(--surface-sunken);border-radius:999px;padding:0 6px;line-height:16px;font-weight:600;}
+  .wrow{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--border);}
+  .wrow:hover{background:#FBFCFE;}
+  .wrow .type-ico{width:22px;height:22px;border-radius:6px;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;background:var(--primary-soft);color:var(--primary-fg);}
+  .wrow .type-ico.test{background:var(--plum-soft);color:var(--plum-fg);}
+  .wrow .row-title{font-size:12.5px;font-weight:550;color:var(--text);}
+  .wrow .row-meta{font-size:10.5px;color:var(--text-3);margin-top:2px;display:flex;gap:6px;align-items:center;}
+  .wrow .row-right{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-3);white-space:nowrap;}
+
+  /* ---------- 需求预审抽屉 ---------- */
+  .split-page{display:grid;grid-template-columns:minmax(0,1fr) 680px;gap:20px;align-items:start;}
+  .bg-list{opacity:.55;pointer-events:none;filter:saturate(.7);}
+  .bg-list.live{opacity:1;pointer-events:auto;filter:none;}
+  .drawer{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);display:flex;flex-direction:column;overflow:hidden;max-height:calc(100vh - 120px);position:sticky;top:0;}
+  .drawer-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border);flex:none;}
+  .drawer-head h2{margin:0;font-size:15px;font-weight:650;}
+  .drawer-body{padding:16px 18px;overflow-y:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:13px;}
+  .drawer-body > *{flex:none;}
+  .form-field label{display:block;font-size:11.5px;font-weight:600;color:var(--text-3);margin-bottom:5px;}
+  .form-field label em{font-style:normal;color:var(--danger-fg);font-weight:500;margin-left:2px;}
+  .inp,.ta,.sel{width:100%;border:1px solid var(--border);border-radius:8px;font-size:12.5px;color:var(--text);background:var(--surface);padding:0 10px;}
+  .inp,.sel{height:34px;}
+  .ta{min-height:70px;padding:8px 10px;line-height:19px;resize:vertical;display:block;}
+  .inp:focus,.ta:focus,.sel:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+  .form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .field-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;}
+  .field-head label{margin:0;}
+  .ai-field-btn{border:0;background:none;color:var(--plum-fg);font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:3px;padding:2px 4px;border-radius:5px;}
+  .ai-field-btn:hover{background:var(--plum-soft);}
+  .sim-card{border:1px solid var(--warning-border);background:var(--warning-soft);border-radius:10px;padding:10px 12px;}
+  .sim-head{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:650;color:var(--warning-fg);}
+  .sim-head .sim-score{margin-left:auto;font-weight:500;color:var(--text-3);font-size:10.5px;}
+  .sim-body{margin-top:7px;font-size:11.5px;line-height:18px;color:var(--text-2);}
+  .sim-diffs{display:flex;flex-direction:column;gap:4px;margin-top:6px;}
+  .sim-diff{display:flex;gap:6px;font-size:11px;line-height:17px;color:var(--text-2);}
+  .sim-diff b{flex:none;color:var(--text-3);font-weight:600;min-width:52px;}
+  .sim-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;}
+  .drawer-foot{flex:none;border-top:1px solid var(--border);padding:11px 18px;background:var(--surface);}
+  .precheck-banner{border:1px solid var(--plum-border);background:var(--plum-soft);border-radius:9px;padding:8px 10px;display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--plum-fg);font-weight:600;width:100%;}
+  .precheck-banner:hover{background:#ECE9FF;}
+  .precheck-banner .pc-right{margin-left:auto;font-weight:500;font-size:10.5px;color:var(--text-3);}
+  .review-panel{margin-top:9px;border:1px solid var(--plum-border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-sm);overflow:hidden;}
+  .review-head{display:flex;align-items:center;gap:7px;padding:9px 11px;background:var(--plum-soft);border-bottom:1px solid var(--plum-border);font-size:11.5px;font-weight:650;color:var(--plum-fg);}
+  .review-head span{margin-left:auto;font-weight:500;font-size:10.5px;color:var(--text-3);}
+  .review-item{padding:9px 11px;border-top:1px solid var(--border);}
+  .review-item:first-of-type{border-top:0;}
+  .review-item.resolved{background:#FCFCFD;}
+  .review-item .ri-top{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--text);}
+  .review-item .ri-text{margin-top:4px;font-size:11.5px;line-height:18px;color:var(--text-2);}
+  .review-item .ri-suggest{margin-top:5px;padding:6px 8px;border-radius:7px;background:var(--surface-sunken);font-size:11.5px;line-height:18px;color:var(--text-2);}
+  .review-item .ri-actions{display:flex;gap:5px;margin-top:6px;align-items:center;}
+  .review-item .ri-ok{font-size:11px;font-weight:600;color:var(--success-fg);display:inline-flex;align-items:center;gap:4px;}
+  .review-ok-row{display:flex;flex-wrap:wrap;gap:5px;padding:8px 11px;border-top:1px solid var(--border);background:#FCFCFD;}
+  .ok-tag{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;color:var(--success-fg);background:var(--success-soft);border:1px solid var(--success-border);border-radius:var(--r-pill);padding:1px 7px;}
+  .drawer-actions{display:flex;align-items:center;gap:8px;margin-top:10px;}
+  .drawer-actions .sp{flex:1;}
+  .precheck-pill{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:var(--r-pill);border:1px solid var(--warning-border);background:var(--warning-soft);color:var(--warning-fg);font-size:11.5px;font-weight:600;}
+  .precheck-pill.clean{border-color:var(--success-border);background:var(--success-soft);color:var(--success-fg);}
+  .pc-hint{font-size:10.5px;color:var(--text-3);white-space:nowrap;}
+  #scene-prereview .drawer-body{padding:12px 18px;gap:10px;}
+  #scene-prereview .ta{min-height:52px;}
+  #scene-prereview .review-item{padding:7px 11px;}
+  #scene-prereview .review-item .ri-text{margin-top:2px;}
+  #scene-prereview .review-item .ri-suggest{margin-top:3px;padding:4px 8px;}
+  #scene-prereview .review-item .ri-actions{margin-top:4px;}
+  #scene-prereview .review-ok-row{padding:6px 11px;}
+
+  /* ---------- 失败分诊 ---------- */
+  .two-col{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:18px;align-items:start;}
+  .case-card{padding:18px 20px;}
+  .case-head{display:flex;align-items:flex-start;gap:10px;}
+  .case-head h2{margin:0;font-size:16px;line-height:23px;font-weight:650;}
+  .case-meta{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px;color:var(--text-3);}
+  .steps{margin-top:14px;border:1px solid var(--border);border-radius:9px;overflow:hidden;}
+  .step{display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border-top:1px solid var(--border);font-size:12px;line-height:18px;color:var(--text-2);}
+  .step:first-child{border-top:0;}
+  .step .s-idx{width:18px;height:18px;border-radius:50%;background:var(--surface-sunken);color:var(--text-3);font-size:10px;font-weight:600;display:grid;place-items:center;flex:none;margin-top:1px;}
+  .step .s-main{flex:1;min-width:0;}
+  .step .s-main b{color:var(--text);font-weight:550;display:block;}
+  .step .s-main .s-expect{font-size:10.5px;color:var(--text-3);margin-top:2px;}
+  .step .s-state{font-size:10.5px;font-weight:600;flex:none;white-space:nowrap;}
+  .step.pass .s-state{color:var(--success-fg);}
+  .step.fail{background:var(--danger-soft);}
+  .step.fail .s-idx{background:var(--danger);color:#fff;}
+  .step.fail .s-state{color:var(--danger-fg);}
+  .step.skip .s-state{color:var(--text-4);}
+  .evidence{margin-top:14px;}
+  .evidence h4{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--text-3);}
+  .ev-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .ev-box{border:1px solid var(--border);border-radius:8px;background:var(--surface-sunken);padding:8px 10px;font-family:var(--mono);font-size:10.5px;line-height:17px;color:var(--text-2);white-space:pre-wrap;overflow:hidden;}
+  .ev-box b{display:block;font-family:var(--font);font-size:10.5px;color:var(--text-3);font-weight:600;margin-bottom:3px;}
+  .triage-card{border:1px solid var(--plum-border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm);overflow:hidden;}
+  .triage-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);background:linear-gradient(90deg,#FBFAFF,#fff 70%);}
+  .triage-title{font-size:13px;font-weight:650;display:flex;align-items:center;gap:6px;}
+  .triage-body{padding:13px 14px;display:flex;flex-direction:column;gap:11px;}
+  .verdict{font-size:13px;line-height:20px;color:var(--text);font-weight:550;}
+  .conf-bar{display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--text-3);}
+  .conf-track{flex:1;height:5px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;max-width:120px;}
+  .conf-fill{height:100%;width:82%;border-radius:999px;background:var(--success);}
+  .ev-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;}
+  .ev-label{font-size:10.5px;font-weight:600;color:var(--text-3);}
+  .ev-chip{border:1px solid var(--border);background:var(--surface);border-radius:var(--r-pill);height:22px;padding:0 8px;font-size:10.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:3px;}
+  .ev-chip:hover{border-color:var(--plum-border);color:var(--plum-fg);background:var(--plum-soft);}
+  .suggest-box{border:1px solid var(--border);border-radius:9px;background:var(--surface-sunken);padding:10px 11px;}
+  .suggest-box h4{margin:0 0 7px;font-size:10.5px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.03em;}
+  .suggest-row{display:flex;gap:6px;font-size:11.5px;line-height:19px;padding:3px 0;}
+  .suggest-row b{flex:none;min-width:64px;color:var(--text-3);font-weight:500;}
+  .suggest-row span{color:var(--text);}
+  .ai-tag{font-style:normal;font-size:9.5px;font-weight:600;color:var(--plum-fg);background:var(--plum-soft);border:1px solid var(--plum-border);border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px;}
+  .triage-foot{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;border-top:1px solid var(--border);background:#FCFCFD;align-items:center;}
+  .defect-draft{margin-top:12px;border:1px solid var(--primary-border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm);overflow:hidden;}
+  .dd-head{display:flex;align-items:center;gap:7px;padding:10px 13px;background:var(--primary-soft);border-bottom:1px solid var(--primary-border);font-size:12px;font-weight:650;color:var(--primary-fg);}
+  .dd-head span{margin-left:auto;font-weight:500;font-size:10.5px;color:var(--text-3);}
+  .dd-body{padding:11px 13px;display:flex;flex-direction:column;gap:9px;}
+  .dd-field label{display:block;font-size:10.5px;font-weight:600;color:var(--text-3);margin-bottom:4px;}
+  .dd-field .dd-val{border:1px solid var(--border);border-radius:7px;padding:7px 9px;font-size:12px;line-height:18px;color:var(--text);background:#FCFCFD;white-space:pre-wrap;}
+  .dd-foot{display:flex;align-items:center;gap:6px;padding:9px 13px;border-top:1px solid var(--border);}
+  .dd-foot .sp{flex:1;}
+
+  /* ---------- 提测单 ---------- */
+  .workspace{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:18px;align-items:start;}
+  .form-card{padding:18px 20px;}
+  .form-card-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:14px;}
+  .form-card-head h2{margin:0;font-size:16px;line-height:23px;font-weight:650;}
+  .form-card-head .head-actions{margin-left:auto;}
+  .tf{margin-top:12px;}
+  .tf label{display:block;font-size:11px;font-weight:600;color:var(--text-3);margin-bottom:5px;}
+  .tf .ta{min-height:82px;}
+  .tf .inp,.tf .ta{background:#FCFCFD;}
+  .tf .inp.flash,.tf .ta.flash{background:var(--success-soft);border-color:var(--success-border);}
+  .tf-hint{font-size:10.5px;color:var(--text-3);margin-top:4px;}
+  .recipients{display:flex;flex-wrap:wrap;gap:6px;}
+  .recipient{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:var(--r-pill);padding:2px 8px 2px 3px;font-size:11.5px;color:var(--text-2);background:var(--surface);}
+  .mini-ava{width:20px;height:20px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none;}
+  .mini-ava.g{background:var(--success-soft);color:var(--success-fg);}
+  .mini-ava.o{background:var(--warning-soft);color:var(--warning-fg);}
+  .ai-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;overflow:hidden;position:sticky;top:0;}
+  .ai-head{display:flex;align-items:center;gap:10px;padding:11px 12px 11px 14px;border-bottom:1px solid var(--border);flex:none;}
+  .ai-head-txt{flex:1;min-width:0;}
+  .ai-head-title{font-size:13.5px;font-weight:650;line-height:18px;}
+  .ai-head-sub{margin-top:2px;font-size:11px;line-height:15px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ai-icon-btn{display:grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border-radius:6px;border:0;background:transparent;color:var(--text-3);font-size:11px;white-space:nowrap;}
+  .ai-icon-btn:hover{background:var(--surface-hover);color:var(--text);}
+  .ai-body{flex:1;min-height:0;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:11px;}
+  .result-card{border:1px solid var(--plum-border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-sm);padding:12px 13px;}
+  .rc-head{display:flex;align-items:center;gap:7px;}
+  .rc-title{font-size:12.5px;font-weight:650;display:flex;align-items:center;gap:6px;}
+  .rc-ver{font-size:10px;font-weight:600;color:var(--text-3);background:var(--surface-sunken);border-radius:5px;padding:1px 5px;}
+  .conf{margin-left:auto;font-size:10.5px;color:var(--text-3);display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+  .conf b{color:var(--success-fg);font-weight:600;}
+  .conf-dot{width:6px;height:6px;border-radius:50%;background:var(--success);}
+  .rc-section{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);}
+  .rc-section:first-of-type{border-top:0;padding-top:0;margin-top:9px;}
+  .rc-section h4{margin:0 0 4px;font-size:10.5px;font-weight:650;color:var(--text-3);display:flex;align-items:center;gap:5px;}
+  .rc-section h4 .ev-mini{font-weight:500;color:var(--text-4);font-size:10px;}
+  .rc-section p{margin:0;font-size:12px;line-height:19px;color:var(--text-2);}
+  .rc-section ul{margin:0;padding-left:17px;font-size:12px;line-height:19px;color:var(--text-2);}
+  .rc-section li + li{margin-top:3px;}
+  .rc-recips{display:flex;flex-directions:column;gap:5px;}
+  .rc-recip{display:flex;align-items:flex-start;gap:6px;font-size:11.5px;line-height:18px;color:var(--text-2);padding:3px 0;}
+  .rc-recip b{color:var(--text);font-weight:600;}
+  .rc-recip .why{display:block;font-size:10.5px;color:var(--text-3);}
+  .rc-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:11px;padding-top:10px;border-top:1px solid var(--border);}
+  .rc-tools button{border:0;background:transparent;padding:3px 6px;border-radius:6px;font-size:11px;color:var(--text-3);}
+  .rc-tools button:hover{background:var(--surface-sunken);color:var(--text);}
+  .rc-next{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding:9px 10px;background:var(--surface-sunken);border-radius:8px;}
+  .rc-next-label{font-size:10.5px;font-weight:600;color:var(--text-3);}
+
+  /* ---------- 消息摘要 ---------- */
+  .msg-tabs{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--border);margin-bottom:14px;}
+  .msg-tab{border:0;background:transparent;font-size:12.5px;color:var(--text-3);padding:7px 10px;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;align-items:center;gap:5px;}
+  .msg-tab.active{color:var(--primary-fg);font-weight:600;border-bottom-color:var(--primary);}
+  .msg-tab .cnt{font-size:10px;background:var(--danger-soft);color:var(--danger-fg);border-radius:999px;padding:0 5px;font-weight:600;}
+  .digest-card{border:1px solid var(--plum-border);border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-sm);overflow:hidden;margin-bottom:14px;}
+  .digest-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);background:linear-gradient(90deg,#FBFAFF,#fff 65%);}
+  .digest-title{font-size:14px;font-weight:650;display:flex;align-items:center;gap:7px;}
+  .digest-sub{font-size:11px;color:var(--text-3);margin-top:2px;}
+  .digest-actions{margin-left:auto;display:flex;align-items:center;gap:6px;}
+  .digest-item{display:flex;align-items:flex-start;gap:10px;padding:11px 16px;border-top:1px solid var(--border);}
+  .digest-item:first-child{border-top:0;}
+  .digest-item.gone{opacity:.35;text-decoration:line-through;}
+  .digest-item .di-main{flex:1;min-width:0;}
+  .digest-item .di-line{font-size:12.5px;line-height:19px;color:var(--text-2);}
+  .digest-item .di-line b{color:var(--text);font-weight:600;}
+  .digest-item .di-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:5px;font-size:10.5px;color:var(--text-3);}
+  .digest-item .di-actions{display:flex;flex-wrap:wrap;gap:5px;flex:none;margin-left:auto;padding-left:8px;}
+  .digest-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 16px;border-top:1px solid var(--border);background:#FCFCFD;font-size:11px;color:var(--text-3);}
+  .digest-foot b{color:var(--text-2);font-weight:600;}
+  .msg-list{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);overflow:hidden;}
+  .mrow{display:flex;align-items:flex-start;gap:9px;padding:10px 14px;border-top:1px solid var(--border);font-size:12px;line-height:19px;}
+  .mrow:first-child{border-top:0;}
+  .mrow .m-dot{width:6px;height:6px;border-radius:50%;background:var(--primary);margin-top:7px;flex:none;}
+  .mrow.read .m-dot{background:transparent;border:1px solid var(--border-strong);}
+  .mrow .m-main{flex:1;min-width:0;color:var(--text-2);}
+  .mrow .m-main b{color:var(--text);font-weight:600;}
+  .mrow .m-time{flex:none;font-size:10.5px;color:var(--text-4);white-space:nowrap;padding-top:2px;}
+  .more-unread{padding:9px 14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--primary-fg);font-weight:600;text-align:center;background:#FCFCFD;cursor:pointer;}
+
+  /* ---------- 下一步动作 ---------- */
+  .next-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:18px;align-items:start;}
+  .map-card{padding:16px 18px;}
+  .map-table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:10px;}
+  .map-table th{background:var(--tbl-head);border:1px solid var(--border);text-align:left;font-size:10.5px;font-weight:600;color:var(--text-3);padding:6px 8px;}
+  .map-table td{border:1px solid var(--border);padding:7px 8px;color:var(--text-2);vertical-align:top;}
+  .map-table td b{color:var(--text);font-weight:600;}
+  .map-table tr.hl td{background:var(--plum-soft);}
+  .action-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px;}
+  .action-chip{border:1px solid var(--border);background:var(--surface);border-radius:var(--r-pill);font-size:11px;padding:3px 9px;color:var(--text-2);}
+  .action-chip:hover{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);}
+  .action-chip.on{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-weight:600;}
+  .confirm-card{border:1px solid var(--plum-border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm);overflow:hidden;}
+  .confirm-head{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--border);background:linear-gradient(90deg,#FBFAFF,#fff 70%);}
+  .confirm-head h3{margin:0;font-size:12.5px;font-weight:650;}
+  .confirm-head .tag{margin-left:auto;}
+  .confirm-body{padding:13px 14px;display:flex;flex-direction:column;gap:10px;}
+  .confirm-field label{display:block;font-size:10.5px;font-weight:600;color:var(--text-3);margin-bottom:4px;}
+  .confirm-field .val{border:1px solid var(--border);border-radius:7px;padding:7px 9px;font-size:12px;line-height:18px;color:var(--text);background:#FCFCFD;white-space:pre-wrap;}
+  .confirm-field .val .ai-tag{margin-left:2px;}
+  .confirm-note{font-size:10.5px;line-height:17px;color:var(--text-3);background:var(--surface-sunken);border-radius:7px;padding:7px 9px;}
+  .confirm-foot{display:flex;align-items:center;gap:6px;padding:10px 14px;border-top:1px solid var(--border);background:#FCFCFD;}
+  .confirm-foot .sp{flex:1;}
+
+  /* ---------- toast ---------- */
+  .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;background:#101828;color:#fff;font-size:12px;border-radius:9px;padding:9px 12px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow-xl);transition:opacity .2s,transform .2s;z-index:60;max-width:min(560px,calc(100vw - 32px));}
+  .toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto;}
+  .toast button{border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;white-space:nowrap;}
+  .toast button:hover{background:rgba(255,255,255,.24);}
+  .ai-fab{position:fixed;right:24px;bottom:26px;width:46px;height:46px;border-radius:50%;border:0;background:var(--primary);color:#fff;font-size:18px;box-shadow:var(--shadow-lg);display:grid;place-items:center;z-index:30;}
+
+  @media (max-width:1100px){
+    .split-page{grid-template-columns:1fr;}
+    .drawer{position:static;max-height:none;}
+    .workspace,.two-col,.next-grid{grid-template-columns:1fr;}
+    .brief-grid{grid-template-columns:1fr 1fr;}
+  }
+  @media (max-width:760px){
+    .brief-grid{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">沙</span>沙漏 <span class="proto-tag">阶段 1 原型</span></div>
+  <nav class="tabs" id="sceneTabs">
+    <button class="tab active" data-scene="brief"><span class="tab-n">1</span>今日简报</button>
+    <button class="tab" data-scene="prereview"><span class="tab-n">2</span>需求预审</button>
+    <button class="tab" data-scene="triage"><span class="tab-n">3</span>失败分诊</button>
+    <button class="tab" data-scene="testreq"><span class="tab-n">4</span>提测单起草</button>
+    <button class="tab" data-scene="digest"><span class="tab-n">5</span>消息摘要</button>
+    <button class="tab" data-scene="next"><span class="tab-n">6</span>下一步动作</button>
+  </nav>
+  <div class="sp"></div>
+  <button class="kbd-hint"><kbd>⌘</kbd><kbd>K</kbd> 问沙漏</button>
+  <button class="icon-btn" title="消息中心"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg><span class="dot">20</span></button>
+  <div class="avatar">孔</div>
+</header>
+
+<div class="subbar"><span class="sub-dot"></span><span id="subText">「我的工作」顶部卡片：今天做什么、在等谁、什么卡住、昨日变化；可折叠、可订阅，只读生成。</span><span class="sp"></span><span class="sub-kbd">可点击</span></div>
+
+<main class="stage" id="stage">
+
+<!-- ==================== 场景 1：今日简报 ==================== -->
+<section class="scene active" id="scene-brief">
+  <div class="page">
+    <div class="crumb">我的工作 <span>/</span> <b>今天</b></div>
+    <div class="page-head">
+      <div>
+        <h1>我的工作</h1>
+        <p class="page-sub">12 月 14 日 周一 · 3 件今天到期，2 件已逾期</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn">筛选</button>
+        <button class="btn soft">新建工作项</button>
+      </div>
+    </div>
+
+    <div class="brief-card" id="briefCard">
+      <div class="brief-head">
+        <div class="ai-head-ic">✦</div>
+        <div style="min-width:0;">
+          <div class="brief-title">今日简报 <span class="pill plum" style="font-weight:600;">✦ 问沙漏</span></div>
+          <div class="brief-sub">12 月 14 日 09:00 生成 · 只读生成，不改数据 · 基于你可见的待办、评审、提醒与测试结果</div>
+        </div>
+        <div class="brief-head-actions">
+          <button class="btn sm" id="subBtn">订阅设置</button>
+          <button class="btn sm ghost" id="collapseBrief">收起</button>
+        </div>
+      </div>
+
+      <div class="brief-body" id="briefBody">
+        <div class="brief-grid">
+          <div class="brief-sec">
+            <h3>今天该做什么 <span class="n">3</span></h3>
+            <div class="b-item" data-brief-item>
+              <span class="prio-dot high"></span>
+              <div class="b-main"><b>评审需求 #218「会员等级迁移方案」</b>
+                <span class="b-meta">待你评审 · 王敏提交 · 已停留 2 天</span>
+                <div class="b-actions"><button class="ev-chip" data-toast="定位到「待我评审的需求」并打开需求 #218">去评审</button><button class="ev-chip" data-dismiss-brief>今天稍后</button></div>
+              </div>
+            </div>
+            <div class="b-item" data-brief-item>
+              <span class="prio-dot high"></span>
+              <div class="b-main"><b>工作项 #T-2402「订单列表导出超时」</b>
+                <span class="b-meta">逾期 2 天 · 负责人 你 · 交易平台</span>
+                <div class="b-actions"><button class="ev-chip" data-toast="打开工作项 #T-2402">去处理</button><button class="ev-chip" data-toast="已设为今天 18:00 的提醒">设为提醒</button></div>
+              </div>
+            </div>
+            <div class="b-item" data-brief-item>
+              <span class="prio-dot mid"></span>
+              <div class="b-main"><b>测试计划 #P-88「12 月回归」</b>
+                <span class="b-meta">待你执行 4 条 · 今天 18:00 截止</span>
+                <div class="b-actions"><button class="ev-chip" data-toast="打开测试计划 #P-88 待我执行的用例">去执行</button></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="brief-sec">
+            <h3>在等谁 <span class="n">2</span></h3>
+            <div class="wait-row"><span class="mini-ava g">王</span><div style="flex:1;min-width:0;"><b>王敏</b> 等你确认 V1.2 提测单<span class="b-meta" style="display:block;font-size:10.5px;color:var(--text-3);">已等 1 天 · 阻塞点：提测单未发</span></div><button class="btn xs" data-toast="定位到版本 V1.2 的提测单">查看</button></div>
+            <div class="wait-row"><span class="mini-ava o">李</span><div style="flex:1;min-width:0;"><b>李哲</b> 等你回复文档评论<span class="b-meta" style="display:block;font-size:10.5px;color:var(--text-3);">《支付回调幂等方案》· 2 条未读</span></div><button class="btn xs" data-toast="打开文档并定位到未读评论">查看</button></div>
+          </div>
+
+          <div class="brief-sec blocked">
+            <h3>什么卡住 <span class="n">1</span></h3>
+            <p><b>支付中台 · V1.2</b> 的提测单还没发出，缺少测试重点与收件人，测试计划 #P-88 无法开始。</p>
+            <div class="b-actions">
+              <button class="btn sm ai" id="briefDraftBtn"><span class="ai-mark sm">✦</span> 让 AI 起草提测单</button>
+              <button class="btn sm" data-toast="已打开提测单">查看提测单</button>
+            </div>
+          </div>
+
+          <div class="brief-sec" style="grid-column:1 / -1;">
+            <h3>昨日变化 <span class="n" style="font-weight:500;">12 月 13 日</span></h3>
+            <div class="delta-row">
+              <span class="delta good"><b>4</b> 项完成</span>
+              <span class="delta"><b>2</b> 条新需求</span>
+              <span class="delta warn"><b>1</b> 个新缺陷</span>
+              <span class="delta"><b>0</b> 次发布</span>
+              <span class="delta"><b>6.5h</b> 有效工时</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sub-pop" id="subPop" hidden>
+          <h4>订阅今日简报</h4>
+          <div class="sub-channels">
+            <label><input type="checkbox" checked /> 站内（我的工作顶部）</label>
+            <label><input type="checkbox" checked /> 企业微信</label>
+            <label><input type="checkbox" /> 邮件</label>
+          </div>
+          <div class="sub-row">
+            <span class="muted" style="font-size:11.5px;">发送频率</span>
+            <select><option>每个工作日 09:00</option><option>每天 09:00</option><option>每周一 09:00</option></select>
+            <span class="muted" style="font-size:11.5px;">无人处理时</span>
+            <select><option>次日合并提醒（不重复推送）</option><option>不重复提醒</option></select>
+            <button class="btn sm primary" id="saveSub">保存订阅</button>
+          </div>
+          <div class="tf-hint" style="margin-top:6px;">订阅沿用现有通知偏好与额度；简报只读生成，不会替你修改任何对象，也不会额外制造通知。</div>
+        </div>
+      </div>
+
+      <div class="brief-foot">
+        <span><b>订阅：</b>站内 + 企业微信 · 每工作日 09:00</span>
+        <span>·</span>
+        <span>已在消息中心置顶同一条摘要</span>
+        <span class="sp" style="flex:1;"></span>
+        <button class="btn xs ghost" id="dismissBrief">今天不再提醒</button>
+      </div>
+    </div>
+
+    <div class="work-list">
+      <div class="group-head"><span>待我处理</span><span class="group-n">5</span></div>
+      <div class="wrow">
+        <span class="type-ico">需</span>
+        <div><div class="row-title">会员等级迁移方案</div><div class="row-meta"><span>会员中心</span><span>·</span><span class="pill plum">待我评审</span></div></div>
+        <div class="row-right"><span>今天</span><span class="mini-ava">王</span></div>
+      </div>
+      <div class="wrow">
+        <span class="type-ico">项</span>
+        <div><div class="row-title">订单列表导出超时</div><div class="row-meta"><span>交易平台</span><span>·</span><span class="pill red">逾期 2 天</span></div></div>
+        <div class="row-right"><span>12 月 12 日</span><span class="mini-ava">孔</span></div>
+      </div>
+      <div class="wrow">
+        <span class="type-ico test">测</span>
+        <div><div class="row-title">测试计划：12 月回归</div><div class="row-meta"><span>待我执行 4 条</span><span>·</span><span class="pill orange">今天截止</span></div></div>
+        <div class="row-right"><span>今天</span><span class="mini-ava">赵</span></div>
+      </div>
+      <div class="wrow">
+        <span class="type-ico">项</span>
+        <div><div class="row-title">补充告警接收人定义</div><div class="row-meta"><span>支付中台</span><span>·</span><span class="pill blue">进行中</span></div></div>
+        <div class="row-right"><span>12 月 16 日</span><span class="mini-ava">李</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 2：需求提交前预审 ==================== -->
+<section class="scene" id="scene-prereview">
+  <div class="page wide">
+    <div class="split-page">
+      <div class="bg-list live">
+        <div class="crumb">需求池 <span>/</span> <b>支付中台</b></div>
+        <div class="page-head">
+          <div><h1>需求池</h1><p class="page-sub">支付中台 · 18 条需求</p></div>
+          <div class="head-actions"><button class="btn soft">新建需求</button></div>
+        </div>
+        <div class="work-list">
+          <div class="wrow"><span class="type-ico">需</span><div><div class="row-title">支付回调幂等与重试</div><div class="row-meta"><span>#123</span><span>·</span><span class="pill green">已排期</span><span>·</span><span>目标 V1.2</span></div></div><div class="row-right"><span class="pill plum">P1</span></div></div>
+          <div class="wrow"><span class="type-ico">需</span><div><div class="row-title">支付回调重试机制</div><div class="row-meta"><span>#184</span><span>·</span><span class="pill gray">待评审</span><span>·</span><span>未排期</span></div></div><div class="row-right"><span class="pill plum">P2</span></div></div>
+          <div class="wrow"><span class="type-ico">需</span><div><div class="row-title">渠道对账单导出</div><div class="row-meta"><span>#201</span><span>·</span><span class="pill blue">评审中</span><span>·</span><span>目标 V1.3</span></div></div><div class="row-right"><span class="pill gray">P2</span></div></div>
+          <div class="wrow"><span class="type-ico">需</span><div><div class="row-title">退款状态通知</div><div class="row-meta"><span>#207</span><span>·</span><span class="pill gray">待评审</span><span>·</span><span>未排期</span></div></div><div class="row-right"><span class="pill gray">P3</span></div></div>
+        </div>
+
+        <div class="sim-card" style="margin-top:14px;">
+          <div class="sim-head">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 16H3L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>
+            发现 1 条相似需求
+            <span class="sim-score">相似度 78% · 规则查重，非模型生成</span>
+          </div>
+          <div class="sim-body"><b>需求 #184《支付回调重试机制》</b>（待评审 · 未排期）</div>
+          <div class="sim-diffs">
+            <div class="sim-diff"><b>差异 · 范围</b><span>#184 只做失败重试；本条还包含幂等与告警</span></div>
+            <div class="sim-diff"><b>差异 · 重试上限</b><span>#184 写「最多 5 次」；本条写「3 次」</span></div>
+            <div class="sim-diff"><b>差异 · 目标版本</b><span>#184 未排期；本条目标 V1.2，正在排期</span></div>
+          </div>
+          <div class="sim-actions">
+            <button class="btn xs" data-toast="将打开 #184 与本条的并排对比">查看差异对比</button>
+            <button class="btn xs" data-toast="已关联到需求 #184；不会合并内容">关联到 #184</button>
+            <button class="btn xs" data-toast="已勾选合并到 #184 的待确认草稿">合并到 #184</button>
+            <button class="btn xs ghost" data-toast="已忽略本次相似提示">忽略</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="drawer">
+        <div class="drawer-head">
+          <h2>新建需求</h2>
+          <span class="pill gray">支付中台</span>
+          <span class="sp"></span>
+          <button class="btn sm ghost" title="关闭">×</button>
+        </div>
+        <div class="drawer-body">
+          <div class="form-field">
+            <label>标题 <em>*</em></label>
+            <input class="inp" id="preTitle" value="支付回调失败自动重试" />
+          </div>
+          <div class="form-row">
+            <div class="form-field">
+              <label>目标版本</label>
+              <select class="sel"><option>V1.2 · 支付回调幂等与重试</option><option>暂不指定</option></select>
+            </div>
+            <div class="form-field">
+              <label>优先级</label>
+              <select class="sel"><option>P1 · 高</option><option>P2 · 中</option><option>P3 · 低</option></select>
+            </div>
+          </div>
+          <div class="form-field">
+            <label>描述</label>
+            <textarea class="ta" id="preDesc">支付渠道回调在 5xx 时目前直接丢弃，需要自动重试 3 次，超过上限后告警。</textarea>
+          </div>
+          <div class="form-field">
+            <div class="field-head">
+              <label>验收标准</label>
+              <button class="ai-field-btn" data-toast="字段旁 ✦ 与页头、悬浮球共用同一上下文包与结果卡">✦ 问沙漏</button>
+            </div>
+            <textarea class="ta" id="preAcc">重试后能成功。</textarea>
+            <div class="tf-hint">提交前预审会检查验收标准是否可验证，并就地给出修改建议。</div>
+          </div>
+
+          <div class="review-panel" id="reviewPanel">
+            <div class="review-head"><span class="ai-mark sm">✦</span> 提交前预审 <span>不阻塞提交，可忽略</span></div>
+
+            <div class="review-item" data-risk="1">
+              <div class="ri-top"><span class="pill red">高 · 验收标准不可验证</span></div>
+              <div class="ri-text">「重试后能成功」无法判定是否通过：没有次数上限，也没有失败后的结果。</div>
+              <div class="ri-suggest"><b>建议改为：</b>回调失败自动重试 3 次；3 次内成功即完成，第 3 次仍失败时记录失败原因并发送告警。</div>
+              <div class="ri-actions">
+                <button class="btn xs soft" data-accept-risk="1">采纳并填入验收标准</button>
+                <button class="btn xs ghost" data-ignore-risk="1">忽略</button>
+              </div>
+            </div>
+
+            <div class="review-item" data-risk="2">
+              <div class="ri-top"><span class="pill orange">中 · 与版本目标不一致</span></div>
+              <div class="ri-text">目标版本 V1.2 的发布范围写的是「幂等校验 + 失败告警」，本需求描述包含「自动重试」，但未明确告警接收人。</div>
+              <div class="ri-suggest"><b>建议：</b>在描述中补一句「告警发送给支付值班群」；或在排期时把本条改为 V1.3。</div>
+              <div class="ri-actions">
+                <button class="btn xs soft" data-accept-risk="2">补到描述</button>
+                <button class="btn xs ghost" data-ignore-risk="2">忽略</button>
+              </div>
+            </div>
+
+            <div class="review-ok-row">
+              <span class="ok-tag">✓ 完整性</span>
+              <span class="ok-tag">✓ 歧义检查</span>
+              <span class="ok-tag">✓ 可测性</span>
+              <span class="ok-tag">✓ 与版本目标一致（除告警接收人）</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-foot">
+          <div class="drawer-actions" style="margin-top:0;">
+            <button class="precheck-pill" id="precheckPill" title="点击展开/收起预审建议"><span class="ai-mark sm">✦</span> AI 预审：<span id="riskCount">2</span> 个风险点</button>
+            <span class="pc-hint">不拦截提交 · 可采纳或忽略</span>
+            <span class="sp"></span>
+            <button class="btn">取消</button>
+            <button class="btn primary" id="preSubmit">提交需求</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 3：测试失败分诊 ==================== -->
+<section class="scene" id="scene-triage">
+  <div class="page wide">
+    <div class="crumb">测试 <span>/</span> 测试计划 #P-88「12 月回归」 <span>/</span> <b>执行结果</b></div>
+    <div class="page-head">
+      <div>
+        <h1>TC-0427 执行失败</h1>
+        <p class="page-sub">2026-12-14 10:18 · 环境 staging · 执行人 赵婷 · 第 2 轮</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn">查看全部用例</button>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card case-card">
+        <div class="case-head">
+          <div style="flex:1;min-width:0;">
+            <h2>支付回调失败后重试状态校验</h2>
+            <div class="case-meta">
+              <span class="pill red">失败</span>
+              <span>关联需求 #123 支付回调幂等与重试</span>
+              <span>·</span><span>优先级 P1</span>
+              <span>·</span><span>负责人 李哲</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="steps">
+          <div class="step pass">
+            <span class="s-idx">1</span>
+            <div class="s-main"><b>创建待支付订单，生成支付回调地址</b><div class="s-expect">订单状态 = 待支付</div></div>
+            <span class="s-state">通过</span>
+          </div>
+          <div class="step pass">
+            <span class="s-idx">2</span>
+            <div class="s-main"><b>模拟渠道回调返回 500，触发第 1 次重试</b><div class="s-expect">记录 1 次失败，进入重试队列</div></div>
+            <span class="s-state">通过</span>
+          </div>
+          <div class="step fail">
+            <span class="s-idx">3</span>
+            <div class="s-main"><b>等待第 3 次重试完成后查询订单状态与告警</b><div class="s-expect">渠道恢复后入账成功；第 3 次失败则状态仍为待支付且收到告警</div></div>
+            <span class="s-state">失败</span>
+          </div>
+          <div class="step skip">
+            <span class="s-idx">4</span>
+            <div class="s-main"><b>检查告警通知内容</b></div>
+            <span class="s-state">未执行</span>
+          </div>
+        </div>
+
+        <div class="evidence">
+          <h4>失败证据</h4>
+          <div class="ev-grid">
+            <div class="ev-box"><b>实际结果</b>第 3 次重试后订单状态仍为「待支付」，无告警记录。</div>
+            <div class="ev-box"><b>运行日志（截选）</b>[10:18:42] retry #3 -> 500
+[10:18:42] retry exhausted, status=pending
+[10:18:42] no alert rule matched</div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="triage-card">
+          <div class="triage-head">
+            <span class="ai-head-ic" style="width:26px;height:26px;font-size:13px;">✦</span>
+            <div style="flex:1;min-width:0;">
+              <div class="triage-title">AI 分诊 <span class="pill plum">✦ 问沙漏</span></div>
+              <div class="brief-sub" style="margin-top:2px;">基于失败步骤、证据、历史相似失败与最近变更</div>
+            </div>
+          </div>
+          <div class="triage-body">
+            <div class="verdict">更像是真实缺陷，不是环境或数据问题。</div>
+            <div class="conf-bar">
+              <span>置信度</span><b style="color:var(--success-fg);">高</b>
+              <span class="conf-track"><span class="conf-fill"></span></span>
+              <span>82%</span>
+            </div>
+            <div class="ev-row">
+              <span class="ev-label">依据</span>
+              <button class="ev-chip" data-toast="失败发生在第 3 步，期望与实际明确不一致">失败步骤 3/5</button>
+              <button class="ev-chip" data-toast="TC-0310 同模块失败已确认为缺陷，修复前现象一致">历史相似失败 2 次</button>
+              <button class="ev-chip" data-toast="工作项 #T-2418 昨天修改了重试逻辑，未见对应告警规则变更">最近变更 #T-2418</button>
+            </div>
+            <div class="why-text" style="font-size:11px;line-height:17px;color:var(--text-3);padding:7px 9px;background:var(--surface-sunken);border-radius:7px;">
+              <b style="color:var(--text-2);">为什么不是环境问题：</b>第 1、2 步在同一环境通过，失败日志显示重试确实执行了 3 次且耗尽；问题落在「耗尽后未告警 / 状态未更新」的逻辑分支，与昨日的重试逻辑变更时间吻合。
+            </div>
+            <div class="suggest-box">
+              <h4>建议预填缺陷</h4>
+              <div class="suggest-row"><b>标题</b><span>支付回调第三次重试耗尽后订单状态仍为待支付且无告警<em class="ai-tag">AI 建议</em></span></div>
+              <div class="suggest-row"><b>严重度</b><span>P1<em class="ai-tag">AI 建议</em></span></div>
+              <div class="suggest-row"><b>建议负责人</b><span>王敏 · 近 30 天处理支付模块 12 项<em class="ai-tag">AI 建议</em></span></div>
+              <div class="suggest-row"><b>关联</b><span>需求 #123 · 用例 TC-0427 · 测试计划 #P-88</span></div>
+            </div>
+          </div>
+          <div class="triage-foot">
+            <button class="btn primary sm" id="toDefect">转缺陷并预填</button>
+            <button class="btn sm" id="reclassify" data-toast="已记为「环境 / 数据问题」，不创建缺陷；稍后可改成真实缺陷">改判为环境 / 数据</button>
+            <button class="btn sm ghost" id="ignoreTriage">忽略</button>
+            <span class="sp" style="flex:1;"></span>
+            <span class="muted" style="font-size:10.5px;">不会自动创建缺陷，需你确认</span>
+          </div>
+        </div>
+
+        <div class="defect-draft" id="defectDraft" hidden>
+          <div class="dd-head"><span class="ai-mark sm">✦</span> 缺陷草稿（待确认）<span>已从 TC-0427 带入</span></div>
+          <div class="dd-body">
+            <div class="dd-field">
+              <label>标题<em class="ai-tag">AI 预填</em></label>
+              <div class="dd-val">支付回调第三次重试耗尽后订单状态仍为待支付且无告警</div>
+            </div>
+            <div class="form-row">
+              <div class="dd-field">
+                <label>严重度<em class="ai-tag">AI 预填</em></label>
+                <div class="dd-val">P1</div>
+              </div>
+              <div class="dd-field">
+                <label>负责人<em class="ai-tag">AI 预填</em></label>
+                <div class="dd-val">王敏</div>
+              </div>
+            </div>
+            <div class="dd-field">
+              <label>复现步骤（来自用例步骤与失败证据）</label>
+              <div class="dd-val">1. 创建待支付订单并生成回调地址
+2. 模拟渠道返回 500，触发第 1 次重试
+3. 等待第 3 次重试完成：订单仍为「待支付」，无告警</div>
+            </div>
+          </div>
+          <div class="dd-foot">
+            <button class="btn primary sm" id="confirmDefect">确认创建缺陷</button>
+            <button class="btn sm" id="cancelDefect">取消</button>
+            <span class="sp"></span>
+            <span class="muted" style="font-size:10.5px;">创建后记入操作台账，可撤销</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 4：提测单自动起草 ==================== -->
+<section class="scene" id="scene-testreq">
+  <div class="page wide">
+    <div class="crumb">版本 <span>/</span> <b>V1.2 支付回调修复</b> <span>/</span> <b>提测单</b></div>
+    <div class="workspace">
+      <div class="card form-card">
+        <div class="form-card-head">
+          <div>
+            <h2>提测单 · V1.2 支付回调修复</h2>
+            <p class="page-sub">状态：草稿 · 版本范围 6 个工作项 · 2 个变更分支</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn ai sm" id="draftTestReq"><span class="ai-mark sm">✦</span> 起草提测单</button>
+          </div>
+        </div>
+
+        <div class="tf">
+          <label>提测说明</label>
+          <textarea class="ta" id="trNote" placeholder="写清楚这次提测包含什么、主要变更与验证重点…"></textarea>
+          <div class="tf-hint" id="trNoteHint">尚未填写。点右上角「✦ 起草提测单」可从版本范围自动生成。</div>
+        </div>
+        <div class="tf">
+          <label>测试重点</label>
+          <textarea class="ta" id="trFocus" placeholder="需要测试重点关注的风险点…"></textarea>
+        </div>
+        <div class="tf">
+          <div class="form-row">
+            <div>
+              <label>回归范围</label>
+              <input class="inp" id="trScope" placeholder="涉及模块与回归范围…" />
+            </div>
+            <div>
+              <label>收件人</label>
+              <div class="recipients" id="trRecips" style="min-height:34px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:4px 8px;background:#FCFCFD;">
+                <span class="muted" style="font-size:11.5px;">未选择</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="tf">
+          <label>关联范围</label>
+          <div class="recipients">
+            <span class="recipient">项 支付回调重试</span>
+            <span class="recipient">项 幂等键校验</span>
+            <span class="recipient">项 失败告警通知</span>
+            <span class="recipient">+ 3 个工作项</span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="ai-panel">
+        <div class="ai-head">
+          <div class="ai-head-ic">✦</div>
+          <div class="ai-head-txt">
+            <div class="ai-head-title">问沙漏</div>
+            <div class="ai-head-sub">已关联：版本 V1.2 · 提测单起草</div>
+          </div>
+          <button class="ai-icon-btn" title="关闭面板">×</button>
+        </div>
+        <div class="ai-body" id="testreqBody">
+          <div class="msg user" style="align-self:flex-end;background:var(--primary);color:#fff;padding:10px 13px;border-radius:10px 10px 6px 10px;max-width:86%;font-size:13px;line-height:20px;">根据这个版本的范围起草提测单，说明重点和回归范围。</div>
+          <div class="result-card">
+            <div class="rc-head">
+              <div class="rc-title"><span class="ai-mark sm">✦</span> 提测单草稿 <span class="rc-ver">v1</span></div>
+              <span class="conf"><span class="conf-dot"></span>置信度 <b>高</b></span>
+            </div>
+            <div class="ev-row" style="margin-top:8px;">
+              <span class="ev-label">依据</span>
+              <button class="ev-chip">版本范围 6 个工作项</button>
+              <button class="ev-chip">变更分支 2</button>
+              <button class="ev-chip">影响模块 3</button>
+              <button class="ev-chip">历史提测单 2 份</button>
+            </div>
+
+            <div class="rc-section">
+              <h4>提测说明 <span class="ev-mini">来自版本范围与工作项</span></h4>
+              <p>本版本包含 6 个工作项，核心为支付回调幂等与失败重试；同时补齐失败告警通知，并修复幂等键并发校验问题。涉及支付中台、订单状态与通知中心 3 个模块。</p>
+            </div>
+            <div class="rc-section">
+              <h4>测试重点 <span class="ev-mini">来自变更分支与历史缺陷</span></h4>
+              <ul>
+                <li>同一回调重复到达（含并发）时只入账一次</li>
+                <li>重试 3 次耗尽后：状态保持待支付、记录原因并触发告警</li>
+                <li>幂等键命中与未命中的状态流转</li>
+              </ul>
+            </div>
+            <div class="rc-section">
+              <h4>回归范围</h4>
+              <p>支付中台回调处理、订单状态流转、通知中心告警通道；关联 5 条用例与 2 个历史缺陷。</p>
+            </div>
+            <div class="rc-section">
+              <h4>建议收件人</h4>
+              <div class="rc-recips">
+                <div class="rc-recip"><span class="mini-ava g">赵</span><div><b>赵婷</b> · 测试负责人<span class="why">依据：本项目测试计划执行人 · 历史提测单收件人</span></div></div>
+                <div class="rc-recip"><span class="mini-ava o">陈</span><div><b>陈露</b> · 测试执行<span class="why">依据：V1.2 关联测试计划执行人</span></div></div>
+              </div>
+            </div>
+
+            <div class="rc-tools">
+              <button data-toast="已重新生成，保留 v1 在草稿架">重新生成</button>
+              <button data-toast="已改为更短的表述（v2）">更短</button>
+              <button data-toast="已改为更正式的语气，保留原版本">换语气</button>
+              <button data-toast="已复制提测单草稿">复制</button>
+            </div>
+            <div class="rc-next">
+              <span class="rc-next-label">下一步</span>
+              <button class="btn sm primary" id="insertTestReq">插入到提测单</button>
+              <button class="btn sm" data-toast="已存入版本 V1.2 的草稿架">存为草稿</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 5：消息未读摘要 ==================== -->
+<section class="scene" id="scene-digest">
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <div class="crumb">消息中心</div>
+        <h1>消息中心</h1>
+        <p class="page-sub">全部消息 · 20 条未读 · 摘要置顶，不改变原有已读状态</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn">全部已读</button>
+      </div>
+    </div>
+
+    <div class="msg-tabs">
+      <button class="msg-tab">全部</button>
+      <button class="msg-tab active">未读 <span class="cnt">20</span></button>
+      <button class="msg-tab">@我</button>
+      <button class="msg-tab">系统</button>
+    </div>
+
+    <div class="digest-card" id="digestCard">
+      <div class="digest-head">
+        <div class="ai-head-ic">✦</div>
+        <div style="min-width:0;">
+          <div class="digest-title">AI 摘要：今天有 <span id="digestCount">3</span> 件事需要你</div>
+          <div class="digest-sub">基于 20 条未读 · 按影响排序 · 只读生成，不改动通知的已读状态</div>
+        </div>
+        <div class="digest-actions">
+          <button class="btn sm ghost" id="digestDismiss" title="关闭摘要">×</button>
+        </div>
+      </div>
+
+      <div id="digestItems">
+        <div class="digest-item" data-digest-item>
+          <span class="prio-dot high" style="margin-top:7px;"></span>
+          <div class="di-main">
+            <div class="di-line"><b>王敏</b> 邀请你评审需求 #218「会员等级迁移方案」，已停留 2 天</div>
+            <div class="di-meta"><span class="pill plum">待你评审</span><span>高优先级</span><span>·</span><span>依据：待评审队列 · 停留 2 天</span></div>
+          </div>
+          <div class="di-actions">
+            <button class="btn sm soft" data-toast="打开需求 #218 并进入评审">去评审</button>
+            <button class="btn sm" data-snooze-digest>稍后</button>
+          </div>
+        </div>
+
+        <div class="digest-item" data-digest-item>
+          <span class="prio-dot high" style="margin-top:7px;"></span>
+          <div class="di-main">
+            <div class="di-line"><b>工作项 #T-2402</b>「订单列表导出超时」已逾期 2 天</div>
+            <div class="di-meta"><span class="pill red">已逾期</span><span>高优先级</span><span>·</span><span>依据：截止日 12-12 · 未完成</span></div>
+          </div>
+          <div class="di-actions">
+            <button class="btn sm soft" data-toast="打开工作项 #T-2402">去处理</button>
+            <button class="btn sm" data-toast="已设为今天 18:00 的提醒">设为提醒</button>
+          </div>
+        </div>
+
+        <div class="digest-item" data-digest-item>
+          <span class="prio-dot mid" style="margin-top:7px;"></span>
+          <div class="di-main">
+            <div class="di-line"><b>版本 V1.2</b> 的发布准备提醒等待你确认（李哲 08:00 修改）</div>
+            <div class="di-meta"><span class="pill orange">发布准备</span><span>中优先级</span><span>·</span><span>依据：你负责的版本 · 准备项有变更</span></div>
+          </div>
+          <div class="di-actions">
+            <button class="btn sm soft" data-toast="打开版本 V1.2 的发布准备">查看</button>
+            <button class="btn sm" data-dismiss-digest-item>忽略</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="digest-foot">
+        <span><b>其余 17 条未读</b>已折叠，不逐条打扰</span>
+        <span class="sp" style="flex:1;"></span>
+        <button class="btn xs ghost" id="digestNoMore">今天不再提醒</button>
+        <button class="btn xs" id="toggleAllUnread">展开其余 17 条</button>
+      </div>
+    </div>
+
+    <div class="msg-list">
+      <div class="mrow read">
+        <span class="m-dot"></span>
+        <div class="m-main"><b>系统</b> 你关注的需求 #123 更新了验收标准</div>
+        <span class="m-time">09:42</span>
+      </div>
+      <div class="mrow" id="allUnread" hidden>
+        <span class="m-dot"></span>
+        <div class="m-main"><b>李哲</b> 评论了文档《支付回调幂等方案》：「重试上限是否需要配置化？」</div>
+        <span class="m-time">09:31</span>
+      </div>
+      <div class="mrow" id="allUnread2" hidden>
+        <span class="m-dot"></span>
+        <div class="m-main"><b>赵婷</b> 在测试计划 #P-88 中将用例 TC-0427 标记为失败</div>
+        <span class="m-time">10:20</span>
+      </div>
+      <div class="mrow" id="allUnread3" hidden>
+        <span class="m-dot"></span>
+        <div class="m-main"><b>王敏</b> 更新了需求 #218 的方案描述</div>
+        <span class="m-time">昨天</span>
+      </div>
+      <div class="mrow" id="allUnread4" hidden>
+        <span class="m-dot"></span>
+        <div class="m-main"><b>系统</b> 版本 V1.2 即将到达计划开始日期</div>
+        <span class="m-time">昨天</span>
+      </div>
+      <div class="more-unread" id="moreUnread" hidden>还有 13 条未读 · 查看全部</div>
+      <div class="mrow read">
+        <span class="m-dot"></span>
+        <div class="m-main"><b>王敏</b> 回复了你的评论并 @ 了你</div>
+        <span class="m-time">昨天</span>
+      </div>
+      <div class="mrow read">
+        <span class="m-dot"></span>
+        <div class="m-main"><b>系统</b> 你被指派为工作项 #T-2402 的负责人</div>
+        <span class="m-time">12-12</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 6：下一步动作 ==================== -->
+<section class="scene" id="scene-next">
+  <div class="page wide">
+    <div class="page-head">
+      <div>
+        <div class="crumb">结果卡 <span>/</span> <b>下一步动作</b></div>
+        <h1>下一步动作：先预览，再确认，可撤销</h1>
+        <p class="page-sub">所有结果卡共用同一组「下一步」按钮；点击先出确认预览，确认后才调用既有写接口，并记入操作台账。</p>
+      </div>
+    </div>
+
+    <div class="next-grid">
+      <div class="card map-card">
+        <div class="card-title" style="font-size:13px;font-weight:650;">结果 → 动作 → 落点</div>
+        <table class="map-table">
+          <thead><tr><th>结果来源</th><th>下一步动作</th><th>落点</th><th>确认与撤销</th></tr></thead>
+          <tbody>
+            <tr><td>需求预审建议</td><td>转为工作项 / 补进验收标准</td><td>工作项草稿 / 字段</td><td>确认后写入，可撤销</td></tr>
+            <tr><td>失败分诊</td><td>转缺陷并预填</td><td>缺陷新建表单</td><td>确认创建，可撤销</td></tr>
+            <tr class="hl"><td>评审意见归纳</td><td>设为提醒 / 生成整改工作项</td><td>提醒 / 工作项</td><td>确认后写入，可撤销</td></tr>
+            <tr><td>提测单草稿</td><td>插入到提测单 / 存为草稿</td><td>版本提测单字段 / 草稿架</td><td>确认后写入，可撤销</td></tr>
+            <tr><td>消息摘要</td><td>去处理 / 稍后 / 设为提醒</td><td>对应对象 / 提醒</td><td>不自动批量操作</td></tr>
+          </tbody>
+        </table>
+        <div class="action-chips" id="actionChips">
+          <button class="action-chip on" data-action="task">转为工作项</button>
+          <button class="action-chip" data-action="case">生成用例</button>
+          <button class="action-chip" data-action="defect">转缺陷并预填</button>
+          <button class="action-chip" data-action="remind">设为提醒</button>
+        </div>
+        <div class="tf-hint" style="margin-top:8px;">切换上方动作，右侧确认卡会跟着变；所有动作都不会绕过权限、确认档位与操作台账。</div>
+      </div>
+
+      <div class="confirm-card" id="confirmCard">
+        <div class="confirm-head">
+          <span class="ai-head-ic" style="width:26px;height:26px;font-size:13px;">✦</span>
+          <h3 id="cfTitle">创建待确认工作项</h3>
+          <span class="pill plum tag" id="cfTag">来自结果卡 · 预览</span>
+        </div>
+        <div class="confirm-body" id="cfBody"></div>
+        <div class="confirm-foot">
+          <button class="btn primary sm" id="cfConfirm">确认创建</button>
+          <button class="btn sm" id="cfCancel">取消</button>
+          <span class="sp"></span>
+          <span class="muted" style="font-size:10.5px;" id="cfNote">确认后写入并记入台账，可撤销</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<button class="ai-fab" title="✦ 问沙漏">✦</button>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var SUB = {
+    brief: "「我的工作」顶部卡片：今天做什么、在等谁、什么卡住、昨日变化；可折叠、可订阅，只读生成。",
+    prereview: "新建需求提交前的预审：风险就地可改、不拦截提交；相似需求给出差异点与关联 / 合并 / 忽略。",
+    triage: "测试失败后：把失败步骤、证据、历史相似失败合成一次分诊；结论可改判，转缺陷只预填、人确认。",
+    testreq: "从版本范围、变更工作项、影响模块起草提测说明、测试重点、回归范围与收件人；先出草稿，再插入。",
+    digest: "消息中心置顶未读摘要：20 条未读收敛为 3 件事，按影响排序；其余折叠，不制造新的通知。",
+    next: "结果卡的「下一步」统一成预览 → 确认 → 撤销，落到既有对象与接口，并记入操作台账。"
+  };
+
+  function switchScene(name){
+    if(!$("#scene-" + name)) name = "brief";
+    $$(".scene").forEach(function(s){ s.classList.toggle("active", s.id === "scene-" + name); });
+    $$(".tab").forEach(function(t){ t.classList.toggle("active", t.dataset.scene === name); });
+    $("#subText").textContent = SUB[name] || "";
+    try{ history.replaceState(null, "", "?scene=" + name); }catch(e){}
+  }
+  $$(".tab").forEach(function(t){ t.addEventListener("click", function(){ switchScene(t.dataset.scene); }); });
+
+  var toastTimer;
+  function toast(msg, actionLabel, onAction){
+    var el = $("#toast");
+    el.innerHTML = "<span></span>" + (actionLabel ? "<button></button>" : "");
+    el.firstChild.textContent = msg;
+    el.classList.add("show");
+    if(actionLabel){
+      var b = el.querySelector("button");
+      b.textContent = actionLabel;
+      b.onclick = function(){ el.classList.remove("show"); onAction && onAction(); };
+    }
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 5200);
+  }
+  document.addEventListener("click", function(e){
+    var t = e.target.closest("[data-toast]");
+    if(t){ toast(t.getAttribute("data-toast")); }
+  });
+
+  /* ================= 1. 今日简报 ================= */
+  var briefCollapsed = false;
+  $("#collapseBrief").addEventListener("click", function(){
+    briefCollapsed = !briefCollapsed;
+    $("#briefBody").hidden = briefCollapsed;
+    this.textContent = briefCollapsed ? "展开" : "收起";
+  });
+  $("#subBtn").addEventListener("click", function(){
+    var p = $("#subPop");
+    p.hidden = !p.hidden;
+  });
+  $("#saveSub").addEventListener("click", function(){
+    $("#subPop").hidden = true;
+    toast("订阅已保存：站内 + 企业微信 · 每工作日 09:00；可在消息设置里调整或退订");
+  });
+  $("#dismissBrief").addEventListener("click", function(){
+    $("#briefCard").style.display = "none";
+    toast("今天不再提醒今日简报；订阅内容仍会保存在订阅渠道里", "恢复", function(){
+      $("#briefCard").style.display = "";
+    });
+  });
+  $$("[data-dismiss-brief]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var item = b.closest("[data-brief-item]");
+      item.classList.add("done");
+      var btns = $$("button", item);
+      btns.forEach(function(x){ x.disabled = true; });
+      toast("已把这条移到今天稍后；不会额外发通知");
+    });
+  });
+  $("#briefDraftBtn").addEventListener("click", function(){
+    switchScene("testreq");
+    toast("已打开版本 V1.2 的提测单，并直接用版本范围起草");
+  });
+
+  /* ================= 2. 需求预审 ================= */
+  var risks = 2;
+  var SUGGEST_ACC = "回调失败自动重试 3 次；3 次内成功即完成，第 3 次仍失败时记录失败原因并发送告警。";
+  var SUGGEST_DESC = "支付渠道回调在 5xx 时目前直接丢弃，需要自动重试 3 次，超过上限后告警发送给支付值班群。";
+  $("#precheckPill").addEventListener("click", function(){
+    var p = $("#reviewPanel");
+    p.hidden = !p.hidden;
+    this.title = p.hidden ? "点击展开预审建议" : "点击收起预审建议";
+  });
+  function updatePrecheck(){
+    var pill = $("#precheckPill");
+    pill.classList.toggle("clean", risks === 0);
+    if(risks > 0){
+      pill.innerHTML = '<span class="ai-mark sm">✦</span> AI 预审：' + risks + ' 个风险点';
+    } else {
+      pill.innerHTML = '<span class="ai-mark sm">✦</span> AI 预审：未发现风险点';
+    }
+  }
+  function resolveRisk(no, label){
+    var item = $('.review-item[data-risk="' + no + '"]');
+    if(!item || item.classList.contains("resolved")) return;
+    item.classList.add("resolved");
+    var actions = item.querySelector(".ri-actions");
+    actions.innerHTML = '<span class="ri-ok">✓ 已采纳并填入</span>';
+    risks--;
+    updatePrecheck();
+    toast("已" + label + " · 风险点剩 " + Math.max(risks, 0) + " 个");
+  }
+  $$("[data-accept-risk]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var no = b.getAttribute("data-accept-risk");
+      if(no === "1"){
+        $("#preAcc").value = SUGGEST_ACC;
+        $("#preAcc").classList.add("flash");
+        setTimeout(function(){ $("#preAcc").classList.remove("flash"); }, 1200);
+        resolveRisk("1", "采纳建议并填入验收标准");
+      } else {
+        $("#preDesc").value = SUGGEST_DESC;
+        $("#preDesc").classList.add("flash");
+        setTimeout(function(){ $("#preDesc").classList.remove("flash"); }, 1200);
+        resolveRisk("2", "补充告警接收人到描述");
+      }
+    });
+  });
+  $$("[data-ignore-risk]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var no = b.getAttribute("data-ignore-risk");
+      var item = $('.review-item[data-risk="' + no + '"]');
+      if(!item || item.classList.contains("resolved")) return;
+      item.classList.add("resolved");
+      item.querySelector(".ri-actions").innerHTML = '<span class="ri-ok" style="color:var(--text-3);">已忽略</span>';
+      risks--;
+      updatePrecheck();
+      toast("已忽略这条预审建议，仍可提交");
+    });
+  });
+  $("#preSubmit").addEventListener("click", function(){
+    if(risks > 0){
+      toast("已提交需求（" + risks + " 条预审建议未处理，不拦截提交；可在需求详情继续查看）");
+    } else {
+      toast("已提交需求，预审风险点已全部处理");
+    }
+  });
+
+  /* ================= 3. 失败分诊 ================= */
+  $("#toDefect").addEventListener("click", function(){
+    var d = $("#defectDraft");
+    d.hidden = false;
+    d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    toast("缺陷草稿已预填，请核对后确认；此时尚未写入任何数据");
+  });
+  $("#cancelDefect").addEventListener("click", function(){
+    $("#defectDraft").hidden = true;
+    toast("已取消，不创建缺陷");
+  });
+  $("#confirmDefect").addEventListener("click", function(){
+    $("#defectDraft").hidden = true;
+    toast("缺陷 #D-91 已创建，已关联 TC-0427 并记入操作台账", "撤销", function(){
+      toast("已撤销创建，缺陷 #D-91 已移除");
+    });
+  });
+  $("#ignoreTriage").addEventListener("click", function(){
+    toast("已忽略本次分诊结果；原失败记录保持不变");
+  });
+
+  /* ================= 4. 提测单起草 ================= */
+  var TR = {
+    note: "本版本包含 6 个工作项，核心为支付回调幂等与失败重试；同时补齐失败告警通知，并修复幂等键并发校验问题。涉及支付中台、订单状态与通知中心 3 个模块。",
+    focus: "1. 同一回调重复到达（含并发）时只入账一次\n2. 重试 3 次耗尽后：状态保持待支付、记录原因并触发告警\n3. 幂等键命中与未命中的状态流转",
+    scope: "支付中台回调处理、订单状态流转、通知中心告警通道；关联 5 条用例与 2 个历史缺陷。"
+  };
+  $("#insertTestReq").addEventListener("click", function(){
+    var before = { note: $("#trNote").value, focus: $("#trFocus").value, scope: $("#trScope").value };
+    var fields = [["#trNote", TR.note], ["#trFocus", TR.focus], ["#trScope", TR.scope]];
+    fields.forEach(function(pair){
+      var el = $(pair[0]);
+      el.value = pair[1];
+      el.classList.add("flash");
+      setTimeout(function(){ el.classList.remove("flash"); }, 1400);
+    });
+    var rec = $("#trRecips");
+    rec.innerHTML = '<span class="recipient"><span class="mini-ava g">赵</span>赵婷</span><span class="recipient"><span class="mini-ava o">陈</span>陈露</span>';
+    $("#trNoteHint").textContent = "由「✦ 问沙漏」从版本范围起草并填入，可继续编辑。";
+    toast("已填入提测单，可继续编辑；字段变更已记入台账", "撤销", function(){
+      $("#trNote").value = before.note;
+      $("#trFocus").value = before.focus;
+      $("#trScope").value = before.scope;
+      rec.innerHTML = '<span class="muted" style="font-size:11.5px;">未选择</span>';
+      $("#trNoteHint").textContent = "尚未填写。点右上角「✦ 起草提测单」可从版本范围自动生成。";
+      toast("已撤销，提测单恢复为未填写");
+    });
+  });
+  $("#draftTestReq").addEventListener("click", function(){
+    toast("已根据版本范围起草提测单，见右侧结果卡");
+  });
+
+  /* ================= 5. 消息摘要 ================= */
+  function updateDigestCount(){
+    var n = $$("#digestItems .digest-item:not(.gone)").length;
+    $("#digestCount").textContent = n;
+    if(n === 0){
+      $("#digestItems").innerHTML = '<div style="padding:16px;text-align:center;font-size:12px;color:var(--text-3);">摘要里的 3 件事已处理或隐藏；其余未读仍保留在下方列表。</div>';
+    }
+  }
+  $$("[data-dismiss-digest-item]").forEach(function(b){
+    b.addEventListener("click", function(){
+      b.closest(".digest-item").classList.add("gone");
+      updateDigestCount();
+      toast("已忽略这条摘要；原消息仍保留在未读列表");
+    });
+  });
+  $$("[data-snooze-digest]").forEach(function(b){
+    b.addEventListener("click", function(){
+      b.closest(".digest-item").classList.add("gone");
+      updateDigestCount();
+      toast("已稍后处理，今天 16:00 再回到摘要；不额外发通知");
+    });
+  });
+  $("#digestDismiss").addEventListener("click", function(){
+    $("#digestCard").style.display = "none";
+    toast("已关闭本次摘要；未读列表保持不变", "恢复", function(){
+      $("#digestCard").style.display = "";
+    });
+  });
+  $("#digestNoMore").addEventListener("click", function(){
+    $("#digestCard").style.display = "none";
+    toast("今天不再显示 AI 摘要；明天 09:00 再生成");
+  });
+  var unreadExpanded = false;
+  $("#toggleAllUnread").addEventListener("click", function(){
+    unreadExpanded = !unreadExpanded;
+    ["#allUnread","#allUnread2","#allUnread3","#allUnread4","#moreUnread"].forEach(function(id){
+      $(id).hidden = !unreadExpanded;
+    });
+    this.textContent = unreadExpanded ? "收起其余未读" : "展开其余 17 条";
+  });
+
+  /* ================= 6. 下一步动作 ================= */
+  var CONFIRMS = {
+    task: {
+      title: "创建待确认工作项",
+      tag: "来自需求预审建议 · 预览",
+      fields: [
+        ["标题", "补充告警接收人定义并写入方案文档", true],
+        ["关联需求", "需求 #123 支付回调幂等与重试", false],
+        ["负责人 / 截止", "李哲 / 2026-12-16", true],
+        ["来源依据", "预审风险点 2：与版本目标不一致 · 文档《支付回调幂等方案》", false]
+      ],
+      note: "确认后创建工作项并关联需求 #123；记入操作台账，可撤销"
+    },
+    case: {
+      title: "生成待确认测试用例",
+      tag: "来自验收标准 · 预览",
+      fields: [
+        ["用例 1", "重复回调 10 次内只入账一次", true],
+        ["用例 2", "重试 3 次耗尽后记录失败原因并告警", true],
+        ["关联需求", "需求 #123 支付回调幂等与重试", false],
+        ["来源依据", "验收标准 v3 · 关联 5 条既有用例（去重后新增 2 条）", false]
+      ],
+      note: "确认后创建 2 条待评审用例，可逐条取消；记入操作台账"
+    },
+    defect: {
+      title: "创建缺陷（预填）",
+      tag: "来自失败分诊 · 预览",
+      fields: [
+        ["标题", "支付回调第三次重试耗尽后订单状态仍为待支付且无告警", true],
+        ["严重度 / 负责人", "P1 / 王敏", true],
+        ["关联", "需求 #123 · 用例 TC-0427 · 测试计划 #P-88", false],
+        ["来源依据", "失败步骤 3/5 · 历史相似失败 2 次 · 最近变更 #T-2418", false]
+      ],
+      note: "确认后创建缺陷并关联失败用例；记入操作台账，可撤销"
+    },
+    remind: {
+      title: "创建对象提醒",
+      tag: "来自消息摘要 · 预览",
+      fields: [
+        ["提醒对象", "需求 #218 会员等级迁移方案（待你评审）", false],
+        ["提醒时间", "2026-12-15 09:00", true],
+        ["提醒方式", "站内（不改企业微信 / 邮件订阅）", false],
+        ["来源依据", "待评审停留 2 天 · 未处理则次日合并提醒", false]
+      ],
+      note: "确认后创建提醒；不会向其他人发送消息，可撤销"
+    }
+  };
+  var currentAction = "task";
+  function renderConfirm(){
+    var c = CONFIRMS[currentAction];
+    $("#cfTitle").textContent = c.title;
+    $("#cfTag").textContent = c.tag;
+    $("#cfBody").innerHTML = c.fields.map(function(f){
+      return '<div class="confirm-field"><label>' + f[0] + '</label><div class="val">' +
+        escapeHtml(f[1]) + (f[2] ? ' <em class="ai-tag">AI 建议</em>' : '') + '</div></div>';
+    }).join("");
+    $("#cfNote").textContent = c.note;
+    var btn = $("#cfConfirm");
+    btn.textContent = currentAction === "defect" ? "确认创建缺陷" : (currentAction === "remind" ? "确认创建提醒" : "确认创建");
+    btn.disabled = false;
+  }
+  function escapeHtml(s){
+    return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+  $$("#actionChips .action-chip").forEach(function(b){
+    b.addEventListener("click", function(){
+      currentAction = b.dataset.action;
+      $$("#actionChips .action-chip").forEach(function(x){ x.classList.toggle("on", x === b); });
+      renderConfirm();
+    });
+  });
+  $("#cfConfirm").addEventListener("click", function(){
+    toast("已按预览创建（" + CONFIRMS[currentAction].title.replace("创建","") + "）并记入操作台账", "撤销", function(){
+      toast("已撤销这次创建");
+    });
+    var btn = $("#cfConfirm");
+    btn.disabled = true;
+    btn.textContent = "已确认";
+  });
+  $("#cfCancel").addEventListener("click", function(){
+    toast("已取消，不写入任何数据");
+  });
+
+  /* ---------------- 初始化 ---------------- */
+  updatePrecheck();
+  renderConfirm();
+  var params = new URLSearchParams(location.search);
+  var initial = params.get("scene");
+  if(initial) switchScene(initial);
+  else switchScene("brief");
+})();
+</script>
+</body>
+</html>

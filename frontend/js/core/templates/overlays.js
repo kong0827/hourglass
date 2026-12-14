@@ -430,6 +430,7 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
       <button class="palette-mode" type="button" role="tab" data-pmode="capture" aria-selected="false">记一条</button>
       <button class="palette-mode" type="button" role="tab" data-pmode="search" aria-selected="true">搜索</button>
       <span class="pf-foot-sp"></span>
+      <button class="palette-ask-ai-sm" type="button" data-ask-ai title="打开问沙漏，带上当前对象上下文">✦ 问问沙漏</button>
       <button class="palette-mode-clear" type="button" id="capClear" hidden>清空</button>
     </div>
     <div class="palette-capture" id="paletteCapture" hidden>

@@ -49,7 +49,8 @@ function sseClose(){
 }
 function sseScheduleReconnect(){
   if(sse.timer) return;
-  var delay = Math.min(30000, 1000 * Math.pow(2, Math.min(sse.retry, 5)));
+  /* 首次失败（代理/网络刚恢复）也给 3 秒缓冲，避免启动阶段连续重连刷多次 /api/events */
+  var delay = Math.min(30000, 3000 * Math.pow(2, Math.min(sse.retry, 4)));
   sse.retry++;
   sse.timer = setTimeout(function(){ sse.timer = null; sseConnect(); }, delay);
 }

@@ -1,0 +1,1417 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI 智能化路线图 · 阶段 0 可信基础 · 交互原型 · 2026-12-14</title>
+<style>
+  :root{
+    --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+    --border:#E4E7EC; --border-strong:#D0D5DD; --tbl-head:#F9FAFB;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+    --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+    --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+    --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+    --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+    --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-xl:16px; --r-pill:999px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+    --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+    --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+    --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+    --ring-focus:0 0 0 3px rgba(37,99,235,.16);
+    --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box;}
+  [hidden]{display:none !important;}
+  html,body{margin:0;height:100%;}
+  body{font-family:var(--font);background:var(--bg-app);color:var(--text);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;overflow:hidden;}
+  button,select,input,textarea{font-family:inherit;}
+  button{cursor:pointer;}
+  svg{display:block;flex:none;}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{height:46px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border);z-index:20;}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;letter-spacing:.2px;white-space:nowrap;}
+  .logo{width:23px;height:23px;border-radius:7px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;}
+  .proto-tag{font-size:10px;font-weight:600;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:999px;padding:1px 6px;}
+  .tabs{display:flex;gap:2px;background:var(--surface-sunken);border-radius:9px;padding:3px;margin-left:6px;}
+  .tab{border:0;background:transparent;color:var(--text-3);font-size:12px;font-weight:500;padding:5px 10px;border-radius:7px;display:flex;align-items:center;gap:5px;white-space:nowrap;}
+  .tab:hover{color:var(--text);}
+  .tab.active{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+  .tab-n{font-size:10px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--surface-active);color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;font-weight:600;}
+  .tab.active .tab-n{background:var(--primary);color:#fff;}
+  .sp{flex:1;}
+  .kbd-hint{position:relative;font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px;border:1px solid var(--border);background:var(--surface);border-radius:7px;padding:4px 8px;}
+  .kbd-hint kbd{font-family:inherit;font-size:10.5px;color:var(--text-2);background:var(--surface-sunken);border-radius:4px;padding:0 4px;}
+  .icon-btn{position:relative;width:29px;height:29px;border:1px solid var(--border);background:var(--surface);border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);}
+  .icon-btn:hover{background:var(--surface-hover);color:var(--text-2);}
+  .dot{position:absolute;top:-4px;right:-4px;min-width:14px;height:14px;padding:0 3px;border-radius:8px;background:var(--danger);color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center;border:2px solid var(--surface);}
+  .avatar{width:27px;height:27px;border-radius:50%;background:linear-gradient(135deg,#2563EB,#7B9FFF);color:#fff;font-size:10.5px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none;}
+
+  /* ---------- 说明条 ---------- */
+  .subbar{flex:none;min-height:31px;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--primary-soft);border-bottom:1px solid var(--primary-border);color:var(--text-2);font-size:11.5px;}
+  .sub-dot{width:6px;height:6px;border-radius:50%;background:var(--primary);flex:none;}
+  .subbar b{color:var(--primary-fg);font-weight:600;}
+  .sub-kbd{font-size:10px;color:var(--text-3);border:1px solid var(--primary-border);background:var(--surface);border-radius:5px;padding:1px 5px;white-space:nowrap;}
+
+  /* ---------- 场景容器 ---------- */
+  .stage{flex:1;min-height:0;overflow:auto;position:relative;}
+  .scene{display:none;}
+  .scene.active{display:block;}
+  .page{max-width:1120px;margin:0 auto;padding:20px 26px 90px;}
+  .page.wide{max-width:1180px;}
+  .crumb{font-size:11.5px;color:var(--text-4);margin-bottom:10px;display:flex;align-items:center;gap:6px;}
+  .crumb b{color:var(--text-2);font-weight:500;}
+
+  /* ---------- 通用件 ---------- */
+  .btn{height:30px;padding:0 11px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:12px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;}
+  .btn.primary:hover{background:var(--primary-hover);}
+  .btn.ghost{border-color:transparent;background:transparent;}
+  .btn.ghost:hover{background:var(--surface-sunken);}
+  .btn.sm{height:26px;font-size:11.5px;padding:0 9px;}
+  .btn.xs{height:23px;font-size:11px;padding:0 7px;border-radius:6px;}
+  .btn.ai{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg);font-weight:600;}
+  .btn.ai:hover{background:#ECE9FF;}
+  .pill{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--r-pill);font-size:10.5px;font-weight:600;white-space:nowrap;}
+  .pill.blue{background:var(--primary-soft);color:var(--primary-fg);}
+  .pill.green{background:var(--success-soft);color:var(--success-fg);}
+  .pill.plum{background:var(--plum-soft);color:var(--plum-fg);}
+  .pill.orange{background:var(--warning-soft);color:var(--warning-fg);}
+  .pill.red{background:var(--danger-soft);color:var(--danger-fg);}
+  .pill.gray{background:var(--surface-sunken);color:var(--text-2);}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);}
+  .card-pad{padding:16px 18px;}
+  .card-title{font-size:13px;font-weight:650;color:var(--text);display:flex;align-items:center;gap:7px;}
+  .card-sub{font-size:11.5px;color:var(--text-3);margin-top:3px;}
+  .muted{color:var(--text-3);}
+  .ai-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--plum-fg);}
+  .ai-mark.circle{width:26px;height:26px;border-radius:8px;background:var(--plum-soft);border:1px solid var(--plum-border);font-size:13px;}
+  .ai-mark.sm{font-size:12px;}
+
+  /* ---------- 工作区两栏 ---------- */
+  .workspace{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start;}
+  .workspace.r560{grid-template-columns:minmax(0,1fr) 540px;}
+  .object-col{min-width:0;display:flex;flex-direction:column;gap:14px;}
+
+  /* 对象详情卡 */
+  .obj-card{padding:18px 20px;}
+  .obj-head{display:flex;align-items:flex-start;gap:12px;}
+  .obj-ico{width:32px;height:32px;border-radius:8px;background:var(--primary-soft);color:var(--primary-fg);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;}
+  .obj-head h1{margin:0;font-size:19px;line-height:26px;font-weight:650;letter-spacing:.1px;}
+  .obj-meta{margin-top:5px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11.5px;color:var(--text-3);}
+  .head-actions{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none;}
+  .field-block{margin-top:16px;}
+  .field-block > label{display:block;font-size:11.5px;font-weight:600;color:var(--text-3);margin-bottom:6px;}
+  .field-block p{margin:0;font-size:13px;line-height:21px;color:var(--text-2);}
+  .field-label-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;}
+  .field-label-row label{margin:0;font-size:11.5px;font-weight:600;color:var(--text-3);}
+  .ai-field-btn{border:0;background:none;color:var(--plum-fg);font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:3px;padding:2px 4px;border-radius:5px;}
+  .ai-field-btn:hover{background:var(--plum-soft);}
+  .field-box{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:10px 12px;font-size:13px;line-height:21px;color:var(--text);transition:background .25s,border-color .25s;}
+  .field-box.flash{background:var(--success-soft);border-color:var(--success-border);}
+  .field-foot{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:11px;color:var(--text-3);}
+  .draft-chip{border:1px solid var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-size:11px;font-weight:600;border-radius:var(--r-pill);padding:2px 9px;display:inline-flex;align-items:center;gap:4px;}
+  .draft-chip:hover{background:#ECE9FF;}
+  .obj-kv{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px;border-top:1px solid var(--border);padding-top:14px;}
+  .kv span{display:block;font-size:10.5px;color:var(--text-3);margin-bottom:2px;}
+  .kv b{font-size:12px;font-weight:550;color:var(--text);}
+
+  /* 注解圆点 */
+  .pin{position:absolute;width:20px;height:20px;border-radius:50%;background:var(--primary);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--surface),0 4px 10px rgba(37,99,235,.3);z-index:5;}
+  .pin.inline{position:static;width:17px;height:17px;font-size:10px;box-shadow:none;}
+  .pin-halo{position:relative;}
+  .pin-halo > .pin{top:-10px;right:-10px;}
+
+  /* ---------- AI 面板（停靠） ---------- */
+  .ai-panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;overflow:hidden;height:660px;position:sticky;top:0;}
+  .ai-panel.flash{box-shadow:0 0 0 3px var(--primary-soft),var(--shadow-lg);}
+  .ai-panel.float{height:690px;}
+  .ai-head{display:flex;align-items:center;gap:10px;padding:11px 12px 11px 14px;border-bottom:1px solid var(--border);flex:none;}
+  .ai-head-ic{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);font-size:15px;flex:none;}
+  .ai-head-txt{flex:1;min-width:0;}
+  .ai-head-title{font-size:13.5px;font-weight:650;line-height:18px;color:var(--text);}
+  .ai-head-sub{margin-top:2px;font-size:11px;line-height:15px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ai-icon-btn{display:grid;place-items:center;min-width:28px;height:28px;padding:0 6px;flex:none;border-radius:6px;border:0;background:transparent;color:var(--text-3);font-size:11px;white-space:nowrap;}
+  .ai-icon-btn:hover{background:var(--surface-hover);color:var(--text);}
+  .ai-body{flex:1;min-height:0;overflow-y:auto;padding:16px 16px;display:flex;flex-direction:column;gap:12px;background:var(--surface);}
+  .ai-welcome{padding:4px 2px;}
+  .ai-welcome-title{font-size:14px;font-weight:600;color:var(--text);line-height:21px;}
+  .ai-welcome-sub{margin-top:5px;font-size:12.5px;line-height:19px;color:var(--text-3);}
+  .ai-suggest{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px;}
+  .ai-suggest button{padding:6px 11px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);font-size:12.5px;line-height:18px;color:var(--text-2);text-align:left;}
+  .ai-suggest button:hover{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg);}
+  .msg{max-width:92%;padding:10px 13px;border-radius:10px;font-size:13px;line-height:20px;word-break:break-word;}
+  .msg.user{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:6px;}
+  .msg.bot{align-self:flex-start;background:var(--surface-sunken);color:var(--text);border-bottom-left-radius:6px;max-width:100%;}
+  .msg.bot ul{margin:6px 0 0;padding-left:18px;}
+  .msg.bot li + li{margin-top:4px;}
+  .msg.bot b{font-weight:650;}
+  .composer{flex:none;border-top:1px solid var(--border);padding:10px 12px 12px;background:var(--surface);}
+  .composer-box{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:10px;padding:7px 8px 7px 11px;background:var(--surface);}
+  .composer-box:focus-within{border-color:var(--primary);box-shadow:var(--ring-focus);}
+  .composer-box input{flex:1;border:0;outline:none;background:transparent;font-size:12.5px;color:var(--text);min-width:0;}
+  .composer-box input::placeholder{color:var(--text-4);}
+  .composer-send{width:27px;height:27px;border-radius:7px;border:0;background:var(--primary);color:#fff;display:grid;place-items:center;flex:none;}
+  .composer-hint{margin-top:6px;font-size:10.5px;color:var(--text-4);display:flex;justify-content:space-between;gap:8px;}
+
+  /* 命名对照卡 */
+  .name-map{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin-top:12px;}
+  .name-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);min-width:0;}
+  .name-old{flex:0 1 auto;padding:2px 7px;border-radius:6px;background:var(--surface-sunken);color:var(--text-3);text-decoration:line-through;text-decoration-color:var(--text-4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .name-arrow{color:var(--text-4);flex:none;}
+  .name-new{flex:none;padding:2px 8px;border-radius:6px;background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);font-weight:600;font-size:11.5px;white-space:nowrap;}
+  .entry-note{margin-top:12px;padding:10px 12px;background:var(--surface-sunken);border-radius:8px;font-size:11.5px;line-height:18px;color:var(--text-2);}
+  .entry-note b{color:var(--text);font-weight:600;}
+
+  /* 上下文包 */
+  .ctx-box{flex:none;padding:10px 12px;border-bottom:1px solid var(--border);background:linear-gradient(180deg,#FBFAFF,#fff);}
+  .ctx-head{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--plum-fg);}
+  .ctx-head .ctx-count{font-weight:500;color:var(--text-3);}
+  .ctx-head button{margin-left:auto;border:0;background:none;padding:0;font-size:11px;color:var(--primary-fg);font-weight:500;}
+  .ctx-head button:hover{text-decoration:underline;}
+  .ctx-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;}
+  .ctx-chip{display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 4px 0 8px;border-radius:var(--r-pill);border:1px solid var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-size:11px;white-space:nowrap;}
+  .ctx-chip x{border:0;background:none;color:var(--plum-fg);opacity:.55;width:14px;height:14px;padding:0;display:grid;place-items:center;font-size:12px;border-radius:50%;}
+  .ctx-chip x:hover{opacity:1;background:rgba(91,63,209,.12);}
+  .ctx-add{height:23px;padding:0 8px;border-radius:var(--r-pill);border:1px dashed var(--border-strong);background:var(--surface);color:var(--text-3);font-size:11px;}
+  .ctx-add:hover{border-color:var(--plum-border);color:var(--plum-fg);}
+  .ctx-preview{margin-top:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:8px 10px;font-size:11px;line-height:18px;color:var(--text-2);}
+  .ctx-preview b{display:block;font-size:11px;color:var(--text-3);font-weight:600;margin-bottom:4px;}
+  .ctx-preview ul{margin:0;padding-left:16px;}
+  .ctx-preview li + li{margin-top:3px;}
+  .ev-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:8px;}
+  .ev-label{font-size:10.5px;font-weight:600;color:var(--text-3);}
+  .ev-chip{border:1px solid var(--border);background:var(--surface);border-radius:var(--r-pill);height:22px;padding:0 8px;font-size:10.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:3px;}
+  .ev-chip:hover{border-color:var(--plum-border);color:var(--plum-fg);background:var(--plum-soft);}
+  .why-text{font-size:11px;line-height:17px;color:var(--text-3);margin-top:6px;padding:7px 9px;background:var(--surface-sunken);border-radius:7px;}
+  .why-text b{color:var(--text-2);font-weight:600;}
+
+  /* 结果卡 */
+  .result-card{border:1px solid var(--plum-border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-sm);padding:13px 14px 12px;}
+  .rc-head{display:flex;align-items:center;gap:7px;}
+  .rc-title{font-size:13px;font-weight:650;color:var(--text);display:flex;align-items:center;gap:6px;}
+  .rc-ver{font-size:10px;font-weight:600;color:var(--text-3);background:var(--surface-sunken);border-radius:5px;padding:1px 5px;}
+  .conf{margin-left:auto;font-size:10.5px;color:var(--text-3);display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+  .conf b{color:var(--success-fg);font-weight:600;}
+  .conf-dot{width:6px;height:6px;border-radius:50%;background:var(--success);}
+  .cand-tabs{display:inline-flex;gap:2px;background:var(--surface-sunken);border-radius:8px;padding:2px;margin-top:10px;}
+  .cand{border:0;background:transparent;font-size:11px;color:var(--text-3);padding:3px 9px;border-radius:6px;}
+  .cand.active{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+  .rc-body{margin-top:10px;font-size:12.5px;line-height:20px;color:var(--text-2);}
+  .rc-body ol{margin:0;padding-left:19px;}
+  .rc-body li + li{margin-top:5px;}
+  .rc-body li b{color:var(--text);font-weight:600;}
+  .rc-diff{margin-top:10px;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:12px;line-height:19px;}
+  .diff-col-head{display:grid;grid-template-columns:1fr 1fr;background:var(--tbl-head);border-bottom:1px solid var(--border);font-size:10.5px;font-weight:600;color:var(--text-3);}
+  .diff-col-head span{padding:5px 10px;}
+  .diff-body{display:grid;grid-template-columns:1fr 1fr;}
+  .diff-side{padding:8px 10px;white-space:pre-wrap;color:var(--text-2);font-size:11.5px;line-height:19px;}
+  .diff-side + .diff-side{border-left:1px solid var(--border);}
+  .diff-side .add{background:var(--success-soft);color:var(--success-fg);border-radius:3px;padding:0 2px;}
+  .diff-side .del{background:var(--danger-soft);color:var(--danger-fg);border-radius:3px;padding:0 2px;text-decoration:line-through;}
+  .rc-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:11px;padding-top:10px;border-top:1px solid var(--border);}
+  .rc-tools button{border:0;background:transparent;padding:3px 6px;border-radius:6px;font-size:11px;color:var(--text-3);display:inline-flex;align-items:center;gap:3px;}
+  .rc-tools button:hover{background:var(--surface-sunken);color:var(--text);}
+  .rc-tools button.on{background:var(--plum-soft);color:var(--plum-fg);font-weight:600;}
+  .rc-tools .rc-sep{width:1px;height:14px;background:var(--border);margin:0 3px;}
+  .rc-next{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding:9px 10px;background:var(--surface-sunken);border-radius:8px;}
+  .rc-next-label{font-size:10.5px;font-weight:600;color:var(--text-3);margin-right:2px;}
+  .rc-next .btn{margin-left:0;}
+
+  /* ---------- 草稿架 ---------- */
+  .shelf{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;overflow:hidden;height:660px;position:sticky;top:0;}
+  .shelf-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);flex:none;}
+  .shelf-head h3{margin:0;font-size:13.5px;font-weight:650;}
+  .shelf-head .shelf-sub{font-size:11px;color:var(--text-3);margin-top:2px;}
+  .shelf-body{flex:1;min-height:0;display:grid;grid-template-columns:190px minmax(0,1fr);}
+  .draft-list{border-right:1px solid var(--border);overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:4px;background:#FCFCFD;}
+  .draft-item{border:1px solid transparent;border-radius:8px;background:transparent;padding:8px 9px;text-align:left;width:100%;display:block;}
+  .draft-item:hover{background:var(--surface-hover);}
+  .draft-item.active{background:var(--surface);border-color:var(--plum-border);box-shadow:var(--shadow-xs);}
+  .draft-item .di-title{font-size:12px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:5px;}
+  .draft-item .di-meta{font-size:10.5px;color:var(--text-3);margin-top:2px;line-height:15px;}
+  .draft-item .di-ver{font-size:9.5px;font-weight:600;padding:0 4px;border-radius:4px;background:var(--plum-soft);color:var(--plum-fg);}
+  .draft-pane{display:flex;flex-direction:column;min-width:0;min-height:0;}
+  .dp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px 0;flex:none;}
+  .dp-head > div:first-child{flex:1 1 170px;min-width:0;}
+  .dp-head .dp-title{font-size:12.5px;font-weight:650;}
+  .dp-meta{font-size:10.5px;color:var(--text-3);margin-top:2px;line-height:15px;}
+  .dp-tabs{margin-left:auto;flex:none;display:inline-flex;gap:2px;background:var(--surface-sunken);border-radius:7px;padding:2px;white-space:nowrap;}
+  .dp-tabs button{border:0;background:transparent;font-size:10.5px;color:var(--text-3);padding:2px 7px;border-radius:5px;white-space:nowrap;}
+  .dp-tabs button.active{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+  .dp-body{flex:1;min-height:0;overflow-y:auto;padding:10px 12px;font-size:12px;line-height:20px;color:var(--text-2);white-space:pre-wrap;}
+  .dp-body .hl{background:var(--success-soft);color:var(--success-fg);border-radius:3px;padding:0 2px;}
+  .dp-foot{flex:none;border-top:1px solid var(--border);padding:9px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:var(--surface);}
+  .dp-foot .sp{flex:1;}
+  .shelf-restore{display:flex;align-items:center;justify-content:center;height:660px;border:1px dashed var(--border-strong);border-radius:var(--r-lg);background:var(--surface);position:sticky;top:0;}
+  .shelf-restore .btn.ai{height:34px;padding:0 14px;}
+  .shelf-empty{padding:26px 14px;text-align:center;font-size:12px;color:var(--text-3);line-height:20px;}
+
+  /* ---------- 操作台账 ---------- */
+  .ledger-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:14px;}
+  .ledger-head h1{margin:0;font-size:20px;line-height:27px;font-weight:650;letter-spacing:.1px;}
+  .ledger-head .page-sub{margin:4px 0 0;font-size:12px;color:var(--text-3);}
+  .kpi-row{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px;}
+  .kpi{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:11px 13px;box-shadow:var(--shadow-xs);}
+  .kpi .k-label{font-size:11px;color:var(--text-3);}
+  .kpi .k-val{font-size:19px;font-weight:650;line-height:26px;color:var(--text);font-variant-numeric:tabular-nums;margin-top:2px;}
+  .kpi .k-val span{font-size:11px;font-weight:500;color:var(--text-3);margin-left:3px;}
+  .kpi .k-note{font-size:10.5px;color:var(--text-3);margin-top:2px;}
+  .kpi .k-note.up{color:var(--success-fg);}
+  .filter-row{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;}
+  .filter-select{height:29px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:11.5px;color:var(--text-2);padding:0 9px;}
+  .search-box{height:29px;border:1px solid var(--border);border-radius:7px;background:var(--surface);display:flex;align-items:center;gap:6px;padding:0 9px;width:220px;color:var(--text-3);font-size:11.5px;}
+  .ledger-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);overflow:hidden;}
+  .ledger-table{width:100%;border-collapse:collapse;font-size:11.5px;}
+  .ledger-table th{background:var(--tbl-head);border-bottom:1px solid var(--head-border,#D7DCE4);text-align:left;font-size:10.5px;font-weight:600;color:var(--text-3);padding:8px 10px;white-space:nowrap;}
+  .ledger-table td{padding:9px 10px;border-top:1px solid var(--border);vertical-align:middle;color:var(--text-2);}
+  .ledger-table tr.main-row{cursor:pointer;}
+  .ledger-table tr.main-row:hover td{background:#FBFCFE;}
+  .ledger-table tr.main-row.open td{background:#FBFCFE;}
+  .who{display:inline-flex;align-items:center;gap:6px;color:var(--text);font-weight:550;white-space:nowrap;}
+  .mini-ava{width:20px;height:20px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none;}
+  .mini-ava.g{background:var(--success-soft);color:var(--success-fg);}
+  .mini-ava.o{background:var(--warning-soft);color:var(--warning-fg);}
+  .cap-cell{color:var(--text);font-weight:550;}
+  .cap-cell small{display:block;font-weight:400;color:var(--text-3);font-size:10px;}
+  .obj-cell{color:var(--text-2);}
+  .diff-line{font-family:var(--mono);font-size:10.5px;color:var(--text-2);background:var(--surface-sunken);border-radius:4px;padding:1px 5px;display:inline-block;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .undo-btn{border:1px solid var(--border);background:var(--surface);border-radius:6px;font-size:10.5px;color:var(--text-2);padding:2px 7px;}
+  .undo-btn:hover{border-color:var(--danger-border);background:var(--danger-soft);color:var(--danger-fg);}
+  .undo-btn.done{border-color:var(--border);background:var(--surface-sunken);color:var(--text-3);cursor:default;}
+  .status-badge{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:600;white-space:nowrap;}
+  .status-badge.ok{color:var(--success-fg);}
+  .status-badge.rev{color:var(--text-3);}
+  .status-badge.na{color:var(--text-4);font-weight:500;}
+  .ledger-detail td{padding:0;border-top:0;background:#FCFCFD;}
+  .detail-pad{padding:12px 14px 14px 14px;border-top:1px dashed var(--border);display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:16px;}
+  .detail-block h4{margin:0 0 6px;font-size:10.5px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.03em;}
+  .detail-block ul{margin:0;padding-left:15px;font-size:11.5px;line-height:19px;color:var(--text-2);}
+  .detail-block .diff-box{border:1px solid var(--border);border-radius:7px;overflow:hidden;font-family:var(--mono);font-size:11px;line-height:19px;}
+  .diff-box .d-rem{background:var(--danger-soft);color:var(--danger-fg);padding:3px 8px;}
+  .diff-box .d-add{background:var(--success-soft);color:var(--success-fg);padding:3px 8px;}
+  .detail-meta{font-size:11.5px;line-height:19px;color:var(--text-2);}
+  .detail-meta b{display:block;color:var(--text);font-weight:550;}
+  .detail-actions{margin-top:9px;display:flex;gap:6px;align-items:center;}
+  .ledger-foot{margin-top:10px;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-3);}
+
+  /* ---------- 悬浮球 ---------- */
+  .ai-fab{position:fixed;right:24px;bottom:26px;width:46px;height:46px;border-radius:50%;border:0;background:var(--primary);color:#fff;font-size:18px;box-shadow:var(--shadow-lg);display:grid;place-items:center;z-index:30;}
+  .ai-fab:hover{background:var(--primary-hover);}
+  .ai-fab .pin{top:-4px;right:-4px;}
+
+  /* ---------- toast ---------- */
+  .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);opacity:0;pointer-events:none;background:#101828;color:#fff;font-size:12px;border-radius:9px;padding:9px 12px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow-xl);transition:opacity .2s,transform .2s;z-index:60;max-width:min(520px,calc(100vw - 32px));}
+  .toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto;}
+  .toast button{border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;white-space:nowrap;}
+  .toast button:hover{background:rgba(255,255,255,.24);}
+
+  @media (max-width:1180px){
+    .workspace,.workspace.r560{grid-template-columns:minmax(0,1fr) 340px;}
+    .shelf-body{grid-template-columns:180px minmax(0,1fr);}
+  }
+  @media (max-width:900px){
+    .workspace,.workspace.r560{grid-template-columns:1fr;}
+    .ai-panel,.shelf{position:static;height:auto;min-height:520px;}
+    .name-map{grid-template-columns:1fr;}
+    .detail-pad{grid-template-columns:1fr;}
+    .kpi-row{grid-template-columns:repeat(2,1fr);}
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">沙</span>沙漏 <span class="proto-tag">阶段 0 原型</span></div>
+  <nav class="tabs" id="sceneTabs">
+    <button class="tab active" data-scene="entry"><span class="tab-n">1</span>统一入口</button>
+    <button class="tab" data-scene="ctx"><span class="tab-n">2</span>上下文包</button>
+    <button class="tab" data-scene="result"><span class="tab-n">3</span>统一结果卡</button>
+    <button class="tab" data-scene="shelf"><span class="tab-n">4</span>草稿架</button>
+    <button class="tab" data-scene="ledger"><span class="tab-n">5</span>操作台账</button>
+  </nav>
+  <div class="sp"></div>
+  <button class="kbd-hint" id="topKbd"><kbd>⌘</kbd><kbd>K</kbd> 问沙漏</button>
+  <button class="icon-btn" title="消息中心"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg><span class="dot">3</span></button>
+  <div class="avatar">孔</div>
+</header>
+
+<div class="subbar"><span class="sub-dot"></span><span id="subText">页头、悬浮球、⌘K 三处入口打开同一个「✦ 问沙漏」面板；旧称统一收敛为一种说法。</span><span class="sp"></span><span class="sub-kbd">可点击</span></div>
+
+<main class="stage" id="stage">
+
+<!-- ==================== 场景 1：统一入口 ==================== -->
+<section class="scene active" id="scene-entry">
+  <div class="page wide">
+    <div class="workspace">
+      <div class="object-col">
+        <div class="crumb">工作项 <span>/</span> <b>#T-2418</b></div>
+        <div class="card obj-card">
+          <div class="obj-head">
+            <div class="obj-ico">项</div>
+            <div>
+              <h1>支付回调失败自动重试</h1>
+              <div class="obj-meta"><span class="pill blue">进行中</span><span>支付中台</span><span>·</span><span>版本 V1.2</span><span>·</span><span>负责人 李哲</span></div>
+            </div>
+            <div class="head-actions">
+              <span class="pin-halo"><button class="btn ai" id="entryHead"><span class="ai-mark sm">✦</span> 问沙漏</button><span class="pin">1</span></span>
+              <button class="btn">编辑</button>
+            </div>
+          </div>
+          <div class="field-block">
+            <label>描述</label>
+            <p>支付渠道回调在 5xx 时目前直接丢弃，订单状态停留在「待支付」。需要在回调处理失败时自动重试，超过上限后记录失败原因并告警。</p>
+          </div>
+          <div class="field-block">
+            <div class="field-label-row"><label>完成标准</label><button class="ai-field-btn" data-toast="字段旁 ✦ 与页头、悬浮球共用同一「问沙漏」面板">✦ 起草</button></div>
+            <div class="field-box">重试 3 次仍失败时记录失败原因，并发送告警。</div>
+          </div>
+          <div class="field-block">
+            <div class="field-label-row"><label>关联需求</label></div>
+            <div class="field-box" style="display:flex;align-items:center;gap:8px;"><span class="pill plum">需求 #123</span> 支付回调幂等与重试 <span class="muted" style="margin-left:auto;font-size:11px;">3 个工作项 · 5 条用例 · 2 个缺陷</span></div>
+          </div>
+          <div class="obj-kv">
+            <div class="kv"><span>项目</span><b>支付中台</b></div>
+            <div class="kv"><span>目标版本</span><b>V1.2</b></div>
+            <div class="kv"><span>预估 / 实际</span><b>8h / 3.5h</b></div>
+          </div>
+        </div>
+
+        <div class="card card-pad">
+          <div class="card-title"><span class="ai-mark sm">✦</span> 命名与位置统一：全站只剩一种说法</div>
+          <div class="name-map">
+            <div class="name-row"><span class="name-old">AI 助手</span><span class="name-arrow">→</span><span class="name-new">✦ 问沙漏</span></div>
+            <div class="name-row"><span class="name-old">AI 生成</span><span class="name-arrow">→</span><span class="name-new">✦ 问沙漏</span></div>
+            <div class="name-row"><span class="name-old">AI 补全</span><span class="name-arrow">→</span><span class="name-new">✦ 问沙漏</span></div>
+            <div class="name-row"><span class="name-old">✦ AI 总结 / 汇总</span><span class="name-arrow">→</span><span class="name-new">✦ 问沙漏</span></div>
+            <div class="name-row"><span class="name-old">✦ AI 生成</span><span class="name-arrow">→</span><span class="name-new">✦ 问沙漏</span></div>
+            <div class="name-row"><span class="name-old">聊天悬浮球图标</span><span class="name-arrow">→</span><span class="name-new">✦</span></div>
+          </div>
+          <div class="entry-note">
+            <b>三处入口，同一个面板：</b>对象页页头 <b>① ✦ 问沙漏</b>、右下角悬浮球 <b>②</b>、全局 <b>③ ⌘K</b>；打开后停在当前对象上。
+            原本按页面隐藏悬浮球的特例取消，改为面板避让；移动端在底部操作区补同名的「✦ 问沙漏」入口。
+          </div>
+        </div>
+      </div>
+
+      <aside class="ai-panel" id="entryPanel">
+        <div class="ai-head">
+          <div class="ai-head-ic">✦</div>
+          <div class="ai-head-txt">
+            <div class="ai-head-title">问沙漏</div>
+            <div class="ai-head-sub">已关联：工作项 #T-2418 · 支付回调失败自动重试</div>
+          </div>
+          <button class="ai-icon-btn" title="草稿架">草稿</button>
+          <button class="ai-icon-btn" title="历史会话" data-toast="助手会话改为服务端保存，不再只留在本机">历史</button>
+        </div>
+        <div class="ai-body">
+          <div class="ai-welcome">
+            <div class="ai-welcome-title">想对这个工作项做什么？</div>
+            <div class="ai-welcome-sub">它已经知道你正在看哪一条工作项；可以直接问，也可以让它起草。</div>
+            <div class="ai-suggest">
+              <button data-toast="将带着工作项 #T-2418 与关联需求询问">这个工作项还缺什么？</button>
+              <button data-toast="将带入上下文生成完成标准草稿">起草完成标准</button>
+              <button data-toast="将生成可确认的字段更新草稿">把负责人改成王敏</button>
+              <button data-toast="将查询关联用例与缺陷并回答">关联用例与缺陷有哪些？</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-box">
+            <input type="text" placeholder="问沙漏，或让它起草…" />
+            <button class="composer-send" title="发送"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+          </div>
+          <div class="composer-hint"><span>输入 / 唤起动作：写验收标准、拆任务、生成用例</span><span>Enter 发送</span></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <button class="ai-fab" id="entryFab" title="问沙漏">✦<span class="pin">2</span></button>
+</section>
+
+<!-- ==================== 场景 2：对象上下文包 ==================== -->
+<section class="scene" id="scene-ctx">
+  <div class="page wide">
+    <div class="workspace">
+      <div class="object-col">
+        <div class="crumb">需求 <span>/</span> <b>#123 支付回调幂等与重试</b></div>
+        <div class="card obj-card">
+          <div class="obj-head">
+            <div class="obj-ico" style="background:var(--plum-soft);color:var(--plum-fg);">需</div>
+            <div>
+              <h1>支付回调幂等与重试</h1>
+              <div class="obj-meta"><span class="pill green">已排期</span><span>支付中台</span><span>·</span><span>目标版本 V1.2</span><span>·</span><span>评审人 王敏</span></div>
+            </div>
+            <div class="head-actions"><button class="btn ai"><span class="ai-mark sm">✦</span> 问沙漏</button></div>
+          </div>
+          <div class="field-block">
+            <label>背景与目标</label>
+            <p>渠道回调偶发重复或延迟，导致订单状态与渠道不一致。目标：回调处理幂等，失败自动重试并在超过上限时告警。</p>
+          </div>
+          <div class="field-block">
+            <div class="field-label-row"><label>验收标准</label><button class="ai-field-btn" data-toast="字段级与助手使用同一份上下文包">✦ 起草</button></div>
+            <div class="field-box">同一回调重复到达不重复入账；重试 3 次仍失败时记录原因并告警。</div>
+          </div>
+        </div>
+
+        <div class="card card-pad">
+          <div class="card-title">带入范围透明可见</div>
+          <div class="card-sub">当前对象 + 直接关联对象 + 摘要 + 你可见的范围；顶部 chips 可增减，发送前可核对。</div>
+          <div class="entry-note" style="margin-top:12px;">
+            <b>出站说明：</b>只有下面列出的摘要字段会随提问发给已配置的模型；不包含附件原文件与无权限对象。点击面板里的「查看带入内容」可以逐项核对。
+          </div>
+          <div class="ev-row" style="margin-top:12px;">
+            <span class="ev-label">关联关系</span>
+            <span class="ev-chip">需求 #123</span>
+            <span class="ev-chip">3 个工作项</span>
+            <span class="ev-chip">5 条用例</span>
+            <span class="ev-chip">2 个缺陷</span>
+            <span class="ev-chip">文档《支付回调幂等方案》</span>
+            <span class="ev-chip">版本 V1.2</span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="ai-panel">
+        <div class="ai-head">
+          <div class="ai-head-ic">✦</div>
+          <div class="ai-head-txt">
+            <div class="ai-head-title">问沙漏</div>
+            <div class="ai-head-sub">已关联：需求 #123 · 支付回调幂等与重试</div>
+          </div>
+          <button class="ai-icon-btn" title="新会话">＋</button>
+        </div>
+
+        <div class="ctx-box">
+          <div class="ctx-head"><span class="ai-mark sm">✦</span> 已带入 <span class="ctx-count" id="ctxCount">6</span> 项上下文 <button id="ctxToggle" type="button">查看带入内容</button></div>
+          <div class="ctx-chips" id="ctxChips">
+            <span class="ctx-chip" data-ctx="需求 #123">需求 #123 <x title="移除">×</x></span>
+            <span class="ctx-chip" data-ctx="3 个工作项">3 个工作项 <x title="移除">×</x></span>
+            <span class="ctx-chip" data-ctx="5 条用例">5 条用例 <x title="移除">×</x></span>
+            <span class="ctx-chip" data-ctx="2 个缺陷">2 个缺陷 <x title="移除">×</x></span>
+            <span class="ctx-chip" data-ctx="文档《支付回调幂等方案》">文档《支付回调幂等方案》 <x title="移除">×</x></span>
+            <span class="ctx-chip" data-ctx="版本 V1.2">版本 V1.2 <x title="移除">×</x></span>
+            <button class="ctx-add" id="ctxAdd" type="button">＋ 添加</button>
+          </div>
+          <div class="ctx-preview" id="ctxPreview" hidden>
+            <b>将带入模型的内容摘要（可点击 chips 移除）</b>
+            <ul>
+              <li><b>需求 #123：</b>标题、状态、目标版本、验收标准、描述（共 182 字）</li>
+              <li><b>3 个工作项：</b>标题、状态、负责人、工时（支付回调重试、幂等键校验、告警通知）</li>
+              <li><b>5 条用例：</b>标题、最近执行结果（3 通过 / 1 失败 / 1 未执行）</li>
+              <li><b>2 个缺陷：</b>标题、严重度、状态、关联用例</li>
+              <li><b>文档《支付回调幂等方案》：</b>大纲 + 与回调相关的 2 段正文摘要</li>
+              <li><b>版本 V1.2：</b>名称、状态、计划起止日期</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="ai-body">
+          <div class="msg user">这个需求现在做到哪了？还有哪些风险？</div>
+          <div class="msg bot">
+            需求 #123 当前在 <b>V1.2</b>，3 个工作项已完成 1 个、进行中 1 个、待处理 1 个。
+            <ul>
+              <li><b>进度：</b>回调重试已进入测试，幂等键校验预计今天完成；告警通知尚未开始。</li>
+              <li><b>风险 1：</b>5 条用例里「重复回调并发」失败 1 次，缺陷 #D-88 仍为待修复（P1）。</li>
+              <li><b>风险 2：</b>文档《支付回调幂等方案》第 3.2 节的重试上限写 3 次，与完成标准一致；但告警接收人未明确。</li>
+            </ul>
+            <div class="ev-row">
+              <span class="ev-label">依据</span>
+              <button class="ev-chip">需求 #123</button>
+              <button class="ev-chip">3 个工作项</button>
+              <button class="ev-chip">5 条用例</button>
+              <button class="ev-chip">缺陷 #D-88</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <div class="composer-box">
+            <input type="text" placeholder="继续追问，或先调整上方带入范围…" />
+            <button class="composer-send" title="发送"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+          </div>
+          <div class="composer-hint"><span>生成时顶部只显示你带入的对象</span><span>Enter 发送</span></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 3：统一结果卡 ==================== -->
+<section class="scene" id="scene-result">
+  <div class="page wide">
+    <div class="workspace r560">
+      <div class="object-col">
+        <div class="crumb">需求 <span>/</span> <b>#123 支付回调幂等与重试</b></div>
+        <div class="card obj-card">
+          <div class="obj-head">
+            <div class="obj-ico" style="background:var(--plum-soft);color:var(--plum-fg);">需</div>
+            <div>
+              <h1>支付回调幂等与重试</h1>
+              <div class="obj-meta"><span class="pill green">已排期</span><span>支付中台</span><span>·</span><span>目标版本 V1.2</span></div>
+            </div>
+          </div>
+          <div class="field-block">
+            <div class="field-label-row">
+              <label>验收标准</label>
+              <button class="ai-field-btn" data-toast="同一结果卡与下一步动作可回到草稿架继续编辑">✦ 问沙漏</button>
+            </div>
+            <div class="field-box" id="accField">同一回调重复到达不重复入账；重试 3 次仍失败时记录原因并告警。</div>
+          </div>
+          <div class="field-block">
+            <label>目标与范围</label>
+            <p>渠道回调偶发重复或延迟，导致订单状态与渠道不一致。覆盖回调接收、幂等校验、失败重试与告警四个环节。</p>
+          </div>
+        </div>
+
+        <div class="card card-pad">
+          <div class="card-title">这一张结果卡，所有 AI 生成共用</div>
+          <div class="entry-note" style="margin-top:10px;">
+            <b>结果不是一段没法用的文字：</b>顶部标出依据与置信度；候选可切换（简洁 / 严格 / 边界）；
+            同一排按钮负责重生成、更短、更严格、换语气、对比与复制；底部「下一步」直接把它变成字段内容、草稿、工作项或用例。
+            写回前展示变更，写回后可撤销，并记入操作台账。
+          </div>
+        </div>
+      </div>
+
+      <aside class="ai-panel float">
+        <div class="ai-head">
+          <div class="ai-head-ic">✦</div>
+          <div class="ai-head-txt">
+            <div class="ai-head-title">问沙漏</div>
+            <div class="ai-head-sub">已关联：需求 #123 · 起草验收标准</div>
+          </div>
+          <button class="ai-icon-btn" title="关闭面板">×</button>
+        </div>
+        <div class="ai-body" style="gap:10px;">
+          <div class="msg user" style="max-width:78%;">给这个需求起草验收标准，能验收就行。</div>
+
+          <div class="result-card" id="resultCard">
+            <div class="rc-head">
+              <div class="rc-title"><span class="ai-mark sm">✦</span> 验收标准草稿 <span class="rc-ver" id="rcVer">v1</span></div>
+              <span class="conf"><span class="conf-dot"></span>置信度 <b>高</b></span>
+            </div>
+            <div class="ev-row">
+              <span class="ev-label">依据</span>
+              <button class="ev-chip" data-toast="需求 #123：背景、目标与既有验收标准">需求 #123</button>
+              <button class="ev-chip" data-toast="文档《支付回调幂等方案》第 3.2 节：重试上限 3 次">文档《支付回调幂等方案》</button>
+              <button class="ev-chip" data-toast="5 条关联用例：覆盖重复回调、重试上限、告警">5 条用例</button>
+              <button class="ev-chip" id="whyBtn">为什么是这些？</button>
+            </div>
+            <div class="why-text" id="whyBox" hidden>
+              <b>依据说明：</b>「幂等键」来自文档 3.1 节；「3 次上限」来自文档 3.2 节与完成标准；「告警接收人」在关联文档中未写明，因此列为待确认而不是自行补全。
+            </div>
+
+            <div class="cand-tabs" id="candTabs">
+              <button class="cand active" data-cand="concise">简洁</button>
+              <button class="cand" data-cand="strict">严格</button>
+              <button class="cand" data-cand="edge">边界</button>
+            </div>
+
+            <div class="rc-body" id="rcBody">
+              <ol>
+                <li>同一回调重复到达 10 次内，订单只入账一次，幂等键命中时返回成功。</li>
+                <li>处理失败自动重试 3 次，第 3 次仍失败时记录失败原因与幂等键，并发送告警。</li>
+                <li>重试期间订单状态保持「待支付」，不得出现重复扣款或状态回退。</li>
+              </ol>
+            </div>
+
+            <div class="rc-diff" id="rcDiff" hidden>
+              <div class="diff-col-head"><span>v1 简洁</span><span>v2 严格</span></div>
+              <div class="diff-body">
+                <div class="diff-side"><span class="del">同一回调重复到达不重复入账</span>
+重试 3 次仍失败时记录原因并告警。</div>
+                <div class="diff-side">同一回调重复到达 10 次内，订单只入账一次，幂等键命中时返回成功。
+处理失败自动重试 3 次，第 3 次仍失败时<span class="add">记录失败原因与幂等键</span>，并发送告警。
+重试期间订单状态保持「待支付」，<span class="add">不得出现重复扣款或状态回退</span>。</div>
+              </div>
+            </div>
+
+            <div class="rc-tools" id="rcTools">
+              <button data-act="regen">重新生成</button>
+              <button data-act="shorter">更短</button>
+              <button data-act="stricter">更严格</button>
+              <button data-act="tone">换语气</button>
+              <button data-act="compare">对比</button>
+              <span class="rc-sep"></span>
+              <button data-act="copy">复制</button>
+              <button data-act="good">有帮助</button>
+              <button data-act="bad">没帮助</button>
+            </div>
+
+            <div class="rc-next">
+              <span class="rc-next-label">下一步</span>
+              <button class="btn sm" data-toast="按这条结果创建待确认工作项草稿（不会直接落库）">转为工作项</button>
+              <button class="btn sm" data-toast="生成待确认测试用例草稿，可逐条勾选">生成用例</button>
+              <button class="btn sm" data-toast="已存入草稿架，关闭面板也不会丢">存为草稿</button>
+              <button class="btn sm primary" id="rcInsert">插入字段</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="composer-box">
+            <input type="text" placeholder="对结果不满意？接着说，例如：加上告警接收人" />
+            <button class="composer-send" title="发送"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+          </div>
+          <div class="composer-hint"><span>每次改写都会保留版本，可在草稿架对比或恢复</span><span>Enter 发送</span></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 4：草稿架 ==================== -->
+<section class="scene" id="scene-shelf">
+  <div class="page wide">
+    <div class="workspace" style="grid-template-columns:minmax(0,1fr) 570px;">
+      <div class="object-col">
+        <div class="crumb">需求 <span>/</span> <b>#123 支付回调幂等与重试</b></div>
+        <div class="card obj-card">
+          <div class="obj-head">
+            <div class="obj-ico" style="background:var(--plum-soft);color:var(--plum-fg);">需</div>
+            <div>
+              <h1>支付回调幂等与重试</h1>
+              <div class="obj-meta"><span class="pill green">已排期</span><span>支付中台</span><span>·</span><span>目标版本 V1.2</span></div>
+            </div>
+          </div>
+          <div class="field-block">
+            <div class="field-label-row">
+              <label>验收标准</label>
+              <button class="ai-field-btn" id="accAiBtn">✦ 问沙漏</button>
+            </div>
+            <div class="field-box" id="accFieldShelf">同一回调重复到达 10 次内，订单只入账一次，幂等键命中时返回成功；处理失败自动重试 3 次，第 3 次仍失败时记录失败原因与幂等键，并发送告警。</div>
+            <div class="field-foot">
+              <button class="draft-chip" id="openShelfChip"><span class="ai-mark sm">✦</span> 草稿 <b id="draftChipCount">3</b> <span style="font-weight:400;opacity:.75;">· 来自问沙漏</span></button>
+              <span>10:42 插入 · 可撤销</span>
+            </div>
+          </div>
+          <div class="field-block">
+            <label>目标与范围</label>
+            <p>渠道回调偶发重复或延迟，导致订单状态与渠道不一致。覆盖回调接收、幂等校验、失败重试与告警四个环节。</p>
+          </div>
+        </div>
+
+        <div class="card card-pad">
+          <div class="card-title">为什么要有草稿架</div>
+          <div class="entry-note" style="margin-top:10px;">
+            <b>关掉面板不再销毁：</b>每条生成物都存在服务端并挂在对象上，带版本、来源、时间、模型与耗时；
+            可以对比两版、恢复旧版、插入正文、转为任务 / 用例 / 缺陷，或者直接删除。
+            左侧字段旁的「草稿 3」就是入口——即使刚关掉右侧面板，也能把它再打开。
+          </div>
+        </div>
+      </div>
+
+      <aside class="shelf" id="shelfPanel">
+        <div class="shelf-head">
+          <div class="ai-head-ic">✦</div>
+          <div style="flex:1;min-width:0;">
+            <h3>草稿架</h3>
+            <div class="shelf-sub">挂在 需求 #123 · 关掉面板也不会丢</div>
+          </div>
+          <button class="ai-icon-btn" id="closeShelf" title="收起草稿架">×</button>
+        </div>
+        <div class="shelf-body">
+          <div class="draft-list" id="draftList"></div>
+          <div class="draft-pane">
+            <div class="dp-head">
+              <div style="min-width:0;">
+                <div class="dp-title" id="dpTitle">验收标准</div>
+                <div class="dp-meta" id="dpMeta">v3 · 10:42 · 模型 DeepSeek · 1.2s · 来源：问沙漏</div>
+              </div>
+              <div class="dp-tabs" id="dpTabs">
+                <button class="active" data-mode="preview">预览</button>
+                <button data-mode="compare">对比上一版</button>
+              </div>
+            </div>
+            <div class="dp-body" id="dpBody"></div>
+            <div class="dp-foot">
+              <button class="btn sm primary" id="dpInsert">插入字段</button>
+              <button class="btn sm" id="dpRestore">恢复旧版</button>
+              <button class="btn sm" data-toast="按这份草稿生成待确认的工作项 / 用例 / 缺陷草稿">转为…</button>
+              <span class="sp"></span>
+              <button class="btn sm ghost" id="dpDelete" style="color:var(--danger-fg);">删除</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="shelf-restore" id="shelfRestore" hidden>
+        <button class="btn ai" id="reopenShelf"><span class="ai-mark sm">✦</span> 打开草稿架（<span id="draftCount2">3</span>）</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 5：操作台账 ==================== -->
+<section class="scene" id="scene-ledger">
+  <div class="page wide">
+    <div class="ledger-head">
+      <div>
+        <div class="crumb">设置 <span>/</span> <b>AI 治理</b> <span>/</span> <b>操作台账</b></div>
+        <h1>AI 操作台账</h1>
+        <p class="page-sub">每次 AI 写操作都记录：谁触发、依据什么、改了什么（字段级 diff）、是否确认、能否撤销、花了多少 token。</p>
+      </div>
+      <div class="head-actions" style="margin-left:auto;">
+        <button class="btn" data-toast="导出近 7 天台账为 CSV（沿用现有导出能力）">导出 CSV</button>
+      </div>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi"><div class="k-label">近 7 天 AI 写入</div><div class="k-val">128<span>次</span></div><div class="k-note up">较上周 +18%</div></div>
+      <div class="kpi"><div class="k-label">采纳率</div><div class="k-val">71<span>%</span></div><div class="k-note">生成后被采用 / 插入</div></div>
+      <div class="kpi"><div class="k-label">已撤销</div><div class="k-val">6<span>次</span></div><div class="k-note">撤销率 4.7%</div></div>
+      <div class="kpi"><div class="k-label">失败率</div><div class="k-val">2.3<span>%</span></div><div class="k-note">含重试前失败</div></div>
+      <div class="kpi"><div class="k-label">消耗</div><div class="k-val">412k<span>tokens</span></div><div class="k-note">受日额度 / 预算约束</div></div>
+    </div>
+
+    <div class="filter-row">
+      <select class="filter-select" data-toast="按成员筛选（原型）"><option>成员：全部</option><option>李哲</option><option>王敏</option><option>赵婷</option></select>
+      <select class="filter-select" data-toast="按项目筛选（原型）"><option>项目：全部</option><option>支付中台</option><option>交易平台</option><option>会员中心</option></select>
+      <select class="filter-select" data-toast="按能力筛选（原型）"><option>能力：全部</option><option>修改字段</option><option>生成草稿</option><option>执行测试</option><option>创建提醒</option></select>
+      <select class="filter-select" data-toast="按时间范围筛选（原型）"><option>时间：近 7 天</option><option>今天</option><option>近 30 天</option></select>
+      <div class="search-box"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>搜对象、能力或触发人…</div>
+      <span class="sp"></span>
+      <span class="muted" style="font-size:11px;">点击任意行查看依据与字段级 diff</span>
+    </div>
+
+    <div class="ledger-card">
+      <table class="ledger-table">
+        <thead>
+          <tr><th>时间</th><th>触发人</th><th>能力 / 动作</th><th>对象</th><th>变更摘要</th><th>确认</th><th>撤销</th><th>消耗</th></tr>
+        </thead>
+        <tbody id="ledgerBody">
+          <tr class="main-row" data-row="r1">
+            <td>10:42</td>
+            <td><span class="who"><span class="mini-ava">李</span>李哲</span></td>
+            <td class="cap-cell">修改工作项负责人<small>update_task · 对话</small></td>
+            <td class="obj-cell">工作项 #T-2418</td>
+            <td><span class="diff-line">负责人 李哲 → 王敏</span></td>
+            <td><span class="status-badge ok">已确认</span></td>
+            <td><button class="undo-btn" data-undo>撤销</button></td>
+            <td>2.1k</td>
+          </tr>
+          <tr class="ledger-detail" data-detail="r1" hidden><td colspan="8"><div class="detail-pad">
+            <div class="detail-block">
+              <h4>依据</h4>
+              <ul>
+                <li>上下文：工作项 #T-2418、关联需求 #123、3 个工作项</li>
+                <li>成员负载：王敏 3.5h / 8h（李哲 9h / 8h 超载）</li>
+                <li>近 30 天支付模块处理记录：王敏 12 项</li>
+              </ul>
+            </div>
+            <div class="detail-block">
+              <h4>字段级变更</h4>
+              <div class="diff-box">
+                <div class="d-rem">- 负责人：李哲</div>
+                <div class="d-add">+ 负责人：王敏</div>
+              </div>
+              <div class="detail-actions"><button class="btn xs" data-undo>撤销这次修改</button><span class="muted" style="font-size:10.5px;">撤销后恢复为 李哲</span></div>
+            </div>
+            <div class="detail-block">
+              <h4>确认与来源</h4>
+              <div class="detail-meta">
+                <b>确认人：李哲 · 10:42:08</b>
+                来源：页面入口「问沙漏」→ 写操作草稿<br>
+                模型：DeepSeek · 耗时 1.6s · 确认档位：需确认<br>
+                撤销窗口：已写入配置字段，可立即撤销
+              </div>
+            </div>
+          </div></td></tr>
+
+          <tr class="main-row" data-row="r2">
+            <td>10:39</td>
+            <td><span class="who"><span class="mini-ava g">王</span>王敏</span></td>
+            <td class="cap-cell">生成需求验收标准<small>ai_draft · 字段级</small></td>
+            <td class="obj-cell">需求 #123</td>
+            <td><span class="diff-line">写入 验收标准 v2（3 条）</span></td>
+            <td><span class="status-badge ok">已确认</span></td>
+            <td><button class="undo-btn" data-undo>撤销</button></td>
+            <td>1.2k</td>
+          </tr>
+          <tr class="ledger-detail" data-detail="r2" hidden><td colspan="8"><div class="detail-pad">
+            <div class="detail-block">
+              <h4>依据</h4>
+              <ul>
+                <li>上下文：需求 #123、文档《支付回调幂等方案》、5 条用例</li>
+                <li>生成版本：v2（严格），来自草稿架，可对比 v1</li>
+              </ul>
+            </div>
+            <div class="detail-block">
+              <h4>字段级变更</h4>
+              <div class="diff-box">
+                <div class="d-rem">- 验收标准：同一回调重复到达不重复入账；</div>
+                <div class="d-add">+ 验收标准：同一回调重复到达 10 次内只入账一次；</div>
+              </div>
+              <div class="detail-actions"><button class="btn xs" data-undo>撤销这次修改</button><span class="muted" style="font-size:10.5px;">撤销后恢复为原验收标准</span></div>
+            </div>
+            <div class="detail-block">
+              <h4>确认与来源</h4>
+              <div class="detail-meta">
+                <b>确认人：王敏 · 10:39:12</b>
+                来源：字段旁 ✦ → 统一结果卡 → 插入字段<br>
+                模型：DeepSeek · 耗时 1.2s · 确认档位：需确认
+              </div>
+            </div>
+          </div></td></tr>
+
+          <tr class="main-row" data-row="r3">
+            <td>10:20</td>
+            <td><span class="who"><span class="mini-ava o">赵</span>赵婷</span></td>
+            <td class="cap-cell">更新用例执行结果<small>run_steps · 对话</small></td>
+            <td class="obj-cell">测试计划 #P-88</td>
+            <td><span class="diff-line">3 条通过 / 1 条失败（TC-0427）</span></td>
+            <td><span class="status-badge ok">已确认</span></td>
+            <td><span class="status-badge na">不可撤销</span></td>
+            <td>0.8k</td>
+          </tr>
+          <tr class="ledger-detail" data-detail="r3" hidden><td colspan="8"><div class="detail-pad">
+            <div class="detail-block">
+              <h4>依据</h4>
+              <ul>
+                <li>上下文：测试计划 #P-88、当前执行轮次、4 条用例</li>
+                <li>用户在批量确认卡逐条点选确认</li>
+              </ul>
+            </div>
+            <div class="detail-block">
+              <h4>写入结果</h4>
+              <div class="diff-box">
+                <div class="d-add">+ TC-0425 通过</div>
+                <div class="d-add">+ TC-0426 通过</div>
+                <div class="d-add">+ TC-0428 通过</div>
+                <div class="d-rem">- TC-0427 失败：步骤 3 状态未变更</div>
+              </div>
+              <div class="detail-actions"><span class="muted" style="font-size:10.5px;">执行记录是测试证据的一部分，不提供撤销；如填错请重新执行一条新记录。</span></div>
+            </div>
+            <div class="detail-block">
+              <h4>确认与来源</h4>
+              <div class="detail-meta">
+                <b>确认人：赵婷 · 10:20:31</b>
+                来源：批量执行确认卡（逐条确认）<br>
+                模型：DeepSeek · 耗时 3.1s · 确认档位：需确认
+              </div>
+            </div>
+          </div></td></tr>
+
+          <tr class="main-row" data-row="r4">
+            <td>09:58</td>
+            <td><span class="who"><span class="mini-ava g">王</span>王敏</span></td>
+            <td class="cap-cell">创建对象提醒<small>set_reminder · 对话</small></td>
+            <td class="obj-cell">需求 #218</td>
+            <td><span class="diff-line">提醒 王敏 · 12-15 09:00</span></td>
+            <td><span class="status-badge ok">已确认</span></td>
+            <td><button class="undo-btn" data-undo>撤销</button></td>
+            <td>0.4k</td>
+          </tr>
+          <tr class="ledger-detail" data-detail="r4" hidden><td colspan="8"><div class="detail-pad">
+            <div class="detail-block">
+              <h4>依据</h4>
+              <ul><li>上下文：需求 #218「会员等级迁移方案」、评审截止日 12-15</li></ul>
+            </div>
+            <div class="detail-block">
+              <h4>写入结果</h4>
+              <div class="diff-box"><div class="d-add">+ 提醒：王敏 · 2026-12-15 09:00 · 站内</div></div>
+              <div class="detail-actions"><button class="btn xs" data-undo>撤销这次修改</button><span class="muted" style="font-size:10.5px;">撤销后删除这条提醒</span></div>
+            </div>
+            <div class="detail-block">
+              <h4>确认与来源</h4>
+              <div class="detail-meta"><b>确认人：王敏 · 09:58:04</b>来源：⌘K → 问沙漏<br>模型：DeepSeek · 耗时 0.9s · 确认档位：需确认</div>
+            </div>
+          </div></td></tr>
+
+          <tr class="main-row" data-row="r5">
+            <td>09:31</td>
+            <td><span class="who"><span class="mini-ava">李</span>李哲</span></td>
+            <td class="cap-cell">流转工作项状态<small>update_task · 对话</small></td>
+            <td class="obj-cell">工作项 #T-2402</td>
+            <td><span class="diff-line">状态 待处理 → 进行中</span></td>
+            <td><span class="status-badge ok">已确认</span></td>
+            <td><button class="undo-btn" data-undo>撤销</button></td>
+            <td>0.6k</td>
+          </tr>
+          <tr class="ledger-detail" data-detail="r5" hidden><td colspan="8"><div class="detail-pad">
+            <div class="detail-block">
+              <h4>依据</h4>
+              <ul><li>上下文：工作项 #T-2402；用户明确指令「开始处理这个工作项」</li></ul>
+            </div>
+            <div class="detail-block">
+              <h4>字段级变更</h4>
+              <div class="diff-box">
+                <div class="d-rem">- 状态：待处理</div>
+                <div class="d-add">+ 状态：进行中</div>
+              </div>
+              <div class="detail-actions"><button class="btn xs" data-undo>撤销这次修改</button></div>
+            </div>
+            <div class="detail-block">
+              <h4>确认与来源</h4>
+              <div class="detail-meta"><b>确认人：李哲 · 09:31:20</b>来源：工作项抽屉 → 问沙漏<br>模型：DeepSeek · 耗时 1.1s · 确认档位：需确认</div>
+            </div>
+          </div></td></tr>
+
+          <tr class="main-row" data-row="r6">
+            <td>09:00</td>
+            <td><span class="who"><span class="mini-ava">系</span>定时触发</span></td>
+            <td class="cap-cell">生成今日简报<small>schedule · 只读</small></td>
+            <td class="obj-cell">团队 · 2</td>
+            <td><span class="diff-line">仅生成，未写库</span></td>
+            <td><span class="status-badge na">不适用</span></td>
+            <td><span class="status-badge na">不适用</span></td>
+            <td>3.4k</td>
+          </tr>
+          <tr class="ledger-detail" data-detail="r6" hidden><td colspan="8"><div class="detail-pad">
+            <div class="detail-block">
+              <h4>说明</h4>
+              <ul><li>只读生成，不修改任何业务数据；仍记录消耗与失败情况，便于核对额度。</li></ul>
+            </div>
+            <div class="detail-block">
+              <h4>带入范围</h4>
+              <div class="detail-meta">个人待办 · 待评审 · 逾期与阻塞 · 昨日变化</div>
+            </div>
+            <div class="detail-block">
+              <h4>触发与来源</h4>
+              <div class="detail-meta"><b>触发：每日 09:00</b>模型：DeepSeek · 耗时 4.2s</div>
+            </div>
+          </div></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="ledger-foot">
+      <span>共 128 条 · 当前显示最近 6 条（分页）</span>
+      <span>台账在管理端按人 / 项目 / 能力聚合，供采纳率与质量看板读取</span>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<button class="ai-fab" id="globalFab" title="✦ 问沙漏" style="display:none;">✦</button>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var SUB = {
+    entry: "页头、悬浮球、⌘K 三处入口打开同一个「✦ 问沙漏」面板；旧称统一收敛为一种说法。",
+    ctx: "唤起时自动带入当前对象与直接关联对象；chips 可移除 / 添加，发送前可核对将带入的内容。",
+    result: "所有 AI 生成共用一张结果卡：依据、置信度、候选、改写工具与「下一步」转动作。试着点「更严格」「对比」「插入字段」。",
+    shelf: "生成物挂在对象上：带版本与来源，可预览、对比、恢复旧版、插入字段、转动作或删除；关掉面板再打开仍在。",
+    ledger: "每条 AI 写入都能追溯依据、确认、字段级 diff 与撤销；点任意行展开，点「撤销」看字段恢复。"
+  };
+
+  function switchScene(name){
+    if(!$("#scene-" + name)) name = "entry";
+    $$(".scene").forEach(function(s){ s.classList.toggle("active", s.id === "scene-" + name); });
+    $$(".tab").forEach(function(t){ t.classList.toggle("active", t.dataset.scene === name); });
+    $("#subText").textContent = SUB[name] || "";
+    try{ history.replaceState(null, "", "?scene=" + name); }catch(e){}
+  }
+  $$(".tab").forEach(function(t){ t.addEventListener("click", function(){ switchScene(t.dataset.scene); }); });
+
+  /* ---------------- toast ---------------- */
+  var toastTimer;
+  function toast(msg, actionLabel, onAction){
+    var el = $("#toast");
+    el.innerHTML = "<span></span>" + (actionLabel ? "<button></button>" : "");
+    el.firstChild.textContent = msg;
+    el.classList.add("show");
+    if(actionLabel){
+      var b = el.querySelector("button");
+      b.textContent = actionLabel;
+      b.onclick = function(){ el.classList.remove("show"); onAction && onAction(); };
+    }
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 5200);
+  }
+
+  /* 通用 data-toast */
+  document.addEventListener("click", function(e){
+    var t = e.target.closest("[data-toast]");
+    if(t){ toast(t.getAttribute("data-toast")); }
+  });
+
+  /* ================= 场景 1：入口联动 ================= */
+  var entryPanel = $("#entryPanel");
+  function flashEntry(){
+    entryPanel.classList.remove("flash");
+    void entryPanel.offsetWidth;
+    entryPanel.classList.add("flash");
+    toast("三处入口打开的是同一个「✦ 问沙漏」面板，并自动带上当前工作项 #T-2418");
+    setTimeout(function(){ entryPanel.classList.remove("flash"); }, 900);
+  }
+  $("#entryHead").addEventListener("click", flashEntry);
+  $("#entryFab").addEventListener("click", flashEntry);
+  $("#topKbd").addEventListener("click", flashEntry);
+  var globalFab = $("#globalFab");
+  globalFab.style.display = "";
+
+  /* ================= 场景 2：上下文包 ================= */
+  function updateCtxCount(){
+    var n = $$("#ctxChips .ctx-chip").length;
+    $("#ctxCount").textContent = n;
+    $("#ctxAdd").hidden = n >= 6;
+  }
+  $$("#ctxChips .ctx-chip x").forEach(function(x){
+    x.addEventListener("click", function(e){
+      e.stopPropagation();
+      var chip = x.closest(".ctx-chip");
+      var name = chip.getAttribute("data-ctx");
+      chip.remove();
+      updateCtxCount();
+      toast("已从本次上下文移除「" + name + "」，下次提问不会带入");
+    });
+  });
+  var ALL_CTX = ["需求 #123","3 个工作项","5 条用例","2 个缺陷","文档《支付回调幂等方案》","版本 V1.2"];
+  var ctxAdded = false;
+  $("#ctxAdd").addEventListener("click", function(){
+    if(ctxAdded){
+      toast("已可添加的关联对象都在列；可在对象页继续关联后出现");
+      return;
+    }
+    ctxAdded = true;
+    var existing = $$("#ctxChips .ctx-chip").map(function(c){ return c.getAttribute("data-ctx"); });
+    var next = ALL_CTX.filter(function(n){ return existing.indexOf(n) < 0; });
+    if(!next.length){ toast("当前已带入全部关联上下文"); return; }
+    next.forEach(function(name){
+      var el = document.createElement("span");
+      el.className = "ctx-chip";
+      el.setAttribute("data-ctx", name);
+      el.innerHTML = name + ' <x title="移除">×</x>';
+      el.querySelector("x").addEventListener("click", function(e){
+        e.stopPropagation();
+        el.remove(); updateCtxCount();
+        toast("已从本次上下文移除「" + name + "」");
+      });
+      $("#ctxChips").insertBefore(el, $("#ctxAdd"));
+    });
+    updateCtxCount();
+    toast("已恢复关联上下文");
+  });
+  $("#ctxToggle").addEventListener("click", function(){
+    var p = $("#ctxPreview");
+    p.hidden = !p.hidden;
+    this.textContent = p.hidden ? "查看带入内容" : "收起带入内容";
+  });
+
+  /* ================= 场景 3：统一结果卡 ================= */
+  var CAND = {
+    concise: {
+      body: "<ol><li>同一回调重复到达 10 次内，订单只入账一次，幂等键命中时返回成功。</li><li>处理失败自动重试 3 次，第 3 次仍失败时记录失败原因与幂等键，并发送告警。</li><li>重试期间订单状态保持「待支付」，不得出现重复扣款或状态回退。</li></ol>",
+      text: "1. 同一回调重复到达 10 次内，订单只入账一次，幂等键命中时返回成功。\n2. 处理失败自动重试 3 次，第 3 次仍失败时记录失败原因与幂等键，并发送告警。\n3. 重试期间订单状态保持「待支付」，不得出现重复扣款或状态回退。"
+    },
+    strict: {
+      body: "<ol><li>同一幂等键的回调在 24 小时内重复到达任意次，订单只入账一次，后续请求一律返回成功且不产生新的流水。</li><li>回调处理失败自动重试 3 次，间隔 1 / 5 / 30 分钟；第 3 次仍失败时写入失败原因与幂等键，并在 1 分钟内发送告警。</li><li>重试期间订单状态保持「待支付」，不得出现重复扣款或状态回退；非幂等字段的变更不得被覆盖。</li></ol>",
+      text: "1. 同一幂等键的回调在 24 小时内重复到达任意次，订单只入账一次，后续请求一律返回成功且不产生新的流水。\n2. 回调处理失败自动重试 3 次，间隔 1 / 5 / 30 分钟；第 3 次仍失败时写入失败原因与幂等键，并在 1 分钟内发送告警。\n3. 重试期间订单状态保持「待支付」，不得出现重复扣款或状态回退；非幂等字段的变更不得被覆盖。"
+    },
+    edge: {
+      body: "<ol><li>并发回调同时到达（≥ 2 个请求）时只入账一次，其余请求返回成功，数据库无重复流水。</li><li>重试过程中渠道恢复成功后，后续待重试任务不再执行，已重试次数清零前不重复告警。</li><li>第 3 次重试仍失败时记录失败原因、幂等键与最后一次响应；告警接收人未在方案中明确，需发布前确认。</li></ol>",
+      text: "1. 并发回调同时到达（≥ 2 个请求）时只入账一次，其余请求返回成功，数据库无重复流水。\n2. 重试过程中渠道恢复成功后，后续待重试任务不再执行，已重试次数清零前不重复告警。\n3. 第 3 次重试仍失败时记录失败原因、幂等键与最后一次响应；告警接收人未在方案中明确，需发布前确认。"
+    }
+  };
+  var rcVersion = 1;
+  var currentKey = "concise";
+  var currentText = CAND.concise.text;
+  var originalAcc = $("#accField").textContent;
+
+  function setResultBody(html, text){
+    $("#rcBody").innerHTML = html;
+    currentText = text;
+    rcVersion++;
+    $("#rcVer").textContent = "v" + rcVersion;
+  }
+
+  $$("#candTabs .cand").forEach(function(b){
+    b.addEventListener("click", function(){
+      $$("#candTabs .cand").forEach(function(x){ x.classList.toggle("active", x === b); });
+      currentKey = b.dataset.cand;
+      setResultBody(CAND[currentKey].body, CAND[currentKey].text);
+      toast("已切换到「" + b.textContent + "」候选 · v" + rcVersion);
+    });
+  });
+
+  function setDiffVisible(show){
+    $("#rcDiff").hidden = !show;
+    var btn = $('#rcTools [data-act="compare"]');
+    if(btn) btn.classList.toggle("on", show);
+  }
+  $("#rcTools").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-act]");
+    if(!b) return;
+    var act = b.dataset.act;
+    if(act === "compare"){
+      var show = $("#rcDiff").hidden;
+      setDiffVisible(show);
+      toast(show ? "正在对比 v1 与 v2，新增内容已高亮" : "已收起对比");
+      return;
+    }
+    if(act === "good" || act === "bad"){
+      toast(act === "good" ? "已记录反馈：有帮助" : "已记录反馈：没帮助（可补充原因，用于改进模板）");
+      b.classList.toggle("on");
+      return;
+    }
+    if(act === "copy"){
+      toast("已复制到剪贴板");
+      return;
+    }
+    if(act === "regen"){
+      var order = ["concise","strict","edge"];
+      var next = order[(order.indexOf(currentKey) + 1) % order.length];
+      currentKey = next;
+      $$("#candTabs .cand").forEach(function(x){ x.classList.toggle("active", x.dataset.cand === next); });
+      setResultBody(CAND[next].body, CAND[next].text);
+      toast("已重新生成，停在「" + ({concise:"简洁",strict:"严格",edge:"边界"})[next] + "」候选 · v" + rcVersion);
+      return;
+    }
+    if(act === "shorter"){
+      currentKey = "concise";
+      $$("#candTabs .cand").forEach(function(x){ x.classList.toggle("active", x.dataset.cand === "concise"); });
+      setResultBody(CAND.concise.body, CAND.concise.text);
+      toast("已收紧为更短的表达 · v" + rcVersion);
+      return;
+    }
+    if(act === "stricter"){
+      currentKey = "strict";
+      $$("#candTabs .cand").forEach(function(x){ x.classList.toggle("active", x.dataset.cand === "strict"); });
+      setResultBody(CAND.strict.body, CAND.strict.text);
+      toast("已改为更严格、可验收的表述 · v" + rcVersion);
+      return;
+    }
+    if(act === "tone"){
+      toast("换语气：已生成更口语化的同义版本（保留原版本在草稿架）");
+    }
+  });
+
+  $("#whyBtn").addEventListener("click", function(){
+    var box = $("#whyBox");
+    box.hidden = !box.hidden;
+    this.classList.toggle("on", !box.hidden);
+  });
+
+  $("#rcInsert").addEventListener("click", function(){
+    var field = $("#accField");
+    field.textContent = currentText.replace(/\n/g, " ");
+    field.classList.add("flash");
+    setTimeout(function(){ field.classList.remove("flash"); }, 1400);
+    toast("已插入到验收标准 · 字段变更已记入台账", "撤销", function(){
+      field.textContent = originalAcc;
+      toast("已撤销，验收标准已恢复为原内容");
+    });
+  });
+
+  /* ================= 场景 4：草稿架 ================= */
+  var drafts = [
+    { id:"acc", title:"验收标准", current:"v3", meta:"10:42 · 模型 DeepSeek · 1.2s · 来源：问沙漏",
+      versions:[
+        "同一回调重复到达不重复入账；重试 3 次仍失败时记录原因并告警。",
+        "同一回调重复到达 10 次内，订单只入账一次，幂等键命中时返回成功。\n处理失败自动重试 3 次，第 3 次仍失败时记录失败原因与幂等键，并发送告警。",
+        "同一回调重复到达 10 次内，订单只入账一次，幂等键命中时返回成功；处理失败自动重试 3 次，第 3 次仍失败时记录失败原因与幂等键，并发送告警；重试期间状态保持「待支付」，不得出现重复扣款或状态回退。"
+      ],
+      kind:"field", field:"#accFieldShelf", target:"验收标准"
+    },
+    { id:"mail", title:"评审通知邮件", current:"v1", meta:"09:58 · 模型 DeepSeek · 0.9s · 来源：需求评审",
+      versions:["主题：请评审需求「支付回调幂等与重试」\n\n各位好，需求 #123 已补充验收标准与重试上限说明，计划排入 V1.2，请在本周三前完成评审。评审重点：幂等键设计与告警接收人。\n\n需求链接：需求 #123"],
+      kind:"action", target:"评审通知邮件"
+    },
+    { id:"split", title:"工作项拆解建议", current:"v2", meta:"09:40 · 模型 DeepSeek · 1.8s · 来源：拆解",
+      versions:[
+        "1. 回调接收与幂等键校验（3h）\n2. 失败重试与上限控制（3h）\n3. 告警通知与失败记录（2h）",
+        "1. 回调接收与签名校验（2h，李哲）\n2. 幂等键生成与校验（3h，李哲）\n3. 失败重试调度与上限控制（3h，王敏）\n4. 失败记录与告警通知（2h，待定，依赖告警接收人确认）"
+      ],
+      kind:"action", target:"工作项拆解"
+    }
+  ];
+  var activeDraft = 0;
+  var compareMode = false;
+  var draftCurrent = drafts.map(function(d){ return d.versions.length - 1; });
+
+  function draftVers(d){ return d.versions; }
+
+  function renderDraftList(){
+    var list = $("#draftList");
+    if(!drafts.length){
+      list.innerHTML = '<div class="shelf-empty">这个对象下暂时没有草稿。<br>在任意 AI 入口生成后会自动保存到这里。</div>';
+      $("#draftChipCount").textContent = "0";
+      $("#draftCount2").textContent = "0";
+      return;
+    }
+    list.innerHTML = drafts.map(function(d, i){
+      var curIdx = draftCurrent[i];
+      var ver = "v" + (curIdx + 1);
+      return '<button class="draft-item' + (i === activeDraft ? ' active' : '') + '" data-i="' + i + '">' +
+        '<div class="di-title">' + d.title + ' <span class="di-ver">' + ver + '</span></div>' +
+        '<div class="di-meta">' + d.meta.split(" · ").slice(0,2).join(" · ") + '</div>' +
+        '</button>';
+    }).join("");
+    $$("#draftList .draft-item").forEach(function(b){
+      b.addEventListener("click", function(){
+        activeDraft = parseInt(b.dataset.i, 10);
+        compareMode = false;
+        $$("#dpTabs button").forEach(function(x){ x.classList.toggle("active", x.dataset.mode === "preview"); });
+        renderDraftPane();
+        renderDraftList();
+      });
+    });
+    $("#draftChipCount").textContent = drafts.length;
+    $("#draftCount2").textContent = drafts.length;
+  }
+
+  function renderDraftPane(){
+    var d = drafts[activeDraft];
+    if(!d) return;
+    var curIdx = draftCurrent[activeDraft];
+    $("#dpTitle").textContent = d.title;
+    $("#dpMeta").textContent = (curIdx ? "v" + (curIdx + 1) : "v1") + " · " + d.meta;
+    var body = $("#dpBody");
+    if(compareMode && d.versions.length > 1 && curIdx > 0){
+      var prev = d.versions[curIdx - 1], cur = d.versions[curIdx];
+      body.innerHTML = '<div style="font-size:10.5px;color:var(--text-3);margin-bottom:6px;">上一版 v' + curIdx + ' → 当前 v' + (curIdx + 1) + '（新增部分高亮）</div>' +
+        '<div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;white-space:normal;">' +
+        '<div style="padding:7px 9px;background:var(--danger-soft);color:var(--danger-fg);text-decoration:line-through;font-size:11.5px;line-height:19px;">' + escapeHtml(prev) + '</div>' +
+        '<div style="padding:7px 9px;background:var(--success-soft);color:var(--success-fg);font-size:11.5px;line-height:19px;"><span class="hl">' + escapeHtml(cur) + '</span></div>' +
+        '</div>';
+    } else {
+      body.textContent = d.versions[curIdx];
+    }
+    var compareBtn = $('#dpTabs [data-mode="compare"]');
+    compareBtn.disabled = d.versions.length < 2;
+    compareBtn.style.opacity = d.versions.length < 2 ? ".45" : "";
+    $("#dpRestore").disabled = curIdx === 0;
+    $("#dpRestore").style.opacity = curIdx === 0 ? ".45" : "";
+  }
+  function escapeHtml(s){
+    return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+
+  $$("#dpTabs button").forEach(function(b){
+    b.addEventListener("click", function(){
+      if(b.disabled) return;
+      compareMode = b.dataset.mode === "compare";
+      $$("#dpTabs button").forEach(function(x){ x.classList.toggle("active", x === b); });
+      renderDraftPane();
+    });
+  });
+
+  $("#dpInsert").addEventListener("click", function(){
+    var d = drafts[activeDraft];
+    if(!d) return;
+    var curIdx = draftCurrent[activeDraft];
+    var content = d.versions[curIdx].replace(/\n/g, " ");
+    if(d.kind === "field"){
+      var field = $(d.field);
+      var before = field.textContent;
+      field.textContent = content;
+      field.classList.add("flash");
+      setTimeout(function(){ field.classList.remove("flash"); }, 1400);
+      toast("已插入到「" + d.target + "」，可随时撤销", "撤销", function(){
+        field.textContent = before;
+        toast("已撤销插入");
+      });
+    } else {
+      toast("已把草稿放入「" + d.target + "」的待确认流程（原型）");
+    }
+  });
+
+  $("#dpRestore").addEventListener("click", function(){
+    var d = drafts[activeDraft];
+    if(!d) return;
+    var curIdx = draftCurrent[activeDraft];
+    if(curIdx === 0) return;
+    draftCurrent[activeDraft] = curIdx - 1;
+    compareMode = false;
+    $$("#dpTabs button").forEach(function(x){ x.classList.toggle("active", x.dataset.mode === "preview"); });
+    renderDraftList();
+    renderDraftPane();
+    toast("已恢复为上一版 v" + curIdx + "，并保留新版本可随时切回");
+  });
+
+  $("#dpDelete").addEventListener("click", function(){
+    if(!drafts.length) return;
+    var title = drafts[activeDraft].title;
+    drafts.splice(activeDraft, 1);
+    draftCurrent.splice(activeDraft, 1);
+    if(activeDraft >= drafts.length) activeDraft = Math.max(0, drafts.length - 1);
+    compareMode = false;
+    renderDraftList();
+    renderDraftPane();
+    toast("已删除草稿「" + title + "」");
+  });
+
+  function hideShelf(){
+    $("#shelfPanel").hidden = true;
+    $("#shelfRestore").hidden = false;
+  }
+  function showShelf(){
+    $("#shelfPanel").hidden = false;
+    $("#shelfRestore").hidden = true;
+    renderDraftList();
+    renderDraftPane();
+  }
+  $("#closeShelf").addEventListener("click", function(){
+    hideShelf();
+    toast("已收起草稿架；左侧「草稿」入口仍可再次打开");
+  });
+  $("#reopenShelf").addEventListener("click", showShelf);
+  $("#openShelfChip").addEventListener("click", function(){
+    if($("#shelfPanel").hidden){ showShelf(); } else { renderDraftList(); renderDraftPane(); }
+  });
+  $("#accAiBtn").addEventListener("click", function(){
+    if($("#shelfPanel").hidden){ showShelf(); } else { renderDraftList(); renderDraftPane(); }
+  });
+
+  /* ================= 场景 5：操作台账 ================= */
+  $$("#ledgerBody tr.main-row").forEach(function(tr){
+    tr.addEventListener("click", function(e){
+      if(e.target.closest("[data-undo]")) return;
+      var id = tr.dataset.row;
+      var det = $('#ledgerBody tr[data-detail="' + id + '"]');
+      var wasOpen = tr.classList.contains("open");
+      $$("#ledgerBody tr.main-row").forEach(function(r){ r.classList.remove("open"); });
+      $$("#ledgerBody tr.ledger-detail").forEach(function(r){ r.hidden = true; });
+      if(!wasOpen){
+        tr.classList.add("open");
+        det.hidden = false;
+      }
+    });
+  });
+
+  document.addEventListener("click", function(e){
+    var btn = e.target.closest("[data-undo]");
+    if(!btn) return;
+    var row = btn.closest("tr");
+    var mainRow = row.classList.contains("main-row") ? row : row.previousElementSibling;
+    if(!mainRow) return;
+    if(btn.classList.contains("done")) return;
+    var cells = mainRow.children;
+    // 撤销：状态列改为已撤销，按钮变只读，变更摘要加删除线
+    var diff = mainRow.querySelector(".diff-line");
+    if(diff){ diff.style.textDecoration = "line-through"; diff.style.color = "var(--text-3)"; }
+    var statusCell = cells[5];
+    if(statusCell) statusCell.innerHTML = '<span class="status-badge rev">已撤销</span>';
+    var undoCell = cells[6];
+    if(undoCell) undoCell.innerHTML = '<span class="status-badge na">已恢复</span>';
+    $$("[data-undo]", mainRow.parentNode).forEach(function(b){
+      if(b.closest("tr") === mainRow || b.closest("tr") === row){ b.classList.add("done"); b.textContent = "已撤销"; b.disabled = true; }
+    });
+    toast("已撤销该次 AI 写入，字段已恢复原值；操作记录保留并标记为「已撤销」");
+  });
+
+  /* ---------------- 初始化 ---------------- */
+  renderDraftList();
+  renderDraftPane();
+  updateCtxCount();
+
+  var params = new URLSearchParams(location.search);
+  var initial = params.get("scene");
+  if(initial) switchScene(initial);
+  else switchScene("entry");
+})();
+</script>
+</body>
+</html>

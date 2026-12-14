@@ -399,9 +399,7 @@ button.pseg.post:focus-visible{outline-color:var(--primary);}
   .release-workspace .release-save-bar>.release-error{grid-area:error;}
   .release-workspace .release-save-acts{grid-area:acts;justify-content:flex-end;padding-bottom:2px;}
 }
-/* 工作台打开时收起右下角固定入口（AI / 桌面悬浮条），不再压住表单右侧与底部保存；
-   顶部账号区仍有「问 AI」入口，离开工作台后自动恢复 */
-body:has(#view-release.on .release-workspace) .ai-fab,
+/* 工作台打开时只收起桌面悬浮条；AI 入口统一保留，面板打开时避让表单 */
 body:has(#view-release.on .release-workspace) .de-float{display:none;}
 
 /* 无参数进入发布工作台：跨项目「最近发布计划」列表（整行可点，进对应版本工作台）

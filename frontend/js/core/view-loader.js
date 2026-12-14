@@ -3,6 +3,7 @@
    甘特、项目、需求、周回顾、分析、设置、个人设置第一次进入时才拉取对应 chunk。
    同一模块只 import 一次（浏览器同样按 URL 去重），模块解析后再调用其入口函数。 */
 import { UI } from "./ui.js";
+import { ensureViewCss } from "./view-css.js";
 
 const cache = Object.create(null);
 const mods = Object.create(null);
@@ -20,9 +21,9 @@ export function loadView(name) {
     var p = b ? Promise.resolve(b) : import("../views/" + name + ".js");
     /* 拉取失败（网络抖动 / 发布换版）时清掉缓存，下一次进入还能重试；
        同时给一次可见反馈，避免点了菜单像"没反应" */
-    cache[name] = p.then(function (m) {
-      mods[name] = m;
-      return m;
+    cache[name] = Promise.all([p, ensureViewCss(name)]).then(function (rs) {
+      mods[name] = rs[0];
+      return rs[0];
     }, function (err) {
       delete cache[name];
       UI.toast("页面模块加载失败，请重试", "bad");

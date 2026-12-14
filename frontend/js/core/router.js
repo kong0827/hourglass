@@ -4,11 +4,11 @@ import { $, viewTitle } from "./dom.js";
 import { updateBrand } from "./filters.js";
 import { handleGoLink, syncDocTitle } from "./notifications.js";
 import { loadPriorities } from "./priorities.js";
-import { rt } from "./state.js";
+import { rt, state } from "./state.js";
 import { handleDeepLink } from "./task-actions.js";
 import { UI } from "./ui.js";
 import { loadView, viewModule } from "./view-loader.js";
-import { loadBoard, loadReqs, render } from "../views/board.js";
+import { loadBoard, loadReqs, render, showBoardSkeleton } from "../views/board.js";
 import { enterCalendarView, loadCalendar } from "../views/calendar.js";
 import { enterListView, loadList } from "../views/list.js";
 import { enterMineView } from "../views/mine.js";
@@ -318,9 +318,14 @@ function showView(name, opts){
   }
   /* 路由守卫：先让正在编辑的浮层决定是否放行（如任务抽屉有未保存改动） */
   if(activeView && activeView !== name){
+    var fromView = activeView;
     var guard = new CustomEvent("ds:before-route", {cancelable:true, detail:{from:activeView, to:name}});
     if(!window.dispatchEvent(guard)){
-      try{ history.replaceState(null, "", "#/" + activeView); }catch(e){ /* noop */ }
+      /* 守卫收口浮层时可能已通过 ds:route-go 再次发起跳转并切走了视图；
+         此时保留新路由的完整 hash（含 ?id=&tab= 等查询参数），别回写成旧视图 */
+      if(activeView === fromView){
+        try{ history.replaceState(null, "", "#/" + fromView); }catch(e){ /* noop */ }
+      }
       /* 跳转被拦下：保留返回入口，处理完未保存改动后还能再点一次 */
       return Promise.resolve(null);
     }
@@ -379,9 +384,11 @@ function showView(name, opts){
     else console.error("[view] " + name + " 加载失败", err);
     return null;
   });
-  /* 看板不在当前视图时只置脏：数据脏了就静默重载，纯渲染脏了就重画 */
+  /* 看板不在当前视图时只置脏：数据脏了就静默重载，纯渲染脏了就重画；
+     首次进入看板且启动时未预取（从我的工作等页面进入）则按需加载 */
   if(name === "board"){
-    if(rt.boardDataDirty){ rt.boardDataDirty = false; loadBoard({silent:true}); }
+    if(!state.board){ showBoardSkeleton(); loadBoard({animate:true}); }
+    else if(rt.boardDataDirty){ rt.boardDataDirty = false; loadBoard({silent:true}); }
     else if(rt.boardDirty){ rt.boardDirty = false; render({animate:false}); }
   }
   return entered;

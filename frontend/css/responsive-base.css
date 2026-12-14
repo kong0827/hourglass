@@ -1,0 +1,75 @@
+/* css/responsive-base · 响应式基础规则（桌面/平板也需要：隐藏移动专属元素、平板布局兼容）
+   从 mobile.css 中抽出的非 [data-layout="mobile"] 规则；mobile.css 仍按设备按需加载。 */
+
+[data-layout="desktop"] .mob-more { display:none; }
+[data-layout="desktop"] #messagesBody .msg-page-head,
+[data-layout="tablet"] #messagesBody .msg-page-head { display:none; }
+.mob-search-btn { display:none !important; }
+.mob-filter { display:none;flex:0 0 auto;align-items:center;gap:var(--space-2);padding:var(--space-2) 12px;
+  background:var(--surface);border-bottom:1px solid var(--border); }
+.mob-filter[hidden] { display:none !important; }
+.mob-filter-btn { flex:1 1 auto;display:flex;align-items:center;gap:var(--space-2);min-width:0;
+  height:36px;padding:0 6px 0 11px;
+  border:1px solid var(--border);border-radius:var(--r-md);
+  background:var(--surface);color:var(--text-2);
+  font:inherit;font-size:13px;font-weight:600;text-align:left;cursor:pointer; }
+.mob-filter-btn > svg { flex:0 0 auto;color:var(--text-3); }
+.mob-filter-btn.has > svg { color:var(--primary-fg); }
+.mob-filter-btn .mbf-text { flex:1 1 auto;min-width:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.mob-filter-btn .mbf-cta { flex:0 0 auto;padding:var(--space-1) 10px;border-radius:var(--r-pill);
+  background:var(--primary-soft);color:var(--primary-fg);
+  font-size:12px;font-weight:700; }
+.mob-sheet-layer { display:none; }
+.mob-sheet-scrim { position:absolute;inset:0;background:var(--scrim);opacity:0;
+  transition:opacity .18s var(--ease-out); }
+.mob-sheet { position:relative;width:100%;max-height:86vh;
+  display:flex;flex-direction:column;
+  background:var(--surface);border-radius:var(--r-xl) var(--r-xl) 0 0;
+  box-shadow:var(--shadow-xl);
+  transform:translateY(22px);opacity:0;
+  transition:transform .22s var(--ease-out),opacity .18s var(--ease-out); }
+.mob-sheet-layer.open .mob-sheet-scrim { opacity:1; }
+.mob-sheet-layer.open .mob-sheet { transform:none;opacity:1; }
+.mob-sheet-grab { width:36px;height:4px;border-radius:var(--r-pill);background:var(--border);
+  margin:8px auto 2px;flex:0 0 auto; }
+.mob-sheet-head { flex:0 0 auto;display:flex;align-items:center;gap:var(--space-2);
+  padding:var(--space-1) 12px 6px 16px; }
+.mob-sheet-head h2 { flex:1 1 auto;min-width:0;margin:0;
+  font-size:16px;font-weight:700;letter-spacing:-.01em;color:var(--text); }
+.mob-sheet-body { flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:2px 16px 18px;-webkit-overflow-scrolling:touch; }
+.mob-sheet-block { margin-top:14px; }
+.mob-sheet-block h3 { margin:0 0 8px;font-size:12px;font-weight:700;
+  letter-spacing:.04em;color:var(--text-3); }
+.mob-sheet-foot { flex:0 0 auto;padding:10px 16px calc(14px + var(--safe-b));
+  border-top:1px solid var(--border); }
+.mob-sheet-foot .btn { width:100%;height:44px; }
+body.mob-sheet-open { overflow:hidden; }
+.smart-mob-settings { display:none; }
+.smart-export-label { display:none; }
+.sheet-grab { display:none; }
+.ptr-indicator { position:absolute;left:0;right:0;top:0;height:44px;z-index:9;
+  display:flex;align-items:center;justify-content:center;
+  font-size:12px;font-weight:600;color:var(--text-3);
+  background:linear-gradient(to bottom, var(--bg-app) 55%, transparent);
+  opacity:0;pointer-events:none;transition:opacity .12s ease; }
+.ptr-indicator.on { opacity:1; }
+.mine-mode { display:inline-flex !important; }
+.mine-mode .mine-mode-team-tab { display:none; }
+[data-layout="tablet"] .tbl-wrap { max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch; }
+[data-layout="tablet"] .pcell b { white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3; }
+[data-layout="tablet"] .view-page { max-width:100%; }
+[data-layout="tablet"] .list-scroll,
+[data-layout="tablet"] .access-matrix { overflow-x:auto;-webkit-overflow-scrolling:touch; }
+[data-layout="tablet"] .gantt-scroll { overflow:auto;-webkit-overflow-scrolling:touch; }
+[data-layout="tablet"] .mob-more { display:flex; }
+.mob-only { display:none !important; }
+.desk-only { display:inline; }
+.mob-inline { display:none; }
+.mob-views-btn { display:none !important; }
+[data-layout="tablet"] .narrow-hint { display:none !important; }
+[data-layout="tablet"] .global-search input { width:180px; }
+[data-layout="tablet"] .global-search input:focus { width:240px; }
+[data-layout="tablet"] #btnHelp,
+[data-layout="tablet"] a[href="help.html"] { display:none; }

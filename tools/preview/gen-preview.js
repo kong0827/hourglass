@@ -33,11 +33,18 @@ const configSrc = fs.readFileSync(path.join(STATIC, "config.js"), "utf8");
 html = html.replace(/<script src="config\.js"><\/script>/,
   function () { return "<script>\n" + configSrc + "\n</script>"; });
 
-/* 1) 样式内联 */
-html = html.replace(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g, function (m, href) {
-  const p = path.join(STATIC, href.replace(/^\//, ""));
-  return fs.existsSync(p) ? ("<style>\n" + inlineCss(p) + "\n</style>") : m;
-});
+/* 1) 样式内联：按 view-css.js 的 CSS_ORDER 全量内联（含首屏外按需加载的视图样式），
+      保证单文件预览稿脱离服务端也有完整样式 */
+const viewCssSrc = fs.readFileSync(path.join(STATIC, "js/core/view-css.js"), "utf8");
+const cssOrderMatch = viewCssSrc.match(/export const CSS_ORDER\s*=\s*(\[[\s\S]*?\]);/);
+const CSS_ORDER = cssOrderMatch ? eval(cssOrderMatch[1]) : [];
+html = html.replace(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>\n?/g, "");
+html = html.replace(/<script>if\(\(window\.innerWidth\|\|0\)<=1023\)document\.write[\s\S]*?<\/script>\n?/g, "");
+const styleTags = CSS_ORDER.map(function (href) {
+  const p = path.join(STATIC, href);
+  return fs.existsSync(p) ? ("<style>\n" + inlineCss(p) + "\n</style>") : "";
+}).filter(Boolean).join("\n");
+html = html.replace("</head>", styleTags + "\n</head>");
 
 /* 2) 原生 ES Module → 单文件预览包
    预览稿不能加载相对路径的模块（单文件、file:// 也能打开），因此按 import 图做一次

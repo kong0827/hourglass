@@ -9,7 +9,7 @@
    3) 安装与后台回源一律 cache:"no-cache"，不吃 HTTP 缓存里的旧副本。
    慢链路适配：安装阶段限制并发，给首屏自己的请求留连接；运行期静态资源
    在新鲜期内直接命中、不逐文件回源（换版仍由 CACHE_NAME 统一兜底）。 */
-var CACHE_NAME = "hourglass-shell-v340";
+var CACHE_NAME = "hourglass-shell-v342";
 /* 安装预缓存并发数：慢链路上与首屏抢连接，最多占一半（浏览器每域 6 条） */
 var PRECACHE_PARALLEL = 3;
 /* 运行期命中缓存的新鲜期：期间不再回源校验，避免每次加载把上百个文件重新请求一遍 */
@@ -19,16 +19,10 @@ var FRESH_MS = 10 * 60 * 1000;
    离线只能打开「已访问过」的视图，这是 10.5MB → 约 3MB 的取舍。 */
 var SHELL = [
   "./",
-  "index.html",
-  "login.html",
-  "join.html",
-  "share.html",
-  "manifest.webmanifest",
-  "icons/favicon-32.png",
-  "favicon.ico",
-  "icons/icon-1024.png",
-  "images/login-background.webp",
+  "config.js",
+  "css/ai-stage1.css",
   "css/ai-tour.css",
+  "css/ai-trust.css",
   "css/assistant.css",
   "css/auth.css",
   "css/base.css",
@@ -37,37 +31,32 @@ var SHELL = [
   "css/components.css",
   "css/delivery.css",
   "css/gantt.css",
-  "css/investment.css",
   "css/layout.css",
-  "css/manager.css",
   "css/mobile.css",
   "css/my-work.css",
   "css/ornament.css",
-  "css/plan-wizard.css",
-  "css/release-feed.css",
   "css/reminders.css",
+  "css/responsive-base.css",
   "css/sand-say.css",
-  "css/set-versions.css",
   "css/share.css",
   "css/smart-table.css",
-  "css/stage-hours.css",
   "css/tokens.css",
   "css/tour.css",
-  "css/version-guide.css",
-  "css/version.css",
   "css/views-analysis-branches.css",
   "css/views-drawer-blocks.css",
-  "css/views-phase-demands.css",
-  "css/views-projects-settings.css",
-  "css/views-req-docs.css",
-  "css/views-review.css",
-  "css/views-testcases.css",
   "css/views-workitems.css",
   "css/workcolumn.css",
-  "config.js",
+  "favicon.ico",
+  "icons/apple-touch-icon.png",
+  "icons/favicon-32.png",
+  "images/login-background.webp",
+  "index.html",
+  "join.html",
   "js/core/ai-actions.js",
   "js/core/ai-doc-compose.js",
   "js/core/ai-progress.js",
+  "js/core/ai-stage1.js",
+  "js/core/ai-trust.js",
   "js/core/api.js",
   "js/core/app-limits.js",
   "js/core/app.js",
@@ -133,6 +122,7 @@ var SHELL = [
   "js/core/univer-doc-io.js",
   "js/core/univer-ui-patch.js",
   "js/core/utils.js",
+  "js/core/view-css.js",
   "js/core/view-loader.js",
   "js/core/view-params.js",
   "js/lib/caliber-help.js",
@@ -154,7 +144,10 @@ var SHELL = [
   "js/views/calendar.js",
   "js/views/list.js",
   "js/views/manager-shared.js",
-  "js/views/mine.js"
+  "js/views/mine.js",
+  "login.html",
+  "manifest.webmanifest",
+  "share.html"
 ];
 
 /* 逐项写入并限制并发，单个文件 404/超时不能让整次安装失败：addAll 一旦 reject，

@@ -22,7 +22,7 @@ import { buildFormControls, openTaskDrawer, renderTagChips, syncFormSegs, syncPr
 import { UI } from "./core/ui.js";
 import { rt } from "./core/state.js";
 import { loadBoard, loadReqs, showBoardSkeleton } from "./views/board.js";
-import { loadView, viewModule } from "./core/view-loader.js";
+import { viewModule } from "./core/view-loader.js";
 import { initTheme } from "./core/theme.js";
 /* 桌面端日期 / 时间、下拉自绘面板（副作用注册，移动端自动回落原生） */
 import "./core/date-picker.js";
@@ -116,27 +116,9 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   initOptionDict();
   initNavTelemetry(bootView);
   showView(bootView);
-  showBoardSkeleton();
-  /* AI 面板与引导约 540KB：首屏先画骨架，等文档模块落地后再装（见 runAfterDocWarm） */
-  function initDeferredModules(){
-    import("./core/assistant.js").then(function(m){ m.initAssistant(); }).catch(function(){});
-    import("./core/ai-actions.js").then(function(m){ m.initAiActions(); }).catch(function(){});
-    import("./core/release-ai.js").then(function(m){ m.initReleaseAi(); }).catch(function(){});
-    import("./core/similar-hints.js").then(function(m){ m.initSimilarHints(); }).catch(function(){});
-    /* 工作项抽屉的「推荐关联需求」：只读推荐，失败不影响抽屉本身 */
-    import("./core/demand-link-hint.js").then(function(m){ m.initDemandLinkHint(); }).catch(function(){});
-    /* 桌面悬浮条下载入口：只是一颗右下角小胶囊，静默失败不影响主流程 */
-    import("./core/desktop-entry.js").then(function(m){ m.initDesktopEntry(); }).catch(function(){});
-    /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
-    import("./core/tour.js").then(function(m){ m.initTour(); }).catch(function(){});
-    /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */
-    import("./core/ai-tour.js").then(function(m){ m.initAiTour(); }).catch(function(){});
-  }
-  /* 侧栏摆件是纯装饰：首屏之后再挂，不占关键路径 */
-  import("./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
-  /* 沙漏说同样在本机计算、纯展示：失败也不影响主流程 */
-  import("./core/sand-say.js").then(function(m){ m.initSandSay(); }).catch(function(){});
-  loadBoard({animate:true}).then(function(){
+  /* 看板数据只在本页是看板时首屏加载；从「我的工作」等页面进入时由路由按需拉取，
+     避免非看板启动白拉 195KB 看板数据 */
+  function afterBoardBoot(){
     /* O-3：深链任务；跨空间时（从「我的任务」切过来）用 sessionStorage 接力 */
     var pendingTask = deepTaskId;
     if(!pendingTask){
@@ -159,33 +141,39 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
     if(pendingLink && pendingLink.kind && pendingLink.id){
       routeNotificationLink(pendingLink.kind, pendingLink.id, pendingLink.type, pendingLink.sub);
     }
-  });
+  }
+  if(bootView === "board"){
+    showBoardSkeleton();
+    loadBoard({animate:true}).then(afterBoardBoot);
+  } else {
+    afterBoardBoot();
+  }
   loadReqs();
-  /* 分支模块 126KB，只用于卡片上的分支标签；首屏渲染后再拉，避免和首屏抢带宽 */
-  function warmBranches(){
-    loadView("branches").then(function(m){ m.loadBranches(); }).catch(function(){});
+  /* AI 面板与引导约 540KB：等首屏空闲后再装，不占首屏带宽与主线程 */
+  function initDeferredModules(){
+    import("./core/assistant.js").then(function(m){ m.initAssistant(); }).catch(function(){});
+    import("./core/ai-actions.js").then(function(m){ m.initAiActions(); }).catch(function(){});
+    import("./core/release-ai.js").then(function(m){ m.initReleaseAi(); }).catch(function(){});
+    import("./core/similar-hints.js").then(function(m){ m.initSimilarHints(); }).catch(function(){});
+    /* 工作项抽屉的「推荐关联需求」：只读推荐，失败不影响抽屉本身 */
+    import("./core/demand-link-hint.js").then(function(m){ m.initDemandLinkHint(); }).catch(function(){});
+    /* 桌面悬浮条下载入口：只是一颗右下角小胶囊，静默失败不影响主流程 */
+    import("./core/desktop-entry.js").then(function(m){ m.initDesktopEntry(); }).catch(function(){});
+    /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
+    import("./core/tour.js").then(function(m){ m.initTour(); }).catch(function(){});
+    /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */
+    import("./core/ai-tour.js").then(function(m){ m.initAiTour(); }).catch(function(){});
+    /* 侧栏摆件是纯装饰：首屏之后再挂，不占关键路径 */
+    import("./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
+    /* 沙漏说同样在本机计算、纯展示：失败也不影响主流程 */
+    import("./core/sand-say.js").then(function(m){ m.initSandSay(); }).catch(function(){});
   }
-  if(window.requestIdleCallback) window.requestIdleCallback(warmBranches, {timeout:2500});
-  else setTimeout(warmBranches, 1200);
-  /* 文档视图模块 1MB（连依赖约 2MB）：现点现下载现编译，目录要空等 150ms 才开始拉数据。
-     空闲时先把模块和文档列表准备好，用户点「文档」时目录直接出。
-     省流量 / 慢网络不预取：宁可慢一次，也不要抢首屏带宽 */
-  function warmRequirements(){
-    var c = navigator.connection;
-    if(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ""))) return Promise.resolve();
-    return loadView("requirements").then(function(m){ return m.loadReqDocs(); }).catch(function(){});
+  function scheduleDeferred(fn){
+    function go(){ fn(); }
+    if(window.requestIdleCallback) window.requestIdleCallback(go, {timeout:3000});
+    else setTimeout(go, 1200);
   }
-  /* AI 面板与引导约 540KB 排在文档模块之后：两者都在空闲期加载，
-     同时发会互抢带宽，慢网下用户点「文档」时目录还没就绪。
-     预取异常或迟迟不落地也不拖住 AI：最多等 8 秒 */
-  function runAfterDocWarm(fn){
-    function go(){
-      Promise.race([warmRequirements(), new Promise(function(r){ setTimeout(r, 8000); })]).then(fn);
-    }
-    if(window.requestIdleCallback) window.requestIdleCallback(go, {timeout:4000});
-    else setTimeout(go, 2000);
-  }
-  runAfterDocWarm(initDeferredModules);
+  scheduleDeferred(initDeferredModules);
   loadViews();
   loadMe(meUser).then(function(){
     if(startView === "go") handleGoLink();

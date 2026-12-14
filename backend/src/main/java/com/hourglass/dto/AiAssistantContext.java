@@ -23,4 +23,6 @@ public class AiAssistantContext {
     private String pageTitle;
     /** 列表/看板/我的工作等页面的筛选摘要（负责人、优先级等），只作为理解「当前视图」的线索 */
     private String filters;
+    /** 用户在上下文栏确认带入的依据行：每行是「标签：摘要」，未带入的不发送 */
+    private java.util.List<String> packet;
 }

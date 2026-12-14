@@ -427,6 +427,7 @@ function idleHTML(){
         + '</div>';
     });
   }
+  html += '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 问问沙漏</button>';
   html += '<div class="palette-scope-note">' + esc(scopeMessage()) + '</div>';
   return html;
 }
@@ -440,7 +441,7 @@ function render(){
   if(!hits.length){
     var kw = inputEl ? String(inputEl.value || "").trim() : "";
     resultsEl.innerHTML = '<div class="palette-empty">没有找到匹配内容，换个关键词试试</div>'
-      + (kw ? '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 没搜到？让问沙漏试试</button>' : "");
+      + '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 问问沙漏</button>';
     active = -1;
     return;
   }
@@ -469,6 +470,7 @@ function render(){
       + '</button>';
   });
   html += renderMore();
+  html += '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 问问沙漏</button>';
   resultsEl.innerHTML = html;
 }
 
@@ -952,6 +954,14 @@ function init(){
       try{ inputEl.focus(); }catch(e){ /* noop */ }
     });
   });
+  if(modeRowEl) modeRowEl.addEventListener("click", function(e){
+    if(!e.target.closest("[data-ask-ai]")) return;
+    close();
+    import("./assistant.js").then(function(m){
+      if(!m.isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+      m.openAssistantWith("", { send: false });
+    }).catch(function(){ /* 助手按需加载失败：保留搜索关闭即可 */ });
+  });
   if(capSaveEl) capSaveEl.addEventListener("click", function(){ saveCapture(false); });
   if(capClearEl) capClearEl.addEventListener("click", function(){ resetCapture(); });
   if(capExamplesEl) capExamplesEl.addEventListener("click", function(e){
@@ -1038,10 +1048,9 @@ function init(){
     if(askAi){
       var kw = inputEl ? String(inputEl.value || "").trim() : "";
       close();
-      if(!kw) return;
       import("./assistant.js").then(function(m){
         if(!m.isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
-        m.openAssistantWith(kw, { send: true });
+        m.openAssistantWith(kw, { send: !!kw });
       }).catch(function(){ /* 助手按需加载失败：保留搜索关闭即可 */ });
       return;
     }

@@ -9,6 +9,7 @@ import { isMobile } from "./layout.js";
 import { handleNoticeClick, loadAlertPanel, loadUnread, renderAlertPanel } from "./notifications.js";
 import { bindMemberAvatarNav } from "./member-nav.js";
 import { activeView, showView } from "./router.js";
+import { loadPriorities } from "./priorities.js";
 import { rt, state, roleReadOnly } from "./state.js";
 import { openTaskDrawer, refreshOwnerSelect, syncCatSeg } from "./task-drawer.js";
 import { UI, esc, toast } from "./ui.js";
@@ -31,6 +32,7 @@ function loadWorkspaces(meUser){
     if(target){
       rt.currentWs = target;
       window.CURRENT_WORKSPACE = target.id;
+      loadPriorities();
       /* 文档页签的空间统一配置：读不到就回落到内置默认，不阻塞首屏 */
       import("./doc-tabs.js").then(function(m){ m.loadDocTabsGlobal().catch(function(){}); }).catch(function(){});
       var nameEl = $("wsName");
@@ -155,8 +157,9 @@ function loadMe(prefetched){
     var tabPlat = $("setTabPlatform");
     if(tabPlat) tabPlat.hidden = u.role !== "admin";
     renderSideUser(u);
-    /* me 回来了：把等它的视图初始化补跑一遍（深链直达 #/profile 时靠这个） */
-    loadView("profile").then(function(m){ m.flushMeReady(); });
+    /* me 回来了：把等它的视图初始化补跑一遍（深链直达 #/profile 时靠这个）；
+       没进个人设置就不加载 profile 模块（它静态带 assistant 一并加载） */
+    if(activeView === "profile") loadView("profile").then(function(m){ m.flushMeReady(); });
     return loadWorkspaces(u);
   }).catch(function(){ /* 未登录由 api.js 统一跳转 */ });
 }
