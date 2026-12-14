@@ -99,6 +99,12 @@ function groupCountOf(list){
     if(!r.setId){ loose = true; return; }
     if(!seen[r.setId]){ seen[r.setId] = 1; n++; }
   });
+  /* 空项目集对管理员可见且会渲染成空表头：也计入分组，避免刚建完仍显示 0 组 */
+  if(canManageSets()){
+    (rt.projectSets || []).forEach(function(s){
+      if(s && s.id && !seen[s.id]){ seen[s.id] = 1; n++; }
+    });
+  }
   return n + (loose ? 1 : 0);
 }
 function syncProjectsPageHead(list){
@@ -117,7 +123,7 @@ function syncProjectsPageHead(list){
   if(acts){
     var html = (canManageSets() ? '<button class="btn" type="button" data-proj-new-set>新建项目集</button>' : "")
       + (roleReadOnly() ? '' : '<button class="btn primary" type="button" data-proj-new>' + icon("plus", 14) + '新建项目</button>');
-    if(acts.dataset.projActs !== html){
+    if(acts.dataset.projActs !== html || !acts.firstChild){
       acts.dataset.projActs = html;
       acts.innerHTML = html;
     }
@@ -1029,15 +1035,23 @@ function renderReqList(){
   var searchEl = $("projSearch");
   if(searchEl && document.activeElement !== searchEl) searchEl.value = projKeyword;
   if($("btnProjectColumns")) $("btnProjectColumns").hidden = listPrefs.viewMode("project-list") !== "table";
+  var groups = groupedProjects(list);
   if(!list.length){
-    reqListEl.className = "req-list";
-    reqListEl.innerHTML = (projKeyword.trim() || projScope === "mine")
-      ? UI.emptyState({ icon:"search", title:"没有匹配的项目", text:"换个关键词，或把范围切回「全部」。" })
-      : (showArchived || !archivedCount()) ? emptyProjectsState() : UI.emptyState({
-        icon:"folder", title:"全部项目已归档",
-        text:"点上方「显示已归档」查看或恢复已归档项目。"
-      });
-    return;
+    var filtering = !!(projKeyword.trim() || projScope === "mine");
+    var allArchived = !showArchived && archivedCount() > 0;
+    /* 管理员刚建的空项目集也要能看到：存在集表头时不收成空态，继续渲染分组；
+       但全部项目已归档时仍给归档提示，不拿空集表头顶替 */
+    var hasSetHead = !filtering && !allArchived && groups.some(function(g){ return g.header && g.set; });
+    if(!hasSetHead){
+      reqListEl.className = "req-list";
+      reqListEl.innerHTML = filtering
+        ? UI.emptyState({ icon:"search", title:"没有匹配的项目", text:"换个关键词，或把范围切回「全部」。" })
+        : allArchived ? UI.emptyState({
+          icon:"folder", title:"全部项目已归档",
+          text:"点上方「显示已归档」查看或恢复已归档项目。"
+        }) : emptyProjectsState();
+      return;
+    }
   }
   if(listPrefs.viewMode("project-list") === "table"){
     renderProjectTable(list);
@@ -1139,7 +1153,6 @@ function renderReqList(){
       '</div>' : '') +
     '</div>';
   }
-  var groups = groupedProjects(list);
   reqListEl.innerHTML = groups.map(function(g){
     var collapsed = g.header && setCollapsed[g.set ? g.set.id : "__un"];
     return (g.header ? projectSetHeadHTML(g) : "") + (collapsed ? "" : g.rows.map(reqItemHTML).join(""));
