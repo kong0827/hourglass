@@ -311,7 +311,8 @@ import { icon } from "./icons.js";
   /**
    * 统一输入提示框（替代 window.prompt）。
    * 返回 Promise：确认得到去空格后的字符串，取消/关闭得到 null。
-   * opts: {title, desc, label, value, placeholder, maxLength, required, multiline, okText, cancelText}
+   * opts: {title, desc, label, value, placeholder, maxLength, required, multiline, presets, okText, cancelText}
+   * presets：常用值芯片，点击填入输入框。
    */
   function showPrompt(opts) {
     opts = typeof opts === "string" ? { title: opts } : (opts || {});
@@ -332,6 +333,11 @@ import { icon } from "./icons.js";
           (opts.multiline
             ? '<textarea id="' + titleId + 'Input" rows="4" placeholder="' + esc2(opts.placeholder || "") + '"></textarea>'
             : '<input id="' + titleId + 'Input" type="text" autocomplete="off" placeholder="' + esc2(opts.placeholder || "") + '" />') +
+          (opts.presets && opts.presets.length
+            ? '<div class="prompt-presets">' + opts.presets.map(function (p, i) {
+                return '<button class="chip" type="button" data-prompt-preset="' + i + '">' + esc2(p) + '</button>';
+              }).join("") + '</div>'
+            : '') +
         '</div></div>' +
         '<div class="sheet-foot"><span class="hint"></span>' +
           '<button class="btn" type="button" data-prompt-cancel>' + esc2(opts.cancelText || "取消") + '</button>' +
@@ -358,6 +364,14 @@ import { icon } from "./icons.js";
       layer.__uiOnClose = function () { done(null); };
       layer.querySelector("[data-prompt-x]").addEventListener("click", function () { done(null); });
       layer.querySelector("[data-prompt-cancel]").addEventListener("click", function () { done(null); });
+      layer.addEventListener("click", function (ev) {
+        var chip = ev.target.closest("[data-prompt-preset]");
+        if (!chip) return;
+        var v = opts.presets[parseInt(chip.dataset.promptPreset, 10)];
+        if (v == null) return;
+        input.value = v;
+        try { input.focus(); } catch (err) { /* noop */ }
+      });
       form.addEventListener("submit", function (e) {
         e.preventDefault();
         var v = (input.value || "").trim();

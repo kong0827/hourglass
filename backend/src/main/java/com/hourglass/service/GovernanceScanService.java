@@ -121,11 +121,11 @@ public class GovernanceScanService {
     private Map<String, Integer> counts(String workspaceId) {
         Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
         counts.put(GovernanceService.KIND_TASK_UNLINKED,
-                governanceMapper.countUnlinkedTasks(workspaceId, null, null, false));
+                governanceMapper.countUnlinkedTasks(workspaceId, null, null, null, false));
         counts.put(GovernanceService.KIND_DEMAND_NO_TASK,
-                governanceMapper.countDemandsWithoutTask(workspaceId, null, null, false));
+                governanceMapper.countDemandsWithoutTask(workspaceId, null, null, null, false));
         counts.put(GovernanceService.KIND_DEMAND_NO_DOC,
-                governanceMapper.countDemandsWithoutDoc(workspaceId, null, null, false));
+                governanceMapper.countDemandsWithoutDoc(workspaceId, null, null, null, false));
         return counts;
     }
 

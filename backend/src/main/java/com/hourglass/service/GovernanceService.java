@@ -14,6 +14,8 @@ import com.hourglass.dto.GovernanceApplyRequest;
 import com.hourglass.dto.GovernanceApplyResponse;
 import com.hourglass.dto.GovernanceBatchRow;
 import com.hourglass.dto.GovernanceDemandView;
+import com.hourglass.dto.GovernanceIgnoreBatchRequest;
+import com.hourglass.dto.GovernanceIgnoreBatchResponse;
 import com.hourglass.dto.GovernanceOverview;
 import com.hourglass.dto.GovernanceSuggestRequest;
 import com.hourglass.dto.GovernanceSuggestResponse;
@@ -70,6 +72,7 @@ public class GovernanceService {
     private static final int EXPORT_LIMIT = 10000;
     private static final int MAX_SUGGEST = 20;
     private static final int MAX_APPLY = 50;
+    private static final int MAX_IGNORE_BATCH = 500;
     private static final int CANDIDATES_PER_TASK = 3;
     private static final int CANDIDATE_POOL = 200;
     private static final double LOW_CONFIDENCE = 0.6;
@@ -110,41 +113,58 @@ public class GovernanceService {
 
     public GovernanceOverview overview(String userId, String workspaceId, String kind,
                                        String projectId, boolean includeIgnored) {
-        return overview(userId, workspaceId, kind, projectId, includeIgnored, 1, PAGE_SIZE);
+        return overview(userId, workspaceId, kind, projectId, null, includeIgnored, 1, PAGE_SIZE);
     }
 
     public GovernanceOverview overview(String userId, String workspaceId, String kind,
                                        String projectId, boolean includeIgnored,
                                        int page, int pageSize) {
+        return overview(userId, workspaceId, kind, projectId, null, includeIgnored, page, pageSize);
+    }
+
+    public GovernanceOverview overview(String userId, String workspaceId, String kind,
+                                       String projectId, String ownerId, boolean includeIgnored,
+                                       int page, int pageSize) {
         String k = normalizeKind(kind);
         String pid = Texts.trimToNull(projectId);
+        String oid = Texts.trimToNull(ownerId);
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         int size = Math.max(1, Math.min(MAX_PAGE_SIZE, pageSize));
 
         GovernanceOverview out = new GovernanceOverview();
         out.getCounts().put(KIND_TASK_UNLINKED,
-                governanceMapper.countUnlinkedTasks(workspaceId, viewerId, pid, false));
+                governanceMapper.countUnlinkedTasks(workspaceId, viewerId, pid, oid, false));
         out.getCounts().put(KIND_DEMAND_NO_TASK,
-                governanceMapper.countDemandsWithoutTask(workspaceId, viewerId, pid, false));
+                governanceMapper.countDemandsWithoutTask(workspaceId, viewerId, pid, oid, false));
         out.getCounts().put(KIND_DEMAND_NO_DOC,
-                governanceMapper.countDemandsWithoutDoc(workspaceId, viewerId, pid, false));
+                governanceMapper.countDemandsWithoutDoc(workspaceId, viewerId, pid, oid, false));
 
         int total = KIND_DEMAND_NO_TASK.equals(k)
-                ? governanceMapper.countDemandsWithoutTask(workspaceId, viewerId, pid, includeIgnored)
+                ? governanceMapper.countDemandsWithoutTask(workspaceId, viewerId, pid, oid, includeIgnored)
                 : KIND_DEMAND_NO_DOC.equals(k)
-                    ? governanceMapper.countDemandsWithoutDoc(workspaceId, viewerId, pid, includeIgnored)
-                    : governanceMapper.countUnlinkedTasks(workspaceId, viewerId, pid, includeIgnored);
+                    ? governanceMapper.countDemandsWithoutDoc(workspaceId, viewerId, pid, oid, includeIgnored)
+                    : governanceMapper.countUnlinkedTasks(workspaceId, viewerId, pid, oid, includeIgnored);
         int pages = total <= 0 ? 1 : (total + size - 1) / size;
         int current = Math.max(1, Math.min(page, pages));
         int offset = (current - 1) * size;
 
         if (KIND_DEMAND_NO_TASK.equals(k)) {
-            out.setRows(governanceMapper.selectDemandsWithoutTask(workspaceId, viewerId, pid, includeIgnored, size, offset));
+            out.setRows(governanceMapper.selectDemandsWithoutTask(workspaceId, viewerId, pid, oid, includeIgnored, size, offset));
         } else if (KIND_DEMAND_NO_DOC.equals(k)) {
-            out.setRows(governanceMapper.selectDemandsWithoutDoc(workspaceId, viewerId, pid, includeIgnored, size, offset));
+            out.setRows(governanceMapper.selectDemandsWithoutDoc(workspaceId, viewerId, pid, oid, includeIgnored, size, offset));
         } else {
-            out.setRows(governanceMapper.selectUnlinkedTasks(workspaceId, viewerId, pid, includeIgnored, size, offset));
+            out.setRows(governanceMapper.selectUnlinkedTasks(workspaceId, viewerId, pid, oid, includeIgnored, size, offset));
         }
+        /* 负责人选项按类型 + 项目取，不随所选负责人和忽略状态变化；ownerUserId 传空避免复用片段取不到参数 */
+        List<GovernanceOverview.OwnerCount> owners;
+        if (KIND_DEMAND_NO_TASK.equals(k)) {
+            owners = governanceMapper.selectDemandTaskOwners(workspaceId, viewerId, pid, null);
+        } else if (KIND_DEMAND_NO_DOC.equals(k)) {
+            owners = governanceMapper.selectDemandDocOwners(workspaceId, viewerId, pid, null);
+        } else {
+            owners = governanceMapper.selectUnlinkedTaskOwners(workspaceId, viewerId, pid, null);
+        }
+        out.setOwners(owners == null ? new ArrayList<GovernanceOverview.OwnerCount>() : owners);
         out.setTotal(total);
         out.setPage(current);
         out.setPageSize(size);
@@ -154,16 +174,22 @@ public class GovernanceService {
     /** 当前筛选下的全部行（上限 1 万），供 CSV 导出；列与清单一致。 */
     public String exportCsv(String userId, String workspaceId, String kind,
                             String projectId, boolean includeIgnored) {
+        return exportCsv(userId, workspaceId, kind, projectId, null, includeIgnored);
+    }
+
+    public String exportCsv(String userId, String workspaceId, String kind,
+                            String projectId, String ownerId, boolean includeIgnored) {
         String k = normalizeKind(kind);
         String pid = Texts.trimToNull(projectId);
+        String oid = Texts.trimToNull(ownerId);
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         List<GovernanceOverview.GovernanceRow> rows;
         if (KIND_DEMAND_NO_TASK.equals(k)) {
-            rows = governanceMapper.selectDemandsWithoutTask(workspaceId, viewerId, pid, includeIgnored, EXPORT_LIMIT, 0);
+            rows = governanceMapper.selectDemandsWithoutTask(workspaceId, viewerId, pid, oid, includeIgnored, EXPORT_LIMIT, 0);
         } else if (KIND_DEMAND_NO_DOC.equals(k)) {
-            rows = governanceMapper.selectDemandsWithoutDoc(workspaceId, viewerId, pid, includeIgnored, EXPORT_LIMIT, 0);
+            rows = governanceMapper.selectDemandsWithoutDoc(workspaceId, viewerId, pid, oid, includeIgnored, EXPORT_LIMIT, 0);
         } else {
-            rows = governanceMapper.selectUnlinkedTasks(workspaceId, viewerId, pid, includeIgnored, EXPORT_LIMIT, 0);
+            rows = governanceMapper.selectUnlinkedTasks(workspaceId, viewerId, pid, oid, includeIgnored, EXPORT_LIMIT, 0);
         }
         boolean task = KIND_TASK_UNLINKED.equals(k);
         StringBuilder sb = new StringBuilder("类型,标题,需求编号,项目,状态,负责人,更新时间,已忽略\r\n");
@@ -674,30 +700,66 @@ public class GovernanceService {
 
     public void ignore(String userId, String workspaceId, String kind, String targetId,
                        boolean ignored, String reason) {
-        String k = Texts.trimToNull(kind);
-        if (k == null || !KINDS.contains(k)) {
-            throw AppException.badRequest("未知的治理类型");
-        }
+        String k = normalizeIgnoreKind(kind);
         String id = Texts.trimToNull(targetId);
         if (id == null) {
             throw AppException.badRequest("缺少目标 ID");
         }
-        if (KIND_TASK_UNLINKED.equals(k)) {
-            Task task = taskQuery.forDeepLink(userId, id);
+        writeIgnore(userId, workspaceId, k, id, ignored, reason);
+    }
+
+    /** 批量忽略 / 恢复（跨页全选只走这里）；逐项失败不影响其他项。 */
+    public GovernanceIgnoreBatchResponse ignoreBatch(String userId, String workspaceId,
+                                                     GovernanceIgnoreBatchRequest req) {
+        if (req == null) {
+            throw AppException.badRequest("缺少忽略参数");
+        }
+        String k = normalizeIgnoreKind(req.getKind());
+        List<String> ids = cleanIds(req.getTargetIds(), MAX_IGNORE_BATCH,
+                "一次最多处理 " + MAX_IGNORE_BATCH + " 项，请分批操作");
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("请先勾选要处理的项");
+        }
+        GovernanceIgnoreBatchResponse out = new GovernanceIgnoreBatchResponse();
+        for (String id : ids) {
+            try {
+                writeIgnore(userId, workspaceId, k, id, req.isIgnored(), req.getReason());
+                out.setUpdated(out.getUpdated() + 1);
+            } catch (RuntimeException e) {
+                out.getFailed().add(new GovernanceIgnoreBatchResponse.Failure(id,
+                        e.getMessage() == null ? "处理失败" : e.getMessage()));
+            }
+        }
+        return out;
+    }
+
+    private String normalizeIgnoreKind(String kind) {
+        String k = Texts.trimToNull(kind);
+        if (k == null || !KINDS.contains(k)) {
+            throw AppException.badRequest("未知的治理类型");
+        }
+        return k;
+    }
+
+    private void writeIgnore(String userId, String workspaceId, String kind, String targetId,
+                             boolean ignored, String reason) {
+        if (KIND_TASK_UNLINKED.equals(kind)) {
+            Task task = taskQuery.forDeepLink(userId, targetId);
             if (task == null || !workspaceId.equals(task.getWorkspaceId())) {
                 throw AppException.notFound("工作项不存在或你没有访问权限");
             }
         } else {
-            Demand demand = demandMapper.selectById(id);
+            Demand demand = demandMapper.selectById(targetId);
             if (demand == null || !workspaceId.equals(demand.getWorkspaceId())
                     || (demand.getReqId() != null && !projectAccess.canView(workspaceId, userId, demand.getReqId()))) {
                 throw AppException.notFound("需求不存在或你没有访问权限");
             }
         }
         if (ignored) {
-            governanceMapper.upsertIgnore(workspaceId, k, id, shorten(Texts.trimToNull(reason), 200), userId);
+            governanceMapper.upsertIgnore(workspaceId, kind, targetId,
+                    shorten(Texts.trimToNull(reason), 200), userId);
         } else {
-            governanceMapper.deleteIgnore(workspaceId, k, id);
+            governanceMapper.deleteIgnore(workspaceId, kind, targetId);
         }
     }
 

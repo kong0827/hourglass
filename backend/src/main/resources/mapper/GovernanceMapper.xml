@@ -30,6 +30,7 @@
     AND t.req_id IS NOT NULL
     AND t.board_column &lt;&gt; 'done' AND t.board_column &lt;&gt; 'canceled'
     <if test="projectId != null"> AND t.req_id = #{projectId} </if>
+    <if test="ownerUserId != null"> AND t.owner_user_id = #{ownerUserId} </if>
     <include refid="taskVisible"/>
   </sql>
 
@@ -64,6 +65,7 @@
     d.workspace_id = #{workspaceId}
     AND d.status NOT IN ('done', 'closed', 'rej', 'canceled')
     <if test="projectId != null"> AND d.req_id = #{projectId} </if>
+    <if test="ownerUserId != null"> AND d.reviewer_user_id = #{ownerUserId} </if>
     <include refid="demandVisible"/>
   </sql>
 
@@ -129,6 +131,46 @@
     </if>
     ORDER BY d.updated_at DESC, d.id
     LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <!-- ==================== 负责人筛选选项 ==================== -->
+  <!-- 选项不受忽略状态影响：忽略后再打开「显示已忽略」时，已选负责人仍在 -->
+  <select id="selectUnlinkedTaskOwners" resultType="com.hourglass.dto.GovernanceOverview$OwnerCount">
+    SELECT t.owner_user_id AS userId,
+           COALESCE(MAX(u.display_name), MAX(u.username), MAX(t.owner)) AS name
+    FROM task t
+    LEFT JOIN app_user u ON u.id = t.owner_user_id
+    WHERE <include refid="unlinkedWhere"/>
+      AND t.owner_user_id IS NOT NULL
+    GROUP BY t.owner_user_id
+    ORDER BY name
+  </select>
+
+  <select id="selectDemandTaskOwners" resultType="com.hourglass.dto.GovernanceOverview$OwnerCount">
+    SELECT d.reviewer_user_id AS userId,
+           COALESCE(MAX(u.display_name), MAX(u.username)) AS name
+    FROM demand d
+    LEFT JOIN app_user u ON u.id = d.reviewer_user_id
+    WHERE <include refid="activeDemandWhere"/>
+      AND d.reviewer_user_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM task t
+                      WHERE t.workspace_id = d.workspace_id AND t.demand_id = d.id AND t.deleted_at IS NULL)
+    GROUP BY d.reviewer_user_id
+    ORDER BY name
+  </select>
+
+  <select id="selectDemandDocOwners" resultType="com.hourglass.dto.GovernanceOverview$OwnerCount">
+    SELECT d.reviewer_user_id AS userId,
+           COALESCE(MAX(u.display_name), MAX(u.username)) AS name
+    FROM demand d
+    LEFT JOIN app_user u ON u.id = d.reviewer_user_id
+    WHERE <include refid="activeDemandWhere"/>
+      AND d.reviewer_user_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM demand_doc_link l
+                      JOIN requirement_doc doc ON doc.workspace_id = l.workspace_id AND doc.id = l.doc_id
+                      WHERE l.workspace_id = d.workspace_id AND l.demand_id = d.id AND doc.deleted_at IS NULL)
+    GROUP BY d.reviewer_user_id
+    ORDER BY name
   </select>
 
   <!-- ==================== 归因计算输入 ==================== -->

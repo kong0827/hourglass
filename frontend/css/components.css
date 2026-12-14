@@ -1564,6 +1564,9 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
   border-radius:0 0 var(--r-lg) var(--r-lg);
 }
 .sheet-foot .hint{margin-right:auto;font-size:12px;color:var(--text-3);line-height:18px;}
+/* showPrompt 的常用值芯片：点击填入输入框 */
+.prompt-presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.prompt-presets .chip{height:24px;padding:0 9px;font-size:12px;}
 .stack{display:flex;flex-direction:column;gap:var(--space-4);}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4);}
 .form-grid.three{grid-template-columns:repeat(3,minmax(0,1fr));}

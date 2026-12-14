@@ -6,6 +6,8 @@ import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.GovernanceApplyRequest;
 import com.hourglass.dto.GovernanceApplyResponse;
 import com.hourglass.dto.GovernanceDemandView;
+import com.hourglass.dto.GovernanceIgnoreBatchRequest;
+import com.hourglass.dto.GovernanceIgnoreBatchResponse;
 import com.hourglass.dto.GovernanceIgnoreRequest;
 import com.hourglass.dto.GovernanceOverview;
 import com.hourglass.dto.GovernanceScanState;
@@ -65,11 +67,12 @@ public class GovernanceController {
     public ApiResult<GovernanceOverview> overview(@RequestParam(required = false) String workspace,
                                                   @RequestParam(required = false) String kind,
                                                   @RequestParam(required = false) String projectId,
+                                                  @RequestParam(required = false) String ownerId,
                                                   @RequestParam(required = false) Boolean includeIgnored,
                                                   @RequestParam(required = false) Integer page,
                                                   @RequestParam(required = false) Integer pageSize) {
         Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
-        return ApiResult.ok(governanceService.overview(CurrentUser.id(), ws.getId(), kind, projectId,
+        return ApiResult.ok(governanceService.overview(CurrentUser.id(), ws.getId(), kind, projectId, ownerId,
                 Boolean.TRUE.equals(includeIgnored), page == null ? 1 : page,
                 pageSize == null ? GovernanceService.PAGE_SIZE : pageSize));
     }
@@ -79,9 +82,10 @@ public class GovernanceController {
     public ResponseEntity<byte[]> export(@RequestParam(required = false) String workspace,
                                          @RequestParam(required = false) String kind,
                                          @RequestParam(required = false) String projectId,
+                                         @RequestParam(required = false) String ownerId,
                                          @RequestParam(required = false) Boolean includeIgnored) {
         Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
-        String csv = governanceService.exportCsv(CurrentUser.id(), ws.getId(), kind, projectId,
+        String csv = governanceService.exportCsv(CurrentUser.id(), ws.getId(), kind, projectId, ownerId,
                 Boolean.TRUE.equals(includeIgnored));
         byte[] body = ("\uFEFF" + csv).getBytes(StandardCharsets.UTF_8);
         String safeKind = kind == null ? "" : kind.replaceAll("[^A-Za-z0-9_-]", "");
@@ -133,6 +137,14 @@ public class GovernanceController {
                 req == null ? null : req.getTargetId(), req != null && req.isIgnored(),
                 req == null ? null : req.getReason());
         return ApiResult.ok();
+    }
+
+    /** 跨页全选后的批量忽略 / 恢复：逐项校验，返回失败项；一次最多 500 项。 */
+    @PostMapping("/api/governance/ignore-batch")
+    public ApiResult<GovernanceIgnoreBatchResponse> ignoreBatch(@RequestBody GovernanceIgnoreBatchRequest req,
+                                                               @RequestParam(required = false) String workspace) {
+        Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
+        return ApiResult.ok(governanceService.ignoreBatch(CurrentUser.id(), ws.getId(), req));
     }
 
     @GetMapping("/api/governance/scan")

@@ -8,6 +8,8 @@ import com.hourglass.dto.GovernanceApplyRequest;
 import com.hourglass.dto.GovernanceApplyResponse;
 import com.hourglass.dto.GovernanceBatchRow;
 import com.hourglass.dto.GovernanceDemandView;
+import com.hourglass.dto.GovernanceIgnoreBatchRequest;
+import com.hourglass.dto.GovernanceIgnoreBatchResponse;
 import com.hourglass.dto.GovernanceOverview;
 import com.hourglass.dto.GovernanceSuggestRequest;
 import com.hourglass.dto.GovernanceSuggestResponse;
@@ -134,10 +136,10 @@ class GovernanceServiceTest {
     @Test
     void overviewUsesVisibleScopeAndDefaultsToUnlinkedTasks() {
         when(access.viewerScope(WS, USER)).thenReturn(USER);
-        when(governance.countUnlinkedTasks(WS, USER, null, false)).thenReturn(4);
-        when(governance.countDemandsWithoutTask(WS, USER, null, false)).thenReturn(0);
-        when(governance.countDemandsWithoutDoc(WS, USER, null, false)).thenReturn(1);
-        when(governance.selectUnlinkedTasks(WS, USER, null, false, 30, 0))
+        when(governance.countUnlinkedTasks(WS, USER, null, null, false)).thenReturn(4);
+        when(governance.countDemandsWithoutTask(WS, USER, null, null, false)).thenReturn(0);
+        when(governance.countDemandsWithoutDoc(WS, USER, null, null, false)).thenReturn(1);
+        when(governance.selectUnlinkedTasks(WS, USER, null, null, false, 30, 0))
                 .thenReturn(new ArrayList<GovernanceOverview.GovernanceRow>());
 
         GovernanceOverview out = service.overview(USER, WS, "unknown", null, false);
@@ -149,31 +151,51 @@ class GovernanceServiceTest {
         assertEquals(1, out.getPage());
         assertEquals(30, out.getPageSize());
         assertNotNull(out.getRows());
-        verify(governance).selectUnlinkedTasks(WS, USER, null, false, 30, 0);
+        verify(governance).selectUnlinkedTasks(WS, USER, null, null, false, 30, 0);
+    }
+
+    @Test
+    void overviewPassesOwnerFilterAndReturnsOwnerOptions() {
+        GovernanceOverview.OwnerCount owner = new GovernanceOverview.OwnerCount();
+        owner.setUserId("R1");
+        owner.setName("张三");
+        when(governance.countUnlinkedTasks(WS, USER, null, "R1", false)).thenReturn(2);
+        when(governance.selectUnlinkedTasks(WS, USER, null, "R1", false, 30, 0))
+                .thenReturn(new ArrayList<GovernanceOverview.GovernanceRow>());
+        when(governance.selectUnlinkedTaskOwners(WS, USER, null, null))
+                .thenReturn(Collections.singletonList(owner));
+
+        GovernanceOverview out = service.overview(USER, WS, GovernanceService.KIND_TASK_UNLINKED, null, "R1",
+                false, 1, 30);
+
+        assertEquals(2, out.getTotal());
+        assertEquals(1, out.getOwners().size());
+        assertEquals("张三", out.getOwners().get(0).getName());
+        verify(governance).selectUnlinkedTasks(WS, USER, null, "R1", false, 30, 0);
     }
 
     @Test
     void overviewSelectsDemandKinds() {
-        when(governance.selectDemandsWithoutDoc(WS, USER, PROJECT, true, 30, 0))
+        when(governance.selectDemandsWithoutDoc(WS, USER, PROJECT, null, true, 30, 0))
                 .thenReturn(new ArrayList<GovernanceOverview.GovernanceRow>());
 
         service.overview(USER, WS, GovernanceService.KIND_DEMAND_NO_DOC, PROJECT, true);
 
-        verify(governance).selectDemandsWithoutDoc(WS, USER, PROJECT, true, 30, 0);
-        verify(governance, never()).selectUnlinkedTasks(anyString(), any(), any(), eq(true), eq(30), eq(0));
+        verify(governance).selectDemandsWithoutDoc(WS, USER, PROJECT, null, true, 30, 0);
+        verify(governance, never()).selectUnlinkedTasks(anyString(), any(), any(), any(), eq(true), eq(30), eq(0));
     }
 
     @Test
     void overviewClampsPageToLastPageAndCapsPageSize() {
-        when(governance.countUnlinkedTasks(WS, USER, null, false)).thenReturn(61);
-        when(governance.selectUnlinkedTasks(WS, USER, null, false, 30, 60))
+        when(governance.countUnlinkedTasks(WS, USER, null, null, false)).thenReturn(61);
+        when(governance.selectUnlinkedTasks(WS, USER, null, null, false, 30, 60))
                 .thenReturn(new ArrayList<GovernanceOverview.GovernanceRow>());
 
         GovernanceOverview out = service.overview(USER, WS, GovernanceService.KIND_TASK_UNLINKED, null, false, 99, 30);
         assertEquals(61, out.getTotal());
         assertEquals(3, out.getPage());
         assertEquals(30, out.getPageSize());
-        verify(governance).selectUnlinkedTasks(WS, USER, null, false, 30, 60);
+        verify(governance).selectUnlinkedTasks(WS, USER, null, null, false, 30, 60);
 
         GovernanceOverview capped = service.overview(USER, WS, GovernanceService.KIND_TASK_UNLINKED, null, false, 1, 500);
         assertEquals(100, capped.getPageSize());
@@ -188,7 +210,7 @@ class GovernanceServiceTest {
         row.setStatus("doing");
         row.setOwner("张三");
         row.setUpdatedAt("2026-12-01 09:00");
-        when(governance.selectUnlinkedTasks(WS, USER, null, false, 10000, 0))
+        when(governance.selectUnlinkedTasks(WS, USER, null, null, false, 10000, 0))
                 .thenReturn(Collections.singletonList(row));
 
         String csv = service.exportCsv(USER, WS, GovernanceService.KIND_TASK_UNLINKED, null, false);
@@ -197,7 +219,7 @@ class GovernanceServiceTest {
         assertTrue(csv.contains("\"'=HYPERLINK(\"\"x\"\")\""));
         assertTrue(csv.contains("\"DM-1,2\""));
         assertTrue(csv.contains("\"项目\"\"甲\"\"\""));
-        verify(governance).selectUnlinkedTasks(WS, USER, null, false, 10000, 0);
+        verify(governance).selectUnlinkedTasks(WS, USER, null, null, false, 10000, 0);
     }
 
     /* ==================== 建议 ==================== */
@@ -425,6 +447,43 @@ class GovernanceServiceTest {
 
         service.ignore(USER, WS, GovernanceService.KIND_TASK_UNLINKED, "T1", false, null);
         verify(governance).deleteIgnore(WS, GovernanceService.KIND_TASK_UNLINKED, "T1");
+    }
+
+    @Test
+    void ignoreBatchWritesVisibleItemsAndReportsFailures() {
+        when(taskQuery.forDeepLink(USER, "T1")).thenReturn(taskEntity("T1", PROJECT, null, null));
+        when(taskQuery.forDeepLink(USER, "T2")).thenReturn(null);
+
+        GovernanceIgnoreBatchRequest req = new GovernanceIgnoreBatchRequest();
+        req.setKind(GovernanceService.KIND_TASK_UNLINKED);
+        req.setTargetIds(Arrays.asList("T1", "T2"));
+        req.setIgnored(true);
+        req.setReason("历史数据");
+        GovernanceIgnoreBatchResponse res = service.ignoreBatch(USER, WS, req);
+
+        assertEquals(1, res.getUpdated());
+        assertEquals(1, res.getFailed().size());
+        assertEquals("T2", res.getFailed().get(0).getTargetId());
+        verify(governance).upsertIgnore(WS, GovernanceService.KIND_TASK_UNLINKED, "T1", "历史数据", USER);
+        verify(governance, never()).upsertIgnore(eq(WS), anyString(), eq("T2"), anyString(), anyString());
+    }
+
+    @Test
+    void ignoreBatchRejectsOversizeAndUnknownKind() {
+        GovernanceIgnoreBatchRequest req = new GovernanceIgnoreBatchRequest();
+        req.setKind(GovernanceService.KIND_TASK_UNLINKED);
+        List<String> ids = new ArrayList<String>();
+        for (int i = 0; i < 501; i++) {
+            ids.add("T" + i);
+        }
+        req.setTargetIds(ids);
+        AppException oversize = assertThrows(AppException.class, () -> service.ignoreBatch(USER, WS, req));
+        assertEquals(400, oversize.getCode());
+
+        req.setKind("unknown");
+        req.setTargetIds(Collections.singletonList("T1"));
+        AppException kind = assertThrows(AppException.class, () -> service.ignoreBatch(USER, WS, req));
+        assertEquals(400, kind.getCode());
     }
 
     /* ==================== 需求详情 ==================== */

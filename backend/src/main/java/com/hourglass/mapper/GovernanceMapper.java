@@ -21,11 +21,13 @@ public interface GovernanceMapper {
     int countUnlinkedTasks(@Param("workspaceId") String workspaceId,
                            @Param("viewerId") String viewerId,
                            @Param("projectId") String projectId,
+                           @Param("ownerUserId") String ownerUserId,
                            @Param("includeIgnored") boolean includeIgnored);
 
     List<GovernanceOverview.GovernanceRow> selectUnlinkedTasks(@Param("workspaceId") String workspaceId,
                                                                @Param("viewerId") String viewerId,
                                                                @Param("projectId") String projectId,
+                                                               @Param("ownerUserId") String ownerUserId,
                                                                @Param("includeIgnored") boolean includeIgnored,
                                                                @Param("limit") int limit,
                                                                @Param("offset") int offset);
@@ -33,11 +35,13 @@ public interface GovernanceMapper {
     int countDemandsWithoutTask(@Param("workspaceId") String workspaceId,
                                 @Param("viewerId") String viewerId,
                                 @Param("projectId") String projectId,
+                                @Param("ownerUserId") String ownerUserId,
                                 @Param("includeIgnored") boolean includeIgnored);
 
     List<GovernanceOverview.GovernanceRow> selectDemandsWithoutTask(@Param("workspaceId") String workspaceId,
                                                                     @Param("viewerId") String viewerId,
                                                                     @Param("projectId") String projectId,
+                                                                    @Param("ownerUserId") String ownerUserId,
                                                                     @Param("includeIgnored") boolean includeIgnored,
                                                                     @Param("limit") int limit,
                                                                     @Param("offset") int offset);
@@ -45,14 +49,31 @@ public interface GovernanceMapper {
     int countDemandsWithoutDoc(@Param("workspaceId") String workspaceId,
                                @Param("viewerId") String viewerId,
                                @Param("projectId") String projectId,
+                               @Param("ownerUserId") String ownerUserId,
                                @Param("includeIgnored") boolean includeIgnored);
 
     List<GovernanceOverview.GovernanceRow> selectDemandsWithoutDoc(@Param("workspaceId") String workspaceId,
                                                                    @Param("viewerId") String viewerId,
                                                                    @Param("projectId") String projectId,
+                                                                   @Param("ownerUserId") String ownerUserId,
                                                                    @Param("includeIgnored") boolean includeIgnored,
                                                                    @Param("limit") int limit,
                                                                    @Param("offset") int offset);
+
+    List<GovernanceOverview.OwnerCount> selectUnlinkedTaskOwners(@Param("workspaceId") String workspaceId,
+                                                                 @Param("viewerId") String viewerId,
+                                                                 @Param("projectId") String projectId,
+                                                                 @Param("ownerUserId") String ownerUserId);
+
+    List<GovernanceOverview.OwnerCount> selectDemandTaskOwners(@Param("workspaceId") String workspaceId,
+                                                               @Param("viewerId") String viewerId,
+                                                               @Param("projectId") String projectId,
+                                                               @Param("ownerUserId") String ownerUserId);
+
+    List<GovernanceOverview.OwnerCount> selectDemandDocOwners(@Param("workspaceId") String workspaceId,
+                                                              @Param("viewerId") String viewerId,
+                                                              @Param("projectId") String projectId,
+                                                              @Param("ownerUserId") String ownerUserId);
 
     List<GovernanceTaskRow> selectTaskRows(@Param("workspaceId") String workspaceId,
                                            @Param("ids") List<String> ids,

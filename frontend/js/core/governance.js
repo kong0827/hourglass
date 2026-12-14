@@ -23,10 +23,15 @@ var LOW_CONFIDENCE = 0.6;
 var gov = {
   kind: "task_unlinked",
   projectId: "",
+  ownerId: "",
+  owners: [],
   includeIgnored: false,
   counts: {},
   rows: [],
   selected: {},
+  /** 跨页全选后的完整 ID 集；非空表示“已选全部”，翻页不清空 */
+  allIds: null,
+  selectingAll: false,
   loading: false,
   seq: 0,
   page: 1,
@@ -50,11 +55,15 @@ function countOf(key){
   var v = gov.counts ? gov.counts[key] : null;
   return v == null ? 0 : Number(v) || 0;
 }
-function selectedIds(){
-  return gov.rows.filter(function(r){ return gov.selected[r.id] && !r.ignored; }).map(function(r){ return r.id; });
+function actionableRows(){
+  return gov.rows.filter(function(r){ return gov.includeIgnored ? r.ignored : !r.ignored; });
 }
-function selectedIgnoredIds(){
-  return gov.rows.filter(function(r){ return gov.selected[r.id] && r.ignored; }).map(function(r){ return r.id; });
+function selectedCount(){
+  return Object.keys(gov.selected).length;
+}
+function resetSelection(){
+  gov.selected = {};
+  gov.allIds = null;
 }
 function shortTime(v){
   var s = String(v || "");
@@ -143,6 +152,7 @@ function scanNow(){
 function exportList(){
   var params = { kind: gov.kind };
   if(gov.projectId) params.projectId = gov.projectId;
+  if(gov.ownerId) params.ownerId = gov.ownerId;
   if(gov.includeIgnored) params.includeIgnored = "true";
   API.download("/api/governance/export", params, "governance-" + gov.kind + ".csv").then(function(){
     toast("已开始下载清单", "fs");
@@ -170,13 +180,20 @@ function projectOptionsHTML(){
   }).join("");
 }
 
+function ownerOptionsHTML(){
+  return gov.owners.map(function(o){
+    return '<option value="' + esc(o.userId) + '"' + (gov.ownerId === o.userId ? " selected" : "") + '>' +
+      esc(o.name || o.userId) + '</option>';
+  }).join("");
+}
+
 function batchBarHTML(){
-  var picked = selectedIds().length;
+  var picked = selectedCount();
   var restore = gov.includeIgnored;
   var html = '';
   if(gov.kind === "task_unlinked" && !restore){
     html += '<button class="btn sm primary" type="button" data-gov-suggest' + (picked ? "" : " disabled") + '>' +
-      icon("ai", 14) + '生成归因建议' + (picked ? '<span class="gov-picked">' + picked + '</span>' : '') + '</button>';
+      icon("ai", 14) + '生成归因建议' + (picked ? '<span class="gov-picked">' + Math.min(picked, 20) + (picked > 20 ? "+" : "") + '</span>' : '') + '</button>';
   }
   if(restore){
     html += '<button class="btn sm" type="button" data-gov-restore-batch' + (picked ? "" : " disabled") + '>恢复选中' +
@@ -186,6 +203,27 @@ function batchBarHTML(){
       (picked ? '<span class="gov-picked">' + picked + '</span>' : '') + '</button>';
   }
   return html;
+}
+
+function selInfoHTML(){
+  return '<span class="gov-selinfo" data-gov-selinfo>已选 <b>' + selectedCount() + '</b> / 本页 ' +
+    actionableRows().length + ' 项</span>';
+}
+
+function selectAllHTML(){
+  var restore = gov.includeIgnored;
+  if(gov.allIds){
+    return '<div class="gov-selall on"><span>' + icon("checkCircle", 14) +
+      '<span>已跨页选中全部 <b>' + gov.allIds.length + '</b> 项</span></span>' +
+      '<button class="btn xs" type="button" data-gov-clear>清空选择</button></div>';
+  }
+  var rows = actionableRows();
+  var allOn = rows.length > 0 && rows.every(function(r){ return gov.selected[r.id]; });
+  if(!allOn || gov.total <= gov.rows.length) return "";
+  var label = restore ? "跨页选择全部已忽略" : ("跨页选择全部 " + gov.total + " 条");
+  return '<div class="gov-selall"><span>' + icon("infoCircle", 14) + '<span>本页已全选，缺口跨多页</span></span>' +
+    '<button class="btn xs" type="button" data-gov-select-all' + (gov.selectingAll ? " disabled" : "") + '>' +
+    (gov.selectingAll ? "选择中…" : label) + '</button></div>';
 }
 
 function render(){
@@ -207,6 +245,8 @@ function render(){
     '<div class="gov-bar">' +
       '<label class="gov-field"><span>项目</span><select data-gov-project aria-label="按项目筛选治理清单">' +
         '<option value="">全部项目</option>' + projectOptionsHTML() + '</select></label>' +
+      '<label class="gov-field"><span>负责人</span><select data-gov-owner aria-label="按负责人筛选治理清单">' +
+        '<option value="">全部负责人</option>' + ownerOptionsHTML() + '</select></label>' +
       '<label class="gov-toggle"><input type="checkbox" data-gov-ignored' + (gov.includeIgnored ? " checked" : "") + '> 显示已忽略</label>' +
       '<span class="gov-spacer"></span>' +
       '<span class="gov-hint" data-gov-hint>' + esc(meta.hint) + '</span>' +
@@ -215,8 +255,9 @@ function render(){
       (gov.kind === "task_unlinked"
         ? '<button class="btn sm ghost" type="button" data-gov-golist title="把未关联需求条件带到工作项列表">去列表查看</button>'
         : '') +
-      batchBarHTML() +
+      batchBarHTML() + selInfoHTML() +
     '</div>' +
+    selectAllHTML() +
     '<div class="gov-list" data-gov-list></div>';
   renderRows();
 }
@@ -236,8 +277,11 @@ function renderRows(){
   }
   var isTask = gov.kind === "task_unlinked";
   var total = gov.total == null ? gov.rows.length : gov.total;
+  var act = actionableRows();
+  var actPicked = act.filter(function(r){ return gov.selected[r.id]; }).length;
   var head = '<div class="gov-row gov-row-head" role="row">' +
-    '<span class="gov-cbx"></span>' +
+    '<span class="gov-cbx"><input type="checkbox" data-gov-check-all aria-label="选择本页可操作项"' +
+      (act.length && actPicked === act.length ? " checked" : "") + (act.length ? "" : " disabled") + '></span>' +
     '<span class="gov-name">' + (isTask ? "工作项" : "需求") + '</span>' +
     '<span class="gov-proj">项目</span>' +
     '<span class="gov-status">状态</span>' +
@@ -245,6 +289,8 @@ function renderRows(){
     '<span class="gov-time">更新</span>' +
     '<span class="gov-acts"></span></div>';
   list.innerHTML = head + gov.rows.map(rowHTML).join("") + pagerHTML(total);
+  var all = list.querySelector("[data-gov-check-all]");
+  if(all) all.indeterminate = actPicked > 0 && actPicked < act.length;
 }
 
 function pagerHTML(total){
@@ -272,8 +318,10 @@ function rowHTML(r){
     acts = (isTask ? '<button class="btn xs" type="button" data-gov-attr="' + esc(r.id) + '">' + icon("ai", 13) + 'AI 归因</button>' : '') +
       '<button class="btn xs ghost" type="button" data-gov-ignore="' + esc(r.id) + '">忽略</button>';
   }
+  var selectable = !gov.includeIgnored || r.ignored;
   return '<div class="gov-row' + (r.ignored ? " is-ignored" : "") + '" role="row" data-gov-row="' + esc(r.id) + '">' +
     '<span class="gov-cbx"><input type="checkbox" data-gov-check="' + esc(r.id) + '"' + (checked ? " checked" : "") +
+      (selectable ? "" : ' disabled title="当前视图只处理已忽略项"') +
       ' aria-label="选择：' + esc(r.title) + '"></span>' +
     '<span class="gov-name"><button class="gov-link" type="button" data-gov-open="' + esc(r.id) + '">' + esc(r.title) + '</button>' +
       no + typeChip + (r.ignored ? '<span class="gov-ignored-tag">已忽略</span>' : '') + '</span>' +
@@ -290,16 +338,17 @@ function loadOverview(opts){
   renderRows();
   var params = { kind: gov.kind, page: gov.page, pageSize: gov.pageSize };
   if(gov.projectId) params.projectId = gov.projectId;
+  if(gov.ownerId) params.ownerId = gov.ownerId;
   if(gov.includeIgnored) params.includeIgnored = "true";
   return API.get("/api/governance/overview", params).then(function(data){
     if(seq !== gov.seq) return;
     gov.loading = false;
     gov.counts = (data && data.counts) || {};
     gov.rows = (data && data.rows) || [];
+    gov.owners = (data && data.owners) || [];
     gov.total = data && data.total != null ? data.total : gov.rows.length;
     gov.page = data && data.page ? data.page : gov.page;
     gov.pageSize = data && data.pageSize ? data.pageSize : gov.pageSize;
-    pruneSelection();
     render();
     if(opts && opts.scanToast){
       var sum = 0;
@@ -314,16 +363,19 @@ function loadOverview(opts){
   });
 }
 
-function pruneSelection(){
-  var keep = {};
-  gov.rows.forEach(function(r){ if(gov.selected[r.id]) keep[r.id] = true; });
-  gov.selected = keep;
-}
-
 function onGovChange(e){
   if(e.target.closest("[data-gov-project]")){
     gov.projectId = e.target.value || "";
-    gov.selected = {};
+    gov.ownerId = "";
+    resetSelection();
+    gov.page = 1;
+    render();
+    loadOverview();
+    return;
+  }
+  if(e.target.closest("[data-gov-owner]")){
+    gov.ownerId = e.target.value || "";
+    resetSelection();
     gov.page = 1;
     render();
     loadOverview();
@@ -331,15 +383,26 @@ function onGovChange(e){
   }
   if(e.target.closest("[data-gov-ignored]")){
     gov.includeIgnored = !!e.target.checked;
-    gov.selected = {};
+    resetSelection();
     gov.page = 1;
     render();
     loadOverview();
     return;
   }
+  if(e.target.closest("[data-gov-check-all]")){
+    var on = !!e.target.checked;
+    actionableRows().forEach(function(r){
+      if(on) gov.selected[r.id] = true;
+      else delete gov.selected[r.id];
+    });
+    gov.allIds = null;
+    render();
+    return;
+  }
   if(e.target.closest("[data-gov-check]")){
     var id = e.target.closest("[data-gov-check]").dataset.govCheck;
     if(e.target.checked) gov.selected[id] = true; else delete gov.selected[id];
+    gov.allIds = null;
     render();
   }
 }
@@ -350,7 +413,8 @@ function onGovClick(e){
     var k = kindBtn.dataset.govKind;
     if(k !== gov.kind){
       gov.kind = k;
-      gov.selected = {};
+      gov.ownerId = "";
+      resetSelection();
       gov.page = 1;
       render();
       loadOverview();
@@ -361,13 +425,14 @@ function onGovClick(e){
   if(e.target.closest("[data-gov-export]")){ exportList(); return; }
   if(e.target.closest("[data-gov-scan-toggle]")){ toggleScan(); return; }
   if(e.target.closest("[data-gov-scan-now]")){ scanNow(); return; }
+  if(e.target.closest("[data-gov-select-all]")){ selectAllRows(); return; }
+  if(e.target.closest("[data-gov-clear]")){ resetSelection(); render(); return; }
   var pageBtn = e.target.closest("[data-gov-page]");
   if(pageBtn){
     if(pageBtn.disabled) return;
     var p = parseInt(pageBtn.dataset.govPage, 10);
     if(!isFinite(p) || p < 1 || p === gov.page) return;
     gov.page = p;
-    gov.selected = {};
     loadOverview();
     return;
   }
@@ -377,9 +442,9 @@ function onGovClick(e){
   var attr = e.target.closest("[data-gov-attr]");
   if(attr){ openTaskAttribution(attr.dataset.govAttr, { onApplied: loadOverview }); return; }
   if(e.target.closest("[data-gov-suggest]")){
-    var ids = selectedIds();
+    var ids = Object.keys(gov.selected);
     if(!ids.length){ toast("请先勾选要归因的工作项", "warn"); return; }
-    if(ids.length > 20){ toast("一次最多为 20 个工作项生成建议，请减少勾选", "warn"); return; }
+    if(ids.length > 20){ toast("已选 " + ids.length + " 项，一次最多为 20 个工作项生成建议，请取消部分勾选后分批处理", "warn"); return; }
     openTaskAttribution(ids, { onApplied: loadOverview });
     return;
   }
@@ -388,17 +453,55 @@ function onGovClick(e){
   var unignore = e.target.closest("[data-gov-unignore]");
   if(unignore){ ignoreRows([unignore.dataset.govUnignore], false); return; }
   if(e.target.closest("[data-gov-ignore-batch]")){
-    var pick = selectedIds();
+    var pick = Object.keys(gov.selected);
     if(!pick.length){ toast("请先勾选要忽略的项", "warn"); return; }
     ignoreRows(pick, true);
     return;
   }
   if(e.target.closest("[data-gov-restore-batch]")){
-    var back = selectedIgnoredIds();
+    var back = Object.keys(gov.selected);
     if(!back.length){ toast("请先勾选要恢复的项", "warn"); return; }
     ignoreRows(back, false);
     return;
   }
+}
+
+/* 跨页全选：按当前筛选逐页取 ID（每页 100，最多 1 万行），忽略 / 恢复各自只收对应状态的项 */
+function loadAllIds(){
+  var restore = gov.includeIgnored;
+  var collected = [];
+  function step(page){
+    var params = { kind: gov.kind, page: page, pageSize: 100 };
+    if(gov.projectId) params.projectId = gov.projectId;
+    if(gov.ownerId) params.ownerId = gov.ownerId;
+    if(gov.includeIgnored) params.includeIgnored = "true";
+    return API.get("/api/governance/overview", params).then(function(data){
+      var rows = (data && data.rows) || [];
+      rows.forEach(function(r){ if(restore ? r.ignored : !r.ignored) collected.push(r.id); });
+      var total = (data && data.total) || 0;
+      if(rows.length && page * 100 < total && page < 100) return step(page + 1);
+      return collected;
+    });
+  }
+  return step(1);
+}
+
+function selectAllRows(){
+  if(gov.selectingAll) return;
+  gov.selectingAll = true;
+  render();
+  loadAllIds().then(function(ids){
+    gov.selectingAll = false;
+    resetSelection();
+    ids.forEach(function(id){ gov.selected[id] = true; });
+    gov.allIds = ids;
+    render();
+    toast(ids.length ? ("已跨页选中 " + ids.length + " 项，可批量忽略或恢复") : "当前筛选没有可批量处理的项", ids.length ? "fs" : "warn");
+  }).catch(function(ex){
+    gov.selectingAll = false;
+    render();
+    toast(ex.message || "全选失败，请稍后重试", "bad");
+  });
 }
 
 function openRow(id){
@@ -423,6 +526,8 @@ function goUnlinkedList(){
 
 /* ==================== 忽略 / 恢复 ==================== */
 
+var IGNORE_CHUNK = 200;
+
 function ignoreRows(ids, ignored){
   if(!ids || !ids.length) return;
   var ask = ignored
@@ -432,25 +537,40 @@ function ignoreRows(ids, ignored){
         label: "原因（可选，仅留痕）",
         placeholder: "例如：历史数据、暂不处理",
         multiline: true,
+        required: false,
+        presets: ["历史数据，不纳入本版治理", "重复项", "暂不处理"],
         okText: "忽略"
       })
     : Promise.resolve("");
   ask.then(function(reason){
     if(reason === null) return;
     UI.syncBusy(true);
-    var failed = 0;
+    var chunks = [];
+    for(var i = 0; i < ids.length; i += IGNORE_CHUNK) chunks.push(ids.slice(i, i + IGNORE_CHUNK));
+    var updated = 0, failed = 0;
     var chain = Promise.resolve();
-    ids.forEach(function(id){
+    chunks.forEach(function(chunk){
       chain = chain.then(function(){
-        return API.post("/api/governance/ignore", {
-          kind: gov.kind, targetId: id, ignored: ignored, reason: reason || null
-        }).catch(function(){ failed++; });
+        return API.post("/api/governance/ignore-batch", {
+          kind: gov.kind, targetIds: chunk, ignored: ignored, reason: reason || null
+        }).then(function(r){
+          updated += (r && r.updated) || 0;
+          failed += r && r.failed ? r.failed.length : 0;
+        }).catch(function(){ failed += chunk.length; });
       });
     });
     chain.then(function(){
       UI.syncBusy(false);
-      if(failed) toast((ignored ? "已忽略 " : "已恢复 ") + (ids.length - failed) + " 项，" + failed + " 项失败", "warn");
-      else toast(ignored ? (ids.length > 1 ? "已忽略 " + ids.length + " 项" : "已忽略，可在「显示已忽略」里恢复") : "已恢复提示", "fs");
+      resetSelection();
+      if(updated){
+        var msg = ignored
+          ? (updated > 1 ? "已忽略 " + updated + " 项" : "已忽略，可在「显示已忽略」里恢复")
+          : (updated > 1 ? "已恢复 " + updated + " 项提示" : "已恢复提示");
+        if(failed) toast(msg + "，" + failed + " 项失败", "warn");
+        else toast(msg, "fs");
+      }else{
+        toast(failed ? "没有处理成功的项，请稍后重试" : "没有需要处理的项", "warn");
+      }
       loadOverview();
     });
   });
@@ -482,12 +602,14 @@ function openAttributionDialog(ids, opts){
     '<div class="sheet md gov-attr-sheet">' +
       '<div class="sheet-head"><div style="flex:1 1 auto;min-width:0">' +
         '<h2>关联归因建议</h2>' +
-        '<div class="desc">规则按标题与摘要匹配同项目的在办需求；模型可用时会复核排序。<b>不会自动写入</b>，确认后才会关联。</div>' +
+        '<div class="desc">规则按标题与摘要匹配同项目的在办需求；模型可用时会复核排序。工作项标题、描述越完整，建议越准。<b>不会自动写入</b>，确认后才会关联。</div>' +
       '</div><button class="icon-btn sm" type="button" data-gov-attr-x aria-label="关闭">' + icon("close", 15) + '</button></div>' +
       '<div class="sheet-body" data-gov-attr-body>' +
-        '<div class="gov-attr-loading">' + icon("ai", 16) + '<span>正在生成建议…（规则匹配' + (ids.length > 1 ? " + 模型复核" : " + 模型复核") + '）</span></div>' +
+        '<div class="gov-attr-loading">' + icon("ai", 16) + '<span>正在生成建议…</span></div>' +
       '</div>' +
       '<div class="sheet-foot"><span class="hint" data-gov-attr-hint>勾选要关联的需求后再确认</span>' +
+        '<button class="btn" type="button" data-gov-attr-regen title="按当前数据重新匹配；10 分钟内最多调用 10 次">' +
+          icon("refresh", 14) + '重新生成</button>' +
         '<button class="btn" type="button" data-gov-attr-x>取消</button>' +
         '<button class="btn primary" type="button" data-gov-attr-apply disabled>确认关联</button>' +
       '</div>' +
@@ -505,22 +627,53 @@ function openAttributionDialog(ids, opts){
 
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-gov-attr-x]")){ closeLayer(); return; }
+    if(e.target.closest("[data-gov-attr-regen]")){ generate(); return; }
     if(e.target.closest("[data-gov-attr-apply]")){ applyAttribution(layer, ref.board, opts, closeLayer); return; }
   });
 
-  API.post("/api/governance/suggest", { taskIds: ids }).then(function(res){
-    if(!layer.isConnected) return Promise.resolve();
-    return loadBoard().then(function(m){
+  var boardReady = loadBoard();
+  var busy = false;
+
+  function setBusy(on){
+    busy = on;
+    var regen = layer.querySelector("[data-gov-attr-regen]");
+    if(regen){
+      regen.disabled = on;
+      regen.innerHTML = icon("refresh", 14) + (on ? "生成中…" : "重新生成");
+    }
+    var apply = layer.querySelector("[data-gov-attr-apply]");
+    if(apply && on) apply.disabled = true;
+    var hint = layer.querySelector("[data-gov-attr-hint]");
+    if(hint && on) hint.textContent = "正在重新生成，请稍候…";
+    if(on){
+      var body = layer.querySelector("[data-gov-attr-body]");
+      if(body) body.innerHTML = '<div class="gov-attr-loading">' + icon("ai", 16) +
+        '<span>正在生成建议…（规则匹配 + 模型复核）</span></div>';
+    }
+  }
+
+  function generate(){
+    if(busy) return;
+    if(ref.board){ ref.board.destroy(); ref.board = null; }
+    setBusy(true);
+    API.post("/api/governance/suggest", { taskIds: ids }).then(function(res){
+      if(!layer.isConnected) return Promise.resolve();
+      return boardReady.then(function(m){
+        if(!layer.isConnected || !busy) return;
+        ref.board = renderAttrBody(layer, res || {}, m.mountDraftBoard);
+      });
+    }).catch(function(ex){
       if(!layer.isConnected) return;
-      ref.board = renderAttrBody(layer, res || {}, m.mountDraftBoard);
+      var body = layer.querySelector("[data-gov-attr-body]");
+      if(body) body.innerHTML = '<div class="gov-attr-error">' + icon("alertCircle", 18) +
+        '<div><b>建议生成失败</b><p>' + esc(ex.message || "请稍后重试") + '</p></div></div>';
+      syncAttrFoot(layer, null);
+    }).then(function(){
+      if(layer.isConnected) setBusy(false);
     });
-  }).catch(function(ex){
-    if(!layer.isConnected) return;
-    var body = layer.querySelector("[data-gov-attr-body]");
-    if(body) body.innerHTML = '<div class="gov-attr-error">' + icon("alertCircle", 18) +
-      '<div><b>建议生成失败</b><p>' + esc(ex.message || "请稍后重试") + '</p></div></div>';
-    syncAttrFoot(layer, null);
-  });
+  }
+
+  generate();
 }
 
 function renderAttrBody(layer, res, mount){
@@ -601,6 +754,7 @@ function notifyApplied(r, opts){
   var updated = r && r.updated ? r.updated : 0;
   var failed = r && r.failed ? r.failed.length : 0;
   if(updated){
+    resetSelection();
     var msg = "已关联 " + updated + " 项工作项" + (r.batchNo ? "（批次 " + r.batchNo + "）" : "");
     if(failed) toast(msg + "，" + failed + " 项失败", "warn");
     else toastAction(msg, "撤销", function(){ undoBatch(r.batchId); }, "fs", 9000);

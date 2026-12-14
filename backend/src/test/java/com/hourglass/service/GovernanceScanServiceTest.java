@@ -141,7 +141,7 @@ class GovernanceScanServiceTest {
 
         verify(workspaces).claimGovScan(eq(WS), any(), any());
         verify(workspaces, never()).finishGovScan(anyString(), any(), anyString(), any());
-        verify(governance, never()).countUnlinkedTasks(anyString(), any(), any(), eq(false));
+        verify(governance, never()).countUnlinkedTasks(anyString(), any(), any(), any(), eq(false));
         verify(inApp, never()).pushImmediate(anyString(), anyString(), anyString(), anyString(), anyString(), any());
     }
 
@@ -153,9 +153,9 @@ class GovernanceScanServiceTest {
         when(workspaces.selectDueGovScans(any(), eq(5))).thenReturn(Collections.singletonList(WS));
         when(workspaces.selectById(WS)).thenReturn(ws);
         when(workspaces.claimGovScan(eq(WS), any(), any())).thenReturn(1);
-        when(governance.countUnlinkedTasks(WS, null, null, false)).thenReturn(12);
-        when(governance.countDemandsWithoutTask(WS, null, null, false)).thenReturn(3);
-        when(governance.countDemandsWithoutDoc(WS, null, null, false)).thenReturn(2);
+        when(governance.countUnlinkedTasks(WS, null, null, null, false)).thenReturn(12);
+        when(governance.countDemandsWithoutTask(WS, null, null, null, false)).thenReturn(3);
+        when(governance.countDemandsWithoutDoc(WS, null, null, null, false)).thenReturn(2);
         when(members.selectByWorkspace(WS)).thenReturn(Arrays.asList(
                 member("OWNER", "owner"), member("ADMIN", "admin"), member("MEMBER", "member")));
 
@@ -183,9 +183,9 @@ class GovernanceScanServiceTest {
         when(workspaces.selectDueGovScans(any(), eq(5))).thenReturn(Collections.singletonList(WS));
         when(workspaces.selectById(WS)).thenReturn(ws);
         when(workspaces.claimGovScan(eq(WS), any(), any())).thenReturn(1);
-        when(governance.countUnlinkedTasks(WS, null, null, false)).thenReturn(2);
-        when(governance.countDemandsWithoutTask(WS, null, null, false)).thenReturn(0);
-        when(governance.countDemandsWithoutDoc(WS, null, null, false)).thenReturn(0);
+        when(governance.countUnlinkedTasks(WS, null, null, null, false)).thenReturn(2);
+        when(governance.countDemandsWithoutTask(WS, null, null, null, false)).thenReturn(0);
+        when(governance.countDemandsWithoutDoc(WS, null, null, null, false)).thenReturn(0);
         when(members.selectByWorkspace(WS)).thenReturn(Collections.singletonList(member("OWNER", "owner")));
 
         service.runDue();
@@ -205,9 +205,9 @@ class GovernanceScanServiceTest {
         when(workspaceService.requireManager(USER, WS)).thenReturn(ws);
         when(workspaceService.requireMember(USER, WS)).thenReturn(ws);
         when(workspaces.selectById(WS)).thenReturn(ws, updated);
-        when(governance.countUnlinkedTasks(WS, null, null, false)).thenReturn(5);
-        when(governance.countDemandsWithoutTask(WS, null, null, false)).thenReturn(0);
-        when(governance.countDemandsWithoutDoc(WS, null, null, false)).thenReturn(1);
+        when(governance.countUnlinkedTasks(WS, null, null, null, false)).thenReturn(5);
+        when(governance.countDemandsWithoutTask(WS, null, null, null, false)).thenReturn(0);
+        when(governance.countDemandsWithoutDoc(WS, null, null, null, false)).thenReturn(1);
 
         GovernanceScanState s = service.runNow(USER, WS);
 
