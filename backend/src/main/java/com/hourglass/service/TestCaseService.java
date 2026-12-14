@@ -98,6 +98,9 @@ public class TestCaseService {
     /** 关联工作项列表与覆盖矩阵都要显示「已发布」徽标：与工作项列表同一派生口径 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private TaskPublicationService publications;
+    /** 计划执行完毕待确认：缺依赖时降级为不通知，不影响执行结果落库 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationEventService notificationEvents;
     /** 用例新增 / 改需求 / 删除 / 执行都会改变需求完成判定 */
     private final DemandCompletionService demandCompletion;
     /** 讨论随用例走：删除用例/项目时一并清理评论 */
@@ -1825,9 +1828,46 @@ public class TestCaseService {
         if ("done".equals(plan.getStatus())) {
             throw AppException.badRequest("计划已完成（快照口径），如需继续执行请先改回执行中");
         }
+        com.hourglass.dto.TestPlanView before = planMapper.selectViewById(planId);
         planCaseMapper.updateResult(planId, caseId, result, note, by, byUserId);
         if ("draft".equals(plan.getStatus())) {
             planMapper.updateStatus(planId, "running");
+        }
+        notifyPlanReady(workspaceId, plan, before, byUserId);
+    }
+
+    /** 用例全部有结果的瞬间提醒一次待确认：按执行前计数判断跃迁，重复覆盖结果不再打扰 */
+    private void notifyPlanReady(String workspaceId, com.hourglass.entity.TestPlan plan,
+                                 com.hourglass.dto.TestPlanView before, String actorUserId) {
+        if (notificationEvents == null || before == null || before.getCaseCount() <= 0
+                || before.getExecutedCount() >= before.getCaseCount()) {
+            return;
+        }
+        com.hourglass.dto.TestPlanView after = planMapper.selectViewById(plan.getId());
+        if (after == null || after.getExecutedCount() < after.getCaseCount()) {
+            return;
+        }
+        String recipient = Texts.trimToNull(plan.getExecutorUserId());
+        if (recipient != null && !projectAccess.can(workspaceId, recipient, plan.getReqId(),
+                AccessPolicyService.CAP_MANAGE_TEST_PLAN)) {
+            /* 执行人只有执行权限时看不到「确认完成」，改发给能确认的项目负责人 */
+            recipient = null;
+        }
+        if (recipient == null) {
+            Requirement req = reqMapper.selectById(plan.getReqId());
+            recipient = req == null ? null : Texts.trimToNull(req.getOwnerUserId());
+        }
+        if (recipient == null || recipient.equals(actorUserId)) {
+            return;
+        }
+        try {
+            notificationEvents.notifyLinkedActor(actorUserId, recipient, workspaceId,
+                    UserNotificationPreferenceService.TEST_PLAN_READY,
+                    "测试计划待确认：「" + plan.getName() + "」",
+                    "计划内用例已全部有结果，打开计划核对后点「确认完成」留痕。",
+                    "test_plan", plan.getId(), plan.getReqId());
+        } catch (RuntimeException e) {
+            log.warn("测试计划待确认通知投递失败：plan={}", plan.getId(), e);
         }
     }
 

@@ -35,6 +35,8 @@ public class UserNotificationPreferenceService {
     public static final String DAILY_DIGEST = "daily_digest";
     /** 测试计划指派：执行人变更后进入「我的工作 → 待我执行」 */
     public static final String TEST_PLAN_ASSIGNED = "test_plan_assigned";
+    /** 测试计划待确认：计划内用例全部有结果后通知执行人（未指派则通知项目负责人）核对并确认完成 */
+    public static final String TEST_PLAN_READY = "test_plan_ready";
     /** 发布准备：负责人收到推送、T-7/T-3/T-1 待确认汇总 */
     public static final String RELEASE_PREP = "release_prep";
     /** 我关注的发布计划：改期、范围变化、进入就绪与 T-0 发布日 */
@@ -56,7 +58,7 @@ public class UserNotificationPreferenceService {
 
     public static final List<String> EVENT_TYPES = Collections.unmodifiableList(Arrays.asList(
             TASK_ASSIGNED, TASK_COMMENT, TASK_WATCH, TASK_UPDATED, DEMAND_STATUS, DEMAND_WATCH,
-            TEST_PLAN_ASSIGNED, RELEASE_PREP, RELEASE_WATCH, DAILY_DIGEST, DOC_MENTION,
+            TEST_PLAN_ASSIGNED, TEST_PLAN_READY, RELEASE_PREP, RELEASE_WATCH, DAILY_DIGEST, DOC_MENTION,
             DOC_WATCH, VERSION_TEST_SUBMISSION, VERSION_WATCH, CASE_REVIEW, MILESTONE_REMINDER,
             SCHEDULED_REMINDER));
     private static final Set<String> EVENT_SET = Collections.unmodifiableSet(new HashSet<String>(EVENT_TYPES));
@@ -72,8 +74,9 @@ public class UserNotificationPreferenceService {
      * 关注类与定时提醒默认关闭，用户显式打开后才推，避免关注多了被企微刷屏。
      */
     private static final Set<String> WECOM_EVENTS = Collections.unmodifiableSet(new HashSet<String>(
-            Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, RELEASE_PREP, VERSION_TEST_SUBMISSION,
-                    SCHEDULED_REMINDER, TASK_WATCH, DEMAND_WATCH, RELEASE_WATCH, DOC_WATCH, VERSION_WATCH)));
+            Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, TEST_PLAN_READY, RELEASE_PREP,
+                    VERSION_TEST_SUBMISSION, SCHEDULED_REMINDER, TASK_WATCH, DEMAND_WATCH, RELEASE_WATCH,
+                    DOC_WATCH, VERSION_WATCH)));
     /** 企微缺省开启的事件：升级前已在推的四类 + 定时提醒（与邮件口径一致，自己给自己的提醒仍要求显式保存） */
     private static final Set<String> WECOM_DEFAULT_ON = Collections.unmodifiableSet(new HashSet<String>(
             Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, RELEASE_PREP, VERSION_TEST_SUBMISSION,

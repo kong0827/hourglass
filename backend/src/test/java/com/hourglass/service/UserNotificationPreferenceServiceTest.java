@@ -39,10 +39,11 @@ class UserNotificationPreferenceServiceTest {
                     || UserNotificationPreferenceService.VERSION_TEST_SUBMISSION.equals(type)
                     || UserNotificationPreferenceService.SCHEDULED_REMINDER.equals(type);
             assertEquals(emailDefaultOn, result.get(i).getEmail());
-            /* 企微覆盖指派 / 测试指派 / 发布准备 / 版本提测 / 定时提醒与关注变更；
-               前五类缺省开启，关注变更缺省关闭（用户显式打开后才推）；其余事件返回 null 表示不适用 */
+            /* 企微覆盖指派 / 测试指派 / 测试待确认 / 发布准备 / 版本提测 / 定时提醒与关注变更；
+               前五类缺省开启，关注变更与测试待确认缺省关闭（用户显式打开后才推）；其余事件返回 null 表示不适用 */
             boolean wecomApplies = UserNotificationPreferenceService.TASK_ASSIGNED.equals(type)
                     || UserNotificationPreferenceService.TEST_PLAN_ASSIGNED.equals(type)
+                    || UserNotificationPreferenceService.TEST_PLAN_READY.equals(type)
                     || UserNotificationPreferenceService.RELEASE_PREP.equals(type)
                     || UserNotificationPreferenceService.VERSION_TEST_SUBMISSION.equals(type)
                     || UserNotificationPreferenceService.SCHEDULED_REMINDER.equals(type)

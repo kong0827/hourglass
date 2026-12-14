@@ -188,6 +188,7 @@ var NOTIFY_EVENTS = {
   demand_watch: ["我关注的需求", "关注的需求状态流转、内容编辑、行内优先级/期望交付调整或新评论"],
   version_watch: ["我关注的版本", "关注版本后收到范围变化、发布与逾期提醒；负责人/提测收件人/手动加入的相关人员也走这里，同一事件只推一次"],
   test_plan_assigned: ["测试计划指派", "被指派为测试计划的执行人，或执行人变更为我"],
+  test_plan_ready: ["测试计划待确认", "计划内用例全部执行完后，提醒执行人核对并确认完成（未指派则提醒项目负责人）"],
   version_test_submission: ["版本提测", "被通知某版本发起新一轮提测；站内消息可直达版本「测试」页签接收"],
   case_review: ["用例评审", "被提名为待评审时通知项目负责人，评审通过或被驳回时通知用例创建人"],
   release_prep: ["发布准备提醒", "向负责的发布计划工作项推送准备确认、临近发布里程碑提醒"],
@@ -201,17 +202,17 @@ var NOTIFY_GROUPS = [
   { title: "工作项", types: ["task_assigned", "task_comment", "task_watch", "task_updated"] },
   { title: "需求与版本", types: ["demand_status", "demand_watch", "version_watch", "release_prep", "release_watch", "milestone_reminder", "doc_mention", "doc_watch"] },
   { title: "定时提醒", types: ["scheduled_reminder"] },
-  { title: "测试", types: ["test_plan_assigned", "version_test_submission", "case_review"] },
+  { title: "测试", types: ["test_plan_assigned", "test_plan_ready", "version_test_submission", "case_review"] },
   { title: "每日汇总", types: ["daily_digest"] }
 ];
 /* 仅重要事件：直接指向我的（指派/评论@/关注/提测）与低频日报保留，广播类关闭，邮件全关；企微只覆盖白名单事件，不随预设改动 */
 var NOTIFY_PRESET = {
-  inApp: ["task_assigned", "task_comment", "doc_mention", "doc_watch", "task_watch", "demand_watch", "version_watch", "test_plan_assigned", "version_test_submission", "case_review", "release_prep", "release_watch", "milestone_reminder", "daily_digest"],
+  inApp: ["task_assigned", "task_comment", "doc_mention", "doc_watch", "task_watch", "demand_watch", "version_watch", "test_plan_assigned", "test_plan_ready", "version_test_submission", "case_review", "release_prep", "release_watch", "milestone_reminder", "daily_digest"],
   email: []
 };
 /* 企微只推白名单事件，其余行在企微列显示「—」，避免给出无效开关。
    关注类与定时提醒默认关闭，勾选后才推，避免关注多了被企微刷屏。 */
-var NOTIFY_WECOM_EVENTS = ["task_assigned", "test_plan_assigned", "release_prep", "version_test_submission",
+var NOTIFY_WECOM_EVENTS = ["task_assigned", "test_plan_assigned", "test_plan_ready", "release_prep", "version_test_submission",
   "scheduled_reminder", "task_watch", "demand_watch", "version_watch", "release_watch", "doc_watch"];
 function applyNotifyPreset(){
   var box = $("meNotificationPrefs");

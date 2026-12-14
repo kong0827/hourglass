@@ -47,10 +47,11 @@ public class WeComNotifyService {
                 : platformSettings.getInt(PlatformSettingKey.WECOM_MSG_RETAIN_DAYS);
     }
 
-    /** 只推这几类事件：指派、测试指派、发布准备、版本提测；其它事件仍走站内/邮件，避免绑了免登就被消息淹没 */
+    /** 只推这几类事件：指派、测试指派、测试待确认、发布准备、版本提测；其它事件仍走站内/邮件，避免绑了免登就被消息淹没 */
     private static final String[] PUSH_EVENTS = {
             UserNotificationPreferenceService.TASK_ASSIGNED,
             UserNotificationPreferenceService.TEST_PLAN_ASSIGNED,
+            UserNotificationPreferenceService.TEST_PLAN_READY,
             UserNotificationPreferenceService.RELEASE_PREP,
             UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
             UserNotificationPreferenceService.SCHEDULED_REMINDER,

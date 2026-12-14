@@ -3887,7 +3887,14 @@ function testPlansCard(d){
   var projectMap = {};
   (d.projects || []).forEach(function(p){ projectMap[p.projectId] = p.projectName; });
   var multiProject = (d.projects || []).length > 1;
+  /* 批量完成只收「已圈选用例、未完成、有维护权限」的计划；逐项权限仍由服务端复核 */
+  var completable = plans.filter(function(p){
+    return p.status !== "done" && num(p.caseCount) > 0 && canManageTestPlan(p.reqId);
+  });
   var head = '<div class="panel-head"><h3>本版本的测试计划</h3><span class="sp"></span>'
+    + (completable.length
+      ? '<button class="btn sm soft" type="button" data-vd-test-plans-done title="把本版本还没完成的测试计划批量标记为已完成">本版本计划全部完成</button>'
+      : "")
     + '<button class="btn sm ghost" type="button" data-vd-test-plans>全部计划</button></div>';
   var body;
   if(!plans.length){
@@ -4172,6 +4179,35 @@ function openTestPlan(id){
     m.openPlanInProject(reqId, id);
     showView("testcases");
   }).catch(function(ex){ toast(ex.message || "打开测试计划失败", "bad"); });
+}
+/* 版本下计划一键完成：范围同卡片上的批量口径，完成即结果快照，回退需原因 */
+function completeVersionPlans(){
+  var d = (extra.test && extra.test.rows) || {};
+  var eligible = (d.plans || []).filter(function(p){
+    return p.status !== "done" && num(p.caseCount) > 0 && canManageTestPlan(p.reqId);
+  });
+  if(!eligible.length){ toast("没有可完成的计划：需已圈选用例、未完成，并且你有维护权限", "warn"); return; }
+  var pending = 0;
+  eligible.forEach(function(p){ pending += Math.max(0, num(p.caseCount) - num(p.executedCount)); });
+  var msg = "将把 " + eligible.length + " 个测试计划标记为已完成（结果快照）。"
+    + (pending ? "其中还有 " + pending + " 条用例未执行；" : "")
+    + "完成后重新打开需填写原因。继续？";
+  if(!window.confirm(msg)) return;
+  API.post("/api/test-plans/batch-status", {
+    ids: eligible.map(function(p){ return p.id; }),
+    status: "done",
+    reason: ""
+  }).then(function(res){
+    var ok = res && res.succeeded != null ? res.succeeded : 0;
+    var bad = res && res.failed != null ? res.failed : 0;
+    if(!bad){ toast("已标记完成 " + ok + " 个测试计划", "ok"); }
+    else{
+      var first = ((res && res.items) || []).filter(function(x){ return !x.ok; })[0];
+      toast("完成 " + ok + " 个，失败 " + bad + " 个" + (first ? "：" + (first.message || first.id) : ""),
+        bad === ((res && res.items) || []).length ? "bad" : "warn");
+    }
+    reload();
+  }).catch(function(ex){ toast(ex.message || "批量完成计划失败", "bad"); });
 }
 /* 阻断缺陷直接落到缺陷列表：项目收窄到版本所在项目，状态未关闭、发现版本为本版本 */
 function openTestDefects(){
@@ -6223,6 +6259,7 @@ function wire(){
     if(e.target.closest("[data-vd-test-newversion]")){ openNewVersionForTest(); return; }
     if(e.target.closest("[data-vd-test-inbox]")){ openMyTestMessages(); return; }
     if(e.target.closest("[data-vd-test-plans]")){ openTestPlans(); return; }
+    if(e.target.closest("[data-vd-test-plans-done]")){ completeVersionPlans(); return; }
     if(e.target.closest("[data-vd-test-orch-create]")){ createVersionPlans(null, true); return; }
     var orchFill = e.target.closest("[data-vd-test-orch-fill]");
     if(orchFill){ fillPlanVersionCases(orchFill.getAttribute("data-vd-test-orch-fill")); return; }

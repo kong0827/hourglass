@@ -10822,7 +10822,11 @@ function renderPlanDetail(){
       head += '<div class="plan-next">' + icon("chevronRight", 14) + '<span>下一步：还有 ' + untested + ' 条未执行，勾选后「记录选中」</span>'
         + '<button class="btn sm ghost" type="button" data-plan-pick-status="none">选未执行</button></div>';
     }else{
-      head += '<div class="plan-next">' + icon("checkCircle", 14) + '<span>全部用例已执行；确认无误后点页头「标记完成」，即可在报告页导出结论</span></div>';
+      var anomalies = num(p.failedCount) + num(p.blockedCount);
+      head += '<div class="plan-next">' + icon("checkCircle", 14) + '<span>'
+        + (anomalies ? '全部用例已执行，其中失败/阻塞 ' + anomalies + ' 条；确认已处理后再点「确认完成」'
+          : '全部用例已执行；确认无误后点「确认完成」，结果会作为快照留痕并可导出报告')
+        + '</span><button class="btn sm" type="button" data-plan-status="done">确认完成</button></div>';
     }
   }
   /* 完成后 plan-next 消失，但「去报告」仍是下一步：留一条常驻出口，回看已完成计划也能直达 */
