@@ -1293,6 +1293,8 @@ if(typeof window !== "undefined" && window.MutationObserver){
 })();
 /* 就地单字段保存的状态：飞行中标记、排队标记、保存前的页签与滚动位置、成功后的专用提示 */
 var factSaving = false, factSaveQueued = false, factSaveView = null, factSaveMsg = "";
+/* 描述就地保存成功后的 8 秒撤销上下文：只在抽屉仍停在这条工作项且描述未被再次修改时可用 */
+var factSaveUndo = null;
 /* 转派给他人（负责人 / 测试负责人）：保存成功后弹「已转派 + 附一句说明」，点附言去评论框 @新负责人 */
 var transferNotePending = null;
 function setSaveLoading(loading){
@@ -5735,6 +5737,7 @@ taskForm.addEventListener("submit", function(e){
     var view = factSaveView;
     factSaveView = null;
     factSaveMsg = "";
+    factSaveUndo = null;
     factSaveQueued = false;   // 失败后不再补发排队的那次就地保存
     transferNotePending = null;
     setSaveLoading(false);
@@ -5955,6 +5958,8 @@ taskForm.addEventListener("submit", function(e){
       factSaveView = null;
       var okMsg = factSaveMsg;
       factSaveMsg = "";
+      var saveUndo = factSaveUndo;
+      factSaveUndo = null;
       rememberReqId(nt && nt.reqId);
       if(saveAndContinue && wasEdit && rt.editingId === editId){
         /* 连续编辑：留在抽屉里；同步缓存与标题，后续保存不会带着旧值 */
@@ -5982,6 +5987,7 @@ taskForm.addEventListener("submit", function(e){
         var stayHint = $("taskFormHint");
         if(stayHint && !rt.drawerReadOnly && !changedDuringSave) stayHint.textContent = "已保存 · 可继续编辑";
         if(changedDuringSave){ transferNotePending = null; toast("已保存提交时的内容 · 保存期间的新改动还未保存", "warn"); }
+        else if(okMsg && saveUndo && typeof toastAction === "function") offerTaskDescUndo(saveUndo);
         else if(okMsg) toast(okMsg, "fs");
         else if(consumeTransferNoteToast(editId, nt)){ /* 转派成功：提示里带「附一句说明」 */ }
         else toast("已保存「" + title + "」" + (autoTimerHint ? " · 已开始计时" : ""));
@@ -6377,9 +6383,48 @@ function endInlineDescEdit(save){
     return;
   }
   /* 先回填再提交：读态不能停在旧的描述上等接口 */
-  st.el.innerHTML = val ? descHtmlForEditor(val) : "";
-  setTaskDescContent(val);
-  factSave("描述已保存");
+  var proceed = function(){
+    st.el.innerHTML = val ? descHtmlForEditor(val) : "";
+    setTaskDescContent(val);
+    factSave("描述已保存", { id: rt.editingId, beforeHtml: beforeSave, savedHtml: val });
+  };
+  /* 编辑器已收起再确认：取消时按打开前的描述还原读态，不写库 */
+  if(!val && beforeSave){
+    UI.showConfirm({
+      title: "清空工作项描述？",
+      msg: "保存后描述会变为空，原内容不再展示；保存后 8 秒内可以撤销。",
+      okText: "清空并保存",
+      cancelText: "保留原描述"
+    }).then(function(ok){
+      if(!ok){
+        renderReadDesc();
+        rt.formDirty = formFieldsDirty();
+        syncDrawerDirty();
+        return;
+      }
+      proceed();
+    });
+    return;
+  }
+  proceed();
+}
+/* 描述保存成功后的 8 秒撤销：抽屉需仍停在这条工作项，且描述自保存后未被再次修改 */
+function offerTaskDescUndo(undo){
+  toastAction("描述已保存", "撤销", function(){
+    if(!undo || !rt.editingId || rt.editingId !== undo.id){ toast("工作项详情已关闭，无法撤销", "warn"); return; }
+    if(inlineDesc || inlineText){ toast("正在编辑，请先结束当前编辑再撤销", "warn"); return; }
+    if(btnSaveTaskContinue && btnSaveTaskContinue.disabled){ toast("正在保存，请稍后再撤销", "warn"); return; }
+    var cur = "";
+    try{ cur = descHtmlForSave(getTaskDescContent() || ""); }catch(e){ cur = ""; }
+    if(descHtmlBlank(cur)) cur = "";
+    if(descContentSignature(cur) !== descContentSignature(undo.savedHtml)
+      || descImagesResized(undo.savedHtml, cur)){
+      toast("描述已被再次修改，无法撤销", "warn");
+      return;
+    }
+    setTaskDescContent(undo.beforeHtml);
+    factSave("已撤销，恢复为修改前的描述");
+  });
 }
 function startTaskTextEdit(el, field){
   if(!el) return;
@@ -7491,7 +7536,7 @@ if(readTestWhoCell){
 /* ==================== 概览事实条：就地编辑（单字段保存） ====================
    读态点事实 → 选值/填值 → 复用「保存并继续」提交整单后留在读态。
    只读项目/只读角色不开放任何就地入口。 */
-function factSave(successMsg){
+function factSave(successMsg, undo){
   if(!rt.editingId || rt.drawerReadOnly || !btnSaveTaskContinue) return;
   /* 上一次就地保存还在飞：排队而不是再提交一次，否则 requestSubmit 会带上被禁用的提交按钮 */
   if(btnSaveTaskContinue.disabled){ factSaveQueued = true; return; }
@@ -7500,6 +7545,7 @@ function factSave(successMsg){
   factSaving = true;
   /* 成功提示等落库后再给：失败时不能先弹一句「已更新」 */
   factSaveMsg = successMsg || "";
+  factSaveUndo = undo || null;
   factSaveView = { tab: drawerTab, scroll: drawerBodyEl ? drawerBodyEl.scrollTop : 0, depInline: depInlineOpen };
   syncDrawerFacts();
   /* 提交按钮在阅读态是 hidden，但仍属于表单；requestSubmit 会带入它的 id */

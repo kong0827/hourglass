@@ -912,6 +912,9 @@ button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:
 .dem-log-op{color:var(--text-3);}
 .dem-log-merged{color:var(--text-3);font-size:12px;white-space:nowrap;}
 .dem-log-note{color:var(--text-3);flex:1 1 100%;margin:0;}
+.dem-log-main .dem-log-diff-toggle{flex:0 0 auto;}
+.dem-log-main .tl-diff-wrap{flex:1 1 100%;min-width:0;}
+.dem-log-main .tl-diff{margin-top:2px;max-height:200px;}
 /* 需求池滚动加载：列内与列表页脚共用虚线按钮样式 */
 .bkl-more{
   width:100%;height:32px;border-radius:var(--r-sm);border:1px dashed var(--border-strong);

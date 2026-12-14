@@ -5446,17 +5446,67 @@ function doSaveDemand(body){
       ? API.put("/api/demands/" + encodeURIComponent(editId), body)
       : API.post("/api/demands", body);
   };
+  var afterWrite = function(created){
+    var targetId = wasEdit ? editId : (created && created.id);
+    if(!targetId) return attachMissing();
+    if(createdHook && !wasEdit){
+      demandCreatedHook = null;
+      try{
+        createdHook(targetId, { title:title, reqId:body.reqId, itemNo:(created && created.itemNo) || "" });
+      }catch(e){ /* 调用方异常不影响需求已保存的事实 */ }
+    }
+    return attachThenDone(targetId);
+  };
+  /* 编辑态 409：读最新版本、列出表单差异，由用户决定重新加载还是整单覆盖 */
+  var saveConflict = function(){
+    return API.get("/api/demands/" + encodeURIComponent(editId)).then(function(fresh){
+      if(seq !== demandFormSeq) return null;
+      if(!fresh){ toast("保存冲突，且无法读取最新版本；请重新打开需求后重试", "bad"); return null; }
+      var labels = demandConflictLabels(body, fresh);
+      var diffText = labels.length
+        ? "你的表单与最新版本在这些字段不同：" + demandConflictSummary(labels) + "。"
+        : "服务器上的内容已变化。";
+      return UI.showConfirm({
+        title: "需求已被他人修改",
+        msg: esc(diffText) + "重新加载会放弃你当前的修改；也可以选择用当前表单覆盖最新版本。",
+        okText: "重新加载最新版本",
+        cancelText: "用我的修改覆盖"
+      }).then(function(reload){
+        if(seq !== demandFormSeq) return null;
+        if(reload){
+          toast("已加载最新版本，表单内容已更新", "warn");
+          openDemandDialog(fresh);
+          return null;
+        }
+        return UI.showConfirm({
+          title: "覆盖服务器最新版本？",
+          msg: "这会用当前表单内容覆盖他人刚刚保存的内容，请确认已核对差异。",
+          okText: "覆盖保存",
+          cancelText: "继续编辑"
+        }).then(function(force){
+          if(seq !== demandFormSeq) return null;
+          if(!force){
+            if(seq === demandFormSeq) btnSaveDemand.disabled = false;
+            toast("已取消覆盖保存，表单内容保持不变", "warn");
+            return null;
+          }
+          body.revision = fresh.revision;
+          return API.put("/api/demands/" + encodeURIComponent(editId), body).then(afterWrite, function(ex){
+            if(seq === demandFormSeq) btnSaveDemand.disabled = false;
+            if(ex && ex.code === 409){
+              toast("仍与其他修改冲突，请重新加载最新版本后再保存", "warn");
+              return null;
+            }
+            throw ex;
+          });
+        });
+      });
+    });
+  };
   var save = function(){
-    return write().then(function(created){
-      var targetId = wasEdit ? editId : (created && created.id);
-      if(!targetId) return attachMissing();
-      if(createdHook && !wasEdit){
-        demandCreatedHook = null;
-        try{
-          createdHook(targetId, { title:title, reqId:body.reqId, itemNo:(created && created.itemNo) || "" });
-        }catch(e){ /* 调用方异常不影响需求已保存的事实 */ }
-      }
-      return attachThenDone(targetId);
+    return write().then(afterWrite, function(ex){
+      if(!wasEdit || !ex || ex.code !== 409) throw ex;
+      return saveConflict();
     });
   };
   /* 换了项目先走两道确认；取消时恢复保存按钮，表单内容保持原样 */
@@ -7493,7 +7543,7 @@ var DEM_LOG_ACTIONS = {
   complete:"自动完成", auto_reopen:"自动退回已排期",
   judge_delivery:"人工判定交付阶段", revoke_delivery_judgement:"撤销人工判定"
 };
-function demandLogItemHTML(l){
+function demandLogItemHTML(l, compact){
   /* 单字段动作（优先级/期望交付/目标版本）的 note 与结构化差异是同一句话：逐条去重，避免重复显示 */
   var note = l.note || "";
   var change = demandLogChange(l).split("；").filter(function(part){
@@ -7504,10 +7554,16 @@ function demandLogItemHTML(l){
   var merged = l.count > 1
     ? '<span class="dem-log-merged" title="同一人相邻保存间隔不超过 ' + demLogMergeMinutes() + ' 分钟的连续编辑已合并">连续编辑 ' + l.count + ' 次</span>'
     : "";
+  /* 正文（标题/描述/验收）改动在概览里只留摘要，展开差异交给详情时间轴 */
+  var diff = compact ? "" : demandLogTextDiff(l);
+  var toggle = diff
+    ? '<button class="link-btn tl-diff-toggle dem-log-diff-toggle" type="button" data-dem-log-diff aria-expanded="false">查看变更</button>'
+      + '<div class="tl-diff-wrap" hidden>' + diff + '</div>'
+    : "";
   return '<li><span class="dem-log-ts">' + esc(fmtTs(l.createdAt) || "—") + '</span>'
     + '<span class="dem-log-main"><b>' + esc(DEM_LOG_ACTIONS[l.action] || l.action || "") + '</b>'
     + (l.operatorName || l.operator ? '<span class="dem-log-op">' + esc(l.operatorName || l.operator) + '</span>' : '')
-    + merged + notes + '</span></li>';
+    + merged + notes + toggle + '</span></li>';
 }
 /* 同一人在合并窗口内的连续保存合并成一条：描述、验收常分几次改完，
    逐次落一行会把时间轴淹掉（11:21–11:27 连出 6 条「编辑需求」）。
@@ -7889,14 +7945,92 @@ function demandReloadInPlace(ctx){
     ctx.sync();
   }).catch(function(){});
 }
-function demandSaveFailed(ex, ctx){
-  if(ex && ex.code === 409){
-    toast("需求已被其他人修改，已刷新为最新内容", "warn");
+/* 409 冲突：列出相对本地基线已变化的字段，供用户选择重新加载或覆盖 */
+var DEMAND_CONFLICT_FIELDS = [
+  ["title", "标题"], ["description", "描述"], ["acceptText", "验收标准"], ["source", "来源"],
+  ["proposedDate", "业务提出日期"], ["priority", "优先级"], ["expectDate", "期望交付日期"],
+  ["categoryId", "分类"], ["itemKind", "类型"], ["reqId", "所属项目"],
+  ["plannedStart", "计划开始"], ["plannedEnd", "计划完成"], ["reviewerUserId", "评审人"],
+  ["wsjfBusiness", "WSJF 业务价值"], ["wsjfUrgency", "WSJF 紧迫度"],
+  ["wsjfRisk", "WSJF 风险降低"], ["wsjfEffort", "WSJF 工作量"]
+];
+function demandConflictValue(field, v){
+  if(field === "description") return demandDescText(v || "");
+  if(v === null || v === undefined) return "";
+  return String(v).trim();
+}
+function demandConflictLabels(a, b){
+  var labels = [];
+  DEMAND_CONFLICT_FIELDS.forEach(function(pair){
+    if(demandConflictValue(pair[0], a && a[pair[0]]) !== demandConflictValue(pair[0], b && b[pair[0]])) labels.push(pair[1]);
+  });
+  return labels;
+}
+function demandConflictSummary(labels){
+  return labels.slice(0, 6).join("、") + (labels.length > 6 ? " 等字段" : "");
+}
+function demandSaveFailed(ex, ctx, opts){
+  if(!ex || ex.code !== 409){
+    toast((ex && ex.message) || "保存失败", "bad");
+    return;
+  }
+  /* 快速动作没有可重放的整单内容：只刷新并提示重新操作 */
+  if(!opts || !opts.patch){
+    toast("需求已被他人修改，已刷新为最新内容，请重新操作", "warn");
     demandReloadInPlace(ctx);
     loadDemands({ silent:true });
     return;
   }
-  toast((ex && ex.message) || "保存失败", "bad");
+  API.get("/api/demands/" + encodeURIComponent(ctx.d.id)).then(function(fresh){
+    if(!fresh){ toast("保存冲突，且无法读取最新版本；请稍后重试", "bad"); return; }
+    var labels = demandConflictLabels(ctx.d, fresh);
+    var diffText = labels.length ? "服务器上已更新：" + demandConflictSummary(labels) + "。" : "服务器上的内容已变化。";
+    UI.showConfirm({
+      title: "需求已被他人修改",
+      msg: esc(diffText) + "重新加载会放弃你当前的修改；也可以选择用你的修改覆盖最新版本。",
+      okText: "重新加载最新版本",
+      cancelText: "用我的修改覆盖"
+    }).then(function(reload){
+      if(reload){
+        demandApplyServer(ctx.d, fresh);
+        ctx.sync();
+        loadDemands({ silent:true });
+        toast("已加载最新版本，刚才的修改未保存", "warn");
+        return;
+      }
+      return UI.showConfirm({
+        title: "覆盖服务器最新版本？",
+        msg: "只会把你刚刚修改的字段写成你输入的内容，其他字段采用服务器最新版本。",
+        okText: "覆盖保存",
+        cancelText: "继续编辑"
+      }).then(function(force){
+        if(!force){
+          demandApplyServer(ctx.d, fresh);
+          ctx.sync();
+          toast("已取消覆盖，详情已还原为最新内容", "warn");
+          return;
+        }
+        /* 以最新版本为底，只重放本次改动的字段，避免把别人刚改的其它字段覆盖回去 */
+        var body = demandSaveBody(fresh);
+        Object.keys(opts.patch).forEach(function(k){ body[k] = opts.patch[k]; });
+        return API.put("/api/demands/" + encodeURIComponent(ctx.d.id), body).then(function(res){
+          demandApplyServer(ctx.d, res);
+          ctx.sync();
+          toast(opts.okMsg || "已保存", "fs");
+          loadDemands({ silent:true });
+        }, function(retryEx){
+          if(retryEx && retryEx.code === 409){
+            toast("仍与其他修改冲突，已刷新为最新内容，请重新编辑", "warn");
+            demandReloadInPlace(ctx);
+          }else{
+            toast((retryEx && retryEx.message) || "保存失败", "bad");
+          }
+        });
+      });
+    });
+  }).catch(function(){
+    toast("保存冲突，且无法读取最新版本；请稍后重试", "bad");
+  });
 }
 function demandQuickSave(ctx, action, payload, okMsg){
   return demandSaveQueued(ctx.layer, function(){
@@ -7913,18 +8047,52 @@ function demandQuickSave(ctx, action, payload, okMsg){
     });
   }).catch(function(){});
 }
-function demandPutField(ctx, patch, okMsg){
+/* 保存成功后的 8 秒撤销：重新读最新版本，仅当该字段仍是刚保存的值时才用最新 revision 写回旧值 */
+function demandOfferUndo(ctx, patch, undo, okMsg, saved){
+  toastAction(okMsg, "撤销", function(){
+    /* 与内联保存同队列：点击撤销若顺带触发了失焦保存，先等它落库再读最新版本 */
+    demandSaveQueued(ctx.layer, function(){
+      return API.get("/api/demands/" + encodeURIComponent(ctx.d.id)).then(function(fresh){
+        if(!fresh){ toast("撤销失败：读不到最新版本，请刷新后重试", "warn"); return; }
+        var stale = Object.keys(patch).some(function(k){
+          var savedVal = saved && saved[k] !== undefined ? saved[k] : patch[k];
+          return demandConflictValue(k, fresh[k]) !== demandConflictValue(k, savedVal);
+        });
+        if(stale){ toast("撤销失败：该字段已被再次修改", "warn"); return; }
+        var body = demandSaveBody(fresh);
+        Object.keys(undo).forEach(function(k){ body[k] = undo[k]; });
+        return API.put("/api/demands/" + encodeURIComponent(ctx.d.id), body).then(function(res){
+          demandApplyServer(ctx.d, res);
+          ctx.sync();
+          toast("已撤销，恢复为修改前的内容", "fs");
+          loadDemands({ silent:true });
+        }, function(ex){
+          if(ex && ex.code === 409){
+            toast("撤销失败：需求又被修改过，已刷新为最新内容", "warn");
+            demandReloadInPlace(ctx);
+          }else{
+            toast((ex && ex.message) || "撤销失败", "bad");
+          }
+        });
+      }, function(){
+        toast("撤销失败：读不到最新版本，请刷新后重试", "warn");
+      });
+    }).catch(function(){});
+  });
+}
+function demandPutField(ctx, patch, okMsg, undo){
   return demandSaveQueued(ctx.layer, function(){
     var body = demandSaveBody(ctx.d);
     Object.keys(patch).forEach(function(k){ body[k] = patch[k]; });
     return API.put("/api/demands/" + encodeURIComponent(ctx.d.id), body).then(function(res){
       demandApplyServer(ctx.d, res);
       ctx.sync();
-      toast(okMsg, "fs");
+      if(undo && typeof toastAction === "function") demandOfferUndo(ctx, patch, undo, okMsg, res);
+      else toast(okMsg, "fs");
       loadDemands({ silent:true });
       return res;
     }, function(ex){
-      demandSaveFailed(ex, ctx);
+      demandSaveFailed(ex, ctx, { patch: patch, okMsg: okMsg });
       throw ex;
     });
   }).catch(function(){});
@@ -8063,11 +8231,28 @@ function demandEndInlineDesc(save){
   if(st.host && st.host.parentElement) st.host.remove();
   st.el.hidden = false;
   if(!save){ demandRenderField(st.el, st.ctx, "desc"); return; }
-  if(demandDescText(val) === demandDescText(st.before) && val === demandFieldValue(st.ctx.d, "desc")){
+  var beforeText = demandDescText(st.before);
+  if(demandDescText(val) === beforeText && val === demandFieldValue(st.ctx.d, "desc")){
     demandRenderField(st.el, st.ctx, "desc");
     return;
   }
-  demandPutField(st.ctx, { description:val || null }, "需求描述已保存");
+  var proceed = function(){
+    demandPutField(st.ctx, { description:val || null }, "需求描述已保存", { description: st.before || null });
+  };
+  /* 编辑器已收起再确认：取消时把读态还原为原描述，不写库 */
+  if(!demandDescText(val) && beforeText){
+    UI.showConfirm({
+      title: "清空需求描述？",
+      msg: "保存后描述会变为空，原内容不再展示；保存后 8 秒内可以撤销。",
+      okText: "清空并保存",
+      cancelText: "保留原描述"
+    }).then(function(ok){
+      if(!ok){ demandRenderField(st.el, st.ctx, "desc"); return; }
+      proceed();
+    });
+    return;
+  }
+  proceed();
 }
 function demandStartTextEdit(el, ctx, field){
   if(!el || el.isContentEditable) return;
@@ -8132,7 +8317,24 @@ function demandFinishTextEdit(el, ctx, field, save){
     : field === "desc" ? "需求描述已保存"
       : field === "source" ? (val ? "来源已更新" : "已清空来源")
         : "验收标准已保存";
-  demandPutField(ctx, patch, okMsg);
+  var prevAccept = ctx.d.acceptText || null;
+  var proceed = function(){
+    demandPutField(ctx, patch, okMsg, field === "accept" ? { acceptText: prevAccept } : null);
+  };
+  /* 验收标准从有到空要二次确认；取消时还原读态，不写库 */
+  if(field === "accept" && !val && String(prevAccept || "").trim()){
+    UI.showConfirm({
+      title: "清空验收标准？",
+      msg: "保存后该需求的验收标准会变为空，原内容不再展示；保存后 8 秒内可以撤销。",
+      okText: "清空并保存",
+      cancelText: "保留原内容"
+    }).then(function(ok){
+      if(!ok){ demandRenderField(el, ctx, field); return; }
+      proceed();
+    });
+    return;
+  }
+  proceed();
 }
 function openDemandPriorityFact(anchor, ctx){
   var cur = ctx.d.priority || "P2";
@@ -9488,6 +9690,15 @@ function renderDemandDetail(d, opts){
     if(wsjfBox) wsjfBox.innerHTML = demandWsjfFactHTML();
   }
   var detailCtx = { layer:layer, d:d, sync:syncReadViews };
+  layer.addEventListener("click", function(e){
+    var btn = e.target && e.target.closest ? e.target.closest("[data-dem-log-diff]") : null;
+    if(!btn) return;
+    var wrap = btn.nextElementSibling;
+    if(!wrap || !wrap.classList.contains("tl-diff-wrap")) return;
+    var open = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", open ? "false" : "true");
+    wrap.hidden = open;
+  });
   layer.addEventListener("focusout", function(e){
     var textEl = e.target && e.target.closest ? e.target.closest("[data-dem-text]") : null;
     if(!textEl || !textEl.isContentEditable) return;
@@ -9911,8 +10122,8 @@ function renderDemandDetail(d, opts){
     var recent = layer.querySelector("#demandRecentLogs");
     var count = layer.querySelector("#tabRecordCount");
     if(count) count.textContent = grouped.length ? String(grouped.length) : "";
-    if(ul) ul.innerHTML = grouped.length ? grouped.map(demandLogItemHTML).join("") : '<li class="foot-note">暂无流转记录</li>';
-    if(recent) recent.innerHTML = grouped.length ? grouped.slice(0, 2).map(demandLogItemHTML).join("") : '<li class="read-empty">暂无记录</li>';
+    if(ul) ul.innerHTML = grouped.length ? grouped.map(function(l){ return demandLogItemHTML(l); }).join("") : '<li class="foot-note">暂无流转记录</li>';
+    if(recent) recent.innerHTML = grouped.length ? grouped.slice(0, 2).map(function(l){ return demandLogItemHTML(l, true); }).join("") : '<li class="read-empty">暂无记录</li>';
   }).catch(function(){
     var ul = layer.querySelector("#demLogs");
     if(ul) ul.innerHTML = '<li class="foot-note">时间线加载失败</li>';
@@ -9937,8 +10148,41 @@ function demandLogChange(log){
       else if(key === "categoryId"){ a = a ? (catNameById(a) || a) : "未设置"; b = b ? (catNameById(b) || b) : "未设置"; }
       parts.push(field[1] + "：" + (a || "未设置") + " → " + (b || "未设置"));
     });
+    /* 正文留痕：概览只给标题新旧值和长文本字数变化，具体差异走“查看变更” */
+    [["title", "标题"], ["description", "描述"], ["acceptText", "验收标准"]].forEach(function(field){
+      var key = field[0], a = demLogTextOf(key, before[key]), b = demLogTextOf(key, after[key]);
+      if(a === b) return;
+      if(key === "title") parts.push(field[1] + "：" + (demLogClip(a, 16) || "未填写") + " → " + (demLogClip(b, 16) || "未填写"));
+      else parts.push(field[1] + "：已修改（" + a.length + " 字 → " + b.length + " 字）");
+    });
     return parts.join("；");
   }catch(e){ return ""; }
+}
+
+/* 正文差异：描述是富文本，先转纯文本再比对，避免标签包裹差异被当成内容变化 */
+function demLogTextOf(key, value){
+  var text = value == null ? "" : String(value);
+  if(key === "description") return demandDescText(text);
+  return text.replace(/\s+/g, " ").trim();
+}
+function demLogClip(text, max){
+  var value = text == null ? "" : String(text);
+  return value.length > max ? value.slice(0, max) + "…" : value;
+}
+function demandLogTextDiff(log){
+  var data = demLogChangeData(log);
+  if(!data) return "";
+  var before = data.before || {}, after = data.after || {}, rows = [];
+  [["title", "标题"], ["description", "描述"], ["acceptText", "验收标准"]].forEach(function(field){
+    var key = field[0], a = demLogTextOf(key, before[key]), b = demLogTextOf(key, after[key]);
+    if(a === b) return;
+    var clip = function(v){ return v.length > 4000 ? (v.slice(0, 4000) + "…（共 " + v.length + " 字）") : v; };
+    rows.push('<div class="tl-diff-row"><span class="tl-diff-k">' + field[1] + '</span>'
+      + '<div class="tl-diff-v"><span class="tl-diff-old">' + esc(clip(a) || "未填写") + '</span>'
+      + '<span class="tl-diff-arrow" aria-hidden="true">→</span>'
+      + '<span class="tl-diff-new">' + esc(clip(b) || "未填写") + '</span></div></div>');
+  });
+  return rows.length ? '<div class="tl-diff">' + rows.join("") + '</div>' : "";
 }
 
 /* ---------- 事件 ---------- */

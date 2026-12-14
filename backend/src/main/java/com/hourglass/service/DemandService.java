@@ -1487,7 +1487,7 @@ public class DemandService {
         if (!initial.getReqId().equals(d.getReqId())) {
             throw AppException.conflict("需求所属项目已变更，请刷新后重试");
         }
-        Map<String, Object> before = snapshot(d);
+        Map<String, Object> before = snapshotWithContent(d);
         String oldReviewer = d.getReviewerUserId();
         String moveNote = null, oldProjectName = null, newProjectName = null;
         if (targetProject != null) {
@@ -1539,7 +1539,7 @@ public class DemandService {
             }
         }
         /* 迁移与列表行内同一动作码，时间线不再出现「更新 / 变更所属项目」两种标签 */
-        logChange(d, userId, targetProject != null ? "move" : "update", moveNote, null, before);
+        logChange(d, userId, targetProject != null ? "move" : "update", moveNote, null, before, true);
         if (targetProject != null) {
             notifyCreator(d, userId, "需求「" + d.getTitle() + "」所属项目已变更",
                     "从「" + oldProjectName + "」移至「" + newProjectName + "」");
@@ -2879,11 +2879,25 @@ public class DemandService {
         return data;
     }
 
+    /** 正文留痕只在会改内容的编辑 / 换项目路径使用，状态流转日志保持轻量 */
+    private Map<String, Object> snapshotWithContent(Demand d) {
+        Map<String, Object> data = snapshot(d);
+        data.put("title", d.getTitle());
+        data.put("description", d.getDescription());
+        data.put("acceptText", d.getAcceptText());
+        return data;
+    }
+
     private void logChange(Demand d, String userId, String action, String text, String reason,
                            Map<String, Object> before) {
+        logChange(d, userId, action, text, reason, before, false);
+    }
+
+    private void logChange(Demand d, String userId, String action, String text, String reason,
+                           Map<String, Object> before, boolean withContent) {
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("before", before);
-        data.put("after", snapshot(d));
+        data.put("after", withContent ? snapshotWithContent(d) : snapshot(d));
         data.put("reason", reason);
         try {
             demandMapper.insertChangeLog(d.getWorkspaceId(), d.getId(), action, text, userId,
