@@ -2070,6 +2070,7 @@ var RRD_REACTIONS = ["👍", "❤️", "😄", "🎉", "👀"];
 var RD_TREE_MIN = 200, RD_TREE_MAX = 420, RD_TREE_DEF = 260;
 var rrdTreeWidth = rrdTreeWidthPref();
 var rrdTreeDragging = false;
+var rrdTreeHRO = null; /* 目录面板高度观察器：分隔条跟随面板实际高度 */
 /* 评论 AI：阅读侧栏与编辑页各一份状态（总结卡、被忽略的逐条建议、回复草稿标记） */
 var cmtAiState = { reader: null, editor: null };
 var edCommentRows = [];
@@ -2137,6 +2138,15 @@ function initRrdTreeResizer(){
   rz.setAttribute("data-bound", "1");
   rz.style.cursor = "col-resize";
   applyRrdTreeWidth(rrdTreeWidth);
+  /* 面板高度随内容自适应后，分隔条（独立网格列）用内联高度跟随面板，
+     否则短目录时细线会拖到面板下方一截 */
+  var treeEl = split.querySelector(".reqdoc-split-tree");
+  if(window.ResizeObserver && treeEl){
+    if(rrdTreeHRO){ try{ rrdTreeHRO.disconnect(); }catch(e){ /* 忽略 */ } }
+    rrdTreeHRO = new ResizeObserver(function(){ rz.style.height = treeEl.offsetHeight + "px"; });
+    rrdTreeHRO.observe(treeEl);
+    rz.style.height = treeEl.offsetHeight + "px";
+  }
   var startX = 0, startW = 0;
   function onMove(e){
     if(!rrdTreeDragging) return;

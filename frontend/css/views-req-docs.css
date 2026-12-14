@@ -877,12 +877,12 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 .reqdoc-split.wide .rsp-rail{display:flex;}
 .rsp-rail{flex-direction:column;align-items:center;gap:8px;padding:10px 0;border:1px solid var(--border);
   border-radius:var(--r-md);background:var(--surface);color:var(--text-3);cursor:pointer;font-family:inherit;
-  height:calc(100vh - 170px - var(--rrd-bar-h,44px));position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);}
+  height:auto;max-height:calc(100vh - 170px - var(--rrd-bar-h,44px));position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);}
 .rsp-rail:hover{color:var(--primary-fg);border-color:var(--primary-border);background:var(--primary-soft);}
 .rsp-rail:focus-visible{outline:2px solid var(--primary-border);outline-offset:2px;}
 .rsp-rail-txt{writing-mode:vertical-rl;font-size:11px;font-weight:600;letter-spacing:.12em;}
 .reqdoc-split-tree{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:0;
-  height:calc(100vh - 170px - var(--rrd-bar-h,44px));display:flex;flex-direction:column;overflow:hidden;
+  height:auto;max-height:calc(100vh - 170px - var(--rrd-bar-h,44px));display:flex;flex-direction:column;overflow:hidden;
   position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);overscroll-behavior:contain;}
 /* 「目录 / 大纲」切换：分段控件，和收起按钮同处一行页头；比整行页签更省纵向空间 */
 .rsp-head{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding:7px 8px 7px 9px;border-bottom:1px solid var(--border);}
@@ -3212,11 +3212,13 @@ body.doc-reader-open #view-requirements{
 }
 body.doc-reader-open .reqdoc-reader{border:0;box-shadow:none;}
 body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-title-row{align-items:center;}
-/* 页头让出的 57px 补给定高面板，否则目录/评论卡片底部比改动前多出一截空白；窄屏面板改自适应高度，不参与 */
+/* 阅读页目录/评论面板的高度上限。
+   2026-12-14：目录树与折叠轨改「内容自适应 + 视口上限」，固定 height 会把面板顶出视口、
+   底部留出一大块带边框的空白；上限按面板实际顶边（页头 174 + 工具条）再留 12px 呼吸位计算 */
 @media (min-width:761px){
   body.doc-reader-open .reqdoc-split-tree,
-  body.doc-reader-open .rs-tree-resizer,
-  body.doc-reader-open .rsp-rail{height:calc(100vh - 113px - var(--rrd-bar-h,44px));}
+  body.doc-reader-open .rsp-rail{max-height:calc(100vh - 174px - var(--rrd-bar-h,44px) - 12px);}
+  body.doc-reader-open .rs-tree-resizer{height:calc(100vh - 174px - var(--rrd-bar-h,44px) - 12px);}
   body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-comments{max-height:calc(100vh - 133px - var(--rrd-bar-h,44px));}
   body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-resizer{height:calc(100vh - 133px - var(--rrd-bar-h,44px));}
 }
