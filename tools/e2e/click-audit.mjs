@@ -637,8 +637,6 @@ async function main(){
           }else if(e.data && Object.prototype.hasOwnProperty.call(e.data, "tcReportPrint")){
             /* PDF 走 iframe 的 window.print()：headless 不弹打印对话框，页面自然无变化 */
             rec.note = "调用浏览器打印（headless 不弹对话框）";
-          }else if(e.id === "btnCopyInviteLink"){
-            rec.note = "滚动定位到邀请链接生成处（焦点移入按钮，无弹层）";
           }else{
             rec.status = "warn"; rec.note = "点开无弹层 / 无变化";
           }

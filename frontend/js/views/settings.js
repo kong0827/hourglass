@@ -1783,12 +1783,7 @@ function bindMemberFilters(){
   if(d) d.addEventListener("change", function(){ memFilter.dept = d.value; renderMemberRows(); });
   if(v) v.addEventListener("change", function(){ memFilter.scope = v.value; renderMemberRows(); });
   var copy = $("btnCopyInviteLink");
-  if(copy) copy.addEventListener("click", function(){
-    var id = $("inviteBox");
-    if(id) id.scrollIntoView({block:"nearest"});
-    var gen = $("btnInviteGen");
-    if(gen) gen.focus();
-  });
+  if(copy) copy.addEventListener("click", function(){ openInviteCreate(); });
   /* 工具条在成员列表之外：#memberTools 里的按钮不会被 wsMemberList 的点击委托收到 */
   var tools = $("memberTools");
   if(tools) tools.addEventListener("click", function(e){
