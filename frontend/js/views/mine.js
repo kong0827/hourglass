@@ -84,7 +84,7 @@ var RELEASE_META = {
 var PENDING_DEFS = {
   dev: {
     title: "我负责的开发", icon: "board", tint: "blue",
-    desc: "负责人是你、尚未完成的工作项；在测试中会显示状态",
+    desc: "负责人是你、尚未完成的工作项；按待处理、进行中、待测试、测试中、被阻塞的顺序排列，其余在后",
     head: ["工作项", "状态", "优先级", "截止", "进度"], grid: "mw-g-dev",
     empty: "目前没有待你开发的工作项", go: "board", unit: "项"
   },
@@ -875,32 +875,42 @@ function rowPass(r) {
   }
   return true;
 }
-function sortRows(rows) {
+/* 「我负责的开发」的状态段次序：待处理 → 进行中 → 待测试 → 测试中 → 被阻塞 → 其他；
+   阻塞按状态胶囊口径识别（blocked 标记优先于所在列），其余列（含自定义列）归入「其他」 */
+var DEV_STATUS_ORDER = { backlog: 0, doing: 1, test: 2, testing: 3 };
+function devStatusRank(r) {
+  if (r.blocked) return 4;
+  var v = DEV_STATUS_ORDER[r.col];
+  return v === undefined ? 5 : v;
+}
+function sortRows(rows, devStatusOrder) {
   var tab = currentTab();
   var key = mw.sort[tab] || "updated";
   var arr = rows.slice();
   function byTitle(a, b) { return String(a.title).localeCompare(String(b.title), "zh-Hans-CN"); }
-  if (key === "priority") {
-    arr.sort(function (a, b) {
+  function keyCmp(a, b) {
+    if (key === "priority") {
       var x = PRI_RANK[a.pri], y = PRI_RANK[b.pri];
       return (x === undefined ? 9 : x) - (y === undefined ? 9 : y) || byTitle(a, b);
-    });
-  } else if (key === "expect") {
-    arr.sort(function (a, b) {
+    }
+    if (key === "expect") {
       /* 需求看期望上线，工作项看截止日期：合并列表按「最近的时间节点」排，未定的排最后 */
       var xv = a.expect || a.dueDate, yv = b.expect || b.dueDate;
       var x = xv ? parseDate(xv).getTime() : Infinity;
       var y = yv ? parseDate(yv).getTime() : Infinity;
       return x - y || byTitle(a, b);
-    });
-  } else if (key === "due" && tab === "pending") {
-    arr.sort(function (a, b) {
-      var x = a.dueDate ? parseDate(a.dueDate).getTime() : Infinity;
-      var y = b.dueDate ? parseDate(b.dueDate).getTime() : Infinity;
-      return x - y || byTitle(a, b);
-    });
+    }
+    if (key === "due" && tab === "pending") {
+      var dx = a.dueDate ? parseDate(a.dueDate).getTime() : Infinity;
+      var dy = b.dueDate ? parseDate(b.dueDate).getTime() : Infinity;
+      return dx - dy || byTitle(a, b);
+    }
+    return (b.updatedTs || 0) - (a.updatedTs || 0) || byTitle(a, b);
+  }
+  if (devStatusOrder) {
+    arr.sort(function (a, b) { return devStatusRank(a) - devStatusRank(b) || keyCmp(a, b); });
   } else {
-    arr.sort(function (a, b) { return (b.updatedTs || 0) - (a.updatedTs || 0) || byTitle(a, b); });
+    arr.sort(keyCmp);
   }
   return arr;
 }
@@ -1219,7 +1229,7 @@ function emptySection(key, def) {
   return html + '</div></section>';
 }
 function sectionHTML(key, def, rows, rowFn, view) {
-  var filtered = sortRows(rows.filter(rowPass));
+  var filtered = sortRows(rows.filter(rowPass), key === "dev");
   if (!rows.length) {
     if (hasFilter()) return "";
     return emptySection(key, def);

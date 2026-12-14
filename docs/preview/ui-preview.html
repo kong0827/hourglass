@@ -62243,7 +62243,7 @@ var RELEASE_META = {
 var PENDING_DEFS = {
   dev: {
     title: "我负责的开发", icon: "board", tint: "blue",
-    desc: "负责人是你、尚未完成的工作项；在测试中会显示状态",
+    desc: "负责人是你、尚未完成的工作项；已提测的排在后面，测试阶段会显示状态",
     head: ["工作项", "状态", "优先级", "截止", "进度"], grid: "mw-g-dev",
     empty: "目前没有待你开发的工作项", go: "board", unit: "项"
   },
@@ -63034,32 +63034,39 @@ function rowPass(r) {
   }
   return true;
 }
-function sortRows(rows) {
+function sortRows(rows, sinkTesting) {
   var tab = currentTab();
   var key = mw.sort[tab] || "updated";
   var arr = rows.slice();
   function byTitle(a, b) { return String(a.title).localeCompare(String(b.title), "zh-Hans-CN"); }
-  if (key === "priority") {
-    arr.sort(function (a, b) {
+  function keyCmp(a, b) {
+    if (key === "priority") {
       var x = PRI_RANK[a.pri], y = PRI_RANK[b.pri];
       return (x === undefined ? 9 : x) - (y === undefined ? 9 : y) || byTitle(a, b);
-    });
-  } else if (key === "expect") {
-    arr.sort(function (a, b) {
+    }
+    if (key === "expect") {
       /* 需求看期望上线，工作项看截止日期：合并列表按「最近的时间节点」排，未定的排最后 */
       var xv = a.expect || a.dueDate, yv = b.expect || b.dueDate;
       var x = xv ? parseDate(xv).getTime() : Infinity;
       var y = yv ? parseDate(yv).getTime() : Infinity;
       return x - y || byTitle(a, b);
-    });
-  } else if (key === "due" && tab === "pending") {
+    }
+    if (key === "due" && tab === "pending") {
+      var dx = a.dueDate ? parseDate(a.dueDate).getTime() : Infinity;
+      var dy = b.dueDate ? parseDate(b.dueDate).getTime() : Infinity;
+      return dx - dy || byTitle(a, b);
+    }
+    return (b.updatedTs || 0) - (a.updatedTs || 0) || byTitle(a, b);
+  }
+  if (sinkTesting) {
+    /* 已提测（待测试/测试中）的行球在测试侧：无论按什么排序都沉到仍需开发动手的行后面 */
     arr.sort(function (a, b) {
-      var x = a.dueDate ? parseDate(a.dueDate).getTime() : Infinity;
-      var y = b.dueDate ? parseDate(b.dueDate).getTime() : Infinity;
-      return x - y || byTitle(a, b);
+      var wa = a.kind === "task" && (a.col === "test" || a.col === "testing") ? 1 : 0;
+      var wb = b.kind === "task" && (b.col === "test" || b.col === "testing") ? 1 : 0;
+      return wa - wb || keyCmp(a, b);
     });
   } else {
-    arr.sort(function (a, b) { return (b.updatedTs || 0) - (a.updatedTs || 0) || byTitle(a, b); });
+    arr.sort(keyCmp);
   }
   return arr;
 }
@@ -63378,7 +63385,7 @@ function emptySection(key, def) {
   return html + '</div></section>';
 }
 function sectionHTML(key, def, rows, rowFn, view) {
-  var filtered = sortRows(rows.filter(rowPass));
+  var filtered = sortRows(rows.filter(rowPass), key === "dev");
   if (!rows.length) {
     if (hasFilter()) return "";
     return emptySection(key, def);
@@ -215611,6 +215618,6 @@ window.__HG_MODULES__["set-versions"] = __NS["views/set-versions.js"];
 window.__HG_MODULES__["release-feed"] = __NS["views/release-feed.js"];
 })();
 </script>
-<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-12-13 12:57</span></div>
+<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-12-14 00:53</span></div>
 </body>
 </html>
