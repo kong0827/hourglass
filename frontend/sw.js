@@ -144,6 +144,7 @@ var SHELL = [
   "js/lib/people-prefs.js",
   "js/lib/pinyin.js",
   "js/lib/plan-doc.js",
+  "js/lib/version-name.js",
   "js/main.js",
   "js/share.js",
   "js/views/board.js",

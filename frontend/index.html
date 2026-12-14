@@ -128,6 +128,7 @@
 <link rel="modulepreload" href="js/lib/people-picker.js" />
 <link rel="modulepreload" href="js/lib/people-prefs.js" />
 <link rel="modulepreload" href="js/lib/pinyin.js" />
+<link rel="modulepreload" href="js/lib/version-name.js" />
 <link rel="modulepreload" href="js/main.js" />
 <link rel="modulepreload" href="js/views/board.js" />
 <link rel="modulepreload" href="js/views/calendar.js" />
@@ -1275,7 +1276,8 @@
               </div>
               <div class="field" id="fVerName">
                 <label for="vName">版本名称 <span class="req">*</span></label>
-                <input id="vName" type="text" maxlength="40" placeholder="例如：V1.2" autocomplete="off" />
+                <input id="vName" type="text" maxlength="40" placeholder="例如：1.4.0-r20261230" autocomplete="off" />
+                <span class="hint">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标发布日期，表示当天交付的最终版本。</span>
                 <span class="err">请填写版本名称</span>
               </div>
               <div class="field">

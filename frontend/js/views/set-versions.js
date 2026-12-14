@@ -15,6 +15,7 @@ import {
   planStatusTagHTML, releaseEnvironmentName, releaseNoText, taskVersionIds, colName
 } from "../lib/format.js";
 import { buildUnitIndex, loadRepos } from "../lib/release-units.js";
+import { bindVersionNameSuggestion, loadVersionNames } from "../lib/version-name.js";
 
 var host = null, layer = null, seq = 0, busy = false;
 var data = null, versions = [], records = [], recordsByVersion = {};
@@ -1357,7 +1358,8 @@ function renderNewSheet(){
     + '<div class="sv-nv-own">' + ownerBar + ownerEdit + '</div>'
     + '<div class="form-grid">'
     + '<div class="field full"><label for="svNvName">版本名称 <span class="req">*</span></label>'
-    + '<input id="svNvName" type="text" maxlength="40" value="' + esc(nv.name) + '" placeholder="例如：2026.12 联合版"></div>'
+    + '<input id="svNvName" type="text" maxlength="40" value="' + esc(nv.name) + '" placeholder="例如：1.4.0-r20261230">'
+    + '<span class="hint">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取计划发布日，表示当天交付的最终版本。</span></div>'
     + '<div class="field"><label for="svNvStart">计划开始日期</label><input id="svNvStart" type="date" value="' + esc(nv.start) + '"></div>'
     + '<div class="field"><label for="svNvTarget">计划发布日</label><input id="svNvTarget" type="date" value="' + esc(nv.target) + '"></div>'
     + '<div class="field full"><label>覆盖项目 <span class="sv-sub">' + (isContainer(owner) ? "公共容器只承接版本，不作为交付项目" : "主项目会自动包含") + '</span></label>'
@@ -1379,6 +1381,18 @@ function renderNewSheet(){
     + '<div class="spacer"></div><button class="btn" type="button" data-sv-close>取消</button>'
     + '<button class="btn primary" type="button" data-sv-nv-save' + (count ? '' : ' disabled') + '>创建版本</button></div>';
   openSheet(sheetShell({ title:"新建项目集版本", sub:setName(state.setId) + " · 1 条版本覆盖多个项目", body:body, foot:foot }), "#svNvName");
+  if(!String(nv.name || "").trim()){
+    var ownerId = nv.ownerId;
+    loadVersionNames(ownerId).then(function(names){
+      var nameInput = layer.querySelector("#svNvName"), targetInput = layer.querySelector("#svNvTarget");
+      if(!nv || nv.ownerId !== ownerId || !nameInput || nameInput.dataset.versionSuggestion) return;
+      if(String(nameInput.value || "").trim()) return;
+      nameInput.dataset.versionSuggestion = "1";
+      bindVersionNameSuggestion(nameInput, targetInput, names, {
+        onApply: function(next){ if(nv) nv.name = next; }
+      });
+    });
+  }
 }
 function setName(id){
   var hit = sets().filter(function(s){ return s.id === id; })[0];

@@ -17,6 +17,7 @@ import { loadSunEditor, createSunEditor, bindEditorEvents, loadPurify, sanitizeE
 import { companyChipHTML, companyNameOf, companyColor } from "../lib/company.js";
 import { loadProjectMembers, peekProjectMembers, memberRoleTitles, effectiveMemberRole, taskMemberLabel } from "../lib/member-labels.js";
 import { openPeoplePicker, optionSubText, peopleFieldHTML } from "../lib/people-picker.js";
+import { bindVersionNameSuggestion, loadVersionNames } from "../lib/version-name.js";
 import { $, attachCount, attachList, btnActualAdd, btnCommentAttach, btnCommentSend, btnDeleteTask, btnTaskNew, btnSaveTask, btnSaveTaskContinue, btnTaskWatch, btnTimer, btnTimerAdd, rfHoursAdd, commentAttachChips, commentAttachTip, commentCount, commentList, dlgTimeAdd, dlgTimeAddCancel, dlgTimeAddOk, drawerNotice, drawerNoticeReload, drawerNoticeText, fAttach, fComments, fSubtasks, fTimeline, fTitle, fWork, iActual, iAttachFile, iBlocked, iBlockedReason, iCol, iComment, iCommentFiles, iDesc, iDue, iEstimate, iTestEstimate, iNote, iOwner, iProg, iRemind, iRemindTarget, iReq, iStart, iSubNew, iTags, iTimeDate, iTimeHours, iTimeNote, iTimeProject, iTimeUser, iTitle, progVal, segCat, segDue, segPri, segProg, segRecur, segStart, subCount, subList, tagWrap, taskDrawer, taskDrawerTitle, taskForm, taskWatchLabel, timelineBox, workLogList, workVal } from "./dom.js";
 import { icon } from "./icons.js";
 import { mountSingleScope, openProjectScope } from "./project-scope-selector.js";
@@ -8310,13 +8311,19 @@ function openVersionPicker(anchor, opts){
       '<div class="menu-title">新建版本</div>' +
       '<p class="menu-note">所属项目：' + esc(reqNameById(reqId) || "当前项目") + '</p>' +
       '<div class="menu-field"><label class="menu-label" for="verNewName">版本名称（必填）</label>' +
-        '<input class="input" id="verNewName" maxlength="40" placeholder="如 V1.4 迭代" autocomplete="off" /></div>' +
+        '<input class="input" id="verNewName" maxlength="40" placeholder="例如：1.4.0-r20261230" autocomplete="off" /></div>' +
+      '<p class="menu-note">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标日期。</p>' +
       '<div class="menu-field"><label class="menu-label" for="verNewTarget">目标日期（选填）</label>' +
         '<input class="input" id="verNewTarget" type="date" /></div>' +
       '<p class="menu-note plan-ver-err" data-ver-new-err hidden></p>' +
       '<div class="menu-foot"><button class="btn sm" type="button" data-ver-back>返回</button>' +
       '<button class="btn sm primary" type="button" data-ver-create>创建并选中</button></div>';
     var nameInput = formBox.querySelector("#verNewName");
+    var targetInput = formBox.querySelector("#verNewTarget");
+    var advisor = bindVersionNameSuggestion(nameInput, targetInput, []);
+    loadVersionNames(reqId).then(function(names){
+      if(nameInput && document.body.contains(nameInput)) advisor.setNames(names);
+    });
     if(nameInput){ try{ nameInput.focus(); }catch(e){ /* noop */ } }
   }
   function createVersion(){

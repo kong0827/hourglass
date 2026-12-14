@@ -25,6 +25,7 @@ import { stagePanelHTML, stageRowHTML, stageDrillRows, stageHoursText, openStage
 import { openPeoplePicker, peopleFieldHTML, memberToOption, peopleNameHTML, peopleSubHTML } from "../lib/people-picker.js";
 import { buildUnitIndex, emptyUnitIndex, loadRepos } from "../lib/release-units.js";
 import { versionSetChipHTML } from "../lib/version-chips.js";
+import { bindVersionNameSuggestion, loadVersionNames, versionNamesOf } from "../lib/version-name.js";
 import { blockingDefectChipsHTML, blockingDefectTotal } from "../lib/blocking-defects.js";
 
 /* datetime-local 按分钟记录：秒级差异既不可读，也会让未改动的计划被误判为有草稿 */
@@ -3119,6 +3120,12 @@ function fireVersionCreated(v){
   versionCreatedHook = null;
   try{ fn(v); }catch(e){ /* 回调失败不影响创建结果 */ }
 }
+/* 新建版本的推荐名：现有版本推算出 主.次.修订，选定目标发布日期后补 -rYYYYMMDD；编辑态不改用户原值 */
+var versionNameAdvisor = null;
+function versionNameSuggestion(){
+  if(!versionNameAdvisor) versionNameAdvisor = bindVersionNameSuggestion(vName, vTarget, [], { listen:false });
+  return versionNameAdvisor;
+}
 function openVersionDialog(id, fresh){
   /* 覆盖进来的集级版本写权限按宿主：当前项目只读但有宿主管理权时也放行进弹窗（保存仍由后端校验） */
   var v0 = id ? findVersion(id) : null;
@@ -3154,6 +3161,20 @@ function openVersionDialog(id, fresh){
   vTarget.value = v ? (v.targetDate || "") : "";
   vDesc.value = v ? (v.description || "") : "";
   fVerName.classList.remove("invalid");
+  var advisor = versionNameSuggestion();
+  advisor.reset();
+  if(!v){
+    var cachedNames = cache && cacheReqId === rt.phaseReqId ? versionNamesOf(cache.versions) : [];
+    if(cachedNames.length){
+      advisor.setNames(cachedNames);
+    }else{
+      var openSeq = versionDialogSeq;
+      loadVersionNames(rt.phaseReqId).then(function(names){
+        if(openSeq !== versionDialogSeq || editingVerId) return;
+        advisor.setNames(names);
+      });
+    }
+  }
   verFormTitle.textContent = id ? "编辑版本" : "新建版本";
   btnSaveVer.textContent = id ? "保存" : "新建版本";
   if($("vProjectName")) $("vProjectName").textContent = reqNameById(v ? v.reqId : rt.phaseReqId) || "—";
@@ -8026,7 +8047,12 @@ window.addEventListener("scroll", function(e){
 }, true);
 if($("dlgVersionX")) $("dlgVersionX").addEventListener("click", function(){ UI.closeModal($("dlgVersion")); });
 if(btnSaveVer) btnSaveVer.addEventListener("click", saveVersion);
-if(vName) vName.addEventListener("input", function(){ fVerName.classList.remove("invalid"); });
+if(vName) vName.addEventListener("input", function(){ fVerName.classList.remove("invalid"); if(versionNameAdvisor) versionNameAdvisor.markDirty(); });
+if(vTarget){
+  var applyVersionNameSuggestion = function(){ if(!editingVerId) versionNameSuggestion().update(); };
+  vTarget.addEventListener("change", applyVersionNameSuggestion);
+  vTarget.addEventListener("input", applyVersionNameSuggestion);
+}
 if(phaseBody) phaseBody.addEventListener("click", function(e){
   /* 阶段构成色块 / 图例 / 跨版本阶段单元格：都长在可点击的版本行里，先于行级跳转处理 */
   var stageHit = e.target.closest("[data-stage-drill]");

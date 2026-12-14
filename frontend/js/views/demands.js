@@ -24,6 +24,7 @@ import { isMobile } from "../core/layout.js";
 import { listDensitySegHTML } from "../core/list-density.js";
 import { demLogMergeMinutes } from "../lib/dem-log-prefs.js";
 import { versionSetChipHTML, versionSetTextSuffix } from "../lib/version-chips.js";
+import { bindVersionNameSuggestion, versionNamesOf } from "../lib/version-name.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
 import { mountSingleScope, openProjectScope } from "../core/project-scope-selector.js";
@@ -213,6 +214,7 @@ var DEM_STAGE_COLORS = { review:"var(--text-3)", plan:"var(--info)", design:"var
 var demGantt = { scale:"day", zoomDayW:28, rangeMode:"auto", anchorMonth:null, range:null, dayW:28, scrollLeft:0, scrolled:false, notice:"" };
 var versions = [];           /* 当前项目的版本（目标版本展示/排期选择） */
 var planVersions = null;     /* 排期弹窗可选版本：null=加载中，[]=无可用版本 */
+var planVersionNamesAll = []; /* 该项目全部版本名（含已发布），只用于新建版本时推算推荐名 */
 var planVersionsError = "";  /* 排期弹窗版本加载失败原因，空串表示正常 */
 var versionNames = {};       /* 列表模式：全空间 versionId → 名称 */
 var editingDemandId = null;
@@ -2410,7 +2412,8 @@ function demVersionMenuFormHTML(d, errText){
   return '<div class="menu-title">新建版本</div>'
     + '<p class="menu-note">所属项目：' + esc(reqNameById(d.reqId) || "当前项目") + '</p>'
     + '<div class="menu-field"><label class="menu-label" for="demNewVerName">版本名称（必填）</label>'
-      + '<input class="input" id="demNewVerName" maxlength="40" placeholder="如 V1.3 迭代" autocomplete="off" /></div>'
+      + '<input class="input" id="demNewVerName" maxlength="40" placeholder="例如：1.4.0-r20261230" autocomplete="off" /></div>'
+    + '<p class="menu-note">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标日期。</p>'
     + '<div class="menu-field"><label class="menu-label" for="demNewVerTarget">目标日期（选填）</label>'
       + '<input class="input" id="demNewVerTarget" type="date" /></div>'
     + '<p class="menu-note plan-ver-err" data-dem-new-err ' + (errText ? "" : "hidden") + '>' + esc(errText || "") + '</p>'
@@ -2477,7 +2480,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
   menu.style.minWidth = "260px";
   menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
   UI.openPop(menu, anchor, { align:"left", width:320, onClose:function(){ menu.remove(); } });
-  var usable = [], query = "";
+  var usable = [], query = "", allNames = [];
   function showList(focusSearch){
     menu.innerHTML = demVersionMenuListHTML(d, usable, query);
     if(focusSearch){
@@ -2502,6 +2505,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
     /* 包含覆盖该项目的集级版本：需求可排到跨项目的集级版本 */
     API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
       if(!document.body.contains(menu)) return;
+      allNames = versionNamesOf(list || []);
       usable = (list || []).filter(function(v){
         return (v.status !== "released" && v.status !== "closed" && v.status !== "canceled") || v.id === d.versionId;
       });
@@ -2527,6 +2531,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
     if(e.target.closest("[data-dem-ver-new]")){
       menu.innerHTML = demVersionMenuFormHTML(d);
       var nameInput = menu.querySelector("#demNewVerName");
+      bindVersionNameSuggestion(nameInput, menu.querySelector("#demNewVerTarget"), allNames);
       if(nameInput) nameInput.focus();
       return;
     }
@@ -5995,9 +6000,11 @@ function openPlanDialog(id, replan){
    并纳入覆盖该项目的集级版本 */
 function loadPlanVersions(d, id){
   id = id || planDemandId;
+  planVersionNamesAll = [];
   API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
     if(planDemandId !== id) return;
     (list || []).forEach(function(v){ versionNames[v.id] = v.name; });
+    planVersionNamesAll = versionNamesOf(list || []);
     if(listPrefs.viewMode("demand-pool") === "board") versions = list || [];
     /* 与服务端排期校验同口径：已发布 / 已关闭 / 已取消的版本不能作为目标版本 */
     planVersions = (list || []).filter(function(v){
@@ -6083,7 +6090,8 @@ function planVersionFormHTML(d){
   return '<div class="menu-title">新建版本</div>'
     + '<p class="menu-note">所属项目：' + esc(reqNameById(d.reqId) || "当前项目") + '</p>'
     + '<div class="menu-field"><label class="menu-label" for="planNewVerName">版本名称（必填）</label>'
-      + '<input class="input" id="planNewVerName" maxlength="40" placeholder="如 V1.3 迭代" autocomplete="off" /></div>'
+      + '<input class="input" id="planNewVerName" maxlength="40" placeholder="例如：1.4.0-r20261230" autocomplete="off" /></div>'
+    + '<p class="menu-note">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标日期。</p>'
     + '<div class="menu-field"><label class="menu-label" for="planNewVerTarget">目标日期（选填）</label>'
       + '<input class="input" id="planNewVerTarget" type="date" /></div>'
     + '<p class="menu-note plan-ver-err" data-plan-new-err hidden></p>'
@@ -6114,6 +6122,7 @@ function openPlanVersionPicker(){
     if(nw){
       menu.innerHTML = planVersionFormHTML(d);
       var input = menu.querySelector("#planNewVerName");
+      bindVersionNameSuggestion(input, menu.querySelector("#planNewVerTarget"), planVersionNamesAll);
       if(input){ try{ input.focus({ preventScroll:true }); }catch(err){ /* noop */ } }
       return;
     }
@@ -6166,6 +6175,7 @@ function createPlanVersion(menu, d){
   }).then(function(v){
     v = v || {};
     planVersions = (planVersions || []).filter(function(x){ return x.id !== v.id; }).concat([v]);
+    if(v.name && planVersionNamesAll.indexOf(v.name) === -1) planVersionNamesAll.push(v.name);
     versionNames[v.id] = v.name;
     dpVersion.value = v.id;
     syncPlanVersionTrigger();
