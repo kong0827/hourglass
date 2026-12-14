@@ -127,14 +127,29 @@ class ListPreferenceServiceTest {
     @Test
     void rejectsTooManyColumnsBeforeWriting() {
         List<String> columns = new ArrayList<String>(Collections.singletonList("title"));
-        for (int i = 0; i < 19; i++) {
+        for (int i = 0; i < 20; i++) {
             columns.add("extra" + i);
         }
 
         AppException error = assertBadRequest(() -> service.save("U1", "W1", "task-list", request("table", columns)));
 
-        assertTrue(error.getMessage().contains("最多 19 列"));
+        assertTrue(error.getMessage().contains("最多 20 列"));
         verify(mapper, never()).upsert(org.mockito.ArgumentMatchers.any(UserListPreference.class));
+    }
+
+    @Test
+    void acceptsCreatorRepoAndReviewerColumns() {
+        ListPreferenceResponse task = service.save("U1", "W1", "task-list",
+                request("table", Arrays.asList("title", "owner", "creator")));
+        assertEquals(Arrays.asList("title", "owner", "creator"), task.getColumns());
+
+        ListPreferenceResponse project = service.save("U1", "W1", "project-list",
+                request("table", Arrays.asList("name", "ownerName", "repo")));
+        assertEquals(Arrays.asList("name", "ownerName", "repo"), project.getColumns());
+
+        ListPreferenceResponse pool = service.save("U1", "W1", "demand-pool",
+                request("table", Arrays.asList("title", "source", "reviewer")));
+        assertEquals(Arrays.asList("title", "source", "reviewer"), pool.getColumns());
     }
 
     @Test
