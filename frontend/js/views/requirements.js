@@ -849,11 +849,22 @@ function mountReqSheet(snapshot){
   setReqDocHydrating(true);
   return openSheetView({
     container: box,
-    snapshot: snapshot || blankSnapshot({ filename: editingMeta.title || "表格" }),
+    /* 快照里的图片地址是站内相对路径，挂载前补部署前缀，保存时再摘掉 */
+    snapshot: reqDocSnapPad(snapshot || blankSnapshot({ filename: editingMeta.title || "表格" })),
     readOnly: reqDocReadOnly,
     onDirty: function(){
       markReqDocDirty();
       scheduleDraftSave();
+    },
+    /* 粘贴截图：先上传为附件，快照里只存 URL；失败则跳过该图，不把 base64 塞进表格 */
+    onUploadImage: function(file){
+      if(reqDocReadOnly || !editingDocId) return Promise.resolve(null);
+      return reqDocUploadContentImage(file).then(function(img){
+        return { url: API.url(img.url), name: img.name };
+      }).catch(function(ex){
+        toast(ex && ex.message ? ex.message : "图片上传失败", "bad");
+        return null;
+      });
     },
     /* 单元格内 @ 候选：未保存的新文档还没有 id，拿不到可见成员，退化为手输 */
     mention: {
@@ -5612,7 +5623,7 @@ function renderReqDocReader(doc){
       var sheetSnap = parseSheetSnapshot(doc.sheetContent);
       openSheetView({
         container: body,
-        snapshot: sheetSnap || blankSnapshot({ filename: doc.title || "表格" }),
+        snapshot: reqDocSnapPad(sheetSnap || blankSnapshot({ filename: doc.title || "表格" })),
         readOnly: true
       }).then(function(view){
         if(splitDocId !== id || rrdRenderSeq !== renderSeq){ view.dispose(); return; }
@@ -17813,7 +17824,7 @@ function clearDraftOnSave(docId){
 }
 function getEditorContent(){
   if(isUniverDoc()) return reqUniverView ? reqDocSnapStrip(JSON.stringify(reqUniverView.getSnapshot())) : "";
-  if(isSheetDoc()) return reqSheetView ? JSON.stringify(reqSheetView.getSnapshot()) : "";
+  if(isSheetDoc()) return reqSheetView ? reqDocSnapStrip(JSON.stringify(reqSheetView.getSnapshot())) : "";
   if(editingMeta.format === "html" && reqEditor) return reqEditor.getContents();
   var ta = $("reqDocMdCanvas");
   return ta ? ta.value : "";
@@ -19018,7 +19029,7 @@ function setReqDocSaving(on){
 function currentReqDocContent(){
   if(isMarkdownDoc()) return $("reqDocMdCanvas") ? $("reqDocMdCanvas").value : "";
   if(isUniverDoc()) return reqUniverView ? reqDocSnapStrip(JSON.stringify(reqUniverView.getSnapshot())) : "";
-  if(isSheetDoc()) return reqSheetView ? JSON.stringify(reqSheetView.getSnapshot()) : "";
+  if(isSheetDoc()) return reqSheetView ? reqDocSnapStrip(JSON.stringify(reqSheetView.getSnapshot())) : "";
   reqFindUnwrap();
   return reqEditor ? reqDocHtmlStripImg(reqEditor.getContents(true)) : "";
 }

@@ -14,7 +14,7 @@ var CSS_FILES = [
   "css/sheets-ui.css", "css/sheets-formula-ui.css", "css/sheets-numfmt-ui.css",
   "css/sheets-filter-ui.css", "css/sheets-sort-ui.css",
   "css/sheets-conditional-formatting-ui.css", "css/sheets-data-validation-ui.css",
-  "css/sheets-hyper-link-ui.css"
+  "css/sheets-hyper-link-ui.css", "css/sheets-drawing-ui.css"
 ];
 
 /* 依赖顺序与官方 UMD 示例一致；ok 用来判断上一个模块是否已由文档编辑器/附件预览加载过 */
@@ -35,8 +35,11 @@ var SCRIPTS = [
   ["drawing.js", function(){ return !!window.UniverDrawing; }],
   ["telemetry.js", function(){ return !!window.UniverTelemetry; }],
   ["ui.js", function(){ return !!window.UniverUi; }],
+  ["drawing-ui.js", function(){ return !!window.UniverDrawingUi; }],
   ["docs.js", function(){ return !!window.UniverDocs; }],
   ["docs-ui.js", function(){ return !!window.UniverDocsUi; }],
+  /* sheets-drawing UI 依赖 docs-drawing 插件（正文图片渲染公共层），先于 sheets 系列加载 */
+  ["docs-drawing.js", function(){ return !!window.UniverDocsDrawing; }],
   ["sheets.js", function(){ return !!window.UniverSheets; }],
   ["sheets-ui.js", function(){ return !!window.UniverSheetsUi; }],
   ["sheets-formula.js", function(){ return !!window.UniverSheetsFormula; }],
@@ -56,6 +59,9 @@ var SCRIPTS = [
   ["sheets-hyper-link-ui.js", function(){ return !!window.UniverSheetsHyperLinkUi; }],
   ["find-replace.js", function(){ return !!window.UniverFindReplace; }],
   ["sheets-find-replace.js", function(){ return !!window.UniverSheetsFindReplace; }],
+  /* 表格浮动图 / 单元格图（含剪贴板粘贴）：1.3.1 补齐了 1.3.0 包内缺失的核心 UMD */
+  ["sheets-drawing.js", function(){ return !!window.UniverSheetsDrawing; }],
+  ["sheets-drawing-ui.js", function(){ return !!window.UniverSheetsDrawingUi; }],
   ["facade/core.js", function(){ return !!(window.UniverCoreFacade && window.UniverCoreFacade.FUniver); }],
   ["facade/engine-formula.js", function(){ return !!window.UniverEngineFormulaFacade; }],
   /* 这四个包只扩展已有的 facade，没有独立全局名：用 sheets-ui facade 判断是否已由附件预览加载过 */
@@ -83,6 +89,7 @@ var SCRIPTS = [
   ["locale/sheets-data-validation-ui.js", function(){ return !!window.UniverSheetsDataValidationUiZhCN; }],
   ["locale/sheets-hyper-link.js", function(){ return !!window.UniverSheetsHyperLinkZhCN; }],
   ["locale/sheets-hyper-link-ui.js", function(){ return !!window.UniverSheetsHyperLinkUiZhCN; }],
+  ["locale/sheets-drawing-ui.js", function(){ return !!window.UniverSheetsDrawingUiZhCN; }],
   ["locale/find-replace.js", function(){ return !!window.UniverFindReplaceZhCN; }]
 ];
 
@@ -134,7 +141,8 @@ function localePack(){
     window.UniverSheetsConditionalFormattingZhCN, window.UniverSheetsConditionalFormattingUiZhCN,
     window.UniverDataValidationZhCN, window.UniverSheetsDataValidationZhCN,
     window.UniverSheetsDataValidationUiZhCN, window.UniverSheetsHyperLinkZhCN,
-    window.UniverSheetsHyperLinkUiZhCN, window.UniverFindReplaceZhCN
+    window.UniverSheetsHyperLinkUiZhCN, window.UniverSheetsDrawingUiZhCN,
+    window.UniverFindReplaceZhCN
   ].filter(Boolean);
   var zh = {};
   zh[U.LocaleType.ZH_CN] = U.mergeLocales.apply(U, packs);
@@ -156,10 +164,17 @@ function createUniver(hostId, opts){
   var uiConfig = { container: hostId };
   if(opts && opts.readOnly) uiConfig.header = false;
   univer.registerPlugin(window.UniverUi.UniverUIPlugin, uiConfig);
+  /* 图片（粘贴/插入）走 drawing 服务：sheets-drawing 依赖 UniverDrawingPlugin，
+     UI 插件又依赖 drawing-ui / docs-drawing，按依赖顺序注册 */
+  registerPlugin(univer, window.UniverDrawing, "UniverDrawingPlugin");
+  registerPlugin(univer, window.UniverDrawingUi, "UniverDrawingUIPlugin");
   univer.registerPlugin(window.UniverDocs.UniverDocsPlugin);
   univer.registerPlugin(window.UniverDocsUi.UniverDocsUIPlugin);
+  registerPlugin(univer, window.UniverDocsDrawing, "UniverDocsDrawingPlugin");
   univer.registerPlugin(window.UniverSheets.UniverSheetsPlugin);
   univer.registerPlugin(window.UniverSheetsUi.UniverSheetsUIPlugin);
+  registerPlugin(univer, window.UniverSheetsDrawing, "UniverSheetsDrawingPlugin");
+  registerPlugin(univer, window.UniverSheetsDrawingUi, "UniverSheetsDrawingUIPlugin");
   univer.registerPlugin(window.UniverSheetsFormula.UniverSheetsFormulaPlugin, {
     initialFormulaComputing: window.UniverSheetsFormula.CalculationMode.FORCED
   });
@@ -239,8 +254,9 @@ export function parseCellRef(ref){
 
 /**
  * 在 container 内挂载一个 Univer 工作簿视图。
- * opts: { container, snapshot, readOnly, onDirty, mention }
+ * opts: { container, snapshot, readOnly, onDirty, mention, onUploadImage }
  * mention（可选，仅编辑态）: { canOpen, excludeUserId, loadMembers } —— 单元格内 @提及候选
+ * onUploadImage（可选，仅编辑态）: function(file) → Promise<{url}> —— 粘贴图片先上传站内附件
  * 返回 handle：getSnapshot/getText/setReadOnly/dispose
  */
 export async function openSheetView(opts){
@@ -276,6 +292,31 @@ export async function openSheetView(opts){
     if(findCtl && injector) injector.get(findCtl);
   }catch(e){ /* 版本差异时退回插件自带的 onSteady 注册 */ }
 
+  /* 粘贴 / 插入图片：默认 saveImage 返回 base64，整张表会被撑大且无法复用附件。
+     编辑态把上传入口换成站内附件，快照里只存 URL（与富文本正文图片同口径） */
+  if(!opts.readOnly && typeof opts.onUploadImage === "function"){
+    try{
+      var imgInjector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
+      var UC = window.UniverCore;
+      var imageIo = imgInjector && UC && UC.IImageIoService ? imgInjector.get(UC.IImageIoService) : null;
+      if(imageIo && typeof imageIo.saveImage === "function"){
+        imageIo.saveImage = function(file){
+          return Promise.resolve(opts.onUploadImage(file)).then(function(img){
+            if(!img || !img.url) throw new Error("图片上传失败");
+            return {
+              imageId: UC.generateRandomId(6),
+              imageSourceType: UC.ImageSourceType.URL,
+              source: img.url,
+              /* 尺寸测量用同一地址，URL 图片无需再存一份 base64 */
+              base64Cache: img.url,
+              status: UC.ImageUploadStatusType.SUCCUSS
+            };
+          });
+        };
+      }
+    }catch(ex){ /* 版本差异：退回编辑器自带的 base64 粘贴 */ }
+  }
+
   var dirtySub = null;
   var dirtyTimer = null;
   var userInputEvents = ["pointerdown", "mousedown", "keydown", "paste", "beforeinput", "input", "compositionend"];
@@ -292,13 +333,18 @@ export async function openSheetView(opts){
     try{
       var snap = wb.save();
       var sheets = (snap && snap.sheets) || {};
-      var parts = [JSON.stringify((snap && snap.styles) || {})];
+      /* 1.3.1 的浮动图/背景图存在工作簿 resources（SHEET_DRAWING_PLUGIN 等）里，
+         挂在快照顶层而不进单元格数据，漏掉会「贴了图但不置脏」 */
+      var parts = [JSON.stringify((snap && snap.styles) || {}), JSON.stringify((snap && snap.resources) || [])];
       Object.keys(sheets).sort().forEach(function(id){
         var s = sheets[id] || {};
         parts.push(id, String(s.name || ""),
           JSON.stringify(s.cellData || {}), JSON.stringify(s.mergeData || {}),
           JSON.stringify(s.rowData || {}), JSON.stringify(s.columnData || {}),
-          JSON.stringify(s.freeze || {}));
+          JSON.stringify(s.freeze || {}),
+          /* 浮动图 / 单元格图 / 背景图不在单元格数据里，漏掉会「贴了图但不置脏」 */
+          JSON.stringify(s.drawings || {}), JSON.stringify(s.drawingsOrder || []),
+          JSON.stringify(s.backgroundImage || null));
       });
       return parts.join("\u0001");
     }catch(e){ return null; }
