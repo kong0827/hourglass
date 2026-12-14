@@ -2303,8 +2303,9 @@ mark.rh-cmt.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
 @media (hover:none){.hg-vd-cbar-tools{opacity:.85;}}
 .hg-vd-code-menu{z-index:150;}
 .rrd-vditor .vditor-reset table{display:table;width:100%;max-width:100%;margin:12px 0;border-collapse:collapse;table-layout:fixed;font-size:15px;}
+/* Vditor 自带的 .vditor-reset table td/th 是 white-space:nowrap，只覆盖断字规则无效，换行开关必须显式拉回，否则窄列表格逐格右溢叠字 */
 .rrd-vditor .vditor-reset table th,
-.rrd-vditor .vditor-reset table td{position:relative;min-width:0;padding:6px 10px;border:1px solid var(--border);overflow-wrap:anywhere;word-break:break-word;}
+.rrd-vditor .vditor-reset table td{position:relative;min-width:0;padding:6px 10px;border:1px solid var(--border);overflow-wrap:anywhere;word-break:break-word;white-space:normal;}
 .rrd-vditor .vditor-reset table td[data-hg-covered="1"],
 .rrd-vditor .vditor-reset table th[data-hg-covered="1"]{display:none!important;}
 .rrd-vditor.is-editing .vditor-reset table td[data-hg-selected="1"],
