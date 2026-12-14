@@ -1802,7 +1802,7 @@ function deleteDocCat(id){
   if(hit){
     (function count(n){ n.children.forEach(function(k){ if(k.kind === "cat"){ subCats++; count(k); } else { subDocs++; count(k); } }); })(hit.node);
   }
-  /* 服务端按全部文档计数兜底；这里先用可见模型给出可操作提示 */
+  /* 服务端按未删除文档计数兜底（回收站里的文档不占用分类）；这里先用可见模型给出可操作提示 */
   if(subCats || subDocs){
     toast("分类「" + c.name + "」下还有 " + subCats + " 个子分类、" + subDocs + " 篇文档，请先移出或删除后再删分类", "warn");
     return;

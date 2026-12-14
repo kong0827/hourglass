@@ -46,6 +46,7 @@
   <select id="countDocs" resultType="int">
     SELECT COUNT(*) FROM requirement_doc
     WHERE workspace_id = #{workspaceId} AND category_id = #{categoryId}
+      AND deleted_at IS NULL
   </select>
 
   <delete id="deleteByReq">
