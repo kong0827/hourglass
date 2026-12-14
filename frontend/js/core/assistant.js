@@ -10,7 +10,7 @@
 
 import { API, csrfCookie } from "./api.js";
 import { icon } from "./icons.js";
-import { VIEWS, activeView, showView } from "./router.js";
+import { VIEWS, activeView, showProjectCockpit, showView } from "./router.js";
 import { UI, copyToClipboard, esc, toast } from "./ui.js";
 import { projectOptionsHTML, projectRefsEnriched, rt, state } from "./state.js";
 import { currentFilterSummary } from "./filters.js";
@@ -14613,6 +14613,10 @@ function goHref(href){
     params[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || "");
   });
   if(!VIEWS[view]) return;
+  if(view === "project" && params.id){
+    showProjectCockpit(params.id).then(function(){ closePanel(); });
+    return;
+  }
   if(view === "board" && params.task){
     showView("board").then(function(){ openTaskById(params.task); closePanel(); });
     return;

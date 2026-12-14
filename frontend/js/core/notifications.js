@@ -1209,7 +1209,9 @@ function routeNotificationLink(kind, refId, type, sub){
     Promise.all([import("./router.js"), import("./view-loader.js")]).then(function(mods){
       if(stale()) return;
       var showView = mods[0].showView, loadView = mods[1].loadView;
-      return showView(view).then(function(){
+      /* 项目驾驶舱带项目 id：走显式入口，不受「全部项目透视」持久化偏好影响 */
+      var enter = view === "project" ? mods[0].showProjectCockpit(rt.managerProjectId) : showView(view);
+      return enter.then(function(){
         if(stale()) return;
         return loadView(view).then(function(m){ if(!stale() && open) open(m); });
       });

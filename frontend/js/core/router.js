@@ -22,14 +22,14 @@ window.addEventListener("ds:settings-tab", function(e){
   if(activeView === "settings") syncNavState("settings");
 });
 function lazyEnter(name, method){
-  return function(isCurrent){
+  return function(isCurrent, opts){
     /* 模块尚未在内存中时才给全局进度指示；已加载的切换保持零延迟观感 */
     var pending = !viewModule(name);
     if (pending) UI.chunkBusy(true);
     return loadView(name).then(function(m){
       if (pending) UI.chunkBusy(false);
       if(isCurrent && !isCurrent()) return m;
-      m[method]();
+      m[method](opts);
       return m;
     }, function(err){
       if (pending) UI.chunkBusy(false);
@@ -302,7 +302,7 @@ function showViewError(name, err){
   });
   sec.appendChild(box);
 }
-function showView(name){
+function showView(name, opts){
   /* 兼容旧入口：用户管理→平台 */
   if(name === "users"){ settingsTabPending = "account"; showView("settings"); return; }
   /* 兼容旧入口：分析页的三个页签 */
@@ -310,6 +310,11 @@ function showView(name){
     rt.analysisTab = name; showView("analysis"); return;
   }
   if(!VIEWS[name]) return;
+  /* 已在项目驾驶舱内再次 showView("project") 属程序化切换（如调用方先改 rt.managerProjectId）：
+     以指定项目为准，不被地址栏里上一个项目的 ?id= 盖回 */
+  if(name === "project" && !opts && activeView === "project"){
+    opts = { cockpit:true, projectId: rt.managerProjectId || "" };
+  }
   /* 路由守卫：先让正在编辑的浮层决定是否放行（如任务抽屉有未保存改动） */
   if(activeView && activeView !== name){
     var guard = new CustomEvent("ds:before-route", {cancelable:true, detail:{from:activeView, to:name}});
@@ -363,7 +368,7 @@ function showView(name){
   syncViewHash(name);
   var entered = loadPriorities().then(function(){
     if(!isCurrent()) return null;
-    return VIEWS[name].enter ? VIEWS[name].enter(isCurrent) : null;
+    return VIEWS[name].enter ? VIEWS[name].enter(isCurrent, opts) : null;
   }).then(function(r){
     if(isCurrent()) clearViewError(name);
     return r;
@@ -499,7 +504,7 @@ function syncViewHash(name){
   if(window.location.hash === h) return;
   /* 分支、工作项列、需求主状态工作页、版本详情与文档深链：保留查询参数，避免 showView 抹掉下钻位置；
      phase/testcases/requirements/branches/demands 还承载全局「新建」菜单的 ?new=1 跨视图创建参数 */
-  if((name === "branches" || name === "workcolumn" || name === "canceled" || name === "delivery" || name === "demands" || name === "version" || name === "record" || name === "release" || name === "plan-wizard" || name === "requirements" || name === "dochistory" || name === "workload" || name === "phase" || name === "set-versions" || name === "testcases" || name === "health")
+  if((name === "branches" || name === "workcolumn" || name === "canceled" || name === "delivery" || name === "demands" || name === "version" || name === "record" || name === "release" || name === "plan-wizard" || name === "requirements" || name === "dochistory" || name === "workload" || name === "phase" || name === "set-versions" || name === "testcases" || name === "health" || name === "project")
       && String(window.location.hash || "").indexOf(h + "?") === 0) return;
   /* pushState：让浏览器后退能回到上一个视图；file:// 等受限环境降级为直接改 hash */
   try{ history.pushState(null, "", h); }
@@ -573,6 +578,10 @@ window.addEventListener("popstate", function(){
     /* 成员负载：后退/前进在名册与成员工作台之间切换，交给子页对齐 */
     var wlMod = viewModule("workload");
     if(wlMod && wlMod.refreshFromHash) wlMod.refreshFromHash();
+  }else if(n === "project"){
+    /* 项目驾驶舱：同一视图内后退/前进换 ?id= 或回到全部项目透视 */
+    var pjMod = viewModule("project");
+    if(pjMod && pjMod.refreshFromHash) pjMod.refreshFromHash();
   }else if(n === "demands"){
     enterDemandRoute();
   }
@@ -605,6 +614,11 @@ window.addEventListener("hashchange", function(){
   if(viewFromHash() === "requirements" && activeView === "requirements"){
     var rqHashMod = viewModule("requirements");
     if(rqHashMod && rqHashMod.refreshReqDocFromHash) rqHashMod.refreshReqDocFromHash();
+    return;
+  }
+  if(viewFromHash() === "project" && activeView === "project"){
+    var pjHashMod = viewModule("project");
+    if(pjHashMod && pjHashMod.refreshFromHash) pjHashMod.refreshFromHash();
     return;
   }
   if(activeView !== "demands" || viewFromHash() !== "demands") return;
@@ -800,4 +814,10 @@ window.addEventListener("ds:route-go", function(e){
   if(to && VIEWS[to]) showView(to);
 });
 
-export { VIEWS, activeView, refreshActiveView, showView, syncNavState, updateSubnavState, viewFromHash, setReturnOrigin };
+/* 显式进入某个项目的驾驶舱：不受「全部项目透视」持久化偏好影响，只临时切回单项目 */
+function showProjectCockpit(reqId){
+  if(reqId) rt.managerProjectId = reqId;
+  return showView("project", { cockpit:true, projectId:reqId || "" });
+}
+
+export { VIEWS, activeView, refreshActiveView, showView, showProjectCockpit, syncNavState, updateSubnavState, viewFromHash, setReturnOrigin };

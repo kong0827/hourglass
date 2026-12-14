@@ -3,7 +3,7 @@
 import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import * as listPrefs from "../core/list-preferences.js";
-import { showView } from "../core/router.js";
+import { showProjectCockpit, showView } from "../core/router.js";
 import { mountSingleScope } from "../core/project-scope-selector.js";
 import { projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId } from "../core/state.js";
 import { dueState, roleReadOnly, rt, setNameById, setSortOf } from "../core/state.js";
@@ -1069,7 +1069,7 @@ function onClick(e){
   }
   if(e.target.closest("[data-empty-action]")){ loadPortfolio(); return; }
   var open = e.target.closest("[data-open-project]");
-  if(open){ rt.managerProjectId = open.dataset.openProject; showView("project"); return; }
+  if(open){ showProjectCockpit(open.dataset.openProject); return; }
   var prodDrill = e.target.closest("[data-project-drill]");
   if(prodDrill){
     var p = pfSetProjects().filter(function(x){ return x.reqId === prodDrill.dataset.projectDrill; })[0];

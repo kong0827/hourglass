@@ -19,7 +19,7 @@ import { canonicalMulti, expandedProjects, mountMultiScope, multiLabel, openProj
 import { canEditTask, canCloseBug, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { loadViews, reloadFilteredViews, savedViewsFor } from "../core/filters-ui.js";
 import { UI, esc, toast } from "../core/ui.js";
-import { activeView, showView, syncNavState, updateSubnavState } from "../core/router.js";
+import { activeView, showProjectCockpit, showView, syncNavState, updateSubnavState } from "../core/router.js";
 import { PRIORITIES, COLUMNS, assocLinkHTML, avatarHTML, fmtTs, priName, priTagHTML, severityBadgeHTML, colName, typeName, itemNoText, taskPublicationHTML } from "../lib/format.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { openReminderModal } from "../core/reminders.js";
@@ -15163,7 +15163,7 @@ if($("tcDomain")){
     if(to === "projects"){ showView("projects"); return; }
     var reqId = tcDomainScopeId();
     if(to === "project"){
-      if(reqId){ rt.managerProjectId = reqId; showView("project"); }
+      if(reqId){ showProjectCockpit(reqId); }
       else showView("projects");
       return;
     }

@@ -14,7 +14,7 @@ import { searchInput, searchWrap } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { updateBrand } from "../core/filters.js";
-import { activeView, setReturnOrigin, showView } from "../core/router.js";
+import { activeView, setReturnOrigin, showProjectCockpit, showView } from "../core/router.js";
 import { canEditReq, canFileDefect, canManageProject, canManageTestPlan, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
 import { openImportDialog } from "../core/import-wizard.js";
 import { createMentionPicker } from "../core/mention-picker.js";
@@ -6239,8 +6239,7 @@ function wire(){
       return;
     }
     if(e.target.closest("[data-vd-project]")){
-      rt.managerProjectId = st.reqId;
-      showView("project");
+      showProjectCockpit(st.reqId);
       return;
     }
     var br = e.target.closest("[data-vd-branch]");

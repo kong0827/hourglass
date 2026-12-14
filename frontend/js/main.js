@@ -67,7 +67,7 @@ function boot(){
   var deepNewTask = startView === "board" && hashParam("new") === "1";
   /* 工作页深链带 query：空 hash 才落默认视图，带参数时保留原 hash */
   var startHash = String(window.location.hash || "");
-  var keepHash = (startView === "go" || startView === "branches" || startView === "workcolumn" || startView === "demands" || startView === "version" || startView === "record" || startView === "release" || startView === "requirements" || startView === "dochistory" || startView === "phase" || startView === "plan-wizard" || startView === "health")
+  var keepHash = (startView === "go" || startView === "branches" || startView === "workcolumn" || startView === "demands" || startView === "version" || startView === "record" || startView === "release" || startView === "requirements" || startView === "dochistory" || startView === "phase" || startView === "plan-wizard" || startView === "health" || startView === "project")
     && startHash.indexOf("#/" + startView + "?") === 0;
   if(!keepHash){
     try{ history.replaceState(null, "", "#/" + startView); }

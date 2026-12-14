@@ -5,7 +5,7 @@ import { $, doneCountEl, pendingCount, pendingList, progCountEl, reviewHoursEl, 
 import { icon } from "../core/icons.js";
 import { catNameById, catTag, currentRole, progressOf, projectGroups, projectOptionsHTML, reqNameById, rt, state, setNameById, tagChip } from "../core/state.js";
 import { mountSingleScope } from "../core/project-scope-selector.js";
-import { activeView, showView } from "../core/router.js";
+import { activeView, showProjectCockpit, showView } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
 import { setPageError } from "../core/utils.js";
@@ -762,8 +762,7 @@ if($("pendingList")) $("pendingList").addEventListener("click", onReviewTaskRow)
 if($("reqDist")) $("reqDist").addEventListener("click", function(e){
   var row = e.target.closest("[data-review-req]");
   if(!row) return;
-  rt.managerProjectId = row.dataset.reviewReq;
-  showView("project");
+  showProjectCockpit(row.dataset.reviewReq);
 });
 if($("statGrid")) $("statGrid").addEventListener("click", function(e){
   var b = e.target.closest("[data-review-stat]");

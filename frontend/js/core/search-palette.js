@@ -3,7 +3,7 @@
 import { API } from "./api.js";
 import { $, taskDrawer } from "./dom.js";
 import { COLUMNS } from "../lib/format.js";
-import { showView } from "./router.js";
+import { showProjectCockpit, showView } from "./router.js";
 import { reqSetId, rt, setNameById } from "./state.js";
 import { openTaskById } from "./task-actions.js";
 import { clearRecentVisits, recentVisits, recordRecentVisit } from "./recent-visits.js";
@@ -848,8 +848,7 @@ function openHit(h){
     return;
   }
   if(h.type === "project"){
-    rt.managerProjectId = h.id;
-    showView("project");
+    showProjectCockpit(h.id);
     return;
   }
   if(h.type === "branch"){

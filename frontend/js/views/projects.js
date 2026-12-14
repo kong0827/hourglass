@@ -5,7 +5,7 @@ import { $, reqExpanded, reqListEl, searchInput, searchWrap } from "../core/dom.
 import { loadCategories } from "../core/app.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { icon } from "../core/icons.js";
-import { showView } from "../core/router.js";
+import { showProjectCockpit, showView } from "../core/router.js";
 import { canEditReq, canManageProject, reqNameById, roleReadOnly, rt, state, taskCacheExtra } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, populateReqSelect } from "../core/task-drawer.js";
@@ -62,7 +62,7 @@ var PROJECT_SORT_DEFAULT_DIR = {
 };
 var PROJECT_STATUS_ORDER = { active:0, done:1, hold:2 };
 var projectSort = { key:"", dir:"asc" };
-var policySeq = 0;
+var policySeq = 0, policyPending = null;
 function loadReleasePolicy(reqId){
   if(!projReleasePolicy || !rReleasePolicy) return;
   var seq = ++policySeq;
@@ -1312,6 +1312,16 @@ function enterProjectsView(){
 }
 function saveReq(){
   if(btnSaveReq.disabled) return;
+  /* 发布策略自动保存会 bump 项目 updated_at：等它连同编辑令牌刷新完再提交，避免误报并发冲突 */
+  if(policyPending){
+    btnSaveReq.disabled = true;
+    policyPending.then(function(){
+      btnSaveReq.disabled = false;
+      var dlg = $("dlgProject");
+      if(dlg && dlg.classList.contains("open")) saveReq();
+    });
+    return;
+  }
   var name = rName.value.trim();
   if(!name){
     fReqName.classList.add("invalid");
@@ -1838,15 +1848,28 @@ if(rReleasePolicy) rReleasePolicy.addEventListener("change", function(){
   var next = rReleasePolicy.value, prev = rReleasePolicy.dataset.saved || "standard";
   var seq = ++policySeq;
   rReleasePolicy.disabled = true;
-  API.put("/api/projects/" + encodeURIComponent(reqId) + "/release-policy?policy=" + encodeURIComponent(next), null).then(function(saved){
+  var p = API.put("/api/projects/" + encodeURIComponent(reqId) + "/release-policy?policy=" + encodeURIComponent(next), null).then(function(saved){
     if(seq !== policySeq || rt.editingReqId !== reqId) return;
     rReleasePolicy.value = saved; rReleasePolicy.dataset.saved = saved; rReleasePolicy.disabled = false;
     toast("发布检查策略已改为「" + ({strict:"严格", loose:"宽松"}[saved] || "标准") + "」，下次检查立即生效", "fs");
-  }).catch(function(ex){
+    /* 策略写入会更新项目 updated_at：绕过 ETag 缓存重取最新编辑令牌，避免紧接着保存表单被 409 拦下 */
+    function scan(offset){
+      return API.get("/api/reqs", { offset: offset, limit: 100, _ts: Date.now() }).then(function(page){
+        if(seq !== policySeq || rt.editingReqId !== reqId) return;
+        var rows = (page && page.items) || [];
+        var hit = rows.filter(function(x){ return x.id === reqId; })[0];
+        if(hit){ if(hit.updatedAt) editingReqUpdatedAt = hit.updatedAt; return; }
+        if(page && page.hasMore && rows.length) return scan(offset + rows.length);
+      });
+    }
+    return scan(0).catch(function(){ /* 令牌刷新失败保留旧值，保存时由服务端 409 兜底 */ });
+  }, function(ex){
     if(seq !== policySeq || rt.editingReqId !== reqId) return;
     rReleasePolicy.value = prev; rReleasePolicy.disabled = false;
     toast(ex.message || "策略保存失败", "bad");
   });
+  policyPending = p;
+  p.then(function(){ if(policyPending === p) policyPending = null; });
 });
 segReqStatus.addEventListener("click", function(e){
   var b = e.target.closest("[data-rst]"); if(!b) return;
@@ -1855,8 +1878,7 @@ segReqStatus.addEventListener("click", function(e){
 reqListEl.addEventListener("click", function(e){
   var cockpit = e.target.closest("[data-req-cockpit]");
   if(cockpit){
-    rt.managerProjectId = cockpit.dataset.reqCockpit;
-    showView("project");
+    showProjectCockpit(cockpit.dataset.reqCockpit);
     return;
   }
   var sort = e.target.closest("[data-project-sort]");

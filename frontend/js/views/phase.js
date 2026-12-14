@@ -182,6 +182,11 @@ function syncReqSel(){
     }).join("")
     + projectOptionsHTML(list, rt.phaseReqId);
   if(!rt.phaseReqId && list.length) rt.phaseReqId = list[0].id;
+  /* 单项目按版本 / 首版分析：范围必然是具体项目，避免沿用上次留下的「全部项目 / 项目集」导致显示与数据不一致 */
+  if((viewMode === "version" || viewMode === "phase") && rt.phaseReqId){
+    listUi.scopeType = "proj";
+    listUi.scopeId = rt.phaseReqId;
+  }
   if(listUi.scopeType === "all") phaseReq.value = "__all";
   else if(listUi.scopeType === "set") phaseReq.value = "__set:" + listUi.scopeId;
   else if(rt.phaseReqId) phaseReq.value = rt.phaseReqId;
@@ -1245,6 +1250,8 @@ function applyPhaseMode(mode){
   if(mode === "version" || mode === "phase"){
     /* 从范围回到单项目：下拉恢复成具体项目，三种范围共用同一个切换器 */
     if(!rt.phaseReqId && (rt.reqList || []).length) rt.phaseReqId = rt.reqList[0].id;
+    listUi.scopeType = "proj";
+    listUi.scopeId = rt.phaseReqId || "";
     syncReqSel();
     syncModeSeg();
     if(cache && cacheReqId === rt.phaseReqId) renderPhaseView();
@@ -7934,6 +7941,11 @@ if(phaseReq) phaseReq.addEventListener("change", function(){
     syncPhaseModeHash(viewMode);
     syncModeSeg();
   }
+  if(viewMode === "version" || viewMode === "phase"){
+    listUi.scopeType = "proj";
+    listUi.scopeId = rt.phaseReqId || "";
+    if(phaseReq && phaseReq.__scopeSelector) phaseReq.__scopeSelector.sync();
+  }
   loadPhaseData();
 });
 if($("phaseModeSeg")) $("phaseModeSeg").addEventListener("click", function(e){
@@ -8265,12 +8277,19 @@ function setPhaseProject(reqId, mode){
   else if(viewMode === "overview") viewMode = "phase";
   /* 路由懒加载的 enterPhaseView 可能晚于本调用执行：先把模式写进 hash，
      让它读到的是刚选中的模式而不是默认列表，否则列表会盖回落成的分析页 */
+  if(viewMode === "version" || viewMode === "phase"){
+    listUi.scopeType = "proj";
+    listUi.scopeId = rt.phaseReqId || "";
+  }else if(viewMode === "allversions"){
+    listUi.scopeType = "all";
+    listUi.scopeId = "";
+  }
   syncPhaseModeHash(viewMode);
   if(document.body.dataset.view === "phase"){
     syncModeSeg();
     syncReqSel();
     if(viewMode === "overview") loadOverview();
-    else if(viewMode === "allversions"){ listUi.scopeType = "all"; listUi.scopeId = ""; loadVersionList(); }
+    else if(viewMode === "allversions"){ loadVersionList(); }
     else loadPhaseData();
   }
 }

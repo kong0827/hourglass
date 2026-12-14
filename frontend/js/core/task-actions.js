@@ -3,7 +3,7 @@
 import { API } from "./api.js";
 import { $ } from "./dom.js";
 import { icon } from "./icons.js";
-import { activeView, showView } from "./router.js";
+import { activeView, showProjectCockpit, showView } from "./router.js";
 import { taskPayloadWith } from "./shortcuts.js";
 import { state, canCloseBug, canCreateNow, canEditTask, denyDefectClose, isDefectClose, reqNameById, rt, taskById, taskCacheExtra } from "./state.js";
 import { recordRecentVisit } from "./recent-visits.js";
@@ -857,7 +857,7 @@ document.addEventListener("click", function(e){
    跳转全部复用现成 open* 助手（懒加载模块，避免循环依赖与首屏负担）。按钮原生支持回车/空格。 */
 function assocJump(el){
   var project = el.getAttribute("data-jump-project");
-  if(project){ rt.managerProjectId = project; showView("project"); return true; }
+  if(project){ showProjectCockpit(project); return true; }
   var version = el.getAttribute("data-jump-version");
   if(version){
     var vreq = el.getAttribute("data-jump-req") || "";

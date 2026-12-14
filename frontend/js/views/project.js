@@ -6,8 +6,8 @@ import { icon } from "../core/icons.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
-import { openTaskById } from "../core/task-actions.js";
-import { canEditReq, canManageProject, catNameById, dueState, projectOptionsHTML, rt, state, statusBucket } from "../core/state.js";
+import { hashParam, openTaskById } from "../core/task-actions.js";
+import { canEditReq, canManageProject, catNameById, dueState, projectOptionsHTML, reqNameById, rt, state, statusBucket } from "../core/state.js";
 import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { loadCategories } from "../core/app.js";
@@ -141,8 +141,29 @@ function setPageTitle(text){
 }
 /* 未接入 Git 的空间不露出分支入口 */
 var gitOn = false;
-function enterProjectView(){
-  effectiveMode = null;
+var hashRefreshHash = null;
+/* 驾驶舱地址栏与内容保持一致：单项目带 ?id=，全部项目透视不带参数。
+   只 replaceState，避免切换项目/视图产生多余历史项，也不触发 hashchange 重进。 */
+function syncProjectHash(pid, mode){
+  if(activeView !== "project") return;
+  var h = mode === "drill" ? "#/project" : (pid ? "#/project?id=" + encodeURIComponent(pid) : "#/project");
+  hashRefreshHash = h;
+  if(String(window.location.hash || "") === h) return;
+  try{ history.replaceState(null, "", window.location.pathname + window.location.search + h); }
+  catch(e){ /* file:// 等受限环境：模式仍生效，只是不写地址栏 */ }
+}
+function enterProjectView(opts){
+  opts = opts || {};
+  var hashId = hashParam("id") || "";
+  var explicitId = opts.cockpit ? (opts.projectId || hashId || "") : hashId;
+  if(explicitId){
+    /* 深链或显式点开某个项目：临时切到单项目驾驶舱，不改写用户持久化的视图偏好 */
+    rt.managerProjectId = explicitId;
+    effectiveMode = "board";
+  }else{
+    effectiveMode = opts.cockpit ? "board" : null;
+  }
+  hashRefreshHash = String(window.location.hash || "");
   gitEnabled().then(function(on){
     if(on === gitOn) return;
     gitOn = on;
@@ -152,6 +173,22 @@ function enterProjectView(){
     if(rt.reqsLoaded) loadProject();
     else loadReqs().then(loadProject);
   });
+}
+/* 同一视图内 hash 变了（后退/前进/手改地址栏的 ?id=）：对齐当前项目与模式，不整页重进 */
+function refreshFromHash(){
+  if(activeView !== "project") return;
+  var h = String(window.location.hash || "");
+  if(h === hashRefreshHash) return;
+  hashRefreshHash = h;
+  var id = hashParam("id") || "";
+  if(id){
+    if(rt.managerProjectId === id && currentMode() === "board" && cache && cache.project && cache.project.id === id) return;
+    rt.managerProjectId = id;
+    effectiveMode = "board";
+  }else{
+    effectiveMode = null;
+  }
+  if(rt.reqsLoaded) loadProject(); else loadReqs().then(loadProject);
 }
 /* 临时覆盖只影响本次浏览：点项目名跳看板不改写用户持久化偏好 */
 function currentMode(){ return effectiveMode || listPrefs.viewMode(VIEW_KEY); }
@@ -177,10 +214,12 @@ function loadProject(opts){
     seq++; cache = null; rosterCache.seq++; rosterCache.key = ""; rosterCache.data = null;
     projectContent = projectContentDefaults(); projectContentGen++;
     setPageTitle("项目驾驶舱");
+    syncProjectHash("", "board");
     body.innerHTML = UI.emptyState({icon:"folder", title:"还没有项目", text:"先在「项目」里创建项目。"});
     return;
   }
   setPageTitle(selected.name || "项目驾驶舱");
+  syncProjectHash(selected.id, "board");
   var wsId = workspaceId();
   if(projectWorkspaceId !== wsId || !cache || !cache.project || cache.project.id !== selected.id){
     moduleUi = { adding:false, deleting:"" };
@@ -1907,7 +1946,12 @@ function resetProjectContentFilters(tab){
 function openProjectDemands(){
   var pid = (cache && cache.project && cache.project.id) || rt.managerProjectId;
   if(!pid) return;
-  import("./demands.js").then(function(m){ m.openDemandsForReq(pid); }).catch(function(ex){ toast(ex.message || "打开需求池失败", "bad"); });
+  var pname = (cache && cache.project && cache.project.name) || reqNameById(pid) || "当前项目";
+  import("./demands.js").then(function(m){
+    m.openDemandsForReq(pid);
+    showView("demands");
+    toast("已按项目筛选需求池：" + pname);
+  }).catch(function(ex){ toast(ex.message || "打开需求池失败", "bad"); });
 }
 function openProjectDemand(id){
   if(!id) return;
@@ -2069,6 +2113,7 @@ function loadDrill(opts){
   opts = opts || {};
   var body = $("projectBody");
   if(!body) return;
+  syncProjectHash("", "drill");
   var wsId = workspaceId();
   if(projectWorkspaceId !== wsId){ pfCache = null; expanded = {}; projectWorkspaceId = wsId; }
   var current = ++seq;
@@ -2587,4 +2632,4 @@ if($("projectBody")){
   $("projectBody").addEventListener("keydown", onKeydown);
 }
 
-export { enterProjectView, loadProject, openMilestoneById };
+export { enterProjectView, loadProject, openMilestoneById, refreshFromHash };

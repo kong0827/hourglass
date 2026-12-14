@@ -3,7 +3,7 @@
    看具体项目集时一条版本覆盖集内多个项目，一次生产发布只写一条记录，部分发布记偏差。 */
 
 import { API } from "../core/api.js";
-import { showView } from "../core/router.js";
+import { showProjectCockpit, showView } from "../core/router.js";
 import { canEditReq, rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { icon } from "../core/icons.js";
@@ -1829,8 +1829,7 @@ function goSet(id){
 function openProjectCockpit(projectId){
   if(!projectId) return;
   closeSheet();
-  rt.managerProjectId = projectId;
-  showView("project");
+  showProjectCockpit(projectId);
 }
 function openVersionPage(versionId){
   var v = versionById(versionId);
