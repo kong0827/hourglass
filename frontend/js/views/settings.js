@@ -5,8 +5,8 @@ import { APP_LIMITS } from "../core/app-limits.js";
 import { invalidateRules, loadRules } from "../core/transitions.js";
 import { loadCategories, loadWorkspaces } from "../core/app.js";
 import { attachCombo } from "../core/combo.js";
-import { mountSpaceDocTabSettings } from "../core/doc-tabs.js";
-import { mountSpaceDocFormatSettings } from "../core/doc-formats.js";
+import { mountSpaceDocTabSettings, docTabsDirty, saveDocTabs, discardDocTabsEdits } from "../core/doc-tabs.js";
+import { mountSpaceDocFormatSettings, docFormatsDirty, saveDocFormats, discardDocFormatsEdits } from "../core/doc-formats.js";
 import { $, actCount, actExportBtn, actExportMenu, actFilterBadge, actFilterBtn, actFilterPop, actList, actTypes, btnNotifySave, channelCards, notifyStatus, notifyStatusText, searchInput, searchWrap, wsWebhookHint, wsWebhookLabel } from "../core/dom.js";
 import { navTelemetryCsv } from "../core/nav-telemetry.js";
 import { routeNotificationLink } from "../core/notifications.js";
@@ -28,7 +28,7 @@ import { BACKUP_NAME, CAT_DEFAULT_COLOR, avatarHTML, dayDiff, fmtShortMD, fmtTs,
 import { loadBoard, loadReqs } from "./board.js";
 import { ganttState, syncGanttUndoUI } from "./gantt.js";
 import { loadReqDocs } from "./requirements.js";
-import { renderSpacePanel as renderWeComSpace } from "../lib/wecom.js";
+import { renderSpacePanel as renderWeComSpace, wecomSpaceDirty, saveWecomSpaceCorps, discardWecomSpaceEdits } from "../lib/wecom.js";
 
 var wsNameInput = $("wsNameInput"), wsWebhook = $("wsWebhook"), wsIdInput = $("wsIdInput"),
     wsMemberList = $("wsMemberList"), wsMemberName = $("wsMemberName"),
@@ -356,13 +356,18 @@ function syncSettingsPageHead(){
     html = roleReadOnly()
       ? '<span class="foot-note">你是该空间的查看者，空间配置只读。</span>'
       : '<button class="btn" type="button" data-set-act="discard">放弃更改</button>'
-        + '<button class="btn primary" type="button" data-set-act="save-space"' + (isOwner ? "" : " disabled") + '>保存更改</button>';
+        + '<button class="btn primary" type="button" data-set-act="save-space"'
+        + (isManager ? "" : ' disabled title="仅空间主、管理员可保存"') + '>保存更改</button>';
   }else if(tab === "members"){
     html = (isManager ? '<button class="btn" type="button" data-set-act="export-members">导出名单</button>' : "")
       + (isManager ? '<button class="btn primary" type="button" data-set-act="invite">' + icon("plus", 14) + '添加成员</button>' : "");
   }else if(tab === "integration"){
+    var intSaveTitle = isOwner
+      ? "保存推送配置、自动化规则、定时报告与企业微信启用"
+      : (isManager ? "保存自动化规则、定时报告与企业微信启用" : "仅空间主、管理员可保存");
     html = '<button class="btn" type="button" data-set-act="notify-test" title="' + (isOwner ? "只走外部渠道，验证地址是否可达" : "仅空间主可测试推送") + '"' + (isOwner ? "" : " disabled") + '>发送测试推送</button>'
-      + '<button class="btn primary" type="button" data-set-act="notify-save"' + (isOwner ? "" : " disabled") + ' title="' + (isOwner ? "" : "仅空间主可修改") + '">保存设置</button>';
+      + (isManager ? '<button class="btn" type="button" data-set-act="discard-integration">放弃更改</button>' : "")
+      + '<button class="btn primary" type="button" data-set-act="notify-save"' + (isManager ? "" : " disabled") + ' title="' + intSaveTitle + '">保存设置</button>';
   }else if(tab === "data"){
     html = '<button class="btn primary" type="button" data-set-act="export-all"'
       + ' title="' + (isOwner ? "导出完整备份（工作项、项目、工时、文档与分支）" : "仅空间主可导出完整备份") + '"'
@@ -387,8 +392,52 @@ function discardSettingsChanges(){
   if(!rt.currentWs) return;
   if(wsNameInput) wsNameInput.value = rt.currentWs.name || "";
   if(wsWebhook) wsWebhook.value = rt.currentWs.notifyWebhook || "";
+  discardDocTabsEdits();
+  discardDocFormatsEdits();
   loadNotifyStatus();
   toast("已放弃未保存的更改", "fs");
+}
+/* 空间页的「保存更改」：连同文档页签、新建文档格式里未保存的草稿一起提交，
+   失败时保留草稿并提示，避免改了名称点右上角保存却悄悄丢改动 */
+function saveSpaceChanges(){
+  if(!rt.currentWs) return;
+  var role = rt.currentWs.myRole;
+  var isOwner = role === "owner";
+  var isManager = isOwner || role === "admin";
+  var isPersonal = rt.currentWs.type === "personal";
+  var name = isPersonal ? rt.currentWs.name : (wsNameInput ? wsNameInput.value.trim() : rt.currentWs.name);
+  if(isOwner && !name){ toast("空间名称不能为空", "warn"); return; }
+  if(!isOwner && !docTabsDirty() && !docFormatsDirty()){
+    toast("没有需要保存的更改", "fs");
+    return;
+  }
+  var btn = $("btnWsSave");
+  if(btn) btn.disabled = true;
+  var pageBtn = document.querySelector('#pageActions [data-set-act="save-space"]');
+  if(pageBtn) pageBtn.disabled = true;
+  var chain = Promise.resolve();
+  if(docTabsDirty()) chain = chain.then(function(){ return saveDocTabs({ silent: true }); });
+  if(docFormatsDirty()) chain = chain.then(function(){ return saveDocFormats({ silent: true }); });
+  if(isOwner){
+    chain = chain.then(function(){
+      return API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id), { name: name }).then(function(ws){
+        rt.currentWs = ws;
+        if(!rt.currentWs.myRole) rt.currentWs.myRole = "owner";
+        var nameEl = $("wsName");
+        if(nameEl) nameEl.textContent = ws.name;
+        loadWorkspaces(rt.currentUser);
+      });
+    });
+  }
+  chain.then(function(){
+    if(btn) btn.disabled = !isOwner;
+    if(pageBtn) pageBtn.disabled = !isManager;
+    toast("空间设置已保存", "fs");
+  }).catch(function(ex){
+    if(btn) btn.disabled = !isOwner;
+    if(pageBtn) pageBtn.disabled = !isManager;
+    toast(ex.message || "保存失败", "bad");
+  });
 }
 function csvField(v){
   var s = v == null ? "" : String(v);
@@ -412,12 +461,13 @@ $("pageActions") && $("pageActions").addEventListener("click", function(e){
   var b = e.target.closest("[data-set-act]");
   if(!b || document.body.dataset.view !== "settings") return;
   var act = b.dataset.setAct;
-  if(act === "save-space" && $("btnWsSave")) $("btnWsSave").click();
+  if(act === "save-space") saveSpaceChanges();
   else if(act === "discard") discardSettingsChanges();
   else if(act === "export-members") exportMemberCsv();
   else if(act === "invite") openInviteCreate();
   else if(act === "notify-test" && $("btnNotifyTest")) $("btnNotifyTest").click();
-  else if(act === "notify-save" && $("btnNotifySave")) $("btnNotifySave").click();
+  else if(act === "notify-save") saveIntegrationChanges();
+  else if(act === "discard-integration") discardIntegrationChanges();
   else if(act === "export-all" && $("btnExport")) $("btnExport").click();
 });
 var btnWsDiscardFoot = $("btnWsDiscardFoot");
@@ -447,7 +497,7 @@ function enterSettingsView(){
   /* 脚注与「放弃更改」只对能保存的空间主有意义；查看者明确只读 */
   if($("wsFootNote")) $("wsFootNote").textContent = isOwner
     ? "修改后点右上角「保存更改」生效 · 离开页面前会提示"
-    : (roleReadOnly() ? "查看者只读：空间配置不可修改。" : "空间配置仅空间主可修改，你可以查看但无法保存。");
+    : (roleReadOnly() ? "查看者只读：空间配置不可修改。" : "空间名称仅空间主可修改；文档页签与新建文档格式修改后点右上角「保存更改」生效。");
   if($("btnWsDiscardFoot")) $("btnWsDiscardFoot").hidden = !isOwner;
   /* O-1：通知推送面板按角色门控，并读取真实生效状态 */
   var canNotify = isOwner;
@@ -3695,6 +3745,7 @@ function loadNotifyStatus(){
   API.get("/api/notify/status").then(function(d){
     rt.notifyInfo = d || {};
     if(!rt.pickedChannel) rt.pickedChannel = rt.notifyInfo.channel || "webhook";
+    notifyDirty = false;
     fillNotifyForm(d);
     renderNotifyStatus();
   }).catch(function(){
@@ -3706,6 +3757,7 @@ function loadNotifyStatus(){
 
 /* ---------------------------------------------------------- 自动化与定时报告 */
 var automationData = null;
+var automationDirty = false, reportsDirty = false;
 var versionOptionsLoaded = false;
 var WEEKDAY_LABEL = { 1:"周一", 2:"周二", 3:"周三", 4:"周四", 5:"周五", 6:"周六", 7:"周日" };
 function initReportHourOptions(){
@@ -3721,10 +3773,17 @@ function loadAutomation(opts){
   if(!(opts && opts.silent)) $("automationRules").innerHTML = UI.skeletonRows(3);
   API.get("/api/automation").then(function(d){
     automationData = d || {};
-    renderAutomationRules();
-    fillReports();
+    /* 另一块面板有未保存草稿时不回填，避免刷新把草稿冲掉 */
+    if(!automationDirty){
+      renderAutomationRules();
+    }
+    if(!reportsDirty){
+      fillReports();
+    }
   }).catch(function(ex){
     automationData = null;
+    automationDirty = false;
+    reportsDirty = false;
     $("automationRules").innerHTML = UI.errorState(ex.message);
     bindRetry($("automationRules"), function(){ loadAutomation(); });
     $("automationRuleHint").textContent = "无法读取";
@@ -3780,23 +3839,35 @@ function ensureVersionOptions(){
     versionOptionsLoaded = false;
   });
 }
-function saveReportSubscriptions(){
-  var weekly = {
-    enabled: $("reportWeeklyEnabled").checked,
-    channels: $("reportWeeklyChannels").value,
-    weekday: Number($("reportWeeklyWeekday").value),
-    sendHour: Number($("reportWeeklyHour").value)
+function collectReportSubscriptions(){
+  return {
+    weekly: {
+      enabled: $("reportWeeklyEnabled").checked,
+      channels: $("reportWeeklyChannels").value,
+      weekday: Number($("reportWeeklyWeekday").value),
+      sendHour: Number($("reportWeeklyHour").value)
+    },
+    version: { enabled: $("reportVersionEnabled").checked, channels: $("reportVersionChannels").value }
   };
-  var version = { enabled: $("reportVersionEnabled").checked, channels: $("reportVersionChannels").value };
-  Promise.all([
-    API.put("/api/automation/reports/weekly", weekly),
-    API.put("/api/automation/reports/version", version)
-  ]).then(function(){
-    loadAutomation({silent:true});
-    toast("报告订阅已保存", "fs");
-  }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); });
 }
-$("btnAutomationSave") && $("btnAutomationSave").addEventListener("click", function(){
+function saveReportSubscriptions(opts){
+  var silent = !!(opts && opts.silent);
+  var sub = collectReportSubscriptions();
+  return Promise.all([
+    API.put("/api/automation/reports/weekly", sub.weekly),
+    API.put("/api/automation/reports/version", sub.version)
+  ]).then(function(){
+    reportsDirty = false;
+    if($("reportState")) $("reportState").textContent = "";
+    loadAutomation({silent:true});
+    if(!silent) toast("报告订阅已保存", "fs");
+    return true;
+  }, function(ex){
+    if(!silent) toast(ex.message || "保存失败", "bad");
+    throw ex;
+  });
+}
+function collectAutomationRulesBody(){
   var rules = {};
   document.querySelectorAll('#automationRules [data-rule]').forEach(function(el){
     var cb = el.querySelector("[data-auto-enabled]");
@@ -3805,19 +3876,49 @@ $("btnAutomationSave") && $("btnAutomationSave").addEventListener("click", funct
   var body = { rules: rules };
   var daysEl = document.querySelector('#automationRules [data-rule="overdue_reminder"] #autoDays');
   if(daysEl) body.overdueDays = Number(daysEl.value);
-  $("automationState").textContent = "保存中…";
-  API.put("/api/automation/rules", body).then(function(d){
+  return body;
+}
+function saveAutomationRules(opts){
+  var silent = !!(opts && opts.silent);
+  if(!automationData || !automationData.canManageRules) return Promise.resolve(false);
+  var body = collectAutomationRulesBody();
+  if(!Object.keys(body.rules).length) return Promise.resolve(false);
+  if(!silent && $("automationState")) $("automationState").textContent = "保存中…";
+  return API.put("/api/automation/rules", body).then(function(d){
     automationData = automationData || {};
     automationData.rules = (d && d.rules) || automationData.rules;
+    automationDirty = false;
     renderAutomationRules();
-    $("automationState").textContent = "已保存";
-    toast("自动化规则已保存", "fs");
-  }).catch(function(ex){
-    $("automationState").textContent = "";
-    toast(ex.message || "保存失败", "bad");
+    if($("automationState")) $("automationState").textContent = silent ? "" : "已保存";
+    if(!silent) toast("自动化规则已保存", "fs");
+    return true;
+  }, function(ex){
+    if(!silent){
+      if($("automationState")) $("automationState").textContent = "";
+      toast(ex.message || "保存失败", "bad");
+    }
+    throw ex;
   });
+}
+if($("btnAutomationSave")) $("btnAutomationSave").addEventListener("click", function(){
+  saveAutomationRules().catch(function(){ /* 已 toast，保留草稿 */ });
 });
-$("btnReportSave") && $("btnReportSave").addEventListener("click", saveReportSubscriptions);
+if($("btnReportSave")) $("btnReportSave").addEventListener("click", function(){
+  saveReportSubscriptions().catch(function(){ /* 已 toast，保留草稿 */ });
+});
+if($("set-automation")){
+  function markAutomationDirty(){
+    automationDirty = true;
+    if($("automationState")) $("automationState").textContent = "改动尚未保存";
+  }
+  $("set-automation").addEventListener("input", markAutomationDirty);
+  $("set-automation").addEventListener("change", markAutomationDirty);
+}
+if($("set-reports")){
+  var markReportsDirty = function(){ reportsDirty = true; };
+  $("set-reports").addEventListener("input", markReportsDirty);
+  $("set-reports").addEventListener("change", markReportsDirty);
+}
 document.querySelectorAll("[data-report-send]").forEach(function(btn){
   btn.addEventListener("click", function(){
     var type = btn.dataset.reportSend;
@@ -3943,36 +4044,56 @@ if(channelCards){
     var card = e.target.closest("[data-channel]");
     if(!card) return;
     rt.pickedChannel = card.dataset.channel;
+    notifyDirty = true;
     renderNotifyStatus();
     if(btnNotifySave) btnNotifySave.disabled = !(rt.currentWs && rt.currentWs.myRole === "owner");
   });
 }
+/* 通知与集成各面板的草稿标记，供页级「保存设置 / 放弃更改」聚合 */
+var notifyDirty = false, mailDirty = false, teamAiDirty = false;
+if($("set-notify")){
+  var markNotifyDirty = function(){ notifyDirty = true; };
+  $("set-notify").addEventListener("input", markNotifyDirty);
+  $("set-notify").addEventListener("change", markNotifyDirty);
+}
+/* 推送配置保存；返回 Promise，silent 时不单独 toast / 不单独改按钮态 */
+function saveNotifyConfig(opts){
+  var silent = !!(opts && opts.silent);
+  if(!rt.currentWs || rt.currentWs.myRole !== "owner") return Promise.resolve(false);
+  if(!validateWebhookInput()){
+    var msg = "推送地址与所选渠道不匹配，请检查";
+    if(!silent) toast(msg, "warn");
+    return Promise.reject(new Error(msg));
+  }
+  var body = {
+    /* 推送面板只保存推送字段：名称由「空间信息」面板单独保存，两个入口互不覆盖 */
+    notifyWebhook: ($("wsWebhook") ? $("wsWebhook").value.trim() : ""),
+    notifyChannel: rt.pickedChannel || "webhook",
+    notifyEnabled: !!($("wsNotifyEnabled") && $("wsNotifyEnabled").checked),
+    /* BUG-12：站内通知独立开关，默认开启 */
+    notifyInAppEnabled: !!($("wsNotifyInAppEnabled") && $("wsNotifyInAppEnabled").checked),
+    /* Token 留空 + clearToken=false 表示“保持原值”，不再把已保存的 Token 静默写空 */
+    notifyToken: ($("wsNotifyToken") ? $("wsNotifyToken").value.trim() : "") || null,
+    clearToken: !!($("wsNotifyClearToken") && $("wsNotifyClearToken").checked)
+  };
+  if(!silent && btnNotifySave) btnNotifySave.disabled = true;
+  return API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id), body).then(function(ws){
+    rt.currentWs = ws;
+    if(!rt.currentWs.myRole) rt.currentWs.myRole = "owner";
+    notifyDirty = false;
+    if(!silent && btnNotifySave) btnNotifySave.disabled = false;
+    loadNotifyStatus();
+    if(!silent) toast("推送配置已保存", "fs");
+    return true;
+  }, function(ex){
+    if(!silent && btnNotifySave) btnNotifySave.disabled = false;
+    if(!silent) toast(ex.message || "保存失败", "bad");
+    throw ex;
+  });
+}
 if(btnNotifySave){
   btnNotifySave.addEventListener("click", function(){
-    if(!rt.currentWs) return;
-    if(!validateWebhookInput()){ toast("推送地址与所选渠道不匹配，请检查", "warn"); return; }
-    var body = {
-      /* 推送面板只保存推送字段：名称由「空间信息」面板单独保存，两个入口互不覆盖 */
-      notifyWebhook: ($("wsWebhook") ? $("wsWebhook").value.trim() : ""),
-      notifyChannel: rt.pickedChannel || "webhook",
-      notifyEnabled: !!($("wsNotifyEnabled") && $("wsNotifyEnabled").checked),
-      /* BUG-12：站内通知独立开关，默认开启 */
-      notifyInAppEnabled: !!($("wsNotifyInAppEnabled") && $("wsNotifyInAppEnabled").checked),
-      /* Token 留空 + clearToken=false 表示“保持原值”，不再把已保存的 Token 静默写空 */
-      notifyToken: ($("wsNotifyToken") ? $("wsNotifyToken").value.trim() : "") || null,
-      clearToken: !!($("wsNotifyClearToken") && $("wsNotifyClearToken").checked)
-    };
-    btnNotifySave.disabled = true;
-    API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id), body).then(function(ws){
-      btnNotifySave.disabled = false;
-      rt.currentWs = ws;
-      if(!rt.currentWs.myRole) rt.currentWs.myRole = "owner";
-      toast("推送配置已保存", "fs");
-      loadNotifyStatus();
-    }).catch(function(ex){
-      btnNotifySave.disabled = false;
-      toast(ex.message || "保存失败", "bad");
-    });
+    saveNotifyConfig().catch(function(){ /* 已 toast，保留草稿 */ });
   });
 }
 if($("wsWebhook")) $("wsWebhook").addEventListener("input", function(){ validateWebhookInput(); });
@@ -4862,27 +4983,7 @@ if($("opQ")) $("opQ").addEventListener("keydown", function(e){
 if($("opSource")) $("opSource").addEventListener("change", function(){ loadOperations(1); });
 if($("opWorkspace")) $("opWorkspace").addEventListener("change", function(){ loadOperations(1); });
 
-$("btnWsSave").addEventListener("click", function(){
-  if(!rt.currentWs) return;
-  var body = {
-    name: rt.currentWs.type === "personal" ? rt.currentWs.name : wsNameInput.value.trim()
-  };
-  if(!body.name){ toast("空间名称不能为空", "warn"); return; }
-  var btn = $("btnWsSave");
-  btn.disabled = true;
-  API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id), body).then(function(ws){
-    btn.disabled = false;
-    toast("空间设置已保存", "fs");
-    rt.currentWs = ws;
-    if(!rt.currentWs.myRole) rt.currentWs.myRole = "owner";
-    var nameEl = $("wsName");
-    if(nameEl) nameEl.textContent = ws.name;
-    loadWorkspaces(rt.currentUser);
-  }).catch(function(ex){
-    btn.disabled = false;
-    toast(ex.message || "保存失败", "bad");
-  });
-});
+$("btnWsSave").addEventListener("click", saveSpaceChanges);
 $("btnNotifyTest").addEventListener("click", function(){
   var btn = $("btnNotifyTest");
   btn.disabled = true;
@@ -5719,6 +5820,7 @@ window.addEventListener("ds:repos-changed", function(){
 });
 function renderMailSettings(d){
   if(!$("mailHost")) return;
+  mailDirty = false;
   d = d || {};
   $("mailEnabled").checked = !!d.enabled;
   $("mailHost").value = d.host || "";
@@ -5749,6 +5851,7 @@ function mailSettingsBody(){
 }
 function saveMailSettings(){
   return API.put("/api/admin/mail-settings", mailSettingsBody()).then(function(d){
+    mailDirty = false;
     renderMailSettings(d);
     return d;
   });
@@ -5781,6 +5884,11 @@ if($("mailTest")) $("mailTest").addEventListener("click", function(){
     toast(ex.message || "测试失败", "bad");
   });
 });
+if($("set-mail")){
+  var markMailDirty = function(){ mailDirty = true; };
+  $("set-mail").addEventListener("input", markMailDirty);
+  $("set-mail").addEventListener("change", markMailDirty);
+}
 
 /* ===== 团队 AI（平台管理员） ===== */
 var teamAiCfg = null;
@@ -5811,6 +5919,7 @@ function teamAiTimeoutValue(id, minSec, maxSec, label){
 }
 function renderTeamAiSettings(d){
   if(!$("teamAiProvider")) return;
+  teamAiDirty = false;
   teamAiCfg = d;
   var sel = $("teamAiProvider");
   if(!sel.options.length){
@@ -5887,6 +5996,7 @@ function teamAiSettingsBody(clearKey){
 }
 function saveTeamAiSettings(clearKey){
   return API.put("/api/admin/ai-settings", teamAiSettingsBody(clearKey)).then(function(d){
+    teamAiDirty = false;
     renderTeamAiSettings(d);
     return d;
   });
@@ -5972,6 +6082,76 @@ if($("teamAiClearKey")) $("teamAiClearKey").addEventListener("click", function()
     if($("teamAiResult")){ $("teamAiResult").hidden = false; $("teamAiResult").textContent = "已清除，可以填入新的 Key"; }
   }).catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
 });
+if($("set-team-ai")){
+  var markTeamAiDirty = function(){ teamAiDirty = true; };
+  $("set-team-ai").addEventListener("input", markTeamAiDirty);
+  $("set-team-ai").addEventListener("change", markTeamAiDirty);
+}
+
+/* ---------------- 通知与集成：页级「保存设置 / 放弃更改」聚合 ---------------- */
+function saveTeamAiFromPage(){
+  var body;
+  try { body = teamAiSettingsBody(false); } catch(ex){ return Promise.reject(ex); }
+  var impact = teamAiSaveImpact(body);
+  if(impact && !window.confirm(impact)) return Promise.reject(new Error("已取消保存团队 AI 配置"));
+  return saveTeamAiSettings(false).then(function(d){
+    if($("teamAiResult")){ $("teamAiResult").hidden = false; $("teamAiResult").textContent = d.status || ""; }
+    return true;
+  });
+}
+function saveIntegrationChanges(){
+  if(!rt.currentWs) return;
+  var role = rt.currentWs.myRole;
+  var isOwner = role === "owner";
+  var isManager = isOwner || role === "admin";
+  var isAdminPlatform = !!(rt.currentUser && rt.currentUser.role === "admin");
+  var pageBtn = document.querySelector('#pageActions [data-set-act="notify-save"]');
+  var tasks = [];
+  if(notifyDirty && isOwner) tasks.push(function(){ return saveNotifyConfig({ silent: true }); });
+  if(automationDirty) tasks.push(function(){ return saveAutomationRules({ silent: true }); });
+  if(reportsDirty) tasks.push(function(){ return saveReportSubscriptions({ silent: true }); });
+  if(wecomSpaceDirty()) tasks.push(function(){ return saveWecomSpaceCorps({ silent: true }); });
+  if(mailDirty && isAdminPlatform) tasks.push(function(){ return saveMailSettings(); });
+  if(teamAiDirty && isAdminPlatform) tasks.push(saveTeamAiFromPage);
+  if(!tasks.length){
+    if(!isOwner){ toast("没有需要保存的更改", "fs"); return; }
+    /* 兼容原行为：空间主未改动任何面板时点保存，仍按推送配置保存一次 */
+    tasks.push(function(){ return saveNotifyConfig({ silent: true }); });
+  }
+  if(pageBtn) pageBtn.disabled = true;
+  var chain = Promise.resolve();
+  tasks.forEach(function(fn){ chain = chain.then(fn); });
+  chain.then(function(){
+    if(pageBtn) pageBtn.disabled = !isManager;
+    toast("设置已保存", "fs");
+  }).catch(function(ex){
+    if(pageBtn) pageBtn.disabled = !isManager;
+    toast(ex.message || "保存失败", "bad");
+  });
+}
+function discardIntegrationChanges(){
+  if(!rt.currentWs) return;
+  notifyDirty = false;
+  automationDirty = false;
+  reportsDirty = false;
+  mailDirty = false;
+  teamAiDirty = false;
+  loadNotifyStatus();
+  if(automationData){
+    renderAutomationRules();
+    fillReports();
+    if($("automationState")) $("automationState").textContent = "";
+  }else{
+    loadAutomation({silent:true});
+  }
+  renderWeComSpace();
+  var isAdminPlatform = !!(rt.currentUser && rt.currentUser.role === "admin");
+  if(isAdminPlatform){
+    if($("set-mail")) loadMailSettings();
+    if($("set-team-ai")) loadTeamAiSettings();
+  }
+  toast("已放弃未保存的更改", "fs");
+}
 
 /* ===== 运行与限制（平台管理员） ===== */
 /* 超时按毫秒存取、按整秒展示；其余字段原样提交。范围与后端枚举保持一致。 */

@@ -95,6 +95,7 @@ export function loadDocFormats(force){
 
 /* ==================== 空间设置 · 新建文档格式 ==================== */
 var widgetBusy = false;
+var widgetDirty = false;
 function canManage(){
   return !!(globalDto && globalDto.canManage);
 }
@@ -139,17 +140,25 @@ function rowsHTML(){
 function render(){
   var box = document.getElementById("setDocFormatsList");
   if(!box) return;
-  var stateEl = document.getElementById("docFormatsState");
+  widgetDirty = false;
   if(!globalDto){
     box.innerHTML = '<div class="foot-note">加载中…</div>';
-    if(stateEl) stateEl.textContent = "";
+    syncControls();
     return;
   }
   box.innerHTML = rowsHTML();
+  syncControls();
+}
+/* 只更新状态文案与按钮可用态，不重建列表，避免保存中把输入框里的草稿冲掉 */
+function syncControls(){
+  var stateEl = document.getElementById("docFormatsState");
   var can = canManage();
-  if(stateEl) stateEl.textContent = can
-    ? "保存后对全部成员生效；富文本（Univer）默认关闭"
-    : "仅空间主、管理员可修改";
+  if(stateEl){
+    if(!globalDto) stateEl.textContent = "";
+    else if(!can) stateEl.textContent = "仅空间主、管理员可修改";
+    else if(widgetDirty) stateEl.textContent = "改动尚未保存";
+    else stateEl.textContent = "保存后对全部成员生效；富文本（Univer）默认关闭";
+  }
   var save = document.getElementById("btnDocFormatsSave");
   var reset = document.getElementById("btnDocFormatsReset");
   if(save){ save.disabled = !can || widgetBusy; save.hidden = !can; }
@@ -170,33 +179,39 @@ function collect(){
   });
   return out;
 }
-function save(){
-  if(!rt.currentWs || widgetBusy || !canManage()) return;
+function save(opts){
+  var silent = !!(opts && opts.silent);
+  if(!rt.currentWs || !canManage()) return Promise.resolve(false);
+  if(widgetBusy) return Promise.resolve(false);
   var formats = collect();
-  if(!formats.length) return;
+  if(!formats.length) return Promise.resolve(false);
   if(!formats.some(function(f){ return f.enabled; })){
+    var msg = "至少要保留一种新建文档格式，否则没人能新建文档";
     var stateEl = document.getElementById("docFormatsState");
     if(stateEl) stateEl.textContent = "至少要保留一种新建文档格式";
-    toastMsg("至少要保留一种新建文档格式，否则没人能新建文档", true);
-    return;
+    if(!silent) toastMsg(msg, true);
+    return Promise.reject(new Error(msg));
   }
   widgetBusy = true;
-  render();
-  API.put("/api/workspace-doc-formats", { formats: formats }).then(function(dto){
+  syncControls();
+  return API.put("/api/workspace-doc-formats", { formats: formats }).then(function(dto){
     widgetBusy = false;
+    widgetDirty = false;
     applyDto(dto);
     render();
-    toastMsg("新建文档格式已保存");
-  }).catch(function(ex){
+    if(!silent) toastMsg("新建文档格式已保存");
+    return true;
+  }, function(ex){
     widgetBusy = false;
-    render();
-    toastMsg(ex.message || "保存失败", true);
+    syncControls();
+    if(!silent) toastMsg(ex.message || "保存失败", true);
+    throw ex;
   });
 }
 function reset(){
   if(!rt.currentWs || widgetBusy || !canManage()) return;
   widgetBusy = true;
-  render();
+  syncControls();
   API.post("/api/workspace-doc-formats/reset").then(function(dto){
     widgetBusy = false;
     applyDto(dto);
@@ -204,9 +219,18 @@ function reset(){
     toastMsg("已恢复默认格式");
   }).catch(function(ex){
     widgetBusy = false;
-    render();
+    syncControls();
     toastMsg(ex.message || "恢复失败", true);
   });
+}
+/** 设置页右上角「保存更改」用：有未保存编辑时才保存 */
+export function docFormatsDirty(){ return widgetDirty; }
+/** 返回 Promise：成功 resolve(true)，校验或接口失败 reject(Error) */
+export function saveDocFormats(opts){ return save(opts); }
+/** 放弃面板里的未保存编辑，回到已生效配置 */
+export function discardDocFormatsEdits(){
+  if(widgetBusy) return;
+  render();
 }
 /* 与 core/ui 解耦：设置页本来就有 toast，这里按需动态取，避免顶层循环依赖 */
 function toastMsg(text, bad){
@@ -233,21 +257,22 @@ export function mountSpaceDocFormatSettings(){
       var el = e.target;
       if(!el || el.getAttribute("data-docformat-field") !== "enabled") return;
       syncRowStates();
-      var stateEl = document.getElementById("docFormatsState");
-      if(stateEl) stateEl.textContent = "改动尚未保存";
+      widgetDirty = true;
+      syncControls();
     });
     box.addEventListener("input", function(e){
       var el = e.target;
       if(!el || el.getAttribute("data-docformat-field") !== "label") return;
-      var stateEl = document.getElementById("docFormatsState");
-      if(stateEl) stateEl.textContent = "改动尚未保存";
+      widgetDirty = true;
+      syncControls();
     });
     window.addEventListener(EVENT, function(){
+      if(widgetDirty) return;
       if(document.activeElement && box.contains(document.activeElement)) return;
       render();
     });
     var saveBtn = document.getElementById("btnDocFormatsSave");
-    if(saveBtn) saveBtn.addEventListener("click", save);
+    if(saveBtn) saveBtn.addEventListener("click", function(){ save().catch(function(){ /* 失败已 toast，保留草稿 */ }); });
     var resetBtn = document.getElementById("btnDocFormatsReset");
     if(resetBtn) resetBtn.addEventListener("click", reset);
   }
