@@ -37,6 +37,10 @@ public class RequirementDoc {
     private String visibility;
     private String owner;
     private String ownerUserId;
+    /** 正文来源类型：ai_file=助手对话上传文件生成/更新，import_file=新建文档时导入文件；空=人工创建或其他 */
+    private String sourceKind;
+    /** 正文来源文件清单 JSON（name/ext/chars/truncated 数组）；空=无文件来源 */
+    private String sourceFiles;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     /** 移入回收站时间；NULL = 正常文档 */

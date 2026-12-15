@@ -248,6 +248,12 @@
   font-size:13.5px;
 }
 .ai-field textarea{height:auto;min-height:64px;padding:8px 10px;line-height:20px;resize:vertical;font-family:inherit;}
+.ai-doc-src-preview{
+  margin:0;max-height:180px;overflow:auto;padding:8px 10px;border:1px solid var(--border);
+  border-radius:var(--r-sm);background:var(--surface-sunken);color:var(--text-2);
+  font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
 .ai-field select[multiple]{height:auto;min-height:76px;padding:4px 0;}
 .ai-field select[multiple] option{padding:5px 10px;}
 .ai-field select:disabled{background:var(--surface-sunken);color:var(--text-3);cursor:not-allowed;}
@@ -1001,3 +1007,54 @@ body.ai-release-open{overflow:hidden;}
   .cmtai-foot{flex-direction:column;align-items:flex-start;}
   .cmtai-foot .acts{width:100%;justify-content:flex-end;}
 }
+/* ---------- 文件附件：输入区文件条 + 用户气泡文件条 ---------- */
+.ai-attach-file{
+  display:inline-flex;align-items:center;gap:6px;max-width:240px;height:36px;padding:0 6px 0 9px;
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);
+  font-size:12.5px;line-height:17px;color:var(--text-2);
+}
+.ai-attach-file-ic{display:inline-flex;flex:none;color:var(--text-3);}
+.ai-attach-file-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);}
+.ai-attach-file-size{flex:none;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.ai-attach-file-del{
+  display:grid;place-items:center;flex:none;width:18px;height:18px;padding:0;border:0;border-radius:50%;
+  background:transparent;color:var(--text-3);
+}
+.ai-attach-file-del:hover{background:var(--surface-active);color:var(--text);}
+.ai-attach-file-del:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+
+.ai-msg-files{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;}
+.ai-msg-files:last-child{margin-bottom:0;}
+.ai-msg-file{
+  display:inline-flex;align-items:center;gap:5px;max-width:240px;padding:3px 8px;
+  border-radius:var(--r-sm);background:rgba(255,255,255,.16);
+  font-size:12px;line-height:17px;color:#fff;
+}
+.ai-msg-file svg{flex:none;opacity:.85;}
+.ai-msg-file span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ai-msg-file em{font-style:normal;opacity:.75;flex:none;font-variant-numeric:tabular-nums;}
+
+/* ---------- 上传文件转用例：回答内入口卡 + 确认台 ---------- */
+.ai-case-card{
+  margin-top:8px;border:1px solid var(--primary-border);border-radius:var(--r-md);
+  background:var(--surface);padding:9px 11px;box-shadow:var(--shadow-sm);
+}
+.ai-case-card-head{display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:18px;font-weight:650;color:var(--primary-fg);}
+.ai-case-card-hint{margin-top:4px;color:var(--text-3);font-size:12px;line-height:17px;}
+.ai-case-card-foot{display:flex;justify-content:flex-end;margin-top:8px;}
+
+.ai-case-dlg{max-height:min(88vh,760px);}
+.ai-case-dlg .ai-case-msg{margin-top:10px;font-size:12.5px;line-height:18px;color:var(--text-2);}
+.ai-case-proj{
+  flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;
+  margin:10px 18px 0;font-size:12.5px;line-height:18px;color:var(--text-2);
+}
+.ai-case-proj label{flex:none;font-weight:600;color:var(--text);}
+.ai-case-proj select{
+  flex:1 1 200px;min-width:0;max-width:320px;height:32px;padding:0 8px;
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);
+  font-size:13px;color:var(--text);
+}
+.ai-case-proj select:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.ai-case-proj-hint{flex:1 1 100%;font-size:11.5px;line-height:16px;color:var(--text-3);}
+.ai-case-dlg .reqdoc-dlg-foot{align-items:center;}

@@ -2679,6 +2679,12 @@ public class RequirementDocService {
             d.setOwner(me == null ? null : Texts.cut(me.getDisplayName(), 32));
             d.setOwnerUserId(userId);
         }
+        /* 来源留痕只在显式传入时写入；普通编辑不传则沿用原值，避免把人工文档的来源冲掉 */
+        String sourceKind = Texts.trimToNull(req.getSourceKind());
+        if (sourceKind != null) {
+            d.setSourceKind(Texts.cut(sourceKind, 24));
+            d.setSourceFiles(Texts.cut(Texts.trimToNull(req.getSourceFiles()), 2000));
+        }
         String currentVisibility = Texts.trimToNull(d.getVisibility());
         String visibility = visOf(Texts.trimToNull(req.getVisibility()) != null
                 ? req.getVisibility() : (oldVisibility != null ? oldVisibility : currentVisibility));

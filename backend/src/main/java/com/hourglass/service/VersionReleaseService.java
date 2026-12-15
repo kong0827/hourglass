@@ -128,6 +128,10 @@ public class VersionReleaseService {
     /** 计划就绪闭环：把范围内仍未排期的需求自动排入对应版本 */
     private final DemandService demandService;
 
+    /** 可选依赖：CI 测试结果回传是附加证据，单测手工构造服务时允许为空 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CiTestResultService ciTestResultService;
+
     public VersionReleaseService(ReleaseMapper mapper, ProjectVersionMapper versionMapper,
                                  RequirementMapper reqMapper, DemandMapper demandMapper, UserMapper userMapper,
                                  VersionTaskMapper versionTaskMapper,
@@ -685,6 +689,39 @@ public class VersionReleaseService {
         if (!strict && defectOpen > defectBlocking) {
             check.getReminders().add("另有 " + (defectOpen - defectBlocking) + " 个一般/轻微缺陷未关闭");
         }
+        /* CI / 自动化测试结果：作为发布证据呈现；失败只提醒不阻断，避免外部流水线口径直接卡住人工发布决定 */
+        if (ciTestResultService != null) {
+            Map<String, Object> ci = ciTestResultService.summaryForVersion(workspaceId, version.getId());
+            if (ci != null) {
+                int ciSuites = nzIntObj(ci.get("suiteCount"));
+                int ciTotal = nzIntObj(ci.get("total"));
+                int ciPassed = nzIntObj(ci.get("passed"));
+                int ciFailed = nzIntObj(ci.get("failed"));
+                int ciSkipped = nzIntObj(ci.get("skipped"));
+                check.setCiSuiteCount(ciSuites);
+                check.setCiTestTotal(ciTotal);
+                check.setCiTestPassed(ciPassed);
+                check.setCiTestFailed(ciFailed);
+                check.setCiTestSkipped(ciSkipped);
+                check.setCiLatestAt(ci.get("latestAt") == null ? null : String.valueOf(ci.get("latestAt")));
+                Object suites = ci.get("suites");
+                if (suites instanceof List) {
+                    List<Map<String, Object>> ciSuiteRows = new ArrayList<Map<String, Object>>();
+                    for (Object o : (List<?>) suites) {
+                        if (o instanceof Map) {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> m = (Map<String, Object>) o;
+                            ciSuiteRows.add(m);
+                        }
+                    }
+                    check.setCiSuites(ciSuiteRows);
+                }
+                if (ciFailed > 0) {
+                    check.getReminders().add("自动化测试最近结果有 " + ciFailed + " 条失败（共 " + ciTotal
+                            + " 条，" + ciSuites + " 个套件）");
+                }
+            }
+        }
         check.setVerdict(check.getBlockers().isEmpty()
                 ? (check.getReminders().isEmpty() ? "pass" : "warn") : "block");
         return check;
@@ -753,8 +790,54 @@ public class VersionReleaseService {
         for (ReleaseCheckCase c : check.getRequiredFailures()) requiredCases.add(requiredCaseEvidence(c));
         for (ReleaseCheckCase c : check.getRequiredUnexecuted()) requiredCases.add(requiredCaseEvidence(c));
         evidence.put("requiredCases", requiredCases);
+        evidence.put("ci", ciEvidence(check));
         evidence.put("checkedAt", check.getCheckedAt() == null ? null : check.getCheckedAt().toString());
         return evidence;
+    }
+
+    private Map<String, Object> ciEvidence(ReleaseCheckResponse check) {
+        if (check.getCiTestTotal() == null && check.getCiSuiteCount() == null) {
+            return null;
+        }
+        Map<String, Object> ci = new LinkedHashMap<String, Object>();
+        ci.put("suiteCount", check.getCiSuiteCount());
+        ci.put("total", check.getCiTestTotal());
+        ci.put("passed", check.getCiTestPassed());
+        ci.put("failed", check.getCiTestFailed());
+        ci.put("skipped", check.getCiTestSkipped());
+        ci.put("latestAt", check.getCiLatestAt());
+        List<Map<String, Object>> suites = new ArrayList<Map<String, Object>>();
+        if (check.getCiSuites() != null) {
+            for (Map<String, Object> s : check.getCiSuites()) {
+                if (suites.size() >= 10) {
+                    break;
+                }
+                Map<String, Object> row = new LinkedHashMap<String, Object>();
+                row.put("suiteName", s.get("suiteName"));
+                row.put("source", s.get("source"));
+                row.put("buildNo", s.get("buildNo"));
+                row.put("total", s.get("total"));
+                row.put("passed", s.get("passed"));
+                row.put("failed", s.get("failed"));
+                row.put("skipped", s.get("skipped"));
+                row.put("executedAt", s.get("executedAt"));
+                row.put("reportUrl", s.get("reportUrl"));
+                suites.add(row);
+            }
+        }
+        ci.put("suites", suites);
+        return ci;
+    }
+
+    private static int nzIntObj(Object o) {
+        if (o instanceof Number) {
+            return ((Number) o).intValue();
+        }
+        try {
+            return o == null ? 0 : Integer.parseInt(String.valueOf(o));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private Map<String, Object> requiredCaseEvidence(ReleaseCheckCase c) {

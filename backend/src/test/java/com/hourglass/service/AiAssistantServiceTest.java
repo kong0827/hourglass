@@ -1,7 +1,9 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AiClient;
+import com.hourglass.common.AiIntents;
 import com.hourglass.common.AppException;
+import com.hourglass.dto.AiAssistantAttachment;
 import com.hourglass.dto.AiAssistantBootstrapView;
 import com.hourglass.dto.AiAssistantConfirmRequest;
 import com.hourglass.dto.AiAssistantConfirmResponse;
@@ -19,6 +21,8 @@ import com.hourglass.dto.AiAssistantPlanStepResult;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.AiCapability;
+import com.hourglass.dto.AiCaseDraft;
+import com.hourglass.dto.AiTestCaseResponse;
 import com.hourglass.dto.AiTaskBatchConfirmRequest;
 import com.hourglass.dto.AiTaskBatchConfirmResponse;
 import com.hourglass.dto.AiTaskBatchPreviewRequest;
@@ -158,11 +162,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -5159,6 +5165,256 @@ class AiAssistantServiceTest {
         v.setStatus(status);
         v.setCaseCount(caseCount);
         return v;
+    }
+
+    // ==================== 对话上传文件转测试用例 ====================
+
+    @Test
+    void fileCaseIntentOnlyMatchesExplicitCreateRequests() {
+        assertTrue(AiAssistantService.looksLikeFileCaseIntent("把表格里的内容生成为用例"));
+        assertTrue(AiAssistantService.looksLikeFileCaseIntent("批量创建测试用例"));
+        assertTrue(AiAssistantService.looksLikeFileCaseIntent("把这个excel转成用例"));
+        assertTrue(AiAssistantService.looksLikeFileCaseIntent("给这份清单建几条用例"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent("怎么生成用例？"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent("支持导入用例吗"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent("这个表格里写了什么"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent("用例评审进度怎么样"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent(null));
+    }
+
+    @Test
+    void uploadedFileWithCaseIntentReturnsDraftWithoutCallingChatModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        AiTestCaseService cases = mock(AiTestCaseService.class);
+        AiUsageService usage = mock(AiUsageService.class);
+        service.setAttachmentService(attach);
+        service.setAiTestCaseService(cases);
+        service.setUsageService(usage);
+        AiAssistantAttachmentService.Parsed parsed = parsedFile("用例表.xlsx", "标题\t步骤\n登录\t成功");
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsed));
+        when(attach.combinedText(anyList())).thenReturn("【用例表.xlsx】\n标题\t步骤\n登录\t成功");
+        AiCaseDraft draft = new AiCaseDraft();
+        draft.setTitle("导入表格生成用例");
+        AiTestCaseResponse gen = new AiTestCaseResponse();
+        gen.setSource("file");
+        gen.setSourceTitle("用例表.xlsx");
+        gen.setCases(Arrays.asList(draft));
+        when(cases.generateFromFile(USER, WS, "P1", "用例表.xlsx",
+                "【用例表.xlsx】\n标题\t步骤\n登录\t成功")).thenReturn(gen);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("把用例表里的内容生成为测试用例", "用例表.xlsx"));
+
+        assertEquals("case_draft", res.getIntent());
+        assertSame(gen, res.getCaseDraft());
+        assertEquals("P1", gen.getReqId(), "未点名项目时取唯一可写项目");
+        assertTrue(res.getAnswer().contains("项目甲"));
+        assertTrue(res.getAnswer().contains("1 条测试用例草稿"));
+        verify(cases).generateFromFile(USER, WS, "P1", "用例表.xlsx",
+                "【用例表.xlsx】\n标题\t步骤\n登录\t成功");
+        verify(usage).record(eq(WS), eq(AiIntents.REQDOC_TESTCASES), any(), eq(true), anyLong());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void uploadedFileCaseRouteAsksProjectWhenAmbiguous() {
+        member(USER);
+        when(requirementService.list(WS, USER))
+                .thenReturn(Arrays.asList(project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        AiTestCaseService cases = mock(AiTestCaseService.class);
+        service.setAttachmentService(attach);
+        service.setAiTestCaseService(cases);
+        when(attach.parse(anyList()))
+                .thenReturn(Arrays.asList(parsedFile("用例表.xlsx", "标题\t步骤\n登录\t成功")));
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("把这张表生成用例", "用例表.xlsx"));
+
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.isDegraded());
+        assertNull(res.getCaseDraft());
+        assertTrue(res.getAnswer().contains("项目甲"));
+        assertTrue(res.getAnswer().contains("项目乙"));
+        verify(cases, never()).generateFromFile(anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void uploadedFileWithoutCaseIntentIsSentToModelAsData() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        AiTestCaseService cases = mock(AiTestCaseService.class);
+        service.setAttachmentService(attach);
+        service.setAiTestCaseService(cases);
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsedFile("用例表.xlsx", "标题\t步骤\n登录\t成功")));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        modelSays("{\"intent\":\"answer\",\"answer\":\"表里有两行登录场景\"}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("这张表里写了什么", "用例表.xlsx"));
+
+        assertEquals("answer", res.getIntent());
+        assertEquals("表里有两行登录场景", res.getAnswer());
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), userPrompt.capture(), anyBoolean(), any());
+        assertTrue(userPrompt.getValue().contains("FILES_BLOCK"));
+        verify(cases, never()).generateFromFile(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void uploadedFileWithCreateDemandIntentBuildsDemandDraftFromModelText() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsedFile("需求清单.docx", "1. 支持批量导入\n2. 支持导出")));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        modelSays("{\"intent\":\"create_demand\",\"answer\":\"已根据文件整理需求草稿\",\"draft\":{"
+                + "\"title\":\"支持批量导入与导出\",\"description\":\"来源文件：需求清单.docx\",\"reqId\":\"P1\","
+                + "\"itemKind\":\"功能\",\"priority\":\"P1\",\"acceptText\":\"可批量导入并导出\"}}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("根据上传的文件生成一条需求", "需求清单.docx"));
+
+        assertEquals("create_demand", res.getIntent());
+        assertNotNull(res.getDraft());
+        assertEquals("create_demand", res.getDraft().getAction());
+        assertEquals("支持批量导入与导出", res.getDraft().getTitle());
+        assertEquals("P1", res.getDraft().getReqId());
+        assertEquals("P1", res.getDraft().getPriority());
+        assertEquals("可批量导入并导出", res.getDraft().getAcceptText());
+        assertNotNull(res.getRequestId(), "草稿应可确认");
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), userPrompt.capture(), anyBoolean(), any());
+        assertTrue(userPrompt.getValue().contains("FILES_BLOCK"));
+    }
+
+    @Test
+    void uploadedFileWithCreateDocIntentFillsDocBodyAndSourceFromFile() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        AiAssistantAttachmentService.Parsed file = parsedFile("支付说明.md", "# 支付回调\n步骤一");
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(file));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        when(attach.docBody(anyList())).thenReturn("# 支付回调\n步骤一");
+        when(attach.sourceFilesJson(anyList()))
+                .thenReturn("[{\"name\":\"支付说明.md\",\"ext\":\"md\",\"chars\":10,\"truncated\":false}]");
+        when(attach.docTitleHint(anyList())).thenReturn("支付说明");
+        modelSays("{\"intent\":\"create_doc\",\"answer\":\"已整理文档草稿\",\"draft\":{"
+                + "\"title\":\"支付回调说明\",\"reqId\":\"P1\",\"docType\":\"technical\",\"visibility\":\"team\"}}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("把上传的文件整理成一篇文档", "支付说明.md"));
+
+        assertEquals("create_doc", res.getIntent());
+        assertNotNull(res.getDraft());
+        assertEquals("create_doc", res.getDraft().getAction());
+        assertEquals("支付回调说明", res.getDraft().getTitle());
+        assertEquals("P1", res.getDraft().getReqId());
+        assertEquals("team", res.getDraft().getDocVisibility());
+        assertEquals("technical", res.getDraft().getDocType());
+        assertEquals("# 支付回调\n步骤一", res.getDraft().getContent(), "正文直接来自文件，不依赖模型转写");
+        assertEquals("markdown", res.getDraft().getDocFormat());
+        assertEquals(AiAssistantAttachmentService.SOURCE_AI_FILE, res.getDraft().getDocSourceKind());
+        assertTrue(res.getDraft().getDocSourceFiles().contains("支付说明.md"));
+        assertEquals(Integer.valueOf(1), res.getDraft().getDocSourceFileCount());
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), userPrompt.capture(), anyBoolean(), any());
+        assertTrue(userPrompt.getValue().contains("FILES_BLOCK"));
+
+        when(docService.create(eq(USER), eq(WS), any(ReqDocSaveRequest.class))).thenAnswer(inv -> {
+            ReqDocSaveRequest save = inv.getArgument(2);
+            RequirementDoc created = doc("D9", save.getReqId(), save.getTitle(), null, 0);
+            created.setContent(save.getContent());
+            created.setFormat(save.getFormat());
+            created.setSourceKind(save.getSourceKind());
+            created.setSourceFiles(save.getSourceFiles());
+            return created;
+        });
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(res.getRequestId()));
+        ArgumentCaptor<ReqDocSaveRequest> save = ArgumentCaptor.forClass(ReqDocSaveRequest.class);
+        verify(docService).create(eq(USER), eq(WS), save.capture());
+        assertEquals("# 支付回调\n步骤一", save.getValue().getContent());
+        assertEquals("markdown", save.getValue().getFormat());
+        assertEquals(AiAssistantAttachmentService.SOURCE_AI_FILE, save.getValue().getSourceKind());
+        assertTrue(save.getValue().getSourceFiles().contains("支付说明.md"));
+        assertEquals("D9", out.getDocId());
+        assertTrue(out.getMessage().contains("生成文档"));
+        assertTrue(out.getMessage().contains("来源"));
+    }
+
+    @Test
+    void uploadedFileWithUpdateDocBodyIntentWritesFileBodyAndSource() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "支付回调", null, 10);
+        target.setFormat("markdown");
+        target.setContent("旧正文");
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        when(docService.update(eq(USER), eq(WS), eq("D1"), any(ReqDocSaveRequest.class))).thenReturn(target);
+        searchReturnsDoc("D1", "支付回调");
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsedFile("新说明.md", "新增内容")));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        when(attach.docBody(anyList())).thenReturn("新增内容");
+        when(attach.sourceFilesJson(anyList()))
+                .thenReturn("[{\"name\":\"新说明.md\",\"ext\":\"md\",\"chars\":4,\"truncated\":false}]");
+        modelSays("{\"intent\":\"update_doc_body\",\"draft\":{\"docQuery\":\"支付回调\",\"mode\":\"append\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                fileRequest("把上传的文件追加到支付回调文档", "新说明.md"));
+        assertEquals("update_doc_body", chat.getIntent(), missingText(chat));
+        assertEquals("D1", chat.getDraft().getDocId());
+        assertEquals("新增内容", chat.getDraft().getContent());
+        assertEquals(AiAssistantAttachmentService.SOURCE_AI_FILE, chat.getDraft().getDocSourceKind());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setContent("别的内容");
+        service.confirm(USER, WS, confirm);
+        ArgumentCaptor<ReqDocSaveRequest> save = ArgumentCaptor.forClass(ReqDocSaveRequest.class);
+        verify(docService).update(eq(USER), eq(WS), eq("D1"), save.capture());
+        assertEquals("旧正文\n\n新增内容", save.getValue().getContent(), "文件来源正文优先于请求里另填的内容");
+        assertEquals(AiAssistantAttachmentService.SOURCE_AI_FILE, save.getValue().getSourceKind());
+        assertTrue(save.getValue().getSourceFiles().contains("新说明.md"));
+    }
+
+    private static AiAssistantRequest fileRequest(String message, String fileName) {
+        AiAssistantRequest req = request(message);
+        AiAssistantAttachment att = new AiAssistantAttachment();
+        att.setName(fileName);
+        att.setData("ZGF0YQ==");
+        req.getMessages().get(0).setAttachments(Arrays.asList(att));
+        return req;
+    }
+
+    private static AiAssistantAttachmentService.Parsed parsedFile(String name, String text) {
+        AiAssistantAttachmentService.Parsed p = new AiAssistantAttachmentService.Parsed();
+        p.name = name;
+        p.ext = "xlsx";
+        p.chars = text.length();
+        p.text = text;
+        return p;
     }
 
     private void modelSays(String json) {

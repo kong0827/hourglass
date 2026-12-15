@@ -5225,6 +5225,17 @@ export function mountReleaseWorkspace(pageHost, opts){
       }).join("") + '</ul>'
       + '<p class="hint">分组证据只呈现结果分布，不改变阻断判定；指定成员 / 仅自己可见的分组不进证据。</p>';
   }
+  function checkCiLine(c){
+    if(!c) return "";
+    var suites = Number(c.ciSuiteCount) || 0, total = Number(c.ciTestTotal) || 0;
+    if(!suites && !total) return "";
+    var passed = Number(c.ciTestPassed) || 0, failed = Number(c.ciTestFailed) || 0;
+    var skipped = Number(c.ciTestSkipped) || 0;
+    var latest = c.ciLatestAt ? ' · 最近回传 ' + esc(fmtReleaseTime(c.ciLatestAt)) : '';
+    return '<p class="release-text">自动化测试回传（' + esc(suites) + ' 个套件）：共 ' + esc(total) + ' 条 · 通过 ' + esc(passed)
+      + ' · 失败 ' + esc(failed) + (skipped ? ' · 跳过 ' + esc(skipped) : '') + latest + '</p>'
+      + '<p class="hint">来自 CI 推送的各套件最近一次结果，只读参考，不参与阻断判定。</p>';
+  }
   function checkPanelHTML(){
     if(pending || storageError) return "";
     if(checkLoading && !releaseCheck) return '<section class="release-check"><h4>发布检查</h4><p class="hint">正在汇总本版本的测试计划…</p></section>';
@@ -5253,6 +5264,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       + '<p class="release-text">' + requiredLine + '</p>'
       + '<p class="hint">' + coverageLine + '</p>'
       + checkSetList(c.caseSets)
+      + checkCiLine(c)
       + (c.blockers && c.blockers.length ? '<p class="release-error">阻断：' + c.blockers.map(function(x){ return esc(x); }).join("；") + '</p>' : "")
       + blockingDefectChipsHTML(c.blockingDefects, {
           total: blockingDefectTotal(c.policy, c.defectOpen, c.defectBlocking),

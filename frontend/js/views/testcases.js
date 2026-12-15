@@ -9412,6 +9412,12 @@ function applyAiCases(){
     toast(ex.message || "新建失败", "bad");
   });
 }
+/* 助手从上传文件创建的用例：若正停在对应项目的用例列表或覆盖率，就地刷新 */
+function reloadCurrentTestCases(reqId){
+  if(reqId && caseReqId && reqId !== caseReqId) return;
+  if(tcMode === "coverage") loadCoverage();
+  else if(tcMode === "cases") loadCases();
+}
 /* ---------- 执行结果 ---------- */
 
 var RUN_STATUSES = ["passed", "failed", "blocked", "skipped"];
@@ -17711,4 +17717,4 @@ function aiContext(){
   return out;
 }
 
-export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDefectsForVersion, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject, aiStartCaseSteps, aiStartCaseAudit, aiStartPlanAudit };
+export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDefectsForVersion, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, reloadCurrentTestCases, setTcMode, setTcProject, aiStartCaseSteps, aiStartCaseAudit, aiStartPlanAudit };
