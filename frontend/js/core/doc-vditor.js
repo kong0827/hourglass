@@ -152,6 +152,10 @@ function textNodes(root) {
       if (n.parentNode && n.parentNode.closest && n.parentNode.closest(VD_CHIP)) {
         return NodeFilter.FILTER_REJECT;
       }
+      /* 图片题注是显示层辅助文字（真实题注在图片 title 属性里），不计入正文偏移 */
+      if (n.parentNode && n.parentNode.closest && n.parentNode.closest("[data-hg-cap]")) {
+        return NodeFilter.FILTER_REJECT;
+      }
       return NodeFilter.FILTER_ACCEPT;
     }
   });
@@ -263,6 +267,8 @@ function headingSection(nodes, offset) {
 function cleanClone(root) {
   const clone = root.cloneNode(true);
   clone.querySelectorAll(".rrd-anchor").forEach(function(el) { el.remove(); });
+  /* 图片题注是显示层（data-hg-cap），不参与正文序列化 */
+  clone.querySelectorAll("[data-hg-cap]").forEach(function(el) { el.remove(); });
   clone.querySelectorAll("mark.rrd-hl,mark.rrd-find,mark.rrd-sel-flash,.vditor-comment").forEach(function(el) {
     const parent = el.parentNode;
     if (!parent) return;
@@ -866,6 +872,44 @@ function exportCallouts(root) {
     if (info) info.setAttribute("style", "color:" + tone.fg + ";font-weight:600;margin-bottom:4px;");
   });
 }
+/* 导出前把图片对齐 / 题注 / 宽度整理成后端能识别的 HTML：
+   题注（title）落成图片段落后的一段小字；对齐由 p 的 text-align 承载（Word / PDF 都按段落对齐画）；
+   裸 <img> 包成独立段落，避免对齐样式丢掉 */
+function exportImages(root) {
+  if (!root) return;
+  const imgs = Array.prototype.slice.call(root.querySelectorAll("img"));
+  imgs.forEach(function(img) {
+    const caption = String(img.getAttribute("title") || img.getAttribute("data-hg-caption") || "")
+      .replace(/\s+/g, " ").trim();
+    const align = vdImgAlignNorm(img.getAttribute("data-hg-align") || img.getAttribute("align"));
+    img.removeAttribute("align");
+    img.removeAttribute("data-hg-align");
+    img.removeAttribute("data-hg-caption");
+    img.removeAttribute("title");
+    if (img.hasAttribute("data-size")) img.removeAttribute("data-size");
+    let p = null;
+    try { p = img.closest("p"); } catch (e) { p = null; }
+    const parent = img.parentNode;
+    if (!p && (parent === root || (img.parentElement && img.parentElement.tagName === "DIV" && img.parentElement.parentNode === root))) {
+      p = document.createElement("p");
+      if (parent === root) {
+        parent.insertBefore(p, img);
+        p.appendChild(img);
+      } else {
+        parent.parentNode.insertBefore(p, parent.nextSibling);
+        p.appendChild(img);
+      }
+    }
+    if (p && align) p.style.textAlign = align;
+    if (caption && p && p.parentNode) {
+      const cp = document.createElement("p");
+      cp.setAttribute("style", "text-align:" + (align || "left")
+        + ";font-size:13px;color:#6b7280;margin-top:4px;line-height:1.5;");
+      cp.textContent = caption;
+      p.parentNode.insertBefore(cp, p.nextSibling);
+    }
+  });
+}
 function normalizeExportHtml(html) {
   const tpl = document.createElement("template");
   tpl.innerHTML = String(html || "");
@@ -873,6 +917,7 @@ function normalizeExportHtml(html) {
   if (!root) return "";
   exportCallouts(root);
   exportTaskLists(root);
+  exportImages(root);
   const wrap = document.createElement("div");
   wrap.appendChild(root);
   return wrap.innerHTML;
@@ -1090,6 +1135,8 @@ function vdTopBlocks(el) {
   if (!el) return [];
   return Array.prototype.slice.call(el.children).filter(function(n) {
     if (!n || n.nodeType !== 1) return false;
+    /* 图片题注是显示层节点，不参与块手柄 / 块操作 */
+    if (n.hasAttribute("data-hg-cap")) return false;
     if (n.hasAttribute("data-block")) return true;
     return /^(P|H[1-6]|UL|OL|BLOCKQUOTE|PRE|TABLE|HR|DIV)$/.test(n.tagName);
   });
@@ -1624,7 +1671,7 @@ function vdApplyImageWidths(root, widths) {
     if (!w) return;
     it.img.setAttribute("width", String(w));
     it.img.style.width = w + "px";
-    it.img.style.maxWidth = "none";
+    it.img.style.maxWidth = "100%";
   });
 }
 function vdReadImageWidths(root) {
@@ -1634,6 +1681,139 @@ function vdReadImageWidths(root) {
     if (w > 0) out.push({ key: it.key, width: w });
   });
   return out;
+}
+
+/* ================= 图片元数据（宽度 / 对齐 / 题注） =================
+   Markdown 图片语法没有宽度与对齐，统一落成 <img … width align title>；
+   编辑器里拖拽 / 对齐 / 题注先记在内存表（图片地址 + 同址第几张），
+   保存时由上层把源码改写成这个形态。题注在正文里用显示层 div 呈现，
+   不进 Markdown 也不进正文纯文本偏移。 */
+function vdImgAlignNorm(v) {
+  const s = String(v || "").toLowerCase();
+  return s === "left" || s === "center" || s === "right" ? s : "";
+}
+function vdImgMetaSet(meta, key, patch) {
+  if (!meta || !key) return {};
+  const cur = Object.assign({}, meta.get(key) || {});
+  if (patch) {
+    if ("width" in patch) {
+      const w = Math.round(Number(patch.width));
+      if (w > 0) cur.width = w;
+      else delete cur.width;
+    }
+    if ("align" in patch) {
+      const a = vdImgAlignNorm(patch.align);
+      if (a) cur.align = a;
+      else delete cur.align;
+    }
+    if ("caption" in patch) {
+      const c = String(patch.caption == null ? "" : patch.caption).replace(/\s+/g, " ").trim();
+      if (c) cur.caption = c;
+      else delete cur.caption;
+    }
+  }
+  if (cur.width || cur.align || cur.caption) meta.set(key, cur);
+  else meta.delete(key);
+  return cur;
+}
+/* 从 DOM 读回图片元数据：Vditor 每次输入都会丢掉 width 与自定义属性，
+   题注靠 title 属性跨过序列化（Markdown 图片 title 就是题注） */
+function vdReadImageMeta(root) {
+  const out = [];
+  vdImageKeys(root).forEach(function(it) {
+    const img = it.img;
+    const w = parseInt(img.getAttribute("width") || "", 10);
+    const align = vdImgAlignNorm(img.getAttribute("data-hg-align") || img.getAttribute("align"));
+    const caption = String(img.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+    if (w > 0 || align || caption) {
+      out.push({ key: it.key, width: w > 0 ? w : null, align: align, caption: caption });
+    }
+  });
+  return out;
+}
+function vdImgBlockOf(img, root) {
+  let cur = img;
+  while (cur && cur.parentNode && cur.parentNode !== root) cur = cur.parentNode;
+  return cur && cur.parentNode === root ? cur : null;
+}
+/* 把内存里的图片元数据重放到 DOM：
+   - 宽度写回 width 属性与内联样式（拖拽把手按实际渲染尺寸定位）
+   - 对齐写进图片所在块的 text-align；img 的 align 属性会被浏览器当成浮动，读入后移除
+   - 题注插在图片段落之后，用 display 层 div 呈现；contenteditable=false，不参与正文 */
+function vdApplyImageMeta(root, meta) {
+  if (!root) return;
+  const list = vdImageKeys(root);
+  const capPool = [];
+  root.querySelectorAll("[data-hg-cap]").forEach(function(n) { capPool.push(n); });
+  function takeCap(block) {
+    let n = block.nextSibling;
+    while (n && n.nodeType === 3 && !String(n.nodeValue || "").trim()) n = n.nextSibling;
+    if (n && n.nodeType === 1 && n.hasAttribute("data-hg-cap")) {
+      const at = capPool.indexOf(n);
+      if (at >= 0) {
+        capPool.splice(at, 1);
+        return n;
+      }
+    }
+    if (!capPool.length) return null;
+    const pick = capPool.shift();
+    block.parentNode.insertBefore(pick, block.nextSibling);
+    return pick;
+  }
+  const usedBlocks = new Set();
+  list.forEach(function(it) {
+    const img = it.img;
+    const m = (meta && meta.get(it.key)) || null;
+    if (m && m.width) {
+      img.setAttribute("width", String(m.width));
+      img.style.width = m.width + "px";
+      img.style.maxWidth = "100%";
+    }
+    const align = m && m.align ? m.align : "";
+    if (align) img.setAttribute("data-hg-align", align);
+    else img.removeAttribute("data-hg-align");
+    img.removeAttribute("align");
+    if (m && m.caption) {
+      if (img.getAttribute("title") !== m.caption) img.setAttribute("title", m.caption);
+    } else if (img.hasAttribute("title")) {
+      img.removeAttribute("title");
+    }
+    const block = vdImgBlockOf(img, root);
+    if (!block) return;
+    if (align) {
+      block.style.textAlign = align;
+      block.setAttribute("data-hg-img-align", align);
+    } else if (block.hasAttribute("data-hg-img-align")) {
+      if (block.style && block.style.textAlign) block.style.textAlign = "";
+      block.removeAttribute("data-hg-img-align");
+    }
+    if (m && m.caption && block.tagName === "P" && block.parentNode === root && !usedBlocks.has(block)) {
+      usedBlocks.add(block);
+      let cap = takeCap(block);
+      if (!cap) {
+        cap = document.createElement("div");
+        cap.className = "hg-img-cap";
+        cap.setAttribute("data-hg-cap", "1");
+        cap.setAttribute("contenteditable", "false");
+        cap.setAttribute("role", "note");
+        cap.setAttribute("aria-label", "图片题注");
+        block.parentNode.insertBefore(cap, block.nextSibling);
+      }
+      cap.className = "hg-img-cap";
+      cap.setAttribute("data-hg-cap", "1");
+      cap.setAttribute("contenteditable", "false");
+      if (cap.textContent !== m.caption) cap.textContent = m.caption;
+      if (align) cap.style.textAlign = align;
+      else if (cap.style && cap.style.textAlign) cap.style.textAlign = "";
+    }
+  });
+  capPool.forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
+}
+/* Vditor 每次输入都会把正文 DOM 整体过一遍 Lute 再写回：题注显示层若留在正文里会被当成
+   普通段落序列化并复制出一段文字。输入/粘贴/输入法开始前先摘掉，处理完再由 vdSyncLayers 补回 */
+function vdDetachCaps(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-hg-cap]").forEach(function(n) { if (n.parentNode) n.parentNode.removeChild(n); });
 }
 
 /* ================= 表格：标准 pipe table + 布局元数据 ================= */
@@ -3102,6 +3282,9 @@ function vdCurrentRange(el, vd) {
   const widget = vd.vditor.element;
   const ae = document.activeElement;
   if (!widget || !ae || !widget.contains(ae)) return null;
+  /* 正文外挂在组件里的输入框（图片题注等）：焦点在可输入控件上时不能用旧范围兜底，
+     否则恢复选区会把焦点从输入框拽回正文 */
+  if (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable) return null;
   try {
     if (sel) { sel.removeAllRanges(); sel.addRange(cached); }
   } catch (e) { /* 用缓存范围即可 */ }
@@ -3116,8 +3299,9 @@ function vdImageKeyOf(root, img) {
   for (let i = 0; i < list.length; i++) if (list[i].img === img) return list[i].key;
   return null;
 }
-/* 图片选中后出现边框和四角把手，拖动只改正文排版宽度，高度等比跟随 */
-function vdBindImageResize(root, getEl, widths, onChange) {
+/* 图片选中后出现边框和四角把手，拖动只改正文排版宽度，高度等比跟随；
+   选中态同时在图片下方浮出对齐（左/中/右）与题注输入条 */
+function vdBindImageResize(root, getEl, meta, onChange) {
   const frame = document.createElement("div");
   frame.className = "hg-img-frame";
   frame.hidden = true;
@@ -3129,8 +3313,22 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   const tip = document.createElement("div");
   tip.className = "hg-img-tip";
   tip.hidden = true;
+  const bar = document.createElement("div");
+  bar.className = "hg-img-bar";
+  bar.hidden = true;
+  bar.innerHTML =
+    '<div class="hg-img-align" role="group" aria-label="图片对齐">'
+      + '<button type="button" data-hg-align="left" aria-label="左对齐" title="左对齐">' + icon("alignLeft", 16) + '</button>'
+      + '<button type="button" data-hg-align="center" aria-label="居中对齐" title="居中对齐">' + icon("alignCenter", 16) + '</button>'
+      + '<button type="button" data-hg-align="right" aria-label="右对齐" title="右对齐">' + icon("alignRight", 16) + '</button>'
+    + '</div>'
+    + '<span class="hg-img-bar-sep" aria-hidden="true"></span>'
+    + '<input type="text" class="hg-img-cap-input" maxlength="120" placeholder="添加题注" aria-label="图片题注" autocomplete="off">';
+  const alignBtns = Array.from(bar.querySelectorAll("[data-hg-align]"));
+  const capInput = bar.querySelector(".hg-img-cap-input");
   root.appendChild(frame);
   root.appendChild(tip);
+  root.appendChild(bar);
   let active = null;
   let activeKey = null;
   let dragging = false;
@@ -3176,12 +3374,50 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     return false;
   }
 
+  function syncBar() {
+    if (!active || !pinned) { bar.hidden = true; return; }
+    const el = getEl();
+    const key = el ? vdImageKeyOf(el, active) : null;
+    if (!key) { bar.hidden = true; return; }
+    const m = meta.get(key) || {};
+    alignBtns.forEach(function(b) {
+      const on = (m.align || "") === b.getAttribute("data-hg-align");
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.classList.toggle("is-on", on);
+    });
+    if (document.activeElement !== capInput) capInput.value = m.caption || "";
+    bar.hidden = false;
+  }
+  function placeBar() {
+    if (!active || !pinned) { bar.hidden = true; return; }
+    syncBar();
+    if (bar.hidden) return;
+    const el = getEl();
+    const rr = root.getBoundingClientRect();
+    const z = vdZoomOf(root);
+    const ir = active.getBoundingClientRect();
+    const bw = bar.offsetWidth || 220;
+    const bh = bar.offsetHeight || 36;
+    const rootW = root.clientWidth || (rr.width / z);
+    let left = (ir.left - rr.left) / z + (ir.width / z - bw) / 2;
+    if (left < 0) left = 0;
+    if (left + bw > rootW) left = Math.max(0, rootW - bw);
+    let top = (ir.bottom - rr.top) / z + 10;
+    const elRect = el ? el.getBoundingClientRect() : null;
+    if (elRect && ir.bottom + (bh + 20) * z > elRect.bottom && ir.height / z > bh + 24) {
+      top = (ir.top - rr.top) / z - bh - 10;
+    }
+    bar.style.left = Math.round(left) + "px";
+    bar.style.top = Math.round(top) + "px";
+  }
+
   function place() {
     if (dead) return;
     const el = getEl();
     if (!active || !el || !el.contains(active)) {
       if (!reattach(el)) {
         frame.hidden = true;
+        bar.hidden = true;
         active = null;
         pinned = false;
         return;
@@ -3190,7 +3426,7 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     const rr = root.getBoundingClientRect();
     const ir = active.getBoundingClientRect();
     const z = vdZoomOf(root);
-    if (!ir.width || !ir.height) { frame.hidden = true; return; }
+    if (!ir.width || !ir.height) { frame.hidden = true; bar.hidden = true; return; }
     /* 不取整：根容器位置带小数，取整会让框和图片差半个到一像素 */
     frame.style.left = ((ir.left - rr.left) / z) + "px";
     frame.style.top = ((ir.top - rr.top) / z) + "px";
@@ -3198,11 +3434,13 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     frame.style.height = (ir.height / z) + "px";
     frame.hidden = false;
     watchImage(active);
+    placeBar();
   }
   function hide() {
     if (dragging) return;
     frame.hidden = true;
     tip.hidden = true;
+    bar.hidden = true;
     active = null;
     activeKey = null;
     pinned = false;
@@ -3215,11 +3453,11 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     const maxWidth = contentWidth > 0 ? contentWidth : 4000;
     const width = Math.max(40, Math.min(maxWidth, 4000, Math.round(w)));
     const key = vdImageKeyOf(el, active);
-    if (key) widths.set(key, width);
+    if (key) vdImgMetaSet(meta, key, { width: width });
     active.setAttribute("width", String(width));
     active.style.width = width + "px";
     active.style.height = "auto";
-    active.style.maxWidth = "none";
+    active.style.maxWidth = "100%";
     place();
     tip.textContent = width + " px";
     const rr = root.getBoundingClientRect();
@@ -3268,10 +3506,106 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     });
   });
 
+  /* 题注显示层不是正文，点它等于选中上面的图片并聚焦题注输入 */
+  function captionImg(target) {
+    const cap = target && target.closest ? target.closest("[data-hg-cap]") : null;
+    if (!cap || !root.contains(cap)) return null;
+    let prev = cap.previousElementSibling;
+    const el = getEl();
+    while (prev) {
+      if (prev.tagName === "IMG" && el && el.contains(prev)) return prev;
+      if (prev.querySelector) {
+        const im = prev.querySelector("img");
+        if (im && el && el.contains(im)) return im;
+      }
+      prev = prev.previousElementSibling;
+    }
+    return null;
+  }
+
+  /* 对齐按钮：写入内存表并立即重放显示层（块对齐 + 题注对齐） */
+  alignBtns.forEach(function(btn) {
+    btn.addEventListener("click", function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (dead) return;
+      const el = getEl();
+      if (!active || !el) return;
+      const key = vdImageKeyOf(el, active);
+      if (!key) return;
+      vdImgMetaSet(meta, key, { align: btn.getAttribute("data-hg-align") });
+      vdApplyImageMeta(el, meta);
+      place();
+      if (onChange) onChange();
+    });
+  });
+  /* 题注输入：边输边更新显示层与内存表；Enter 提交并失焦、Esc 还原 */
+  function commitCaption() {
+    const el = getEl();
+    if (!el || !active) return;
+    const key = vdImageKeyOf(el, active);
+    if (!key) return;
+    const val = String(capInput.value || "").replace(/\s+/g, " ").trim();
+    const cur = meta.get(key) || {};
+    if ((cur.caption || "") === val) return;
+    vdImgMetaSet(meta, key, { caption: val });
+    vdApplyImageMeta(el, meta);
+    place();
+    if (onChange) onChange();
+  }
+  let capStart = "";
+  capInput.addEventListener("focus", function() {
+    const el = getEl();
+    const key = el && active ? vdImageKeyOf(el, active) : null;
+    const m = key ? meta.get(key) : null;
+    capStart = (m && m.caption) || capInput.value || "";
+  });
+  capInput.addEventListener("input", function(e) {
+    e.stopPropagation();
+    commitCaption();
+  });
+  capInput.addEventListener("keydown", function(e) {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitCaption();
+      capInput.blur();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      const el = getEl();
+      const key = el && active ? vdImageKeyOf(el, active) : null;
+      if (key) {
+        vdImgMetaSet(meta, key, { caption: capStart });
+        vdApplyImageMeta(el, meta);
+        place();
+        if (onChange) onChange();
+      }
+      capInput.value = capStart;
+      capInput.blur();
+    }
+  });
+  capInput.addEventListener("blur", function() {
+    const el = getEl();
+    const key = el && active ? vdImageKeyOf(el, active) : null;
+    if (key) {
+      const cur = meta.get(key) || {};
+      const val = String(cur.caption || "");
+      if (capInput.value !== val) capInput.value = val;
+    }
+  });
+  bar.addEventListener("mousedown", function(e) {
+    e.stopPropagation();
+    /* 输入框要正常聚焦与选区；其余按钮按下不抢走正文焦点 */
+    if (e.target === capInput || capInput.contains(e.target)) return;
+    e.preventDefault();
+  });
+  bar.addEventListener("click", function(e) { e.stopPropagation(); });
+
   const el0 = getEl();
   const onMove = function(e) {
     if (dragging || dead) return;
-    const img = e.target && e.target.closest ? e.target.closest("img") : null;
+    let img = e.target && e.target.closest ? e.target.closest("img") : null;
+    if (!img || !el0.contains(img)) img = captionImg(e.target);
     if (img && el0.contains(img)) {
       if (!pinned || active !== img) {
         active = img;
@@ -3285,12 +3619,24 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   };
   const onLeave = function(e) {
     if (dead || pinned) return;
-    if (e.relatedTarget && frame.contains(e.relatedTarget)) return;
+    if (e.relatedTarget && (frame.contains(e.relatedTarget) || bar.contains(e.relatedTarget))) return;
     hide();
   };
   const onDown = function(e) {
-    if (dead || frame.contains(e.target)) return;
-    const img = e.target && e.target.closest ? e.target.closest("img") : null;
+    if (dead || frame.contains(e.target) || bar.contains(e.target)) return;
+    let img = e.target && e.target.closest ? e.target.closest("img") : null;
+    if (!img || !el0.contains(img)) {
+      const ci = captionImg(e.target);
+      if (ci) {
+        e.preventDefault();
+        active = ci;
+        activeKey = vdImageKeyOf(el0, ci);
+        pinned = true;
+        place();
+        setTimeout(function() { if (!dead && active === ci) { try { capInput.focus({ preventScroll: true }); } catch (err) { /* 聚焦失败仍可选图 */ } } }, 0);
+        return;
+      }
+    }
     if (img && el0.contains(img)) {
       active = img;
       activeKey = vdImageKeyOf(el0, img);
@@ -3303,7 +3649,9 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   };
   const onClick = function(e) {
     if (dead) return;
-    const img = e.target && e.target.closest ? e.target.closest("img") : null;
+    if (bar.contains(e.target)) return;
+    let img = e.target && e.target.closest ? e.target.closest("img") : null;
+    if (!img || !el0.contains(img)) img = captionImg(e.target);
     if (!img || !el0.contains(img)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -3343,6 +3691,7 @@ function vdBindImageResize(root, getEl, widths, onChange) {
     if (sizeObserver) { sizeObserver.disconnect(); sizeObserver = null; }
     frame.remove();
     tip.remove();
+    bar.remove();
   } };
 }
 
@@ -3448,8 +3797,9 @@ export async function openVditorDocView(opts) {
   let vd = null;
   /* 光标所在段落（空段落时靠它区分「这一段的开头」和「下一段的开头」） */
   let caretBlock = null;
-  /* 编辑期间拖出来的图片宽度：DOM 上的 width 每次 spin 都会丢，按图片键记着 */
-  const imgWidths = new Map();
+  /* 编辑期间的图片元数据（宽度 / 对齐 / 题注）：DOM 上的 width 与自定义属性每次 spin 都会丢，
+     按图片键（地址 + 同址第几张）记着，保存时由上层写回 Markdown 源码 */
+  const imgMeta = new Map();
   /* 自定义工具条按钮 + 工具条重建观察 + 图片拖拽把手 */
   let toolbarItems = [];
   let toolbarObserver = null;
@@ -3533,7 +3883,7 @@ export async function openVditorDocView(opts) {
   } else {
     try { vd.enable(); } catch (e) { /* 版本差异忽略 */ }
     vdSetTaskInputsDisabled(root, false);
-    imgResize = vdBindImageResize(root, contentEl, imgWidths, function() {
+    imgResize = vdBindImageResize(root, contentEl, imgMeta, function() {
       if (opts.onDirty) opts.onDirty();
     });
   }
@@ -3541,6 +3891,40 @@ export async function openVditorDocView(opts) {
   function contentEl() {
     return vd && vd.vditor && vd.vditor.wysiwyg ? vd.vditor.wysiwyg.element : null;
   }
+  /* 题注显示层（[data-hg-cap]）只是渲染层：Vditor 每次 spin 都会把正文整体过一遍 Lute 再写回，
+     留在正文里会被当普通段落复制出一段文字。在按键 / 工具条 / 粘贴等会触发 Vditor 重排的命令前摘掉，
+     处理完再由 vdSyncLayers 按内存元数据补回。
+     注意不要在 beforeinput / input 里摘：输入过程中改 DOM 会让 Blink 的插入点错乱，
+     options.input 也收不到回调（选区会被挪到正文外）。普通键入只会 spin 光标所在块，题注层不受影响 */
+  root.addEventListener("compositionend", function(e) {
+    const el = contentEl();
+    if (!el || !e.target || !el.contains(e.target)) return;
+    setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
+  }, true);
+  root.addEventListener("drop", function(e) {
+    const el = contentEl();
+    if (!el || !e.target || !el.contains(e.target)) return;
+    vdDetachCaps(el);
+    setTimeout(function() { if (root.isConnected) vdSyncLayers(true); }, 0);
+  }, true);
+  /* 快捷键 / 方向键 / 工具条按钮 / 点选都会让 Vditor 在 keydown/keyup/mousedown 里
+     自己改写或重新解析正文（例如 End 键后的修复），同样先摘掉题注层 */
+  function vdDetachCapsFor(rootEvent) {
+    const el = contentEl();
+    if (!el) return;
+    /* 点题注本身是「选中图片 + 聚焦题注输入」，别把题注层摘掉（否则找不到对应图片） */
+    if (rootEvent.type === "mousedown" && rootEvent.target && rootEvent.target.closest
+      && rootEvent.target.closest("[data-hg-cap]")) return;
+    const inContent = rootEvent.target && el.contains(rootEvent.target);
+    const btn = rootEvent.target && rootEvent.target.closest
+      ? rootEvent.target.closest(".vditor-toolbar button[data-type]") : null;
+    if (!inContent && !(btn && root.contains(btn))) return;
+    vdDetachCaps(el);
+    setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
+  }
+  root.addEventListener("keydown", vdDetachCapsFor, true);
+  root.addEventListener("keyup", vdDetachCapsFor, true);
+  root.addEventListener("mousedown", vdDetachCapsFor, true);
   /* 代码块标题栏：折叠 + 语言下拉 + 复制 + 更多（语雀口径） */
   codeLang = vdBindCodeBar(root, contentEl, function() { return !readOnly; }, function() {
     if (opts.onDirty) opts.onDirty();
@@ -3613,7 +3997,7 @@ export async function openVditorDocView(opts) {
 
   /* 每次输入后把「显示层」补回去：
      - 样式芯片的显示 span（Vditor 每次 spin 都会把块里的 style 属性清掉）
-     - 图片宽度（spin 与序列化都会丢 width）
+     - 图片宽度 / 对齐 / 题注（spin 与序列化会丢 width 与自定义属性）
      - 带 width 的 <img> HTML 块换回普通图片段落
      补层会动 DOM，光标按文字偏移补回去 */
   function vdSyncLayers(collect) {
@@ -3630,10 +4014,16 @@ export async function openVditorDocView(opts) {
     }
     vdNormalizeImageBlocks(el);
     if (collect) {
-      vdReadImageWidths(el).forEach(function(w) { imgWidths.set(w.key, w.width); });
+      vdReadImageMeta(el).forEach(function(m) {
+        const patch = {};
+        if (m.width) patch.width = m.width;
+        if (m.align) patch.align = m.align;
+        if (m.caption) patch.caption = m.caption;
+        if (Object.keys(patch).length) vdImgMetaSet(imgMeta, m.key, patch);
+      });
     }
     vdSyncStyleSpans(el);
-    vdApplyImageWidths(el, imgWidths);
+    vdApplyImageMeta(el, imgMeta);
     if (tableTools) tableTools.sync();
     if (!keep) return;
     const range = rangeAt(textNodes(el), keep.start, keep.end);
@@ -3679,6 +4069,7 @@ export async function openVditorDocView(opts) {
     const el = contentEl();
     const dt = e.clipboardData;
     if (!el || !dt || !el.contains(e.target)) return;
+    vdDetachCaps(el);
     const files = dt.files ? Array.prototype.slice.call(dt.files) : [];
     const imageFiles = files.filter(vdIsImageFile);
     const attachFiles = files.filter(function(f) { return !vdIsImageFile(f); });
@@ -3687,7 +4078,10 @@ export async function openVditorDocView(opts) {
     const attach = attachFiles.length > 0 && typeof opts.onPasteAttachments === "function";
     /* 普通富文本与纯图片粘贴仍交给 Vditor 原生；
        带普通附件时接管：图片照旧内联上传，其余文件交给宿主按附件插入 */
-    if (!rich && !attach) return;
+    if (!rich && !attach) {
+      setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     if (!rich) {
@@ -3887,7 +4281,7 @@ export async function openVditorDocView(opts) {
         vdSetTaskInputsDisabled(root, false);
         /* 预热实例是只读建的，升为可写后才补上图片拖拽把手 */
         if (!imgResize) {
-          imgResize = vdBindImageResize(root, contentEl, imgWidths, function() {
+          imgResize = vdBindImageResize(root, contentEl, imgMeta, function() {
             if (opts.onDirty) opts.onDirty();
           });
         }
@@ -4143,17 +4537,26 @@ export async function openVditorDocView(opts) {
       }
       return vdStyleAt(el, nodes, start) || {};
     },
-    /* 图片宽度：编辑期间记在内存表，保存时由上层写回 Markdown 源码 */
-    getImageWidths: function() {
+    /* 图片元数据（宽度 / 对齐 / 题注）：编辑期间记在内存表，保存时由上层写回 Markdown 源码 */
+    getImageMeta: function() {
       const el = contentEl();
-      const order = el ? vdImageKeys(el).map(function(it) { return it.key; }) : [];
       const out = [];
-      imgWidths.forEach(function(width, key) { out.push({ key: key, width: width }); });
-      out.sort(function(a, b) {
-        const ia = order.indexOf(a.key), ib = order.indexOf(b.key);
-        return (ia < 0 ? 9999 : ia) - (ib < 0 ? 9999 : ib);
+      if (!el) return out;
+      vdImageKeys(el).forEach(function(it) {
+        const m = imgMeta.get(it.key);
+        if (!m || !(m.width || m.align || m.caption)) return;
+        out.push({
+          key: it.key,
+          width: m.width || null,
+          align: m.align || "",
+          caption: m.caption || ""
+        });
       });
       return out;
+    },
+    getImageWidths: function() {
+      return this.getImageMeta().filter(function(m) { return m.width > 0; })
+        .map(function(m) { return { key: m.key, width: m.width }; });
     },
     setImageWidth: function(img, width) {
       const el = contentEl();
@@ -4161,10 +4564,30 @@ export async function openVditorDocView(opts) {
       const key = vdImageKeyOf(el, img);
       if (!key) return false;
       const w = Math.round(width);
-      imgWidths.set(key, w);
+      vdImgMetaSet(imgMeta, key, { width: w });
       img.setAttribute("width", String(w));
       img.style.width = w + "px";
-      img.style.maxWidth = "none";
+      img.style.maxWidth = "100%";
+      if (opts.onDirty) opts.onDirty();
+      return true;
+    },
+    setImageAlign: function(img, align) {
+      const el = contentEl();
+      if (!el || !img) return false;
+      const key = vdImageKeyOf(el, img);
+      if (!key) return false;
+      vdImgMetaSet(imgMeta, key, { align: align });
+      vdApplyImageMeta(el, imgMeta);
+      if (opts.onDirty) opts.onDirty();
+      return true;
+    },
+    setImageCaption: function(img, caption) {
+      const el = contentEl();
+      if (!el || !img) return false;
+      const key = vdImageKeyOf(el, img);
+      if (!key) return false;
+      vdImgMetaSet(imgMeta, key, { caption: caption });
+      vdApplyImageMeta(el, imgMeta);
       if (opts.onDirty) opts.onDirty();
       return true;
     },
@@ -4447,7 +4870,7 @@ export async function openVditorDocView(opts) {
   }
   /* 图片拖拽改大小：编辑态才有把手（创建时已绑过的不再重复绑） */
   if (!readOnly && !imgResize) {
-    imgResize = vdBindImageResize(root, contentEl, imgWidths, function() {
+    imgResize = vdBindImageResize(root, contentEl, imgMeta, function() {
       if (opts.onDirty) opts.onDirty();
     });
   }

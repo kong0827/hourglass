@@ -495,6 +495,14 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 .reqdoc-imgsize-custom input{width:64px;height:26px;padding:0 6px;border:1px solid var(--border);border-radius:var(--r-xs);
   background:var(--surface);color:var(--text);font:inherit;}
 .reqdoc-imgsize-custom input:focus{outline:none;border-color:var(--border-strong);}
+.reqdoc-imgsize-sep{flex:none;width:1px;height:16px;background:var(--border);margin:0 4px;}
+.reqdoc-imgsize button.reqdoc-imgsize-ic{display:inline-flex;align-items:center;justify-content:center;width:26px;padding:0;}
+.reqdoc-imgsize button.reqdoc-imgsize-ic.is-on{background:var(--primary-soft);color:var(--primary-fg);}
+.reqdoc-imgsize button.reqdoc-imgsize-ic svg{width:15px;height:15px;display:block;}
+.reqdoc-imgsize-cap{width:148px;height:26px;padding:0 8px;margin-left:4px;border:1px solid var(--border);
+  border-radius:var(--r-xs);background:var(--surface);color:var(--text);font:inherit;font-size:12px;}
+.reqdoc-imgsize-cap:focus{outline:none;border-color:var(--border-strong);}
+.md-img-cap{max-width:100%;margin:4px 0 12px;font-size:13px;line-height:1.5;color:#6b7280;white-space:pre-wrap;}
 .markdown-body a{color:var(--primary-fg);text-decoration:underline;overflow-wrap:anywhere;word-break:break-word;}
 .markdown-body hr{border:none;border-top:1px solid var(--border);margin:20px 0;}
 .reqdoc-demand-list{max-height:240px;overflow:auto;}
@@ -2410,6 +2418,34 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 .hg-img-handle[data-hg-img="se"]{right:0;bottom:0;transform:translate(50%,50%);cursor:nwse-resize;}
 .hg-img-tip{position:absolute;z-index:7;padding:2px 6px;border-radius:4px;
   background:var(--text);color:var(--surface);font-size:11px;line-height:16px;white-space:nowrap;pointer-events:none;}
+/* 选中图片后的对齐 / 题注浮条 */
+.hg-img-bar{position:absolute;z-index:8;display:flex;align-items:center;gap:2px;height:34px;padding:0 6px;
+  max-width:calc(100% - 8px);box-sizing:border-box;border:1px solid var(--border);border-radius:8px;
+  background:var(--surface);box-shadow:0 6px 20px rgba(16,24,40,.14),0 1px 3px rgba(16,24,40,.08);white-space:nowrap;}
+.hg-img-bar[hidden]{display:none;}
+.hg-img-align{display:flex;align-items:center;gap:2px;flex:none;}
+.hg-img-bar .hg-img-align button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;
+  padding:0;border:0;border-radius:5px;background:none;color:var(--text-2);cursor:pointer;}
+.hg-img-bar .hg-img-align button:hover{background:var(--surface-hover);color:var(--text);}
+.hg-img-bar .hg-img-align button.is-on,
+.hg-img-bar .hg-img-align button[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);}
+.hg-img-bar .hg-img-align button svg{width:16px;height:16px;display:block;}
+.hg-img-bar-sep{flex:none;width:1px;height:16px;background:var(--border);margin:0 4px;}
+.hg-img-cap-input{flex:1;min-width:96px;width:176px;height:26px;padding:0 8px;border:1px solid transparent;
+  border-radius:5px;background:var(--surface-hover);font:inherit;font-size:12px;color:var(--text);}
+.hg-img-cap-input::placeholder{color:var(--text-3);}
+.hg-img-cap-input:focus{outline:none;border-color:var(--primary-border);background:var(--surface);}
+/* 题注显示层：不是正文，点击聚焦上方图片的题注输入 */
+.hg-img-cap{max-width:100%;margin:4px 0 12px;font-size:13px;line-height:1.5;color:#6b7280;white-space:pre-wrap;cursor:text;}
+.rrd-vditor.is-readonly .hg-img-cap{cursor:default;}
+@media (max-width:560px){
+  .hg-img-bar{height:32px;padding:0 4px;}
+  .hg-img-cap-input{width:110px;min-width:64px;}
+}
+@media (max-width:760px){
+  .reqdoc-imgsize{max-width:calc(100vw - 16px);flex-wrap:wrap;}
+  .reqdoc-imgsize-cap{width:110px;}
+}
 /* 工具条里的「字号 / 文字颜色」：Vditor 只有图标按钮，这里补两个带文字的宽按钮 */
 .rrd-vditor.is-editing .vditor-toolbar__item .hg-toolbar-btn{
   width:auto;height:29px;padding:0 6px;border-radius:var(--r-xs);
@@ -2974,6 +3010,8 @@ body.doc-cmt-open .ai-fab{display:none;}
    2026-12-09 起阅读态改为与列表打开的文档页同一套：52px 工具条、30px 标题 + 属性行、
    无描边白页；C 的 22px 紧凑标题与同行 meta 已回退（见下方「阅读页对齐文档页」）。 */
 body.doc-reader-open .pagehead{display:none;}
+/* 阅读/编辑文档时隐藏右下角桌面悬浮条入口：窄视口下会压住图片对齐浮条等正文控件 */
+body.doc-reader-open .de-float{display:none;}
 /* READ-1：阅读态把低频操作收进「更多」，列表工具条压回一行；段标签只在列表态保留 */
 body.doc-reader-open .reqdoc-listpage > .page-toolbar .sv-seg-label{display:none;}
 .rd-toolbar-more{position:relative;display:inline-flex;flex:0 0 auto;}

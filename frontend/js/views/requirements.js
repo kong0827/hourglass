@@ -669,20 +669,47 @@ function mdInSkipped(ranges, at){
   }
   return false;
 }
+/* HTML 属性值里的实体解码：写入时空白编码成 &#32; 等，避免 Vditor/Lute 把带字面空格的
+   属性值当成非法标签退化成 HTML 芯片 */
+function htmlAttrDecode(v){
+  return String(v == null ? "" : v)
+    .replace(/&#x([0-9a-f]+);/gi, function(m, h){ try{ return String.fromCharCode(parseInt(h, 16)); }catch(e){ return m; } })
+    .replace(/&#(\d+);/g, function(m, d){ try{ return String.fromCharCode(parseInt(d, 10)); }catch(e){ return m; } })
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+function mdImgAttrEncode(v){
+  var s = esc(String(v == null ? "" : v));
+  return s.replace(/\s/g, function(ch){
+    if(ch === " ") return "&#32;";
+    if(ch === "\n") return "&#10;";
+    if(ch === "\r") return "&#13;";
+    if(ch === "\t") return "&#9;";
+    return ch;
+  });
+}
 function htmlImgAttrs(tag){
   function attr(name){
     var m = new RegExp("\\b" + name + "\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i").exec(tag);
-    return m ? (m[2] != null ? m[2] : (m[3] != null ? m[3] : m[4])) : "";
+    if(!m) return "";
+    return htmlAttrDecode(m[2] != null ? m[2] : (m[3] != null ? m[3] : m[4]));
   }
-  return { src: attr("src"), alt: attr("alt"), width: parseInt(attr("width"), 10) || null };
+  var align = attr("align").toLowerCase();
+  if(align !== "left" && align !== "center" && align !== "right") align = "";
+  return {
+    src: attr("src"), alt: attr("alt"), width: parseInt(attr("width"), 10) || null,
+    align: align, caption: attr("title") || attr("data-hg-caption") || ""
+  };
 }
 function mdImageSpans(src){
   var spans = [], re, mm;
-  re = /!\[([^\]\n]*)\]\(\s*(?:<([^>\s]+)>|([^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
+  re = /!\[([^\]\n]*)\]\(\s*(?:<([^>\s]+)>|([^)\s]+))(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*\)/g;
   while((mm = re.exec(src))){
+    var title = mm[4] != null ? mm[4] : (mm[5] != null ? mm[5] : (mm[6] != null ? mm[6] : ""));
     spans.push({
       start: mm.index, end: mm.index + mm[0].length, text: mm[0], kind: "md",
-      url: mm[2] || mm[3] || "", alt: mm[1] || "", width: null
+      url: mm[2] || mm[3] || "", alt: mm[1] || "", width: null,
+      align: "", caption: htmlAttrDecode(title)
     });
   }
   re = /<img\b[^>]*>/gi;
@@ -690,28 +717,62 @@ function mdImageSpans(src){
     var a = htmlImgAttrs(mm[0]);
     if(!a.src) continue;
     spans.push({ start: mm.index, end: mm.index + mm[0].length, text: mm[0], kind: "html",
-      url: a.src, alt: a.alt, width: a.width });
+      url: a.src, alt: a.alt, width: a.width, align: a.align, caption: a.caption });
   }
   var skip = mdSkippedRanges(src);
   spans = spans.filter(function(s){ return !mdInSkipped(skip, s.start); });
   spans.sort(function(a, b){ return a.start - b.start; });
   return spans;
 }
-/* width 为 null 表示恢复原图；返回 null 说明当前源码无需改动 */
-function mdImageReplaceText(span, width){
+/* 兼容旧调用：第二个参数可以是宽度（number / null）或完整元数据 {width, align, caption}；
+   缺省字段沿用源码里已有值。返回 null 说明当前源码无需改动 */
+function mdImageMetaOf(span, arg){
+  if(arg && typeof arg === "object"){
+    var align = arg.align !== undefined ? String(arg.align || "").toLowerCase() : (span.align || "");
+    if(align !== "left" && align !== "center" && align !== "right") align = "";
+    var cap = arg.caption !== undefined
+      ? String(arg.caption == null ? "" : arg.caption).replace(/\s+/g, " ").trim()
+      : (span.caption || "");
+    var w = arg.width === undefined ? (span.width || null) : (parseInt(arg.width, 10) || null);
+    return { width: w, align: align, caption: cap };
+  }
+  var w2 = parseInt(arg, 10);
+  return { width: w2 > 0 ? w2 : null, align: span.align || "", caption: span.caption || "" };
+}
+function mdImgSetAttr(tag, name, value){
+  var re = new RegExp("(\\s" + name + ")\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)", "i");
+  if(value == null || value === ""){
+    return tag.replace(new RegExp("\\s" + name + "\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)", "i"), "");
+  }
+  var enc = '"' + mdImgAttrEncode(value) + '"';
+  if(re.test(tag)){
+    return tag.replace(re, function(m, lead){ return lead + "=" + enc; });
+  }
+  return tag.replace(/(\s*)(\/?>)$/, function(m, sp, close){ return " " + name + "=" + enc + close; });
+}
+function mdImageReplaceText(span, arg){
+  var meta = mdImageMetaOf(span, arg);
+  var url = span.url || "", alt = span.alt || "";
   if(span.kind === "md"){
-    if(width == null) return null;
-    return '<img src="' + esc(span.url) + '" alt="' + esc(span.alt || "") + '" width="' + width + '">';
+    if(!meta.width && !meta.align && !meta.caption) return null;
+    /* 只改了题注：保持 Markdown 图片语法；题注里有引号/换行时退回 HTML 形态 */
+    if(!meta.width && !meta.align && !/["\r\n]/.test(meta.caption)){
+      if(meta.caption === (span.caption || "") && /^!\[/.test(span.text)) return null;
+      return '![' + alt + '](' + url + ' "' + meta.caption + '")';
+    }
+    var html = '<img src="' + mdImgAttrEncode(url) + '" alt="' + mdImgAttrEncode(alt) + '"';
+    if(meta.width) html += ' width="' + meta.width + '"';
+    if(meta.align) html += ' align="' + meta.align + '"';
+    if(meta.caption) html += ' title="' + mdImgAttrEncode(meta.caption) + '"';
+    return html + '>';
   }
-  var tag = span.text;
-  if(width == null){
-    var stripped = tag.replace(/\s+width\s*=\s*(?:"\d+"|'\d+'|\d+)(?=\s|\/?>)/i, "");
-    return stripped === tag ? null : stripped;
-  }
-  if(/\bwidth\s*=\s*(?:"\d+"|'\d+'|\d+)/i.test(tag)){
-    return tag.replace(/(\bwidth\s*=\s*)(?:"\d+"|'\d+'|\d+)/i, '$1"' + width + '"');
-  }
-  return tag.replace(/(\s*)(\/?>)$/, ' width="' + width + '"$1$2');
+  /* HTML 形态逐属性改写，保留其它属性（如 data-size / style） */
+  var next = mdImgSetAttr(span.text, "width", meta.width ? String(meta.width) : "");
+  next = mdImgSetAttr(next, "align", meta.align || "");
+  next = mdImgSetAttr(next, "title", meta.caption || "");
+  next = mdImgSetAttr(next, "data-hg-caption", "");
+  next = mdImgSetAttr(next, "data-hg-align", "");
+  return next === span.text ? null : next;
 }
 /* 预览态 textarea 隐藏、无光标：直接替换文本，不依赖 execCommand */
 function writeMdSourceRange(start, end, text){
@@ -727,7 +788,7 @@ function writeMdSourceRange(start, end, text){
   ta.dispatchEvent(new Event("input", { bubbles: true }));
   return true;
 }
-function applyMdImageWidth(width){
+function applyMdImageMeta(patch){
   var state = mdImgPanelState;
   var ta = $("reqDocMdCanvas");
   if(!state || !ta){ closeMdImageSizePanel(); return; }
@@ -738,13 +799,24 @@ function applyMdImageWidth(width){
     closeMdImageSizePanel();
     return;
   }
-  var text = mdImageReplaceText(span, width);
+  var meta = {
+    width: "width" in patch ? patch.width : state.width,
+    align: "align" in patch ? patch.align : state.align,
+    caption: "caption" in patch ? patch.caption : state.caption
+  };
+  var text = mdImageReplaceText(span, meta);
   if(text != null) writeMdSourceRange(span.start, span.end, text);
   closeMdImageSizePanel();
 }
+function applyMdImageWidth(width){ applyMdImageMeta({ width: width }); }
+function applyMdImageAlign(align){ applyMdImageMeta({ align: align }); }
+function applyMdImageCaptionFromInput(){
+  var input = mdImgPanel && mdImgPanel.querySelector(".reqdoc-imgsize-cap");
+  applyMdImageMeta({ caption: input ? input.value : "" });
+}
 function applyMdImageWidthFromInput(){
   if(!mdImgPanel) return;
-  var input = mdImgPanel.querySelector("input");
+  var input = mdImgPanel.querySelector(".reqdoc-imgsize-custom input") || mdImgPanel.querySelector("input");
   var n = parseInt(input && input.value, 10);
   if(!isFinite(n) || n < 40 || n > 4000){ toast("宽度请输入 40–4000 之间的整数（px）", "warn"); return; }
   applyMdImageWidth(n);
@@ -764,19 +836,32 @@ function ensureMdImageSizePanel(){
     + '<button type="button" data-pct="75">75%</button>'
     + '<button type="button" data-pct="100">100%</button>'
     + '<span class="reqdoc-imgsize-custom"><input type="number" min="40" max="4000" step="10" aria-label="自定义宽度（px）"><span>px</span>'
-    + '<button type="button" data-apply="">应用</button></span>';
+    + '<button type="button" data-apply="">应用</button></span>'
+    + '<span class="reqdoc-imgsize-sep"></span>'
+    + '<span class="reqdoc-imgsize-lab">对齐</span>'
+    + '<button type="button" class="reqdoc-imgsize-ic" data-align="left" aria-label="左对齐" title="左对齐">' + icon("alignLeft", 15) + '</button>'
+    + '<button type="button" class="reqdoc-imgsize-ic" data-align="center" aria-label="居中对齐" title="居中对齐">' + icon("alignCenter", 15) + '</button>'
+    + '<button type="button" class="reqdoc-imgsize-ic" data-align="right" aria-label="右对齐" title="右对齐">' + icon("alignRight", 15) + '</button>'
+    + '<input type="text" class="reqdoc-imgsize-cap" maxlength="120" placeholder="添加题注" aria-label="图片题注">';
   document.body.appendChild(el);
   el.addEventListener("click", function(e){
     var b = e.target && e.target.closest ? e.target.closest("button") : null;
     if(!b || !mdImgPanelState) return;
     if(b.hasAttribute("data-apply")){ applyMdImageWidthFromInput(); return; }
     if(b.hasAttribute("data-w")){ applyMdImageWidth(null); return; }
+    if(b.hasAttribute("data-align")){ applyMdImageAlign(b.getAttribute("data-align")); return; }
     var pct = parseFloat(b.getAttribute("data-pct"));
     if(pct) applyMdImageWidth(Math.max(40, Math.round(mdImgPanelState.fitW * pct / 100)));
   });
   el.addEventListener("keydown", function(e){
     if(e.key !== "Enter") return;
-    if(!e.target.matches || !e.target.matches("input")) return;
+    if(!e.target.matches) return;
+    if(e.target.matches(".reqdoc-imgsize-cap")){
+      e.preventDefault();
+      applyMdImageCaptionFromInput();
+      return;
+    }
+    if(!e.target.matches("input")) return;
     e.preventDefault();
     applyMdImageWidthFromInput();
   });
@@ -801,13 +886,26 @@ function openMdImageSizePanel(img){
   var boxW = parent ? parent.clientWidth : img.clientWidth;
   var nat = img.naturalWidth || img.clientWidth || boxW;
   var fitW = Math.max(40, Math.min(nat, boxW || nat));
-  mdImgPanelState = { key: key, occ: hit, fitW: fitW };
+  var ta = $("reqDocMdCanvas");
+  var spans = ta ? mdImageSpans(ta.value).filter(function(s){ return mdImgSrcKey(s.url) === key; }) : [];
+  var span = spans[hit] || spans[0] || null;
+  var wAttr = parseInt(img.getAttribute("width"), 10);
+  mdImgPanelState = {
+    key: key, occ: hit, fitW: fitW,
+    width: span ? (span.width || null) : (wAttr > 0 ? wAttr : null),
+    align: span ? (span.align || "") : "",
+    caption: span ? (span.caption || "") : ""
+  };
   var el = ensureMdImageSizePanel();
-  var input = el.querySelector("input");
-  if(input){
-    var wAttr = parseInt(img.getAttribute("width"), 10);
-    input.value = wAttr > 0 ? wAttr : Math.round(img.clientWidth);
-  }
+  var input = el.querySelector(".reqdoc-imgsize-custom input") || el.querySelector("input");
+  if(input) input.value = mdImgPanelState.width || (wAttr > 0 ? wAttr : Math.round(img.clientWidth));
+  var capInput = el.querySelector(".reqdoc-imgsize-cap");
+  if(capInput) capInput.value = mdImgPanelState.caption || "";
+  Array.prototype.forEach.call(el.querySelectorAll("[data-align]"), function(b){
+    var on = (mdImgPanelState.align || "") === b.getAttribute("data-align");
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
   el.hidden = false;
   var r = img.getBoundingClientRect();
   var pw = el.offsetWidth, ph = el.offsetHeight;
@@ -4590,7 +4688,7 @@ function rrdRunFind(query){
       if(!host || host.nodeType !== 1) return NodeFilter.FILTER_REJECT;
       /* .rrd-inline-mount 是预热用的隐形副本，.vditor-wysiwyg__pre 是代码块源码镜像，
          两者都不可见，计入会翻倍；mark 内部也不能重扫 */
-      if(host.closest("mark.rrd-hit,.rrd-inline-mount,.vditor-wysiwyg__pre")) return NodeFilter.FILTER_REJECT;
+      if(host.closest("mark.rrd-hit,.rrd-inline-mount,.vditor-wysiwyg__pre,[data-hg-cap]")) return NodeFilter.FILTER_REJECT;
       if(host.closest(".vditor-toolbar,.vditor-panel,.vditor-tip,.vditor-counter,.vditor-outline,.vditor-resize")) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     }
@@ -4685,7 +4783,7 @@ function rrdFindOffsetNodes(root){
     acceptNode: function(n){
       if(!n.nodeValue) return NodeFilter.FILTER_REJECT;
       var host = n.parentNode;
-      if(host && host.closest && host.closest('.rrd-anchor,code[data-type="html-inline"]')) return NodeFilter.FILTER_REJECT;
+      if(host && host.closest && host.closest('.rrd-anchor,code[data-type="html-inline"],[data-hg-cap]')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     }
   });
@@ -6177,17 +6275,21 @@ function rrdDraftAgoLabel(ts){
   if(hours < 24) return hours + " 小时前";
   return Math.round(hours / 24) + " 天前";
 }
-/* 编辑期拖出来的图片宽度不在 Markdown 里：保存前按「地址 + 同址第几张」写回
-   <img … width="N">，与预览态「点图片改宽度」是同一套源码口径 */
-function rrdImageWidthsApply(md, widths){
-  if(!md || !widths || !widths.length) return md;
+/* 编辑期调整的图片元数据（宽度 / 对齐 / 题注）不在 Markdown 里：保存前按「地址 + 同址第几张」
+   写回 <img … width align title>，与预览态「点图片改宽度」是同一套源码口径 */
+function rrdImageMetaApply(md, metas){
+  if(!md || !metas || !metas.length) return md;
   var map = {};
-  widths.forEach(function(w){
-    if(!w || !w.key) return;
-    map[w.key] = w.width;
+  metas.forEach(function(m){
+    if(!m || !m.key) return;
+    /* 完整元数据含缺省空值；只有宽度的旧调用不带 align/caption 字段，沿用源码现值 */
+    var val = { width: m.width || null };
+    if(m.align !== undefined) val.align = m.align || "";
+    if(m.caption !== undefined) val.caption = m.caption || "";
+    map[m.key] = val;
     /* DOM 里的地址可能带站点前缀，源码里是相对路径：两种写法都登记 */
-    var norm = mdImgSrcKey(w.key.split("#")[0]) + "#" + w.key.split("#")[1];
-    if(!map[norm]) map[norm] = w.width;
+    var norm = mdImgSrcKey(m.key.split("#")[0]) + "#" + m.key.split("#")[1];
+    if(!map[norm]) map[norm] = val;
   });
   var spans = mdImageSpans(md);
   if(!spans.length) return md;
@@ -6195,10 +6297,9 @@ function rrdImageWidthsApply(md, widths){
   spans.forEach(function(s){
     var occ = seen[s.url] || 0;
     seen[s.url] = occ + 1;
-    var w = map[s.url + "#" + occ];
-    if(!w) w = map[mdImgSrcKey(s.url) + "#" + occ];
-    if(!w) return;
-    var text = mdImageReplaceText(s, w);
+    var meta = map[s.url + "#" + occ] || map[mdImgSrcKey(s.url) + "#" + occ];
+    if(!meta) return;
+    var text = mdImageReplaceText(s, meta);
     if(text == null) return;
     edits.push({ start: s.start, end: s.end, text: text });
   });
@@ -6209,9 +6310,17 @@ function rrdImageWidthsApply(md, widths){
   }
   return md;
 }
+function rrdImageWidthsApply(md, widths){
+  if(!widths || !widths.length) return md;
+  return rrdImageMetaApply(md, widths.map(function(w){
+    return w ? { key: w.key, width: w.width } : w;
+  }));
+}
 function rrdVditorSaveContent(view){
   var md = String(view.getMarkdown() || "");
-  if(typeof view.getImageWidths === "function"){
+  if(typeof view.getImageMeta === "function"){
+    try{ md = rrdImageMetaApply(md, view.getImageMeta()); }catch(e){ /* 元数据写回失败不挡保存 */ }
+  }else if(typeof view.getImageWidths === "function"){
     try{ md = rrdImageWidthsApply(md, view.getImageWidths()); }catch(e){ /* 宽度写回失败不挡保存 */ }
   }
   /* 渲染时补过部署前缀，存回要摘掉：库里仍是站内相对路径 */
@@ -11510,6 +11619,8 @@ function rrdBodyTextNodes(root){
     acceptNode: function(n){
       if(!n.nodeValue) return NodeFilter.FILTER_REJECT;
       if(n.parentNode && n.parentNode.closest && n.parentNode.closest(".rrd-anchor")) return NodeFilter.FILTER_REJECT;
+      /* 图片题注是显示层辅助文字，不属于正文 */
+      if(n.parentNode && n.parentNode.closest && n.parentNode.closest("[data-hg-cap]")) return NodeFilter.FILTER_REJECT;
       /* 预热副本与代码块源码镜像都不可见，混进来会让引用区间与「多处同文」判断失真 */
       if(n.parentNode && n.parentNode.closest && n.parentNode.closest(".rrd-warm,.vditor-wysiwyg__pre")) return NodeFilter.FILTER_REJECT;
       /* 新阅读的 Vditor 工具栏 / 提示层不是正文：否则评论偏移会被按钮文案带偏 */
@@ -15300,6 +15411,35 @@ function applyMdPreviewScroll(ratio){
   var max = box.scrollHeight - box.clientHeight;
   if(max > 0) box.scrollTop = ratio * max;
 }
+/* 旧 Markdown 预览里的图片对齐 / 题注显示：与保存的 <img align title> 口径一致 */
+function decorateMdPreviewImages(box){
+  if(!box) return;
+  var imgs = box.querySelectorAll("img");
+  for(var i = 0; i < imgs.length; i++){
+    var img = imgs[i];
+    var align = String(img.getAttribute("align") || "").toLowerCase();
+    if(align !== "left" && align !== "center" && align !== "right") align = "";
+    var cap = String(img.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+    if(align){
+      img.removeAttribute("align");
+      img.style.display = "block";
+      if(align === "center"){ img.style.marginLeft = "auto"; img.style.marginRight = "auto"; }
+      else if(align === "right"){ img.style.marginLeft = "auto"; img.style.marginRight = "0"; }
+      else { img.style.marginLeft = "0"; img.style.marginRight = "auto"; }
+    }
+    if(!cap) continue;
+    var p = img.closest ? img.closest("p") : null;
+    if(!p || !p.parentNode) continue;
+    var next = p.nextElementSibling;
+    if(next && next.classList && next.classList.contains("md-img-cap")) continue;
+    var capEl = document.createElement("div");
+    capEl.className = "md-img-cap";
+    capEl.setAttribute("data-hg-cap", "1");
+    capEl.textContent = cap;
+    if(align) capEl.style.textAlign = align;
+    p.parentNode.insertBefore(capEl, p.nextSibling);
+  }
+}
 function renderMarkdownPreview(){
   var box = $("reqDocMdPreview");
   /* 只要编辑页打开就要渲染：isReqDocEditing 只代表有未保存修改，首屏打开时正文也得先画出来 */
@@ -15325,6 +15465,7 @@ function renderMarkdownPreview(){
     var html = "";
     try{ html = window.marked.parse(src, { gfm: true, breaks: false }); }catch(e){ html = ""; }
     box.innerHTML = window.DOMPurify.sanitize(reqDocHtmlPadImg(html), REQ_DOC_SANITIZE_CFG);
+    decorateMdPreviewImages(box);
     var links = box.querySelectorAll("a[href]");
     for(var i = 0; i < links.length; i++){
       links[i].setAttribute("target", "_blank");
@@ -16966,6 +17107,8 @@ function reqDocVdHoverApply(x, y){
   }
   if(block && block.nodeType !== 1) block = block.parentElement;
   while(block && block.parentNode && block.parentNode !== content) block = block.parentNode;
+  /* 图片题注是显示层节点：悬停它算悬停上面的图片段 */
+  if(block && block.hasAttribute && block.hasAttribute("data-hg-cap")) block = block.previousElementSibling;
   if(!block || block === content || block.parentNode !== content){ reqDocVdHandleHide(); return; }
   reqDocVdHandleShow(block);
 }
