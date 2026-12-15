@@ -117324,6 +117324,7 @@ function blockingDefectChipsHTML(defects, opts){
 }
 
 /* ---- lib/delivery-doc.js ---- */
+__NS["lib/delivery-doc.js"] = (function(){
 /* ==========================================================================
    delivery-doc.js · 一页式交付报告的纯渲染器
    工作台（views/delivery.js）与接收人只读页（share.js）共用同一份投影。
@@ -118809,6 +118810,9 @@ function blockingDefectChipsHTML(defects, opts){
     esc: esc
   };
 
+return {DD: DD};
+})();
+if (__LATE_DEP["lib/delivery-doc.js"]) { __LATE_DEP["lib/delivery-doc.js"].splice(0).forEach(function(f){ f(); }); }
 /* ---- lib/dem-log-prefs.js ---- */
 /* lib/dem-log-prefs · 需求流转记录合并窗口（分钟）
    只影响记录页签的展示合并，不改日志落库与接口；0 表示不合并。 */
@@ -119060,7 +119064,7 @@ __NS["lib/plan-doc.js"] = (function(){
    与 delivery-doc.js 同契约：不读写 DOM、不发请求、不改入参；样式沿用 delivery.css。
    ========================================================================== */
 
-
+var { DD } = __NS["lib/delivery-doc.js"];
 
 var esc = DD.esc;
 function nz(v) { return Number(v) || 0; }
@@ -156414,7 +156418,7 @@ __NS["views/delivery.js"] = (function(){
 
 
 var copyToClipboard = copyText; var esc = esc2;
-
+var { DD } = __NS["lib/delivery-doc.js"];
 var { PD } = __NS["lib/plan-doc.js"];
 
 
@@ -221298,7 +221302,7 @@ function loadNote(current){
     extra.note.rows = note || null;
     extra.note.pending = 0;
     if(note){
-      import("../lib/delivery-doc.js").then(function(m){
+      Promise.resolve(__NS["lib/delivery-doc.js"]).then(function(m){
         if(!alive(current) || extra.note.rows !== note) return;
         try{ extra.note.pending = m.DD.pendingFields(note).length; }catch(e){ extra.note.pending = 0; }
         sideArrived("note");
@@ -229626,6 +229630,6 @@ window.__HG_MODULES__["riskregister"] = __NS["views/riskregister.js"];
 window.__HG_MODULES__["reminders"] = __NS["views/reminders.js"];
 })();
 </script>
-<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-12-15 02:18</span></div>
+<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-12-15 02:21</span></div>
 </body>
 </html>

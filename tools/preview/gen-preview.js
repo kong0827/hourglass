@@ -204,9 +204,10 @@ const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js
     "core/governance.js", "core/demand-link-hint.js", "core/doc-formats.js",
     "core/ai-trust.js", "core/ai-stage1.js", "core/ai-progress.js", "core/ai-field.js",
     "core/ai-tour.js",
-    /* lib/plan-doc 与 core/reminders 顶层也有 function typeName（分别是「工作项」「对象类型」版），
-       平铺后会覆盖 lib/format 的 typeName，卡片上的「缺陷」徽标会错显成「工作项」 */
-    "lib/plan-doc.js", "core/reminders.js"]));
+    /* lib/plan-doc、lib/delivery-doc 与 core/reminders 顶层也有 function typeName
+       （分别是「工作项」「对象类型」版），平铺后会覆盖 lib/format 的 typeName，
+       卡片上的「缺陷」徽标会错显成「工作项」 */
+    "lib/plan-doc.js", "lib/delivery-doc.js", "core/reminders.js"]));
 
 /** 收集模块的导出表：外部名 → 本地标识符（export { open as openSearchPalette }） */
 function collectExports(code) {
