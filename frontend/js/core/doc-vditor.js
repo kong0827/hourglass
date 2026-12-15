@@ -3402,9 +3402,35 @@ function vdBindImageResize(root, getEl, meta, onChange) {
     let left = (ir.left - rr.left) / z + (ir.width / z - bw) / 2;
     if (left < 0) left = 0;
     if (left + bw > rootW) left = Math.max(0, rootW - bw);
+    /* 已有题注时浮条默认在图片下方居中；若窄屏下与题注文字重叠，先尝试与图片左缘对齐，
+       仍重叠则排到题注下方，避免盖住正在编辑的题注 */
+    const blk = el ? vdImgBlockOf(active, el) : null;
+    const capSib = blk && blk.nextElementSibling;
     let top = (ir.bottom - rr.top) / z + 10;
+    if (capSib && capSib.hasAttribute && capSib.hasAttribute("data-hg-cap")) {
+      let cr = null;
+      try {
+        const rng = document.createRange();
+        rng.selectNodeContents(capSib);
+        cr = rng.getBoundingClientRect();
+      } catch (e) { cr = capSib.getBoundingClientRect(); }
+      const barTopS = rr.top + top * z;
+      const barBotS = barTopS + bh * z;
+      if (cr && cr.height > 0 && barTopS < cr.bottom && barBotS > cr.top
+        && rr.left + left * z < cr.right && rr.left + (left + bw) * z > cr.left) {
+        const tryLeft = Math.max(0, (ir.left - rr.left) / z);
+        const tLeftS = rr.left + tryLeft * z;
+        if (tryLeft + bw <= rootW && tLeftS < cr.right && tLeftS + bw * z > cr.left) {
+          top = (cr.bottom - rr.top) / z + 10;
+        } else if (tryLeft + bw <= rootW && tLeftS + bw * z <= cr.left) {
+          left = tryLeft;
+        } else {
+          top = (cr.bottom - rr.top) / z + 10;
+        }
+      }
+    }
     const elRect = el ? el.getBoundingClientRect() : null;
-    if (elRect && ir.bottom + (bh + 20) * z > elRect.bottom && ir.height / z > bh + 24) {
+    if (elRect && rr.top + (top + bh + 10) * z > elRect.bottom && ir.height / z > bh + 24) {
       top = (ir.top - rr.top) / z - bh - 10;
     }
     bar.style.left = Math.round(left) + "px";
