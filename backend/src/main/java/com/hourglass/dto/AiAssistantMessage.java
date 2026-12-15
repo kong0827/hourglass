@@ -2,6 +2,7 @@ package com.hourglass.dto;
 
 import lombok.Data;
 
+import javax.validation.Valid;
 import javax.validation.constraints.Size;
 import java.util.List;
 
@@ -17,4 +18,9 @@ public class AiAssistantMessage {
     /** 本轮附带的图片（data:image/...;base64），只有最后一条用户消息会生效 */
     @Size(max = 3, message = "一次最多携带 3 张图片")
     private List<String> images;
+
+    /** 本轮附带的文件（base64），只有最后一条用户消息会生效；支持 xlsx/xls/csv/docx/doc/txt/md */
+    @Valid
+    @Size(max = 3, message = "一次最多携带 3 个文件")
+    private List<AiAssistantAttachment> attachments;
 }

@@ -9,7 +9,7 @@ import java.util.List;
 @Data
 public class AiAssistantResponse {
 
-    /** answer / query / create_task / create_demand / demand_action / move_task / update_task / update_demand / add_subtask / add_dependency / add_comment / log_time / plan / clarify / navigate */
+    /** answer / query / create_task / create_demand / demand_action / move_task / update_task / update_demand / add_subtask / add_dependency / add_comment / log_time / plan / clarify / navigate / case_draft */
     private String intent;
     private String answer;
     private List<AiAssistantLink> links = new ArrayList<AiAssistantLink>();
@@ -31,6 +31,8 @@ public class AiAssistantResponse {
     private AiAssistantPlan plan;
     /** intent=capability：可直接执行的页面 AI 能力，参数来自服务端校验过的上下文 */
     private AiAssistantUiAction uiAction;
+    /** intent=case_draft：从上传文件生成的测试用例草稿，前端在确认台勾选后走 /api/ai/testcases/apply 创建 */
+    private AiTestCaseResponse caseDraft;
     /** 服务端盘点的缺失字段，绝不采用模型自报的选项 */
     private List<AiAssistantMissing> missing = new ArrayList<AiAssistantMissing>();
     private String question;

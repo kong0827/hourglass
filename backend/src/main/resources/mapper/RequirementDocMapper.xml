@@ -4,7 +4,7 @@
 
   <sql id="cols">
     id, workspace_id, req_id, parent_id, category_id, title, doc_type, content, sheet_content, format, content_brief, status, published_at,
-    visibility, sort_order, owner, owner_user_id, created_at, updated_at, deleted_at, deleted_by
+    visibility, sort_order, owner, owner_user_id, source_kind, source_files, created_at, updated_at, deleted_at, deleted_by
   </sql>
 
   <!-- 文档级可见范围：仅约束已发布文档；草稿仍由 !seeAllDrafts 那条规则单独判定。
@@ -224,9 +224,9 @@
 
   <insert id="insert">
     INSERT INTO requirement_doc (id, workspace_id, req_id, parent_id, category_id, title, doc_type, content, sheet_content, format, content_brief,
-                                 status, published_at, visibility, sort_order, owner, owner_user_id, created_at, updated_at)
+                                 status, published_at, visibility, sort_order, owner, owner_user_id, source_kind, source_files, created_at, updated_at)
     VALUES (#{id}, #{workspaceId}, #{reqId}, #{parentId}, #{categoryId}, #{title}, #{docType}, #{content}, #{sheetContent}, #{format}, #{contentBrief},
-            #{status}, #{publishedAt}, #{visibility}, COALESCE(#{sortOrder}, 0), #{owner}, #{ownerUserId},
+            #{status}, #{publishedAt}, #{visibility}, COALESCE(#{sortOrder}, 0), #{owner}, #{ownerUserId}, #{sourceKind}, #{sourceFiles},
             COALESCE(#{createdAt}, CURRENT_TIMESTAMP), COALESCE(#{updatedAt}, CURRENT_TIMESTAMP))
   </insert>
 
@@ -247,6 +247,8 @@
       sort_order    = COALESCE(#{doc.sortOrder}, 0),
       owner         = #{doc.owner},
       owner_user_id = #{doc.ownerUserId},
+      source_kind   = #{doc.sourceKind},
+      source_files  = #{doc.sourceFiles},
       updated_at    = NOW()
     WHERE id = #{doc.id}
     <if test="oldUpdatedAt != null">

@@ -52,6 +52,14 @@ public class ReqDocSaveRequest {
     @Size(max = 32, message = "负责人不合法")
     private String owner;
 
+    /** 正文来源类型（留痕）：ai_file 助手文件生成/更新 / import_file 新建时导入文件；空=人工创建或其他 */
+    @Pattern(regexp = "^(ai_file|import_file)?$", message = "正文来源不合法")
+    private String sourceKind;
+
+    /** 正文来源文件清单 JSON（name/ext/chars/truncated 数组），最多 3 个文件 */
+    @Size(max = 2000, message = "来源文件清单过长")
+    private String sourceFiles;
+
     /**
      * 乐观锁：打开文档时拿到的 updatedAt，原样带回。
      * 他人先保存导致版本变化时整篇保存被拒绝（409），避免静默覆盖。

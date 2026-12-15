@@ -4884,10 +4884,31 @@ function rrdCommentEmptyHint(doc){
     ? "点击单元格后选择「批注」即可添加单元格批注"
     : "选中正文即可划线评论";
 }
+/* 文档正文来源留痕（AI 助手文件生成 / 新建时导入文件）：只显示文件名与来源类型，清单解析失败不阻断 meta */
+function rrdSourcePart(doc){
+  var kind = doc && doc.sourceKind === "ai_file" ? "AI 助手文件"
+    : (doc && doc.sourceKind === "import_file" ? "导入文件" : "");
+  if(!kind) return "";
+  var names = [];
+  var truncated = false;
+  try{
+    var arr = JSON.parse(doc.sourceFiles || "[]");
+    if(Array.isArray(arr)){
+      arr.forEach(function(f){
+        if(f && f.name) names.push(String(f.name));
+        if(f && f.truncated) truncated = true;
+      });
+    }
+  }catch(e){ names = []; }
+  var label = names.length ? names.join("、") : "上传文件";
+  return "来源：" + esc(label) + "（" + esc(kind) + (truncated ? "，部分截断" : "") + "）";
+}
 function rrdMetaParts(doc){
   var meta = [esc(docTypeName(doc.docType)), "负责人 " + esc(doc.owner || "—")];
   /* 发布态由标题旁徽标统一表达，meta 不再重复「草稿」，避免同屏自相矛盾 */
   if(doc.status === "active" || doc.status === "done") meta.push(reqDocStatusLabel(doc.status));
+  var srcPart = rrdSourcePart(doc);
+  if(srcPart) meta.push(srcPart);
   if(doc.updatedAt) meta.push("更新于 " + esc(fmtTs(doc.updatedAt)));
   if(doc.taskCount) meta.push('<button class="link-btn" type="button" data-rrd-jump="tasks" title="跳到关联工作项清单">'
     + doc.doneCount + "/" + doc.taskCount + " 工作项</button>");
@@ -12988,11 +13009,19 @@ function submitNewReqDoc(keepList){
     if(format !== "sheet" && content && content.length > REQ_DOC_CONTENT_MAX){
       throw new Error(REQ_DOC_CONTENT_HINT);
     }
-    return API.post("/api/req-docs", {
+    var createPayload = {
       reqId: reqId || null, title: title, content: content, status: "draft",
       format: format, docType: ($("newReqDocType") && $("newReqDocType").value) || "requirement", parentId: parentId || null,
       categoryId: categoryId || "", visibility: visibility, memberIds: memberIds
-    });
+    };
+    if(isFile){
+      createPayload.sourceKind = "import_file";
+      createPayload.sourceFiles = JSON.stringify([{
+        name: file.name, ext: reqDocFileExt(file.name) || "",
+        chars: String(content || "").length, truncated: false
+      }]);
+    }
+    return API.post("/api/req-docs", createPayload);
   })
     .then(function(doc){
       if(keepList){
