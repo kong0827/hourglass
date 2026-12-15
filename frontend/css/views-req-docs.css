@@ -710,75 +710,8 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
   .reqdoc-editpage.cmts-open .reqdoc-editwrap{grid-template-columns:minmax(0,960px);padding-right:400px;}
   .reqdoc-editpage.cmts-open .reqdoc-toc{display:none;}
 }
-.reqdoc-comment-list{display:flex;flex-direction:column;gap:10px;max-height:360px;overflow:auto;margin-bottom:10px;}
-.reqdoc-comment-empty{padding:10px 0;font-size:13px;color:var(--text-3);text-align:center;}
-.reqdoc-comment-item{display:flex;flex-direction:column;gap:var(--space-1);padding:10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);}
-.reqdoc-comment-head{display:flex;align-items:center;justify-content:space-between;gap:10px;}
-.reqdoc-comment-user{font-size:13px;font-weight:650;color:var(--text);}
-.reqdoc-comment-time{font-size:12px;color:var(--text-3);}
-.reqdoc-comment-quote{padding:6px 8px;border-left:3px solid var(--primary);background:var(--surface-hover);font-size:12px;color:var(--text-2);margin:2px 0;border-radius:0 4px 4px 0;word-break:break-word;}
-.reqdoc-comment-quote.is-cellref{cursor:pointer;color:var(--primary-fg);background:var(--primary-soft);}
-.reqdoc-comment-quote.is-cellref:hover{color:var(--primary-hover);text-decoration:underline;}
-.reqdoc-comment-quote.is-anchored{cursor:pointer;}
-.reqdoc-comment-quote.is-anchored:hover{background:var(--primary-soft);border-left-color:var(--primary-hover);}
-.reqdoc-comment-body{font-size:13px;line-height:1.65;color:var(--text);word-break:break-word;white-space:pre-wrap;}
-.reqdoc-comment-actions-r{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;}
-.reqdoc-comment-replies{margin-left:16px;padding-left:10px;border-left:2px solid var(--border);display:flex;flex-direction:column;gap:6px;margin-top:6px;}
-/* 多轮回复：只保留第一层缩进，更深的回复对齐到同一层级，避免越缩越窄 */
-.reqdoc-comment-replies.is-deep{margin-left:0;}
-.reqdoc-comment-item.is-reply{padding:var(--space-2);border-radius:var(--r-xs);}
-.reqdoc-comment-item.is-resolved{opacity:.7;}
-.reqdoc-resolved-badge{font-size:11px;padding:1px 6px;border-radius:var(--r-micro);background:var(--green-soft,#e6f9ed);color:var(--green,#1a9e4b);font-weight:600;}
-.reqdoc-comment-tasklink{font-size:11px;color:var(--primary);text-decoration:none;margin-left:6px;}
-.reqdoc-comment-tasklink:hover{text-decoration:underline;}
-.reqdoc-unresolved-toggle{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:var(--space-1);cursor:pointer;user-select:none;}
-.reqdoc-unresolved-toggle input{margin:0;}
-.reqdoc-comment-form{display:flex;flex-direction:column;gap:var(--space-2);}
-.reqdoc-comment-form textarea{width:100%;resize:vertical;min-height:60px;padding:var(--space-2) 10px;border:1px solid var(--border);border-radius:var(--r-xs);font:inherit;font-size:13px;background:var(--surface);}
-.reqdoc-comment-form textarea:focus{outline:none;border-color:var(--primary);}
-.reqdoc-comment-form .reqdoc-comment-actions{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;}
-.reqdoc-comment-quotechip{display:flex;align-items:flex-start;gap:var(--space-2);padding:var(--space-2) 10px;background:var(--primary-soft);border:1px solid var(--primary-border);border-left:3px solid var(--primary);border-radius:0 var(--r-xs) var(--r-xs) 0;font-size:12px;line-height:1.55;color:var(--text-2);}
-.reqdoc-comment-quotechip[hidden]{display:none;}
-.reqdoc-comment-quotechip .qc-text{flex:1;max-height:64px;overflow-y:auto;word-break:break-word;white-space:pre-wrap;}
-.reqdoc-comment-quotechip .qc-x{flex:none;width:20px;height:20px;padding:0;border:none;background:transparent;color:var(--text-3);font-size:16px;line-height:1;cursor:pointer;border-radius:var(--r-micro);}
-.reqdoc-comment-quotechip .qc-x:hover{background:var(--surface-hover);color:var(--text);}
-/* 需求评论附件：图片按正文平铺缩略图，非图片给扩展名 + 文件名；点击走预览、表格或下载 */
-.dem-comment-imgs{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:6px;}
-.dem-comment-img{display:block;width:132px;height:96px;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;background:var(--surface-sunken);}
-.dem-comment-img img{display:block;width:100%;height:100%;object-fit:cover;transition:transform var(--dur-fast) var(--ease-out);}
-.dem-comment-img:hover{border-color:var(--border-strong);}
-.dem-comment-img:hover img{transform:scale(1.03);}
-@media (max-width:620px){
-  .dem-comment-img{width:104px;height:78px;}
-}
-.dem-comment-atts{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:6px;}
-.dem-comment-att{
-  display:flex;align-items:center;gap:var(--space-2);max-width:280px;padding:var(--space-1) 10px 4px 4px;
-  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);
-  color:var(--text-2);text-decoration:none;font-size:12px;min-width:0;
-}
-.dem-comment-att:hover{border-color:var(--primary-border);color:var(--primary-fg);}
-.dem-comment-att .dem-att-ext{
-  width:32px;height:32px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
-  border-radius:var(--r-xs);background:var(--surface);border:1px solid var(--border);
-  font-size:var(--fs-micro);font-weight:650;color:var(--text-3);letter-spacing:.02em;
-}
-.dem-comment-att .dem-att-meta{display:flex;flex-direction:column;min-width:0;gap:1px;}
-.dem-comment-att .dem-att-name{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.dem-comment-att .dem-att-size{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
-/* 评论输入区左侧：附件按钮 + 待传计数，与右侧发表按钮分开 */
-.reqdoc-comment-actions .dem-comment-actions-l{display:flex;align-items:center;gap:var(--space-2);min-width:0;}
-.reqdoc-comment-actions .dem-comment-actions-l .foot-note{margin:0;}
-/* 概览「讨论」：只放最近几条，完整列表与操作回评论页签 */
-.dem-discuss-list{max-height:none;margin-bottom:8px;}
-.dem-discuss-form{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:10px;border-top:1px dashed var(--border);}
-.dem-discuss-form textarea{
-  width:100%;min-height:38px;max-height:120px;padding:var(--space-2) 10px;resize:vertical;
-  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);
-  font:inherit;font-size:13px;line-height:19px;
-}
-.dem-discuss-form textarea:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
-.dem-discuss-form .reqdoc-comment-actions{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);}
+/* 评论 / 讨论 / 附件基础块（.reqdoc-comment-* / .dem-comment-* / .dem-discuss-*）已迁入首屏 components.css：
+   需求、版本、用例评论侧栏等未加载本文件的视图也使用 */
 .reqdoc-tasks{margin-top:22px;border-top:1px solid var(--border);padding-top:12px;}
 .reqdoc-tasks-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin-bottom:8px;}
 .reqdoc-tasks-head h3{margin:0;font-size:13px;font-weight:650;color:var(--text-2);}
@@ -1785,13 +1718,8 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
   .rdi-hint{margin-left:0;}
 }
 
-/* 需求模块的弹窗（自己一套，不复用 confirm-* 的居中布局） */
-.reqdoc-dlg{max-width:430px;padding:22px 22px 18px;text-align:left;}
-.reqdoc-dlg-title{margin:0;font-size:16px;font-weight:650;color:var(--text);}
-.reqdoc-dlg-msg{margin:8px 0 0;font-size:13px;line-height:1.65;color:var(--text-2);}
-.reqdoc-dlg-hint{margin:0;font-size:12px;line-height:1.6;color:var(--text-3);}
-.reqdoc-dlg-count{display:flex;justify-content:flex-end;margin-top:-2px;}
-.reqdoc-dlg-form{display:flex;flex-direction:column;gap:var(--space-3);margin-top:16px;}
+/* 需求模块的弹窗（自己一套，不复用 confirm-* 的居中布局）
+   .reqdoc-dlg 通用弹窗壳已迁至首屏 components.css：分支绑定/甘特分享等非需求视图也会用到 */
 /* 新建文档字段多且选项文案长（分类与上级文档带层级缩进），560 宽会把提示和选项挤成两行；仅本弹窗放宽 */
 .modal-layer.side .sheet.reqdoc-new-sheet{width:min(720px,100vw);}
 /* 三步表单比旧版短：表单区独立滚动，底部主按钮常驻，不随内容多少上下漂。
@@ -1799,17 +1727,6 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 .modal-layer.side .reqdoc-new-sheet .proj-dlg-body{overflow:hidden;display:flex;}
 .reqdoc-new-sheet .panel{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}
 .reqdoc-new-sheet .nd-form{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:2px;}
-.reqdoc-dlg-field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text-3);}
-.reqdoc-dlg-field > small{font-size:12px;line-height:1.5;color:var(--text-3);}
-.reqdoc-dlg-field > .doc-pick{display:flex;flex-direction:column;gap:6px;}
-.reqdoc-dlg-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2);cursor:pointer;}
-.reqdoc-dlg-check input{flex:0 0 auto;}
-.reqdoc-dlg-field select,.reqdoc-dlg-field input:not([type="file"]){
-  height:34px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);
-  background-color:var(--surface);font-size:13px;color:var(--text);
-}
-.reqdoc-dlg-field select{padding:0 34px 0 12px;}
-.reqdoc-dlg-field select:focus,.reqdoc-dlg-field input:not([type="file"]):focus{outline:none;border-color:var(--border-strong);}
 /* 新建文档：名称 → 位置 → 起点三步，主流程只留必填与选择；类型等次要项收进「更多设置」 */
 .nd-form{gap:18px;}
 .nd-sec{display:flex;flex-direction:column;gap:10px;}
@@ -1853,13 +1770,11 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 .nd-more > summary i{flex:1 1 auto;min-width:0;margin-left:4px;font-style:normal;font-weight:400;font-size:12px;color:var(--text-3);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .nd-more[open] > summary i{display:none;}
 .nd-more-body{display:flex;flex-direction:column;gap:var(--space-3);margin-top:12px;}
-.reqdoc-dlg-field > span em{margin-left:6px;font-style:normal;font-size:12px;font-weight:400;color:var(--text-3);}
 @media (max-width:640px){
   .nd-loc{grid-template-columns:1fr;}
   .nd-src{grid-template-columns:1fr;}
   .nd-sec-h em{display:none;}
 }
-.reqdoc-dlg-foot{display:flex;justify-content:flex-end;gap:var(--space-2);margin-top:20px;}
 /* 文档换所属项目：迁移影响清单（子文档留存 / 工作项引用 / 需求关联） */
 .doc-move-preview{margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-md);
   background:var(--surface-sunken);font-size:12.5px;line-height:1.7;color:var(--text-2);}
@@ -2911,8 +2826,7 @@ body.doc-cmt-open .ai-fab{display:none;}
 
 /* 评论表情回应与就地编辑（阅读侧栏） */
 /* 回应（含「＋」）与操作按钮同一行：表情在左、回复 / 解决 / 转工作项在右 */
-.rrdc-foot{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:4px;}
-.rrdc-foot .reqdoc-comment-actions-r{margin-left:auto;margin-top:0;}
+/* .rrdc-foot / .rrdc-edit* 基础已迁入首屏 components.css：版本侧评论栏未加载本文件 */
 .rrdc-reacts{display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;}
 .rrdc-react{display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 7px;
   border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
@@ -2935,13 +2849,7 @@ body.doc-cmt-open .ai-fab{display:none;}
 .rrdc-react-shelf button{width:28px;height:28px;padding:0;border:0;border-radius:var(--r-xs);
   background:none;font-size:16px;line-height:1;cursor:pointer;}
 .rrdc-react-shelf button:hover{background:var(--surface-hover);}
-.rrdc-edit{margin-top:4px;}
-.rrdc-edit-input{display:block;width:100%;min-height:72px;padding:8px 10px;border:1px solid var(--border-strong);
-  border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:13px;
-  line-height:1.65;resize:vertical;box-sizing:border-box;}
-.rrdc-edit-input:focus{outline:none;border-color:var(--primary);box-shadow:var(--focus-ring-sm);}
-.rrdc-edit-acts{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:6px;}
-.rrdc-edit-tip{margin-right:auto;font-size:11px;color:var(--text-3);}
+/* .rrdc-edit* 已迁入首屏 components.css */
 
 /* 评论操作：与表情回应同处卡片底部一行，回复用主色、解决用成功色，低频操作进「⋯」 */
 #reqDocReader .reqdoc-comment-actions-r{gap:2px;margin-top:0;}
@@ -3031,6 +2939,10 @@ body.doc-reader-open .reqdoc-listpage > .page-toolbar .sv-seg-label{display:none
   border:0;border-radius:7px;background:transparent;color:var(--text-3);cursor:pointer;}
 .rrd-bar-back:hover{background:var(--surface-hover);color:var(--text);}
 .rrd-bar-back:focus-visible{outline:2px solid var(--primary-border);outline-offset:1px;}
+/* 阅读某篇文档时页头让位，页头里的「新建文档 / 从模板新建」一起隐藏；
+   #reqDocNew 平时被 .is-dup-action 收起，这里在阅读态把它放回工具条最右，
+   读着文档也能继续新建。权限由 JS 同步 hidden 属性控制，[hidden] 时不显示 */
+body.doc-reader-open .reqdoc-listpage > .page-toolbar #reqDocNew:not([hidden]){display:inline-flex !important;}
 
 /* ===== 2026-12-09 阅读页对齐列表打开的文档页 =====
    正文从带描边的圆角卡片改为无缝白页；标题 30px、属性独占一行并带可见范围；
