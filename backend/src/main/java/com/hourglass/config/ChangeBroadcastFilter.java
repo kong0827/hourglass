@@ -85,6 +85,12 @@ public class ChangeBroadcastFilter extends OncePerRequestFilter {
         if (uri.startsWith("/api/similar/")) {
             return;
         }
+        /* 编辑占用租约与批注锚点回写不走「数据已变更」广播：租约自带 doclease 事件，
+           锚点回写不应打断其他人正在阅读/编辑的文档 */
+        if (uri.matches("^/api/req-docs/[A-Za-z0-9_-]{1,32}/edit-lease(/.*)?$")
+                || uri.matches("^/api/req-docs/[A-Za-z0-9_-]{1,32}/comments/anchors$")) {
+            return;
+        }
         int status = response.getStatus();
         if (status < 200 || status >= 300) {
             return;

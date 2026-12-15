@@ -28,6 +28,7 @@ import com.hourglass.entity.Task;
 import com.hourglass.entity.WorkActivity;
 import com.hourglass.entity.Workspace;
 import com.hourglass.service.AttachmentService;
+import com.hourglass.service.DocEditLeaseService;
 import com.hourglass.service.DocStalenessService;
 import com.hourglass.service.HtmlDocxService;
 import com.hourglass.service.HtmlPdfService;
@@ -48,6 +49,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -92,12 +94,14 @@ public class RequirementDocController {
     private final HtmlPdfService htmlPdfService;
     private final AttachmentService attachmentService;
     private final DocStalenessService stalenessService;
+    private final DocEditLeaseService editLeaseService;
 
     public RequirementDocController(RequirementDocService docService, RequirementDocTrashService trashService,
                                     WorkspaceService workspaceService,
                                     HtmlDocxService htmlDocxService, HtmlPdfService htmlPdfService,
                                     AttachmentService attachmentService,
-                                    DocStalenessService stalenessService) {
+                                    DocStalenessService stalenessService,
+                                    DocEditLeaseService editLeaseService) {
         this.docService = docService;
         this.trashService = trashService;
         this.workspaceService = workspaceService;
@@ -105,6 +109,7 @@ public class RequirementDocController {
         this.htmlPdfService = htmlPdfService;
         this.attachmentService = attachmentService;
         this.stalenessService = stalenessService;
+        this.editLeaseService = editLeaseService;
     }
 
     /** 需求列表（含所属项目名、关联任务数、正文摘要），不含完整正文；keyword 按标题/正文模糊搜索 */
@@ -485,6 +490,62 @@ public class RequirementDocController {
         return null;
     }
 
+    /* ---------------- 文档编辑占用租约（P1-4） ---------------- */
+
+    @GetMapping("/api/req-docs/{id}/edit-lease")
+    public ApiResult<Map<String, Object>> editLeaseState(@PathVariable String id,
+                                                         @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        RequirementDoc doc = docService.getVisible(ws.getId(), userId, id);
+        Map<String, Object> out = editLeaseService.state(ws.getId(), id, userId);
+        String role = docService.resolveDocRole(ws.getId(), userId, doc);
+        out.put("canEdit", RequirementDocService.DOC_ROLE_EDIT.equals(role));
+        out.put("myRole", role);
+        return ApiResult.ok(out);
+    }
+
+    /** 申请或续约：空闲/自己持有成功，他人持有时 acquired=false（不抛错），前端可展示接管入口 */
+    @PostMapping("/api/req-docs/{id}/edit-lease")
+    public ApiResult<Map<String, Object>> acquireEditLease(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, String> body,
+            @RequestParam(required = false) String workspace,
+            @RequestHeader(value = "X-Client-Id", required = false) String headerClientId) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        docService.requireEditDoc(ws.getId(), userId, id);
+        String clientId = body != null && body.get("clientId") != null ? body.get("clientId") : headerClientId;
+        return ApiResult.ok(editLeaseService.acquire(ws.getId(), id, userId,
+                CurrentUser.get().getDisplayName(), clientId, false));
+    }
+
+    /** 接管他人编辑占用：仍要求当前用户具备编辑角色 */
+    @PostMapping("/api/req-docs/{id}/edit-lease/takeover")
+    public ApiResult<Map<String, Object>> takeoverEditLease(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, String> body,
+            @RequestParam(required = false) String workspace,
+            @RequestHeader(value = "X-Client-Id", required = false) String headerClientId) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        docService.requireEditDoc(ws.getId(), userId, id);
+        String clientId = body != null && body.get("clientId") != null ? body.get("clientId") : headerClientId;
+        return ApiResult.ok(editLeaseService.acquire(ws.getId(), id, userId,
+                CurrentUser.get().getDisplayName(), clientId, true));
+    }
+
+    @DeleteMapping("/api/req-docs/{id}/edit-lease")
+    public ApiResult<Map<String, Object>> releaseEditLease(
+            @PathVariable String id,
+            @RequestParam(required = false) String workspace,
+            @RequestHeader(value = "X-Client-Id", required = false) String headerClientId) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(editLeaseService.release(ws.getId(), id, userId,
+                CurrentUser.get().getDisplayName(), headerClientId));
+    }
+
     @PutMapping("/api/req-docs/{id}")
     public ApiResult<RequirementDoc> update(@PathVariable String id,
                                             @Valid @RequestBody ReqDocSaveRequest req,
@@ -566,7 +627,7 @@ public class RequirementDocController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(docService.changeVisibility(userId, ws.getId(), id,
-                req.getVisibility(), req.getMemberIds()));
+                req.getVisibility(), req.getMemberIds(), req.getMemberRoles()));
     }
 
     /** 行内重命名：轻量接口，只改标题，不携带正文也不走整篇乐观锁 */

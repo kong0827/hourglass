@@ -118,6 +118,10 @@ public class RequirementDocService {
     public static final String VIS_TEAM = "team";
     public static final String VIS_MEMBERS = "members";
     public static final String VIS_PERSONAL = "personal";
+    /** 文档级角色（仅 visibility=members 的成员可单独指定；view < comment < edit） */
+    public static final String DOC_ROLE_VIEW = "view";
+    public static final String DOC_ROLE_COMMENT = "comment";
+    public static final String DOC_ROLE_EDIT = "edit";
     /** 指定成员上限：超出说明该用团队共享 */
     private static final int MAX_VIS_MEMBERS = 50;
 
@@ -384,12 +388,13 @@ public class RequirementDocService {
         if (VIS_MEMBERS.equals(d.getVisibility())) {
             List<String> members = docMapper.selectVisibilityMemberIds(id);
             if (members != null && !members.isEmpty()) {
-                docMapper.insertVisibilityMembers(workspaceId, d.getId(), members);
+                saveVisibilityMembers(workspaceId, d.getId(), members,
+                        VIS_MEMBERS.equals(src.getVisibility()) ? memberRolesMap(id) : null);
             }
         }
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, d.getId(), userId,
                 "create", "复制文档「" + src.getTitle() + "」创建了「" + d.getTitle() + "」");
-        return withMembers(docMapper.selectById(d.getId()));
+        return withMembers(docMapper.selectById(d.getId()), workspaceId, userId);
     }
 
     private static String duplicateTitle(String title) {
@@ -671,7 +676,7 @@ public class RequirementDocService {
         }
         d.setFavored(docMapper.countFavorite(workspaceId, userId, d.getId()) > 0);
         d.setFollowing(docMapper.countWatch(workspaceId, userId, d.getId()) > 0);
-        return withMembers(d);
+        return withMembers(d, workspaceId, userId);
     }
 
     /** 指定成员名单只在 members 档查询；其他档位不做多余查询 */
@@ -680,11 +685,141 @@ public class RequirementDocService {
                 && docMapper.countVisibilityMember(d.getId(), userId) > 0;
     }
 
-    /** 详情返回前带上名单，供前端权限面板回显；列表只给 memberCount，不带逐人名单 */
-    private RequirementDoc withMembers(RequirementDoc d) {
-        if (d != null && VIS_MEMBERS.equals(d.getVisibility())) {
-            d.setMemberIds(docMapper.selectVisibilityMemberIds(d.getId()));
+    /** 详情返回前带上名单与角色，并装配当前查看人的文档级角色；列表只给 memberCount，不带逐人名单 */
+    private RequirementDoc withMembers(RequirementDoc d, String workspaceId, String userId) {
+        if (d == null) {
+            return null;
         }
+        if (VIS_MEMBERS.equals(d.getVisibility())) {
+            List<String> ids = new java.util.ArrayList<String>();
+            Map<String, String> roles = new java.util.LinkedHashMap<String, String>();
+            List<Map<String, Object>> rows = docMapper.selectVisibilityMemberRoles(d.getId());
+            for (Map<String, Object> row : rows == null ? java.util.Collections.<Map<String, Object>>emptyList() : rows) {
+                String uid = row == null || row.get("userId") == null ? null : String.valueOf(row.get("userId"));
+                if (uid == null || ids.contains(uid)) {
+                    continue;
+                }
+                ids.add(uid);
+                Object rawRole = row.get("role");
+                roles.put(uid, roleOrEdit(rawRole == null ? null : String.valueOf(rawRole)));
+            }
+            if (ids.isEmpty()) {
+                List<String> legacyIds = docMapper.selectVisibilityMemberIds(d.getId());
+                for (String uid : legacyIds == null ? java.util.Collections.<String>emptyList() : legacyIds) {
+                    String clean = Texts.trimToNull(uid);
+                    if (clean != null && !ids.contains(clean)) {
+                        ids.add(clean);
+                        roles.put(clean, DOC_ROLE_EDIT);
+                    }
+                }
+            }
+            d.setMemberIds(ids);
+            d.setMemberRoles(roles);
+        } else {
+            d.setMemberRoles(null);
+        }
+        d.setMyRole(resolveDocRole(workspaceId, userId, d));
+        return d;
+    }
+
+    /** 当前查看人对本文档的有效角色（view / comment / edit）：项目能力为上限，指定成员角色可进一步收窄 */
+    public String resolveDocRole(String workspaceId, String userId, RequirementDoc d) {
+        if (d == null) {
+            return DOC_ROLE_VIEW;
+        }
+        if (userId == null) {
+            return DOC_ROLE_EDIT;
+        }
+        boolean canWrite = projectAccess.canWrite(workspaceId, userId, d.getReqId());
+        boolean canInteract = canWrite || projectAccess.canInteract(workspaceId, userId, d.getReqId());
+        String projectRole = canWrite ? DOC_ROLE_EDIT : (canInteract ? DOC_ROLE_COMMENT : DOC_ROLE_VIEW);
+        if (DOC_ROLE_VIEW.equals(projectRole)) {
+            return DOC_ROLE_VIEW;
+        }
+        if (!VIS_MEMBERS.equals(d.getVisibility())) {
+            return projectRole;
+        }
+        String owner = Texts.trimToNull(d.getOwnerUserId());
+        if (userId.equals(owner) || projectAccess.canManage(workspaceId, userId)) {
+            return projectRole;
+        }
+        String raw = docMapper.selectVisibilityMemberRole(d.getId(), userId);
+        if (raw == null) {
+            return DOC_ROLE_VIEW;
+        }
+        return lessRole(projectRole, roleOrEdit(raw));
+    }
+
+    private static String roleOrEdit(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (DOC_ROLE_VIEW.equals(v) || DOC_ROLE_COMMENT.equals(v) || DOC_ROLE_EDIT.equals(v)) {
+            return v;
+        }
+        return DOC_ROLE_EDIT;
+    }
+
+    private static String roleInput(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return DOC_ROLE_EDIT;
+        }
+        if (DOC_ROLE_VIEW.equals(v) || DOC_ROLE_COMMENT.equals(v) || DOC_ROLE_EDIT.equals(v)) {
+            return v;
+        }
+        throw AppException.badRequest("文档成员角色不合法");
+    }
+
+    private static int roleRank(String role) {
+        if (DOC_ROLE_EDIT.equals(role)) {
+            return 2;
+        }
+        if (DOC_ROLE_COMMENT.equals(role)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static String lessRole(String a, String b) {
+        return roleRank(a) <= roleRank(b) ? a : b;
+    }
+
+    /** 文档级角色门控：至少达到 minRole（view / comment / edit）；项目门控沿用原校验，成员角色只做收窄 */
+    public void assertDocRole(String workspaceId, String userId, RequirementDoc d, String minRole) {
+        if (DOC_ROLE_VIEW.equals(minRole) || DOC_ROLE_COMMENT.equals(minRole)) {
+            projectAccess.assertInteract(workspaceId, userId, d == null ? null : d.getReqId());
+        } else if (DOC_ROLE_EDIT.equals(minRole)) {
+            projectAccess.assertWrite(workspaceId, userId, d == null ? null : d.getReqId());
+        } else {
+            return;
+        }
+        if (!memberRoleAtLeast(workspaceId, userId, d, minRole)) {
+            if (DOC_ROLE_COMMENT.equals(minRole)) {
+                throw new AppException(403, "你对此文档只有查看权限，不能评论或回复");
+            }
+            throw new AppException(403, "你对此文档只有查看或评论权限，不能编辑正文");
+        }
+    }
+
+    /** 指定成员可见文档的成员角色校验；负责人、空间管理员与非 members 档不受成员行收窄 */
+    private boolean memberRoleAtLeast(String workspaceId, String userId, RequirementDoc d, String minRole) {
+        if (userId == null || d == null || !VIS_MEMBERS.equals(d.getVisibility())) {
+            return true;
+        }
+        String owner = Texts.trimToNull(d.getOwnerUserId());
+        if (owner == null || owner.equals(userId) || projectAccess.canManage(workspaceId, userId)) {
+            return true;
+        }
+        String raw = docMapper.selectVisibilityMemberRole(d.getId(), userId);
+        if (raw == null) {
+            return false;
+        }
+        return roleRank(roleOrEdit(raw)) >= roleRank(minRole);
+    }
+
+    /** 供租约等写入口使用：可见且具备编辑角色，否则分别 404/403 */
+    public RequirementDoc requireEditDoc(String workspaceId, String userId, String id) {
+        RequirementDoc d = getVisible(workspaceId, userId, id);
+        assertDocEdit(workspaceId, userId, d);
         return d;
     }
 
@@ -695,6 +830,9 @@ public class RequirementDocService {
      */
     private void assertDocEdit(String workspaceId, String userId, RequirementDoc d) {
         projectAccess.assertWrite(workspaceId, userId, d.getReqId());
+        if (!memberRoleAtLeast(workspaceId, userId, d, DOC_ROLE_EDIT)) {
+            throw new AppException(403, "你对此文档只有查看或评论权限，不能编辑正文");
+        }
     }
 
     /** 负责人本人或空间 owner/admin（或文档无负责人时回退项目可写；userId=null 为系统级联） */
@@ -748,16 +886,16 @@ public class RequirementDocService {
         RequirementDoc d = new RequirementDoc();
         d.setId(Ids.gen("D"));
         d.setWorkspaceId(workspaceId);
-        List<String> memberIds = apply(d, reqId, req, userId);
+        VisMembers members = apply(d, reqId, req, userId);
         /* 新文档默认走附件存储：导入 / 粘贴带进来的内联图在落库前抽出来 */
         extractInlineImages(userId, workspaceId, d);
         docMapper.insert(d);
-        saveVisibilityMembers(workspaceId, d.getId(), memberIds);
+        saveVisibilityMembers(workspaceId, d.getId(), members.ids, members.roles);
         refreshDocLinks(userId, workspaceId, d.getId(), d.getContent());
         rebuildSections(d);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, d.getId(), userId,
                 "create", "创建了文档「" + d.getTitle() + "」");
-        return withMembers(docMapper.selectById(d.getId()));
+        return withMembers(docMapper.selectById(d.getId()), workspaceId, userId);
     }
 
     /**
@@ -803,6 +941,8 @@ public class RequirementDocService {
         String oldVisibility = Texts.trimToNull(d.getVisibility());
         List<String> oldMemberIds = VIS_MEMBERS.equals(oldVisibility)
                 ? docMapper.selectVisibilityMemberIds(id) : java.util.Collections.<String>emptyList();
+        Map<String, String> oldMemberRoles = VIS_MEMBERS.equals(oldVisibility)
+                ? memberRolesMap(id) : java.util.Collections.<String, String>emptyMap();
         String requestedVisibility = Texts.trimToNull(req.getVisibility());
         /* 项目成员可改正文/标题/分类/状态；可见范围、负责人、所属项目属于治理项，仍限负责人或管理员 */
         if (!canDocMutate(workspaceId, userId, d)) {
@@ -811,7 +951,7 @@ public class RequirementDocService {
             if (requestedNorm != null && !requestedNorm.equals(oldVisNorm)) {
                 throw new AppException(403, "仅文档负责人或空间管理员可调整可见范围");
             }
-            if (req.getMemberIds() != null) {
+            if (req.getMemberIds() != null || req.getMemberRoles() != null) {
                 throw new AppException(403, "仅文档负责人或空间管理员可调整可见成员");
             }
             String requestedOwner = Texts.trimToNull(req.getOwner());
@@ -845,7 +985,7 @@ public class RequirementDocService {
         String oldOwnerUserId = d.getOwnerUserId();
         String reqId = ensureProject(workspaceId, req.getReqId());
         projectAccess.assertWrite(workspaceId, userId, reqId);
-        List<String> memberIds = apply(d, reqId, req, userId, oldVisibility, oldMemberIds);
+        VisMembers members = apply(d, reqId, req, userId, oldVisibility, oldMemberIds, oldMemberRoles);
         /* 用户这次实际提交的正文（抽图前）：只有它变化才算“改了正文”，避免仅因抽图就刷历史与动态 */
         boolean bodyChanged = !java.util.Objects.equals(oldContent, d.getContent())
                 || !java.util.Objects.equals(oldSheetContent, d.getSheetContent());
@@ -856,7 +996,7 @@ public class RequirementDocService {
         if (docMapper.update(d, oldUpdatedAt) == 0) {
             throw AppException.conflict("文档已被他人修改，请刷新查看最新内容后再保存");
         }
-        saveVisibilityMembers(workspaceId, id, memberIds);
+        saveVisibilityMembers(workspaceId, id, members.ids, members.roles);
         String newVisibility = Texts.trimToNull(d.getVisibility());
         /* 存量文档 visibility 为空等同团队共享（与 SQL 默认值口径一致），不产生「team → team」噪音动态 */
         String oldVisNorm = oldVisibility == null ? VIS_TEAM : oldVisibility;
@@ -946,7 +1086,7 @@ public class RequirementDocService {
         if (bodyChanged || !java.util.Objects.equals(oldFormat, d.getFormat())) {
             rebuildSections(d);
         }
-        return withMembers(docMapper.selectById(id));
+        return withMembers(docMapper.selectById(id), workspaceId, userId);
     }
 
     /**
@@ -956,6 +1096,13 @@ public class RequirementDocService {
     @Transactional
     public RequirementDoc changeVisibility(String userId, String workspaceId, String id, String visibility,
                                            java.util.List<String> memberIds) {
+        return changeVisibility(userId, workspaceId, id, visibility, memberIds, null);
+    }
+
+    @Transactional
+    public RequirementDoc changeVisibility(String userId, String workspaceId, String id, String visibility,
+                                           java.util.List<String> memberIds,
+                                           java.util.Map<String, String> memberRoles) {
         RequirementDoc d = getVisible(workspaceId, userId, id);
         assertDocMutate(workspaceId, userId, d);
         String oldVisibility = Texts.trimToNull(d.getVisibility());
@@ -967,7 +1114,13 @@ public class RequirementDocService {
                 throw AppException.badRequest("团队共享文档收窄可见范围需由文档负责人操作，避免其他成员突然看不到");
             }
         }
-        java.util.List<String> members = memberIdsOf(workspaceId, d.getReqId(), newVisibility, memberIds);
+        List<String> oldMemberIds = VIS_MEMBERS.equals(oldVisibility)
+                ? docMapper.selectVisibilityMemberIds(id) : java.util.Collections.<String>emptyList();
+        Map<String, String> existingRoles = VIS_MEMBERS.equals(oldVisibility)
+                ? memberRolesMap(id) : java.util.Collections.<String, String>emptyMap();
+        VisMembers members = visMembersOf(workspaceId, d.getReqId(), newVisibility,
+                memberIds == null && VIS_MEMBERS.equals(oldVisibility) ? oldMemberIds : memberIds,
+                memberRoles != null ? memberRoles : existingRoles);
         String ownerName = d.getOwner();
         String ownerUserId = d.getOwnerUserId();
         /* 非团队共享必须有真实负责人账号，否则文档会变成谁都打不开；历史自由文本负责人归到操作者 */
@@ -977,7 +1130,7 @@ public class RequirementDocService {
             ownerUserId = userId;
         }
         docMapper.updateVisibility(workspaceId, id, newVisibility, ownerName, ownerUserId);
-        saveVisibilityMembers(workspaceId, id, members);
+        saveVisibilityMembers(workspaceId, id, members.ids, members.roles);
         if (!VIS_TEAM.equals(newVisibility)) {
             shareMapper.deleteByDoc(workspaceId, id);
         }
@@ -985,7 +1138,7 @@ public class RequirementDocService {
             workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
                     "可见范围：" + visLabel(oldVisNorm) + " → " + visLabel(newVisibility));
         }
-        return withMembers(docMapper.selectById(id));
+        return withMembers(docMapper.selectById(id), workspaceId, userId);
     }
 
     /** 需求文档活动查询前复用详情可见性校验。 */
@@ -1217,7 +1370,7 @@ public class RequirementDocService {
         }
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
                 note.toString());
-        return withMembers(docMapper.selectById(id));
+        return withMembers(docMapper.selectById(id), workspaceId, userId);
     }
 
     /** 目标项目必须存在、未归档且当前用户可写；预览与迁移前后都要做，避免越权把文档搬进只读/归档项目 */
@@ -1252,7 +1405,7 @@ public class RequirementDocService {
             docMapper.updateStatus(workspaceId, id, status);
             recordChange(userId, workspaceId, id, "状态", d.getStatus(), status);
         }
-        return withMembers(docMapper.selectById(id));
+        return withMembers(docMapper.selectById(id), workspaceId, userId);
     }
 
     /**
@@ -1273,7 +1426,7 @@ public class RequirementDocService {
             notifyDocOwner(docMapper.selectById(id), userId,
                     "文档「" + newTitle + "」已更新", "文档标题：由「" + oldTitle + "」改为「" + newTitle + "」");
         }
-        return withMembers(docMapper.selectById(id));
+        return withMembers(docMapper.selectById(id), workspaceId, userId);
     }
 
     /**
@@ -1409,7 +1562,7 @@ public class RequirementDocService {
                 "restore", "恢复到第 " + h.getVersionNo() + " 版（" + h.getTitle() + "）");
         notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已恢复到历史版本",
                 "文档已恢复到第 " + h.getVersionNo() + " 版，请确认内容");
-        return withMembers(docMapper.selectById(docId));
+        return withMembers(docMapper.selectById(docId), workspaceId, userId);
     }
 
     /**
@@ -1441,7 +1594,7 @@ public class RequirementDocService {
             /* 草稿期间 @ 的人看不到文档，发布时补投一次；已被通知过的人按 ref 去重 */
             notifySheetMentions(userId, fresh, null, fresh.getSheetContent(), true);
         }
-        return withMembers(fresh);
+        return withMembers(fresh, workspaceId, userId);
     }
 
     /**
@@ -2620,16 +2773,28 @@ public class RequirementDocService {
         return text.toString();
     }
 
-    private List<String> apply(RequirementDoc d, String reqId, ReqDocSaveRequest req, String userId) {
-        return apply(d, reqId, req, userId, null, java.util.Collections.<String>emptyList());
+    private static class VisMembers {
+        final List<String> ids;
+        final Map<String, String> roles;
+
+        VisMembers(List<String> ids, Map<String, String> roles) {
+            this.ids = ids;
+            this.roles = roles;
+        }
+    }
+
+    private VisMembers apply(RequirementDoc d, String reqId, ReqDocSaveRequest req, String userId) {
+        return apply(d, reqId, req, userId, null, java.util.Collections.<String>emptyList(),
+                java.util.Collections.<String, String>emptyMap());
     }
 
     /**
-     * 写入文档字段，并返回需要落库的指定可见成员名单。
-     * 可见范围省略时：编辑沿用原值、新建默认团队共享；收窄/放宽后成员名单由这里统一归一。
+     * 写入文档字段，并返回需要落库的指定可见成员名单与角色。
+     * 可见范围省略时：编辑沿用原值、新建默认团队共享；收窄/放宽后成员名单与角色由这里统一归一。
      */
-    private List<String> apply(RequirementDoc d, String reqId, ReqDocSaveRequest req, String userId,
-                               String oldVisibility, List<String> oldMemberIds) {
+    private VisMembers apply(RequirementDoc d, String reqId, ReqDocSaveRequest req, String userId,
+                             String oldVisibility, List<String> oldMemberIds,
+                             Map<String, String> oldMemberRoles) {
         String code = Texts.trimToNull(req.getDocType());
         /* 省略分类时编辑沿用原值；内置分类归一为 code，空间自定义分类原样保留。 */
         d.setDocType(DocumentType.normalize(code == null ? d.getDocType() : code, DocumentType.OTHER.getCode()));
@@ -2690,14 +2855,20 @@ public class RequirementDocService {
             d.setOwner(me == null ? d.getOwner() : Texts.cut(me.getDisplayName(), 32));
             d.setOwnerUserId(userId);
         }
-        /* 名单省略时沿用原名单（编辑器保存不带名单，不能静默清空）。
+        /* 名单省略时沿用原名单与角色（编辑器保存不带名单，不能静默清空）。
            沿用不再复核项目可见性：名单成员后来被移出项目不该阻断正文保存；主动改名单时才校验。 */
-        if (req.getMemberIds() == null && VIS_MEMBERS.equals(visibility)
+        if (req.getMemberIds() == null && req.getMemberRoles() == null && VIS_MEMBERS.equals(visibility)
                 && VIS_MEMBERS.equals(Texts.trimToNull(oldVisibility))) {
-            return oldMemberIds == null ? java.util.Collections.<String>emptyList() : oldMemberIds;
+            List<String> keptIds = oldMemberIds == null ? java.util.Collections.<String>emptyList() : oldMemberIds;
+            Map<String, String> keptRoles = new java.util.LinkedHashMap<String, String>();
+            if (oldMemberRoles != null) {
+                keptRoles.putAll(oldMemberRoles);
+            }
+            return new VisMembers(keptIds, keptRoles);
         }
-        return memberIdsOf(d.getWorkspaceId(), reqId, visibility,
-                req.getMemberIds() == null ? oldMemberIds : req.getMemberIds());
+        List<String> rawIds = req.getMemberIds() == null ? oldMemberIds : req.getMemberIds();
+        Map<String, String> rawRoles = req.getMemberRoles() != null ? req.getMemberRoles() : oldMemberRoles;
+        return visMembersOf(d.getWorkspaceId(), reqId, visibility, rawIds, rawRoles);
     }
 
     /** 可见范围归一：非法值拒绝，避免把拼错的值静默落成 team */
@@ -2722,10 +2893,12 @@ public class RequirementDocService {
         return "团队共享";
     }
 
-    /** 指定成员名单：去重、上限，且必须真的看得到本项目，否则授权没有意义 */
-    private List<String> memberIdsOf(String workspaceId, String reqId, String visibility, List<String> raw) {
+    /** 指定成员名单与角色：去重、上限，且必须真的看得到本项目，否则授权没有意义；角色省略按 edit */
+    private VisMembers visMembersOf(String workspaceId, String reqId, String visibility, List<String> raw,
+                                    Map<String, String> rawRoles) {
         if (!VIS_MEMBERS.equals(visibility)) {
-            return java.util.Collections.emptyList();
+            return new VisMembers(java.util.Collections.<String>emptyList(),
+                    java.util.Collections.<String, String>emptyMap());
         }
         List<String> ids = new java.util.ArrayList<String>();
         for (String id : raw == null ? java.util.Collections.<String>emptyList() : raw) {
@@ -2740,18 +2913,57 @@ public class RequirementDocService {
         if (ids.size() > MAX_VIS_MEMBERS) {
             throw AppException.badRequest("指定成员最多 " + MAX_VIS_MEMBERS + " 位，请改用团队共享");
         }
+        Map<String, String> roles = new java.util.LinkedHashMap<String, String>();
         for (String uid : ids) {
             if (!projectAccess.canView(workspaceId, uid, reqId)) {
                 throw AppException.badRequest("所选成员里有人看不到本项目，请先在成员管理里授权");
             }
+            String role = rawRoles == null ? null : rawRoles.get(uid);
+            roles.put(uid, roleInput(role));
         }
-        return ids;
+        return new VisMembers(ids, roles);
+    }
+
+    /** 文档当前指定成员角色（userId -> role）；仅 members 档有值 */
+    private Map<String, String> memberRolesMap(String docId) {
+        Map<String, String> roles = new java.util.LinkedHashMap<String, String>();
+        List<Map<String, Object>> rows = docMapper.selectVisibilityMemberRoles(docId);
+        for (Map<String, Object> row : rows == null ? java.util.Collections.<Map<String, Object>>emptyList() : rows) {
+            String uid = row == null || row.get("userId") == null ? null : String.valueOf(row.get("userId"));
+            if (uid == null) {
+                continue;
+            }
+            Object rawRole = row.get("role");
+            roles.put(uid, roleOrEdit(rawRole == null ? null : String.valueOf(rawRole)));
+        }
+        return roles;
     }
 
     private void saveVisibilityMembers(String workspaceId, String docId, List<String> memberIds) {
+        saveVisibilityMembers(workspaceId, docId, memberIds, null);
+    }
+
+    private void saveVisibilityMembers(String workspaceId, String docId, List<String> memberIds,
+                                       Map<String, String> memberRoles) {
         docMapper.deleteVisibilityMembersByDoc(workspaceId, docId);
-        if (memberIds != null && !memberIds.isEmpty()) {
+        if (memberIds == null || memberIds.isEmpty()) {
+            return;
+        }
+        Map<String, String> normalized = new java.util.LinkedHashMap<String, String>();
+        boolean onlyEdit = true;
+        for (String uid : memberIds) {
+            String role = roleInput(memberRoles == null ? null : memberRoles.get(uid));
+            normalized.put(uid, role);
+            if (!DOC_ROLE_EDIT.equals(role)) {
+                onlyEdit = false;
+            }
+        }
+        if (onlyEdit) {
             docMapper.insertVisibilityMembers(workspaceId, docId, memberIds);
+            return;
+        }
+        for (String uid : memberIds) {
+            docMapper.insertVisibilityMemberWithRole(workspaceId, docId, uid, normalized.get(uid));
         }
     }
 

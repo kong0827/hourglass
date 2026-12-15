@@ -132,8 +132,9 @@ public class RequirementDocCommentService {
             all.addAll(bucket);
         }
         Map<String, String> userNames = namesOf(all);
-        boolean canWrite = projectAccess.canWrite(workspaceId, userId, doc.getReqId());
-        boolean canInteract = projectAccess.canInteract(workspaceId, userId, doc.getReqId());
+        String role = docRole(doc, workspaceId, userId);
+        boolean canWrite = RequirementDocService.DOC_ROLE_EDIT.equals(role);
+        boolean canInteract = RequirementDocService.DOC_ROLE_COMMENT.equals(role) || canWrite;
 
         List<ReqDocCommentView> views = new ArrayList<ReqDocCommentView>(tops.size());
         for (RequirementDocComment t : tops) {
@@ -298,7 +299,7 @@ public class RequirementDocCommentService {
         /* 行锁是当前事务的第一条文档查询：若可见范围刚收窄，这里读取提交后的最新状态，
            后续事务快照也在锁等待之后建立，评论与通知都不能再沿用旧名单。 */
         RequirementDoc doc = requireVisibleDocForUpdate(workspaceId, userId, docId);
-        projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
+        assertDocRoleFor(doc, workspaceId, userId, RequirementDocService.DOC_ROLE_COMMENT);
         String content = Texts.trimToNull(req.getContent());
         if (content == null) {
             throw AppException.badRequest("评论内容不能为空");
@@ -341,7 +342,7 @@ public class RequirementDocCommentService {
                 "在文档「" + doc.getTitle() + "」下" + (parent == null ? "发表评论" : "回复评论"), null);
 
         notifyComment(doc, c, parent, author, content, mentioned, userId);
-        return toView(c, workspaceId, userId, doc.getReqId());
+        return toView(c, workspaceId, userId, doc);
     }
 
     @Transactional
@@ -352,7 +353,7 @@ public class RequirementDocCommentService {
         if (userId == null || !userId.equals(c.getUserId())) {
             throw new AppException(403, "只能编辑自己发表的评论");
         }
-        projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
+        assertDocRoleFor(doc, workspaceId, userId, RequirementDocService.DOC_ROLE_COMMENT);
         String content = Texts.trimToNull(req == null ? null : req.getContent());
         if (content == null) {
             throw AppException.badRequest("评论内容不能为空");
@@ -366,13 +367,13 @@ public class RequirementDocCommentService {
         c.setEditedAt(now);
         auditService.recordCurrent(workspaceId, "comment_edit", "comment", commentId, doc.getTitle(), true,
                 "编辑了文档「" + doc.getTitle() + "」下的一条评论", null);
-        return toView(c, workspaceId, userId, doc.getReqId());
+        return toView(c, workspaceId, userId, doc);
     }
 
     @Transactional
     public ReqDocCommentView react(String userId, String workspaceId, String docId, String commentId, String emoji) {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
-        projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
+        assertDocRoleFor(doc, workspaceId, userId, RequirementDocService.DOC_ROLE_COMMENT);
         String glyph = Texts.trimToNull(emoji);
         if (glyph == null || !ALLOWED_REACTIONS.contains(glyph)) {
             throw AppException.badRequest("不支持的表情回应");
@@ -395,14 +396,14 @@ public class RequirementDocCommentService {
         String json = map.isEmpty() ? null : toReactionJson(map);
         commentMapper.updateReactions(workspaceId, commentId, json);
         c.setReactions(json);
-        return toView(c, workspaceId, userId, doc.getReqId());
+        return toView(c, workspaceId, userId, doc);
     }
 
     @Transactional
     public ReqDocCommentView resolve(String userId, String workspaceId, String docId, String commentId,
                                      boolean resolved) {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
-        projectAccess.assertWrite(workspaceId, userId, doc.getReqId());
+        assertDocRoleFor(doc, workspaceId, userId, RequirementDocService.DOC_ROLE_EDIT);
         RequirementDocComment c = requireComment(workspaceId, docId, commentId);
         LocalDateTime now = resolved ? LocalDateTime.now() : null;
         String by = resolved ? userId : null;
@@ -414,13 +415,14 @@ public class RequirementDocCommentService {
         auditService.recordCurrent(workspaceId, resolved ? "comment_resolve" : "comment_reopen",
                 "comment", commentId, doc.getTitle(), true,
                 (resolved ? "解决" : "重新打开") + "文档「" + doc.getTitle() + "」下的一条评论", null);
-        return toView(c, workspaceId, userId, doc.getReqId());
+        return toView(c, workspaceId, userId, doc);
     }
 
     @Transactional
     public Map<String, Object> toTask(String userId, String workspaceId, String docId, String commentId,
                                       String reqId) {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
+        assertDocRoleFor(doc, workspaceId, userId, RequirementDocService.DOC_ROLE_EDIT);
         /* 文档有归属项目时沿用该项目的写校验；空间级文档没有项目，由调用方指定一个可写的项目 */
         String targetReqId = Texts.trimToNull(doc.getReqId());
         if (targetReqId == null) {
@@ -465,9 +467,9 @@ public class RequirementDocCommentService {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
         RequirementDocComment c = requireComment(workspaceId, docId, commentId);
         if (userId.equals(c.getUserId())) {
-            projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
+            assertDocRoleFor(doc, workspaceId, userId, RequirementDocService.DOC_ROLE_COMMENT);
         } else {
-            projectAccess.assertWrite(workspaceId, userId, doc.getReqId());
+            assertDocRoleFor(doc, workspaceId, userId, RequirementDocService.DOC_ROLE_EDIT);
         }
         /* 多轮回复：删除某条评论时连同其整棵子树一起删除 */
         List<String> toDelete = new ArrayList<String>();
@@ -495,6 +497,62 @@ public class RequirementDocCommentService {
                 "update", "删除了一条评论");
         auditService.recordCurrent(workspaceId, "comment_delete", "comment", commentId, doc.getTitle(), true,
                 "删除文档「" + doc.getTitle() + "」下的一条评论", null);
+    }
+
+    /**
+     * 批注锚点回写：正文编辑后把仍能匹配原引用文本的评论区间更新到最新位置。
+     * 只有可编辑文档角色能提交；只改 quote_start / quote_end，不产生动态、历史或通知。
+     */
+    @Transactional
+    public Map<String, Object> updateAnchors(String userId, String workspaceId, String docId,
+                                             com.hourglass.dto.ReqDocCommentAnchorRequest req) {
+        RequirementDoc doc = requireVisibleDocForUpdate(workspaceId, userId, docId);
+        assertDocRoleFor(doc, workspaceId, userId, RequirementDocService.DOC_ROLE_EDIT);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        List<com.hourglass.dto.ReqDocCommentAnchorRequest.Anchor> anchors = req == null ? null : req.getAnchors();
+        if (anchors == null || anchors.isEmpty()) {
+            out.put("updated", 0);
+            out.put("skipped", 0);
+            return out;
+        }
+        if (anchors.size() > 500) {
+            throw AppException.badRequest("批注锚点一次最多更新 500 条");
+        }
+        List<String> ids = new ArrayList<String>();
+        for (com.hourglass.dto.ReqDocCommentAnchorRequest.Anchor a : anchors) {
+            String id = a == null ? null : Texts.trimToNull(a.getId());
+            if (id != null && !ids.contains(id)) {
+                ids.add(id);
+            }
+        }
+        Map<String, RequirementDocComment> existing = new HashMap<String, RequirementDocComment>();
+        if (!ids.isEmpty()) {
+            for (RequirementDocComment c : commentMapper.selectByIds(workspaceId, docId, ids)) {
+                existing.put(c.getId(), c);
+            }
+        }
+        int updated = 0;
+        int skipped = 0;
+        for (com.hourglass.dto.ReqDocCommentAnchorRequest.Anchor a : anchors) {
+            String id = a == null ? null : Texts.trimToNull(a.getId());
+            RequirementDocComment c = id == null ? null : existing.get(id);
+            Integer start = a == null ? null : a.getQuoteStart();
+            Integer end = a == null ? null : a.getQuoteEnd();
+            if (c == null || start == null || end == null || start < 0 || end <= start || end - start > 500) {
+                skipped++;
+                continue;
+            }
+            if (start.equals(c.getQuoteStart()) && end.equals(c.getQuoteEnd())) {
+                continue;
+            }
+            commentMapper.updateAnchors(workspaceId, docId, id, start, end);
+            c.setQuoteStart(start);
+            c.setQuoteEnd(end);
+            updated++;
+        }
+        out.put("updated", updated);
+        out.put("skipped", skipped);
+        return out;
     }
 
     public List<WorkspaceMember> mentionCandidates(String userId, String workspaceId, String docId) {
@@ -602,6 +660,82 @@ public class RequirementDocCommentService {
         return new ArrayList<String>(targets);
     }
 
+    /** 当前查看人对文档的有效角色：项目能力为上限，指定成员档的成员角色可进一步收窄 */
+    private String docRole(RequirementDoc doc, String workspaceId, String userId) {
+        if (doc == null) {
+            return RequirementDocService.DOC_ROLE_VIEW;
+        }
+        if (userId == null) {
+            return RequirementDocService.DOC_ROLE_EDIT;
+        }
+        boolean canWrite = projectAccess.canWrite(workspaceId, userId, doc.getReqId());
+        boolean canInteract = canWrite || projectAccess.canInteract(workspaceId, userId, doc.getReqId());
+        String projectRole = canWrite ? RequirementDocService.DOC_ROLE_EDIT
+                : (canInteract ? RequirementDocService.DOC_ROLE_COMMENT : RequirementDocService.DOC_ROLE_VIEW);
+        if (RequirementDocService.DOC_ROLE_VIEW.equals(projectRole)
+                || !RequirementDocService.VIS_MEMBERS.equals(doc.getVisibility())) {
+            return projectRole;
+        }
+        String owner = Texts.trimToNull(doc.getOwnerUserId());
+        if (userId.equals(owner) || projectAccess.canManage(workspaceId, userId)) {
+            return projectRole;
+        }
+        String raw = docMapper.selectVisibilityMemberRole(doc.getId(), userId);
+        if (raw == null) {
+            return RequirementDocService.DOC_ROLE_VIEW;
+        }
+        String memberRole = normalizeDocRole(raw);
+        return roleRank(memberRole) < roleRank(projectRole) ? memberRole : projectRole;
+    }
+
+    private void assertDocRoleFor(RequirementDoc doc, String workspaceId, String userId, String minRole) {
+        if (RequirementDocService.DOC_ROLE_COMMENT.equals(minRole)) {
+            projectAccess.assertInteract(workspaceId, userId, doc == null ? null : doc.getReqId());
+        } else {
+            projectAccess.assertWrite(workspaceId, userId, doc == null ? null : doc.getReqId());
+        }
+        if (!memberRoleAtLeast(doc, workspaceId, userId, minRole)) {
+            throw new AppException(403, RequirementDocService.DOC_ROLE_COMMENT.equals(minRole)
+                    ? "你对此文档只有查看权限，不能评论或回复"
+                    : "你对此文档只有查看或评论权限，不能编辑正文");
+        }
+    }
+
+    private boolean memberRoleAtLeast(RequirementDoc doc, String workspaceId, String userId, String minRole) {
+        if (userId == null || doc == null || !RequirementDocService.VIS_MEMBERS.equals(doc.getVisibility())) {
+            return true;
+        }
+        String owner = Texts.trimToNull(doc.getOwnerUserId());
+        if (owner == null || owner.equals(userId) || projectAccess.canManage(workspaceId, userId)) {
+            return true;
+        }
+        String raw = docMapper.selectVisibilityMemberRole(doc.getId(), userId);
+        if (raw == null) {
+            return false;
+        }
+        return roleRank(normalizeDocRole(raw)) >= roleRank(minRole);
+    }
+
+    private static String normalizeDocRole(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (RequirementDocService.DOC_ROLE_VIEW.equals(v)
+                || RequirementDocService.DOC_ROLE_COMMENT.equals(v)
+                || RequirementDocService.DOC_ROLE_EDIT.equals(v)) {
+            return v;
+        }
+        return RequirementDocService.DOC_ROLE_EDIT;
+    }
+
+    private static int roleRank(String role) {
+        if (RequirementDocService.DOC_ROLE_EDIT.equals(role)) {
+            return 2;
+        }
+        if (RequirementDocService.DOC_ROLE_COMMENT.equals(role)) {
+            return 1;
+        }
+        return 0;
+    }
+
     private RequirementDoc requireVisibleDocForUpdate(String workspaceId, String userId, String docId) {
         RequirementDoc doc = docMapper.selectByIdForUpdate(workspaceId, docId);
         if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
@@ -664,11 +798,12 @@ public class RequirementDocCommentService {
         return names;
     }
 
-    private ReqDocCommentView toView(RequirementDocComment c, String workspaceId, String actorId, String docReqId) {
+    private ReqDocCommentView toView(RequirementDocComment c, String workspaceId, String actorId, RequirementDoc doc) {
         Map<String, String> names = namesOf(Collections.singletonList(c));
-        return toView(c, names,
-                projectAccess.canWrite(workspaceId, actorId, docReqId),
-                projectAccess.canInteract(workspaceId, actorId, docReqId), actorId);
+        String role = docRole(doc, workspaceId, actorId);
+        boolean canWrite = RequirementDocService.DOC_ROLE_EDIT.equals(role);
+        boolean canInteract = RequirementDocService.DOC_ROLE_COMMENT.equals(role) || canWrite;
+        return toView(c, names, canWrite, canInteract, actorId);
     }
 
     private ReqDocCommentView toView(RequirementDocComment c, Map<String, String> names, boolean canWrite,

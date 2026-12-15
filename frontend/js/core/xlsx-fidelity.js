@@ -2,6 +2,8 @@
    目标：导入导出保留单元格样式、合并、列宽行高、冻结与公式；图表/图片/数据透视不保留。 */
 
 import { API } from "./api.js";
+import { blankSnapshot } from "../lib/snapshot-text.js";
+export { blankSnapshot };
 
 var VENDOR_URL = API.url("/vendor/exceljs/exceljs.min.js");
 var MAX_CELLS = 100000;
@@ -362,45 +364,6 @@ export async function excelToSnapshot(buffer, opts){
 }
 
 /** 空工作簿快照（新建表格文档用） */
-export function blankSnapshot(opts){
-  opts = opts || {};
-  var id = "sh1";
-  return {
-    id: "wb-" + Date.now().toString(36),
-    name: opts.filename || "表格",
-    appVersion: APP_VERSION,
-    locale: opts.locale || "zhCN",
-    styles: {},
-    sheetOrder: [id],
-    sheets: (function(){
-      var sheets = {};
-      sheets[id] = {
-        id: id,
-        name: "Sheet1",
-        tabColor: "",
-        hidden: 0,
-        freeze: { xSplit: 0, ySplit: 0, startRow: 0, startColumn: 0 },
-        rowCount: 100,
-        columnCount: 30,
-        zoomRatio: 1,
-        scrollTop: 0,
-        scrollLeft: 0,
-        defaultColumnWidth: DEFAULT_COL_W,
-        defaultRowHeight: DEFAULT_ROW_H,
-        mergeData: [],
-        cellData: {},
-        rowData: {},
-        columnData: {},
-        rowHeader: { width: 46 },
-        columnHeader: { height: 24 },
-        showGridlines: 1,
-        rightToLeft: 0
-      };
-      return sheets;
-    })()
-  };
-}
-
 /* ---------- Univer → ExcelJS ---------- */
 
 function styleById(styles, cell){

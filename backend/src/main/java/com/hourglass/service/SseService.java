@@ -180,6 +180,38 @@ public class SseService {
         });
     }
 
+    /**
+     * 文档编辑占用租约事件：与 changed 同口径按空间成员 + 文档可见范围投递。
+     * payload 额外携带持有人与到期时间，前端据此提示/锁定他人编辑中的文档。
+     */
+    public void broadcastLease(String workspaceId, String docId, String holderUserId, String holderName,
+                               String state, long expiresAt, String actorName, String clientId) {
+        if (subscribers.isEmpty()) {
+            return;
+        }
+        String wsId = Texts.trimToNull(workspaceId);
+        final String dId = Texts.trimToNull(docId);
+        if (wsId == null || dId == null) {
+            return;
+        }
+        String data = "{\"w\":\"" + escape(wsId) + "\""
+                + ",\"e\":\"doclease\""
+                + ",\"d\":\"" + escape(dId) + "\""
+                + (holderUserId == null ? "" : ",\"u\":\"" + escape(holderUserId) + "\"")
+                + (holderName == null ? "" : ",\"h\":\"" + escape(holderName) + "\"")
+                + (state == null ? "" : ",\"s\":\"" + escape(state) + "\"")
+                + ",\"x\":" + expiresAt
+                + (actorName == null ? "" : ",\"a\":\"" + escape(actorName) + "\"")
+                + (clientId == null ? "" : ",\"c\":\"" + escape(clientId) + "\"") + "}";
+        final String payload = data;
+        broadcaster.execute(new Runnable() {
+            @Override
+            public void run() {
+                deliver("doclease", wsId, null, dId, payload);
+            }
+        });
+    }
+
     private void deliver(String event, String wsId, String taskId, String docId, String data) {
         Set<String> allowed = null;
         Map<String, String> roles = null;

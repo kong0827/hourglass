@@ -27,6 +27,14 @@
     LIMIT #{limit} OFFSET #{offset}
   </select>
 
+  <select id="selectByIds" resultType="com.hourglass.entity.RequirementDocComment">
+    SELECT <include refid="cols"/>
+    FROM req_doc_comment
+    WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
+      AND id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
   <select id="selectTopByDoc" resultType="com.hourglass.entity.RequirementDocComment">
     SELECT <include refid="cols"/>
     FROM req_doc_comment
@@ -88,6 +96,11 @@
   <update id="updateReactions">
     UPDATE req_doc_comment SET reactions = #{reactions}
     WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </update>
+
+  <update id="updateAnchors">
+    UPDATE req_doc_comment SET quote_start = #{quoteStart}, quote_end = #{quoteEnd}
+    WHERE workspace_id = #{workspaceId} AND doc_id = #{docId} AND id = #{id}
   </update>
 
   <update id="updateTaskId">

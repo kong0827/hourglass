@@ -20,6 +20,10 @@ public interface RequirementDocCommentMapper {
     List<RequirementDocComment> selectByDoc(@Param("workspaceId") String workspaceId, @Param("docId") String docId,
                                             @Param("offset") int offset, @Param("limit") int limit);
 
+    List<RequirementDocComment> selectByIds(@Param("workspaceId") String workspaceId,
+                                            @Param("docId") String docId,
+                                            @Param("ids") List<String> ids);
+
     List<RequirementDocComment> selectTopByDoc(@Param("workspaceId") String workspaceId, @Param("docId") String docId,
                                                @Param("unresolvedOnly") boolean unresolvedOnly,
                                                @Param("offset") int offset, @Param("limit") int limit);
@@ -64,6 +68,10 @@ public interface RequirementDocCommentMapper {
 
     int updateReactions(@Param("workspaceId") String workspaceId, @Param("id") String id,
                         @Param("reactions") String reactions);
+
+    int updateAnchors(@Param("workspaceId") String workspaceId, @Param("docId") String docId,
+                      @Param("id") String id, @Param("quoteStart") Integer quoteStart,
+                      @Param("quoteEnd") Integer quoteEnd);
 
     int updateTaskId(@Param("workspaceId") String workspaceId, @Param("id") String id,
                      @Param("taskId") String taskId);
