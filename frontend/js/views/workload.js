@@ -70,6 +70,10 @@ var workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"", op
 var workloadReqSetIds = [];
 var ui = { q:"", status:"", group:"none", sort:"load", shown:24 };
 var memberUi = { key:"", openedHere:false, taskFilter:"all", projectId:"", pub:"all", taskShown:20, logScope:"week", dayIdx:"", logShown:20, focus:"" };
+/* 成员工作台内的「手里的工作项」与计时明细均走服务端分页，这里保存当前页游标 */
+var memberTasks = { key:"", projectId:"", pub:"all", filter:"all", items:[], total:0, hasMore:false, loading:false, seq:0, ready:false };
+var memberLogs = { key:"", logScope:"week", dayIdx:"", items:[], total:0, hasMore:false, loading:false, seq:0, ready:false };
+var workloadExporting = false;
 var period = "week";
 var PERIOD_OPTIONS = [["week","本周"],["last","上周"],["days30","近30天"],["month","本月"]];
 var PREF_KEY = "hourglass.workload.prefs";
@@ -259,6 +263,15 @@ function mergeWorkloadOptions(parts){
   });
   return out;
 }
+function mergeCountsInto(target, source){
+  if(!source) return target || {};
+  if(!target) target = {};
+  ["open","doing","backlog","ended","overdue","blocked","unestimated"].forEach(function(k){
+    target[k] = (Number(target[k]) || 0) + (Number(source[k]) || 0);
+  });
+  if(source.latestDue && (!target.latestDue || source.latestDue > target.latestDue)) target.latestDue = source.latestDue;
+  return target;
+}
 function mergeWorkloadData(parts){
   if(parts.length === 1) return parts[0];
   var base = Object.assign({}, parts[0]), memberMap = Object.create(null), members = [];
@@ -267,7 +280,7 @@ function mergeWorkloadData(parts){
       var key = m.key || m.userId || m.id || m.name;
       if(!memberMap[key]){ memberMap[key] = Object.assign({},m); members.push(memberMap[key]); return; }
       var target = memberMap[key];
-      ["remainingMinutes","testRemainingMinutes","loadRemainingMinutes","weekMinutes","lastWeekMinutes","rangeMinutes","testWeekMinutes"].forEach(function(k){
+      ["remainingMinutes","testRemainingMinutes","loadRemainingMinutes","weekMinutes","lastWeekMinutes","rangeMinutes","testWeekMinutes","taskTotal","weekLogTotal","lastWeekLogTotal"].forEach(function(k){
         target[k] = (Number(target[k]) || 0) + (Number(m[k]) || 0);
       });
       ["tasks","testTaskRefs"].forEach(function(k){ target[k] = (target[k] || []).concat(m[k] || []); });
@@ -276,9 +289,23 @@ function mergeWorkloadData(parts){
       ["weekLogs","lastWeekLogs"].forEach(function(k){
         target[k] = mergeWorkloadRows((target[k] || []).concat(m[k] || []),"id");
       });
+      ["taskCounts","taskCountsPublished","taskCountsUnpublished","ungroupedCounts"].forEach(function(k){
+        if(m[k] || target[k]) target[k] = mergeCountsInto(Object.assign({}, target[k] || {}), m[k]);
+      });
+      ["weekDayCounts","lastWeekDayCounts"].forEach(function(k){
+        var left = target[k] || [], right = m[k] || [];
+        target[k] = Array.from({ length:Math.max(left.length,right.length) },function(_,i){
+          return (Number(left[i]) || 0) + (Number(right[i]) || 0);
+        });
+      });
+      if(m.lastLogDate && (!target.lastLogDate || m.lastLogDate > target.lastLogDate)) target.lastLogDate = m.lastLogDate;
       var leftDays = target.dayMinutes || [], rightDays = m.dayMinutes || [];
       target.dayMinutes = Array.from({ length:Math.max(leftDays.length,rightDays.length) },function(_,i){
         return (Number(leftDays[i]) || 0) + (Number(rightDays[i]) || 0);
+      });
+      var leftLast = target.lastWeekDayMinutes || [], rightLast = m.lastWeekDayMinutes || [];
+      target.lastWeekDayMinutes = Array.from({ length:Math.max(leftLast.length,rightLast.length) },function(_,i){
+        return (Number(leftLast[i]) || 0) + (Number(rightLast[i]) || 0);
       });
       target.projects = mergeWorkloadRows((target.projects || []).concat(m.projects || []),"reqId");
       target.projects.forEach(function(p){
@@ -480,12 +507,27 @@ function todayMinutes(m){
   return idx < 0 ? 0 : (Number((m.dayMinutes || [])[idx]) || 0);
 }
 function lastLogDate(m){
+  if(m && m.lastLogDate) return m.lastLogDate;
   var logs = (m.weekLogs || []).concat(m.lastWeekLogs || []);
   var latest = "";
   logs.forEach(function(l){ if(l && l.date && l.date > latest) latest = l.date; });
   return latest;
 }
 function taskOverdue(t){ return dueState(t).kind === "over"; }
+function emptyCounts(){ return { open:0, doing:0, backlog:0, ended:0, overdue:0, blocked:0, unestimated:0, latestDue:"" }; }
+/* 后端按全量工作项算出状态计数，前端优先用服务端汇总，只在旧接口缺字段时回退到本地统计 */
+function normalizeCounts(raw){
+  var c = emptyCounts();
+  if(!raw) return c;
+  ["open","doing","backlog","ended","overdue","blocked","unestimated"].forEach(function(k){
+    c[k] = Number(raw[k]) || 0;
+  });
+  c.latestDue = raw.latestDue || "";
+  return c;
+}
+function memberCounts(m){
+  return m && m.taskCounts ? normalizeCounts(m.taskCounts) : taskCounts(m && m.tasks);
+}
 function taskCounts(tasks){
   var c = { open:0, doing:0, backlog:0, ended:0, overdue:0, blocked:0, unestimated:0, latestDue:"" };
   (tasks || []).forEach(function(t){
@@ -514,7 +556,7 @@ function testRefCounts(refs, reqId){
   return c;
 }
 function memberStatus(m, counts){
-  if(!(m.tasks || []).length && !(m.testTaskRefs || []).length) return "idle";
+  if(!(Number(m.taskTotal) || (m.tasks || []).length) && !(m.testTaskRefs || []).length) return "idle";
   var pct = Number(m.loadPct) || 0;
   if(pct > LOAD_OVER_PCT || m.overloaded) return "over";
   if(pct >= LOAD_HOT_PCT) return "hot";
@@ -547,7 +589,7 @@ function memberProjectList(m){
   });
 }
 function memberView(m){
-  var counts = taskCounts(m.tasks);
+  var counts = memberCounts(m);
   return {
     m: m,
     key: m.key,
@@ -638,7 +680,11 @@ function groupNoteHTML(){
   return '';
 }
 function projectScopeCounts(m, reqId){
-  return taskCounts((m.tasks || []).filter(function(t){ return (t.reqId || "") === (reqId || ""); }));
+  var key = reqId || "";
+  if(m && m.ungroupedCounts && key === "") return normalizeCounts(m.ungroupedCounts);
+  var proj = (m && m.projects || []).filter(function(p){ return (p.reqId || "") === key; })[0];
+  if(proj && proj.counts) return normalizeCounts(proj.counts);
+  return taskCounts((m && m.tasks || []).filter(function(t){ return (t.reqId || "") === key; }));
 }
 function memberCardHTML(mv, scope){
   var m = mv.m, counts = scope ? projectScopeCounts(m, scope.reqId) : mv.counts;
@@ -798,7 +844,7 @@ function renderRosterOnly(){
 function weekTable(){
   var rows = (cache.members || []).map(function(m){
     var mv = memberView(m);
-    var hasLogs = (m.weekLogs || []).length > 0;
+    var hasLogs = Number(m.weekLogTotal) > 0 || (m.weekLogs || []).length > 0 || Number(m.weekMinutes) > 0;
     var nameHTML = '<button class="manager-person manager-cell-link" type="button" data-member-open="' + esc(m.key) + '" data-member-layer="logs" title="打开成员工作台">'
       + avatarHTML(m.name, "sm") + '<b>' + esc(m.name) + '</b></button>' + memberStatusTag(mv.status);
     var cells = (m.dayMinutes || []).map(function(n, i){
@@ -808,7 +854,7 @@ function weekTable(){
     }).join("");
     var diff = (m.weekMinutes || 0) - (m.lastWeekMinutes || 0), cls = diff > 0 ? "tag-warning" : (diff < 0 ? "tag-success" : "tag-ghost");
     var diffHTML = '<span class="tag ' + cls + '">' + (diff === 0 ? '持平' : ((diff > 0 ? '+' : '−') + fmtHours(Math.abs(diff)))) + '</span>';
-    if((m.lastWeekLogs || []).length){
+    if(Number(m.lastWeekLogTotal) > 0 || (m.lastWeekLogs || []).length || Number(m.lastWeekMinutes) > 0){
       diffHTML = '<button class="manager-cell-link" type="button" data-member-open="' + esc(m.key) + '" data-member-layer="logs" data-member-scope="last" title="查看上周计时明细">' + diffHTML + '</button>';
     }
     var totalHTML = hasLogs ? '<button class="manager-cell-link" type="button" data-member-open="' + esc(m.key) + '" data-member-layer="logs" title="查看本周计时明细"><b>' + fmtHours(m.weekMinutes) + '</b></button>' : '<b>' + fmtHours(m.weekMinutes) + '</b>';
@@ -826,8 +872,9 @@ function perDaySuffix(m){
 }
 function memberKpisHTML(mv){
   var m = mv.m;
+  var open = Number(m.taskTotal) || (m.tasks || []).length || mv.counts.open;
   return '<div class="member-sheet-kpis">'
-    + '<div class="member-sheet-kpi"><i>未完成工作项</i><b>' + (m.tasks || []).length + ' 项</b></div>'
+    + '<div class="member-sheet-kpi"><i>未完成工作项</i><b>' + open + ' 项</b></div>'
     + '<div class="member-sheet-kpi"><i class="caliber-label">待完成预估' + caliberMarkHTML("workload.remaining", false, "查看「待完成预估」口径") + '</i><b>' + fmtHours(loadRemainingOf(m)) + '</b><span>' + (m.testRemainingMinutes ? '含测试 ' + fmtHours(m.testRemainingMinutes) + ' · ' : '') + '按 ' + (m.workdays || 0) + ' 个真实工作日容量计</span></div>'
     + '<div class="member-sheet-kpi"><i>' + esc(periodLabel()) + '已计</i><b>' + fmtHours(periodMinutes(m)) + '</b><span>' + esc(periodHint(m)) + '</span></div>'
     + '<div class="member-sheet-kpi"><i class="caliber-label">负载' + caliberMarkHTML("workload.load", false, "查看「负载」口径") + '</i><b>' + (Number(m.loadPct) || 0) + '%</b><span title="' + esc(capacityReason(m)) + '">调整后容量 ' + fmtHours(capacityOf(m)) + ' · ' + esc(gapText(capacityGapOf(m))) + (perDaySuffix(m)) + '</span></div>'
@@ -890,17 +937,111 @@ function projectsPanelHTML(mv){
     + '<th>项目 / 我的角色</th><th class="num">未完成</th><th class="num">待完成</th><th>占其负载</th><th class="num">占其容量</th>'
     + '</tr></thead><tbody>' + body + '</tbody></table></div>';
 }
-function tasksForProject(m, key){
-  var want = key === "__none__" ? "" : (key || "");
-  return (m.tasks || []).filter(function(t){ return (t.reqId || "") === want; });
+/* 成员工作台分页接口共用当前负载范围的筛选条件（项目集展开成 reqIds 列表） */
+function workloadQueryBase(){
+  var ids = workloadSetProjects().map(function(p){ return p.id; });
+  var scope = (cache && cache.scope) || workloadFilter || {};
+  var base = {};
+  if(ids.length) base.reqIds = ids;
+  else if(scope.reqId) base.reqIds = [scope.reqId];
+  ["roleTitle","companyName","department"].forEach(function(k){
+    if(scope[k]) base[k] = scope[k];
+  });
+  if(period === "days30" || period === "month"){
+    var range = periodRange(period);
+    base.from = range.from; base.to = range.to;
+  }
+  return base;
 }
-function filterTasks(tasks, filter){
-  return tasks.filter(function(t){
-    if(filter === "doing") return statusBucket(t) === "doing";
-    if(filter === "backlog") return statusBucket(t) === "backlog";
-    if(filter === "overdue") return taskOverdue(t);
-    if(filter === "blocked") return !!t.blocked;
-    return true;
+function memberTaskParams(extra){
+  var params = Object.assign({}, workloadQueryBase(), { memberKey: memberUi.key });
+  if(memberUi.projectId === "__none__") params.ungrouped = true;
+  else if(memberUi.projectId) params.projectReqId = memberUi.projectId;
+  if(memberUi.pub && memberUi.pub !== "all") params.pub = memberUi.pub;
+  if(memberUi.taskFilter && memberUi.taskFilter !== "all") params.filter = memberUi.taskFilter;
+  Object.keys(extra || {}).forEach(function(k){
+    if(extra[k] !== undefined && extra[k] !== null && extra[k] !== "") params[k] = extra[k];
+  });
+  return params;
+}
+function memberLogParams(extra){
+  var params = Object.assign({}, workloadQueryBase(), { memberKey: memberUi.key, logScope: memberUi.logScope });
+  if(memberUi.dayIdx !== "") params.dayIdx = Number(memberUi.dayIdx);
+  Object.keys(extra || {}).forEach(function(k){
+    if(extra[k] !== undefined && extra[k] !== null && extra[k] !== "") params[k] = extra[k];
+  });
+  return params;
+}
+function memberTaskScopeCounts(m){
+  if(memberUi.pub === "published" || memberUi.pub === "unpublished"){
+    var wantPub = memberUi.pub === "published";
+    if(!memberUi.projectId){
+      var memberPub = wantPub ? m.taskCountsPublished : m.taskCountsUnpublished;
+      if(memberPub) return normalizeCounts(memberPub);
+    }else{
+      var pubProject = (m.projects || []).filter(function(p){ return projectKey(p.reqId) === memberUi.projectId; })[0];
+      if(pubProject){
+        var projectPub = wantPub ? pubProject.countsPublished : pubProject.countsUnpublished;
+        if(projectPub) return normalizeCounts(projectPub);
+      }
+    }
+  }
+  if(memberUi.projectId){
+    if(memberUi.projectId === "__none__" && m.ungroupedCounts) return normalizeCounts(m.ungroupedCounts);
+    var row = (m.projects || []).filter(function(p){ return projectKey(p.reqId) === memberUi.projectId; })[0];
+    if(row && row.counts) return normalizeCounts(row.counts);
+  }
+  return memberCounts(m);
+}
+function tasksStateMatches(m){
+  return memberTasks.key === m.key && memberTasks.projectId === memberUi.projectId
+    && memberTasks.pub === memberUi.pub && memberTasks.filter === memberUi.taskFilter;
+}
+function resetMemberTasksState(m, useCache){
+  memberTasks.seq++;
+  memberTasks.loading = false;
+  memberTasks.key = m.key;
+  memberTasks.projectId = memberUi.projectId;
+  memberTasks.pub = memberUi.pub;
+  memberTasks.filter = memberUi.taskFilter;
+  var cached = !!useCache && !memberUi.projectId && memberUi.pub === "all" && memberUi.taskFilter === "all";
+  memberTasks.items = cached ? (m.tasks || []).slice() : [];
+  memberTasks.total = cached ? (Number(m.taskTotal) || memberTasks.items.length) : 0;
+  memberTasks.hasMore = cached ? (!!m.tasksHasMore || memberTasks.total > memberTasks.items.length) : false;
+  memberTasks.ready = !!cached;
+}
+function loadMemberTasks(append){
+  var m = memberByKey(memberUi.key);
+  if(!m) return;
+  if(!tasksStateMatches(m)) resetMemberTasksState(m, false);
+  if(append && (memberTasks.loading || !memberTasks.hasMore)) return;
+  var seq = ++memberTasks.seq;
+  memberTasks.loading = true;
+  if(!append && !memberTasks.items.length){ memberTasks.total = 0; memberTasks.hasMore = false; }
+  paintMemberTasks();
+  var offset = append ? memberTasks.items.length : 0;
+  API.get("/api/manager/workload/member/tasks", memberTaskParams({ offset: offset, limit: TASK_PAGE })).then(function(page){
+    if(seq !== memberTasks.seq) return;
+    memberTasks.loading = false;
+    var items = (page && page.items) || [];
+    if(append){
+      var known = Object.create(null);
+      memberTasks.items.forEach(function(t){ known[t.id] = 1; });
+      items.forEach(function(t){ if(!known[t.id]){ known[t.id] = 1; memberTasks.items.push(t); } });
+    }else{
+      memberTasks.items = items;
+    }
+    var total = page && page.total != null ? Number(page.total) : memberTasks.items.length;
+    memberTasks.total = isNaN(total) ? memberTasks.items.length : total;
+    memberTasks.hasMore = !!(page && page.hasMore) && memberTasks.items.length < memberTasks.total;
+    memberTasks.ready = true;
+    paintMemberTasks();
+  }).catch(function(ex){
+    if(seq !== memberTasks.seq) return;
+    memberTasks.loading = false;
+    memberTasks.ready = true;
+    paintMemberTasks();
+    toast(ex && ex.message ? ex.message : "加载工作项失败", "bad");
   });
 }
 function dueCellHTML(t){
@@ -925,19 +1066,22 @@ function taskRowsHTML(tasks){
 }
 function tasksPanelHTML(mv){
   var m = mv.m;
-  var scoped = memberUi.projectId ? tasksForProject(m, memberUi.projectId) : (m.tasks || []);
-  if(memberUi.pub !== "all"){
-    scoped = scoped.filter(function(t){ return taskIsPublished(t) === (memberUi.pub === "published"); });
-  }
-  var counts = taskCounts(scoped);
-  var filtered = filterTasks(scoped, memberUi.taskFilter);
-  var shown = filtered.slice(0, memberUi.taskShown);
+  var counts = memberTaskScopeCounts(m);
+  var stateOk = tasksStateMatches(m);
+  var items = stateOk ? memberTasks.items : [];
+  var total = stateOk ? memberTasks.total : (Number(m.taskTotal) || 0);
+  var loading = !stateOk || memberTasks.loading;
   var projectOptions = '<option value="">全部项目</option>' + mv.projects.map(function(p){
     var key = projectKey(p.reqId);
     return '<option value="' + esc(key) + '"' + (memberUi.projectId === key ? ' selected' : '') + '>' + esc(p.name) + '</option>';
   }).join("");
-  var filters = [["all","全部",scoped.length],["doing","进行中",counts.doing],["backlog","待处理",counts.backlog],["overdue","逾期",counts.overdue],["blocked","被阻塞",counts.blocked]];
-  return '<div class="manager-panel-head"><b>手里的工作项</b><span>共 ' + filtered.length + ' 项 · 逾期 ' + counts.overdue + ' · 被阻塞 ' + counts.blocked
+  var filters = [["all","全部",counts.open],["doing","进行中",counts.doing],["backlog","待处理",counts.backlog],["overdue","逾期",counts.overdue],["blocked","被阻塞",counts.blocked]];
+  var rows = items.length ? taskRowsHTML(items) : '<tr><td colspan="7" class="manager-empty-cell">' + (loading ? "加载中…" : "该口径下暂无工作项") + '</td></tr>';
+  var more = total > items.length
+    ? '<div class="member-more"><button class="btn sm" type="button" data-member-task-more' + (loading ? ' disabled' : '') + '>'
+      + (loading ? '加载中…' : '加载更多（已加载 ' + items.length + ' / 共 ' + total + ' 项）') + '</button></div>'
+    : '';
+  return '<div class="manager-panel-head"><b>手里的工作项</b><span>共 ' + total + ' 项 · 逾期 ' + counts.overdue + ' · 被阻塞 ' + counts.blocked
     + (counts.unestimated ? ' · 未填预估 ' + counts.unestimated + ' 项' : '') + '</span></div>'
     + '<div class="member-work-tools"><div class="seg mini member-task-seg">'
     + filters.map(function(f){ return '<button type="button" data-member-task-filter="' + f[0] + '" aria-pressed="' + (memberUi.taskFilter === f[0]) + '">' + f[1] + '<b>' + f[2] + '</b></button>'; }).join("")
@@ -950,8 +1094,8 @@ function tasksPanelHTML(mv){
     + (memberUi.projectId ? '<button class="member-link" type="button" data-member-project-clear>清除项目筛选</button>' : '') + '</div>'
     + '<div class="tbl-wrap"><table class="manager-tbl member-drill-tbl"><thead><tr>'
     + '<th>工作项</th><th>项目</th><th>状态</th><th>优先级</th><th class="num">截止</th><th class="num">预估</th><th class="num">已计</th>'
-    + '</tr></thead><tbody>' + (taskRowsHTML(shown) || '<tr><td colspan="7" class="manager-empty-cell">该口径下暂无工作项</td></tr>') + '</tbody></table></div>'
-    + moreHTML("task", shown.length, filtered.length, "项");
+    + '</tr></thead><tbody>' + rows + '</tbody></table></div>'
+    + more;
 }
 /* 发起的任务：该成员作为提出人（建单账号）创建、尚未完成的工作项。
    与「手里的工作项」互补——这里的负责人可能是别人；按更新时间倒序，分页加载。 */
@@ -1040,9 +1184,56 @@ function loadMemberCreated(m, append){
     }
   });
 }
-function logsForScope(m){
+function logsStateMatches(m){
+  return memberLogs.key === m.key && memberLogs.logScope === memberUi.logScope && memberLogs.dayIdx === memberUi.dayIdx;
+}
+function resetMemberLogsState(m, useCache){
+  memberLogs.seq++;
+  memberLogs.loading = false;
+  memberLogs.key = m.key;
+  memberLogs.logScope = memberUi.logScope;
+  memberLogs.dayIdx = memberUi.dayIdx;
   var last = memberUi.logScope === "last";
-  return { logs:last ? (m.lastWeekLogs || []) : (m.weekLogs || []), start:last ? (cache && cache.lastWeekStart) : (cache && cache.weekStart), last:last };
+  var cached = !!useCache && memberUi.dayIdx === "";
+  memberLogs.items = cached ? ((last ? m.lastWeekLogs : m.weekLogs) || []).slice() : [];
+  memberLogs.total = cached ? (Number(last ? m.lastWeekLogTotal : m.weekLogTotal) || memberLogs.items.length) : 0;
+  memberLogs.hasMore = cached ? (!!(last ? m.lastWeekLogsHasMore : m.weekLogsHasMore) || memberLogs.total > memberLogs.items.length) : false;
+  memberLogs.ready = !!cached;
+}
+function loadMemberLogs(append){
+  var m = memberByKey(memberUi.key);
+  if(!m) return;
+  if(!logsStateMatches(m)) resetMemberLogsState(m, false);
+  if(append && (memberLogs.loading || !memberLogs.hasMore)) return;
+  var seq = ++memberLogs.seq;
+  memberLogs.loading = true;
+  if(!append && !memberLogs.items.length){ memberLogs.total = 0; memberLogs.hasMore = false; }
+  paintMemberLogs();
+  var offset = append ? memberLogs.items.length : 0;
+  API.get("/api/manager/workload/member/logs", memberLogParams({ offset: offset, limit: LOG_PAGE })).then(function(page){
+    if(seq !== memberLogs.seq) return;
+    memberLogs.loading = false;
+    var items = (page && page.items) || [];
+    function logKey(l){ return String(l && (l.id || (l.date + "|" + l.taskId + "|" + l.minutes))); }
+    if(append){
+      var known = Object.create(null);
+      memberLogs.items.forEach(function(l){ known[logKey(l)] = 1; });
+      items.forEach(function(l){ var k = logKey(l); if(!known[k]){ known[k] = 1; memberLogs.items.push(l); } });
+    }else{
+      memberLogs.items = items;
+    }
+    var total = page && page.total != null ? Number(page.total) : memberLogs.items.length;
+    memberLogs.total = isNaN(total) ? memberLogs.items.length : total;
+    memberLogs.hasMore = !!(page && page.hasMore) && memberLogs.items.length < memberLogs.total;
+    memberLogs.ready = true;
+    paintMemberLogs();
+  }).catch(function(ex){
+    if(seq !== memberLogs.seq) return;
+    memberLogs.loading = false;
+    memberLogs.ready = true;
+    paintMemberLogs();
+    toast(ex && ex.message ? ex.message : "加载计时明细失败", "bad");
+  });
 }
 function logRowsHTML(logs){
   return logs.map(function(l){
@@ -1054,37 +1245,65 @@ function logRowsHTML(logs){
   }).join("");
 }
 function logsPanelHTML(mv){
-  var scope = logsForScope(mv.m);
-  var dayLogs = memberUi.dayIdx === "" ? scope.logs : scope.logs.filter(function(l){ return l.date === addDaysISO(scope.start, Number(memberUi.dayIdx)); });
-  var shown = dayLogs.slice(0, memberUi.logShown);
-  var dayTotals = [0,0,0,0,0,0,0];
-  scope.logs.forEach(function(l){
-    var idx = Math.round((parseDay(l.date) - parseDay(scope.start)) / 86400000);
-    if(idx >= 0 && idx < 7) dayTotals[idx] += Number(l.minutes) || 0;
-  });
-  var todayIdx = scope.last ? -1 : weekTodayIndex(scope.start);
+  var m = mv.m;
+  var last = memberUi.logScope === "last";
+  var start = last ? (cache && cache.lastWeekStart) : (cache && cache.weekStart);
+  var stateOk = logsStateMatches(m);
+  var items = stateOk ? memberLogs.items : [];
+  var loading = !stateOk || memberLogs.loading;
+  var dayIdxNum = memberUi.dayIdx === "" ? -1 : Number(memberUi.dayIdx);
+  var serverDayMinutes = last ? m.lastWeekDayMinutes : m.dayMinutes;
+  var hasServerDays = Array.isArray(serverDayMinutes) && serverDayMinutes.length >= 7;
+  var dayTotals = hasServerDays ? serverDayMinutes.slice() : [0,0,0,0,0,0,0];
+  if(!hasServerDays){
+    items.forEach(function(l){
+      var idx = Math.round((parseDay(l.date) - parseDay(start)) / 86400000);
+      if(idx >= 0 && idx < 7) dayTotals[idx] += Number(l.minutes) || 0;
+    });
+  }
+  var dayCounts = last ? m.lastWeekDayCounts : m.weekDayCounts;
+  var hasServerCounts = Array.isArray(dayCounts) && dayCounts.length >= 7;
+  var fallbackCount = dayIdxNum >= 0
+    ? (hasServerCounts ? (Number(dayCounts[dayIdxNum]) || 0) : 0)
+    : (Number(last ? m.lastWeekLogTotal : m.weekLogTotal) || items.length);
+  var totalCount = stateOk && memberLogs.ready ? memberLogs.total : fallbackCount;
+  if(dayIdxNum >= 0 && !(stateOk && memberLogs.ready) && hasServerCounts) totalCount = Number(dayCounts[dayIdxNum]) || 0;
+  var totalMinutes;
+  if(dayIdxNum >= 0){
+    totalMinutes = hasServerDays ? (Number(dayTotals[dayIdxNum]) || 0)
+      : items.reduce(function(n, l){ return n + (Number(l.minutes) || 0); }, 0);
+  }else if(hasServerDays){
+    var serverTotal = Number(last ? m.lastWeekMinutes : m.weekMinutes) || 0;
+    totalMinutes = serverTotal;
+    if(!serverTotal && !totalCount && items.length){
+      totalMinutes = items.reduce(function(n, l){ return n + (Number(l.minutes) || 0); }, 0);
+    }
+  }else{
+    totalMinutes = items.reduce(function(n, l){ return n + (Number(l.minutes) || 0); }, 0);
+  }
+  var todayIdx = last ? -1 : weekTodayIndex(start);
   var days = WEEK_DAY_NAMES.map(function(name, i){
     var on = String(memberUi.dayIdx) === String(i);
     return '<button class="member-day' + (i === todayIdx ? ' is-today' : '') + (on ? ' on' : '') + '" type="button" data-member-day="' + i + '" aria-pressed="' + on + '" title="只看 ' + name + ' 的计时">'
       + '<span>' + name + '</span><b>' + (dayTotals[i] ? fmtHours(dayTotals[i]) : "—") + '</b></button>';
   }).join("");
-  var total = dayLogs.reduce(function(n, l){ return n + (Number(l.minutes) || 0); }, 0);
-  var label = memberUi.dayIdx === "" ? (scope.last ? "上周工时" : "本周工时") : (WEEK_DAY_NAMES[Number(memberUi.dayIdx)] + " · " + fmtDate(addDaysISO(scope.start, Number(memberUi.dayIdx))));
-  return '<div class="manager-panel-head"><b>' + label + '</b><span>共 ' + dayLogs.length + ' 条 · 合计 ' + fmtHours(total) + '</span></div>'
+  var label = memberUi.dayIdx === "" ? (last ? "上周工时" : "本周工时") : (WEEK_DAY_NAMES[Number(memberUi.dayIdx)] + " · " + fmtDate(addDaysISO(start, Number(memberUi.dayIdx))));
+  var rows = items.length ? logRowsHTML(items) : '<tr><td colspan="4" class="manager-empty-cell">' + (loading ? "加载中…" : "该时段暂无计时记录") + '</td></tr>';
+  var more = totalCount > items.length
+    ? '<div class="member-more"><button class="btn sm" type="button" data-member-log-more' + (loading ? ' disabled' : '') + '>'
+      + (loading ? '加载中…' : '加载更多（已加载 ' + items.length + ' / 共 ' + totalCount + ' 条）') + '</button></div>'
+    : '';
+  return '<div class="manager-panel-head"><b>' + label + '</b><span>共 ' + totalCount + ' 条 · 合计 ' + fmtHours(totalMinutes) + '</span></div>'
     + '<div class="member-work-tools"><div class="seg mini">'
-    + '<button type="button" data-member-log-scope="week" aria-pressed="' + (!scope.last) + '">本周</button>'
-    + '<button type="button" data-member-log-scope="last" aria-pressed="' + scope.last + '">上周</button></div>'
+    + '<button type="button" data-member-log-scope="week" aria-pressed="' + (!last) + '">本周</button>'
+    + '<button type="button" data-member-log-scope="last" aria-pressed="' + last + '">上周</button></div>'
     + (memberUi.dayIdx !== "" ? '<button class="member-link" type="button" data-member-day-clear>清除日期筛选</button>' : '')
     + '</div>'
     + '<div class="member-days">' + days + '</div>'
     + '<div class="tbl-wrap member-log-tbl"><table class="manager-tbl member-drill-tbl"><thead><tr>'
     + '<th class="num">日期</th><th>工作项</th><th>项目</th><th class="num">耗时</th>'
-    + '</tr></thead><tbody>' + (logRowsHTML(shown) || '<tr><td colspan="4" class="manager-empty-cell">该时段暂无计时记录</td></tr>') + '</tbody></table></div>'
-    + moreHTML("log", shown.length, dayLogs.length, "条");
-}
-function moreHTML(kind, shown, total, unit){
-  if(shown >= total) return '';
-  return '<div class="member-more"><button class="btn sm" type="button" data-member-' + kind + '-more>加载更多（已显示 ' + shown + ' / 共 ' + total + ' ' + unit + '）</button></div>';
+    + '</tr></thead><tbody>' + rows + '</tbody></table></div>'
+    + more;
 }
 function memberPageHTML(mv){
   var m = mv.m;
@@ -1111,8 +1330,12 @@ function renderMemberPage(){
   if(!m){ renderWorkload(); return; }
   var mv = memberView(m);
   body.setAttribute("aria-busy","false");
+  resetMemberTasksState(m, true);
+  resetMemberLogsState(m, true);
   body.innerHTML = memberPageHTML(mv);
   loadMemberCreated(m);
+  loadMemberTasks(false);
+  loadMemberLogs(false);
   if(memberUi.focus){
     var focus = memberUi.focus;
     memberUi.focus = "";
@@ -1209,15 +1432,25 @@ function refreshFromHash(){
 
 /* ==================== 导出 ==================== */
 
+function memberScopeQueryFor(memberKey, extra){
+  var params = Object.assign({}, workloadQueryBase(), { memberKey: memberKey });
+  Object.keys(extra || {}).forEach(function(k){
+    if(extra[k] !== undefined && extra[k] !== null && extra[k] !== "") params[k] = extra[k];
+  });
+  return params;
+}
+function fetchAllMemberTasks(memberKey){
+  return API.getAllPages("/api/manager/workload/member/tasks", memberScopeQueryFor(memberKey));
+}
 function exportWorkloadScope(){
-  if(!cache || loading || filterWorkspace !== workloadWorkspace()) return;
+  if(!cache || loading || filterWorkspace !== workloadWorkspace() || workloadExporting) return;
   var range = periodRange(period);
   var rows = [["成员负载", workloadScopeText(cache)], ["统计日期", todayIso(), "工时区间", periodLabel(), range.from + " ~ " + range.to],
     ["本周开始", cache.weekStart || ""], [],
     ["成员","状态","公司","空间默认岗位","项目角色（主+兼岗）","未完成工作项","逾期","被阻塞","待完成预估(h)","测试待完成(h)","基准容量(h)","调整后容量(h)","缺口/余量(h)","容量扣减","负载","本周工时(h)","上周工时(h)","区间工时(h)"].concat(WEEK_DAY_NAMES.map(function(d){ return d + "(h)"; }))];
   var members = cache.members || [];
   members.forEach(function(m){
-    var counts = taskCounts(m.tasks);
+    var counts = memberCounts(m);
     rows.push([m.name,STATUS_META[memberStatus(m, counts)].label,m.companyName || "未设公司",m.jobTitle || "",(Array.isArray(m.roleTitles) ? m.roleTitles : memberRoleTitles(m)).join(" / "),counts.open,counts.overdue,counts.blocked,
       (Number(m.remainingMinutes) || 0) / 60,(Number(m.testRemainingMinutes) || 0) / 60,(Number(m.baseCapacityMinutes) || 0) / 60,(Number(m.capacityMinutes) || 0) / 60,capacityGapOf(m) / 60,adjustmentText(m),(m.loadPct || 0) + "%",(Number(m.weekMinutes) || 0) / 60,(Number(m.lastWeekMinutes) || 0) / 60,periodMinutes(m) / 60]
       .concat(WEEK_DAY_NAMES.map(function(_,i){ return (Number((m.dayMinutes || [])[i]) || 0) / 60; })));
@@ -1231,14 +1464,39 @@ function exportWorkloadScope(){
       rows.push([m.name,p.name,(Array.isArray(p.roleTitles) ? p.roleTitles : memberRoleTitles(p)).join(" / "),p.taskCount,(Number(p.remainingMinutes) || 0) / 60,(Number(p.testRemainingMinutes) || 0) / 60,share + "%",capPct + "%"]);
     });
   });
-  rows.push([], ["成员","项目","工作项","状态","优先级","截止","预估(h)","实际(h)"]);
-  members.forEach(function(m){ (m.tasks || []).forEach(function(t){ rows.push([m.name,t.reqName,t.title,taskStatusName(t),t.priority || "",fmtDate(t.dueDate),(Number(t.estimateMinutes) || 0) / 60,(Number(t.totalMinutes) || 0) / 60]); }); });
-  rows.push([], ["计时成员","项目","工作项","日期","耗时(h)","时段"]);
-  members.forEach(function(m){ ["weekLogs","lastWeekLogs"].forEach(function(key){ (m[key] || []).forEach(function(l){ rows.push([m.name,l.reqName,l.title,l.date,(Number(l.minutes) || 0) / 60,key === "weekLogs" ? "本周" : "上周"]); }); }); });
-  downloadCsv("成员负载-" + todayIso() + ".csv", rows); toast("已导出当前筛选范围", "fs");
+  /* 明细导出必须取全量分页，不能只导出首屏 20 条 */
+  var taskRows = [], logRows = [];
+  function appendLists(){
+    rows.push([], ["成员","项目","工作项","状态","优先级","截止","预估(h)","实际(h)"]);
+    taskRows.forEach(function(r){ rows.push(r); });
+    rows.push([], ["计时成员","项目","工作项","日期","耗时(h)","时段"]);
+    logRows.forEach(function(r){ rows.push(r); });
+    downloadCsv("成员负载-" + todayIso() + ".csv", rows);
+    toast("已导出当前筛选范围", "fs");
+    workloadExporting = false;
+  }
+  function next(i){
+    if(i >= members.length){ appendLists(); return null; }
+    var m = members[i];
+    return fetchAllMemberTasks(m.key).then(function(tasks){
+      tasks.forEach(function(t){ taskRows.push([m.name,t.reqName,t.title,taskStatusName(t),t.priority || "",fmtDate(t.dueDate),(Number(t.estimateMinutes) || 0) / 60,(Number(t.totalMinutes) || 0) / 60]); });
+      return API.getAllPages("/api/manager/workload/member/logs", memberScopeQueryFor(m.key, { logScope:"week" }));
+    }).then(function(logs){
+      logs.forEach(function(l){ logRows.push([m.name,l.reqName,l.title,l.date,(Number(l.minutes) || 0) / 60,"本周"]); });
+      return API.getAllPages("/api/manager/workload/member/logs", memberScopeQueryFor(m.key, { logScope:"last" }));
+    }).then(function(logs){
+      logs.forEach(function(l){ logRows.push([m.name,l.reqName,l.title,l.date,(Number(l.minutes) || 0) / 60,"上周"]); });
+      return next(i + 1);
+    });
+  }
+  workloadExporting = true;
+  Promise.resolve().then(function(){ return next(0); }).catch(function(ex){
+    workloadExporting = false;
+    toast(ex && ex.message ? ex.message : "导出失败，请稍后重试", "bad");
+  });
 }
 function exportMember(){
-  if(!cache || loading || filterWorkspace !== workloadWorkspace()) return;
+  if(!cache || loading || filterWorkspace !== workloadWorkspace() || workloadExporting) return;
   var m = memberByKey(memberUi.key); if(!m) return;
   var mv = memberView(m), counts = mv.counts, range = periodRange(period);
   var rows = [["成员工作台", m.name], ["状态", STATUS_META[mv.status].label, "统计日期", todayIso()], ["筛选范围", workloadScopeText(cache)], [],
@@ -1258,10 +1516,23 @@ function exportMember(){
     rows.push([p.name, (p.roleTitles || []).join(" / "), p.taskCount, (Number(p.remainingMinutes) || 0) / 60, (Number(p.testRemainingMinutes) || 0) / 60, share + "%", capPct + "%"]);
   });
   rows.push([], ["工作项","项目","状态","优先级","发布","截止","预估(h)","已计(h)"]);
-  (m.tasks || []).forEach(function(t){ rows.push([t.title,t.reqName,taskStatusName(t),t.priority || "",taskPublicationText(t),fmtDate(t.dueDate),(Number(t.estimateMinutes) || 0) / 60,(Number(t.totalMinutes) || 0) / 60]); });
-  rows.push([], ["计时日期","工作项","项目","耗时(h)","时段"]);
-  ["weekLogs","lastWeekLogs"].forEach(function(key){ (m[key] || []).forEach(function(l){ rows.push([l.date,l.title,l.reqName,(Number(l.minutes) || 0) / 60,key === "weekLogs" ? "本周" : "上周"]); }); });
-  downloadCsv("成员工作台-" + m.name + ".csv", rows); toast("已导出该成员的工作台数据", "fs");
+  workloadExporting = true;
+  fetchAllMemberTasks(m.key).then(function(tasks){
+    tasks.forEach(function(t){ rows.push([t.title,t.reqName,taskStatusName(t),t.priority || "",taskPublicationText(t),fmtDate(t.dueDate),(Number(t.estimateMinutes) || 0) / 60,(Number(t.totalMinutes) || 0) / 60]); });
+    rows.push([], ["计时日期","工作项","项目","耗时(h)","时段"]);
+    return API.getAllPages("/api/manager/workload/member/logs", memberScopeQueryFor(m.key, { logScope:"week" }));
+  }).then(function(logs){
+    logs.forEach(function(l){ rows.push([l.date,l.title,l.reqName,(Number(l.minutes) || 0) / 60,"本周"]); });
+    return API.getAllPages("/api/manager/workload/member/logs", memberScopeQueryFor(m.key, { logScope:"last" }));
+  }).then(function(logs){
+    logs.forEach(function(l){ rows.push([l.date,l.title,l.reqName,(Number(l.minutes) || 0) / 60,"上周"]); });
+    downloadCsv("成员工作台-" + m.name + ".csv", rows);
+    toast("已导出该成员的工作台数据", "fs");
+    workloadExporting = false;
+  }).catch(function(ex){
+    workloadExporting = false;
+    toast(ex && ex.message ? ex.message : "导出失败，请稍后重试", "bad");
+  });
 }
 
 /* ==================== 渲染与交互 ==================== */
@@ -1332,20 +1603,51 @@ if($("workloadBody")) $("workloadBody").addEventListener("click", function(e){
   var more = e.target.closest("[data-member-more]");
   if(more){ ui.shown += LIST_PAGE; renderRosterOnly(); return; }
   var taskFilter = e.target.closest("[data-member-task-filter]");
-  if(taskFilter){ memberUi.taskFilter = taskFilter.dataset.memberTaskFilter; memberUi.taskShown = TASK_PAGE; paintMemberTasks(); return; }
+  if(taskFilter){
+    memberUi.taskFilter = taskFilter.dataset.memberTaskFilter;
+    var fm = memberByKey(memberUi.key);
+    if(fm){ resetMemberTasksState(fm, false); loadMemberTasks(false); }
+    return;
+  }
   var logScope = e.target.closest("[data-member-log-scope]");
-  if(logScope){ memberUi.logScope = logScope.dataset.memberLogScope === "last" ? "last" : "week"; memberUi.dayIdx = ""; memberUi.logShown = LOG_PAGE; paintMemberLogs(); return; }
+  if(logScope){
+    memberUi.logScope = logScope.dataset.memberLogScope === "last" ? "last" : "week";
+    memberUi.dayIdx = "";
+    var lm = memberByKey(memberUi.key);
+    if(lm){ resetMemberLogsState(lm, false); loadMemberLogs(false); }
+    return;
+  }
   var day = e.target.closest("[data-member-day]");
-  if(day){ memberUi.dayIdx = memberUi.dayIdx === day.dataset.memberDay ? "" : day.dataset.memberDay; memberUi.logShown = LOG_PAGE; paintMemberLogs(); return; }
-  if(e.target.closest("[data-member-day-clear]")){ memberUi.dayIdx = ""; memberUi.logShown = LOG_PAGE; paintMemberLogs(); return; }
+  if(day){
+    memberUi.dayIdx = memberUi.dayIdx === day.dataset.memberDay ? "" : day.dataset.memberDay;
+    var dm = memberByKey(memberUi.key);
+    if(dm){ resetMemberLogsState(dm, false); loadMemberLogs(false); }
+    return;
+  }
+  if(e.target.closest("[data-member-day-clear]")){
+    memberUi.dayIdx = "";
+    var dcm = memberByKey(memberUi.key);
+    if(dcm){ resetMemberLogsState(dcm, false); loadMemberLogs(false); }
+    return;
+  }
   var dayMore = e.target.closest("[data-member-log-more]");
-  if(dayMore){ memberUi.logShown += LOG_PAGE; paintMemberLogs(); return; }
+  if(dayMore){ loadMemberLogs(true); return; }
   var taskMore = e.target.closest("[data-member-task-more]");
-  if(taskMore){ memberUi.taskShown += TASK_PAGE; paintMemberTasks(); return; }
-  if(e.target.closest("[data-member-project-clear]")){ memberUi.projectId = ""; memberUi.taskFilter = "all"; memberUi.taskShown = TASK_PAGE; paintMemberTasks(); return; }
+  if(taskMore){ loadMemberTasks(true); return; }
+  if(e.target.closest("[data-member-project-clear]")){
+    memberUi.projectId = ""; memberUi.taskFilter = "all";
+    var pcm = memberByKey(memberUi.key);
+    if(pcm){ resetMemberTasksState(pcm, false); loadMemberTasks(false); }
+    return;
+  }
 
   var proj = e.target.closest("[data-member-project]");
-  if(proj){ memberUi.projectId = proj.dataset.memberProject || ""; memberUi.taskFilter = "all"; memberUi.taskShown = TASK_PAGE; paintMemberTasks(); return; }
+  if(proj){
+    memberUi.projectId = proj.dataset.memberProject || ""; memberUi.taskFilter = "all";
+    var pm = memberByKey(memberUi.key);
+    if(pm){ resetMemberTasksState(pm, false); loadMemberTasks(false); }
+    return;
+  }
   var task = e.target.closest("[data-open-task]");
   if(task){ openTaskById(task.dataset.openTask); return; }
   if(e.target.closest("[data-member-created-more]")){ loadMemberCreated(memberByKey(memberUi.key), true); return; }
@@ -1382,15 +1684,16 @@ if($("workloadBody")) $("workloadBody").addEventListener("change", function(e){
     return;
   }
   if(e.target.closest("[data-member-task-project]")){
-    memberUi.projectId = e.target.value; memberUi.taskFilter = "all"; memberUi.taskShown = TASK_PAGE;
-    paintMemberTasks();
+    memberUi.projectId = e.target.value; memberUi.taskFilter = "all";
+    var tpm = memberByKey(memberUi.key);
+    if(tpm){ resetMemberTasksState(tpm, false); loadMemberTasks(false); }
     return;
   }
   if(e.target.closest("[data-member-task-pub]")){
     var pub = e.target.value;
     memberUi.pub = pub === "published" || pub === "unpublished" ? pub : "all";
-    memberUi.taskShown = TASK_PAGE;
-    paintMemberTasks();
+    var pubm = memberByKey(memberUi.key);
+    if(pubm){ resetMemberTasksState(pubm, false); loadMemberTasks(false); }
   }
 });
 

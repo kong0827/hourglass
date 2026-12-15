@@ -246,9 +246,9 @@ function load(route){
     if(!reqId) reqId = v.reqId || "";
     var coverage = coverageProjectIds(ver);
     return Promise.all([
-      API.get(base + "/release-plans").catch(function(){ return []; }),
-      API.get(base + "/release-records").catch(function(){ return []; }),
-      API.get("/api/versions/task-options", { reqId: reqId, projectIds: coverage }).catch(function(){ return []; }),
+      API.getAllPages(base + "/release-plans").catch(function(){ return []; }),
+      API.getAllPages(base + "/release-records").catch(function(){ return []; }),
+      API.getAllPages("/api/versions/task-options", { reqId: reqId, projectIds: coverage }).catch(function(){ return []; }),
       loadMembers(coverage)
     ]);
   }).then(function(rs){
@@ -1087,7 +1087,7 @@ function renderWorklist(){
     + '<div id="recwList">' + UI.skeletonRows(3) + '</div>'
     + '</section></div>';
   wireWorklist();
-  API.get("/api/versions/cross-project").then(function(rows){
+  API.getAllPages("/api/versions/cross-project").then(function(rows){
     if(!host || !host.querySelector("#recwList")) return;
     wlRows = (rows || []).filter(function(r){ return r && r.versionId; });
     renderWorklistRows();

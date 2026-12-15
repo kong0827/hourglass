@@ -610,8 +610,8 @@ function fetchUpcomingReminders() {
   return API.get("/api/reminders", { scope: "received", status: "scheduled", limit: PAGE });
 }
 /* 已稍后：当前有效条目；到期的由服务端在读取时清理并回队列 */
-function fetchSnoozes() {
-  return API.get("/api/work-snooze");
+function fetchSnoozes(offset) {
+  return API.get("/api/work-snooze", { offset: offset || 0, limit: PAGE });
 }
 function fetchReleasePlans(offset) {
   return API.get("/api/my-work/release-plans", { view: "watch", offset: offset, limit: PAGE });
@@ -716,9 +716,9 @@ function loadTab(tab, opts) {
     if (!append || mw.src.pending.reminders.hasMore) {
       jobs.push({ key: "reminders", run: fetchUpcomingReminders });
     }
-    /* 已稍后面板不分页，只在首次 / 刷新时取 */
-    if (!append) {
-      jobs.push({ key: "snoozes", run: fetchSnoozes });
+    var snOff = append ? mw.src.pending.snoozes.offset : 0;
+    if (!append || mw.src.pending.snoozes.hasMore) {
+      jobs.push({ key: "snoozes", run: function () { return fetchSnoozes(snOff); } });
     }
     if (reviewAllowed() && (!append || mw.src.pending.review.hasMore)) {
       jobs.push({ key: "review", run: function () { return fetchDemands("review", rOff); } });
@@ -2097,6 +2097,7 @@ function render() {
   }
   publishFortuneSignals();
   syncMineAiBrief(mw.tab === "team");
+  syncMineAiInbox(mw.tab === "team");
   /* 页头副标题全站共用：只有当前就在「我的工作」时才写，
      否则异步计数返回后会把别的页面（如逾期与阻塞）的副标题覆盖成个人待处理摘要 */
   if (document.body.dataset.view === "mine") syncPageHead();
@@ -2106,6 +2107,12 @@ function syncMineAiBrief(isTeam) {
   import("../core/ai-stage1.js").then(function (m) {
     if (m && m.mountMineBrief) m.mountMineBrief({ team: !!isTeam });
   }).catch(function () { /* 今日简报是增强模块，加载失败不影响我的工作主流程 */ });
+}
+
+function syncMineAiInbox(isTeam) {
+  import("../core/ai-stage2.js").then(function (m) {
+    if (m && m.mountMineInbox) m.mountMineInbox({ team: !!isTeam });
+  }).catch(function () { /* 洞察收件箱是增强模块，加载失败不影响我的工作主流程 */ });
 }
 
 /* ---------------- 团队页签（仅移动端负责人 / 管理员） ---------------- */
@@ -2577,8 +2584,10 @@ function restoreSnooze(item) {
 }
 
 function snoozePanelHTML() {
-  var items = (mw.src.pending.snoozes.items || []);
+  var page = mw.src.pending.snoozes;
+  var items = (page.items || []);
   if (!items.length) return "";
+  var total = page.total || items.length;
   var rows = items.map(function (item) {
     var canRemind = !!REMIND_TYPE[item.objectType] &&
       (!item.workspaceId || (rt.currentWs && item.workspaceId === rt.currentWs.id));
@@ -2594,8 +2603,24 @@ function snoozePanelHTML() {
   }).join("");
   return '<div class="mw-snooze-panel">' +
     '<div class="mw-sn-head">' + icon("clock", 14) +
-    '<h3>已稍后</h3><span>' + items.length + ' 项 · 到点自动回到「今天」，默认不额外发通知</span></div>' +
+    '<h3>已稍后</h3><span>' + (total > items.length ? items.length + ' / ' + total : items.length) + ' 项 · 到点自动回到「今天」，默认不额外发通知</span>' +
+    (page.hasMore ? '<button class="mw-link" type="button" data-snooze-more>' + (mw.snoozeMoreLoading ? "加载中…" : "加载更多") + '</button>' : '') +
+    '</div>' +
     rows + '</div>';
+}
+function loadMoreSnoozes() {
+  if (mw.snoozeMoreLoading) return;
+  mw.snoozeMoreLoading = true;
+  render();
+  fetchSnoozes(mw.src.pending.snoozes.offset).then(function (res) {
+    mw.snoozeMoreLoading = false;
+    applySource("pending", "snoozes", res, true);
+    render();
+  }).catch(function (ex) {
+    mw.snoozeMoreLoading = false;
+    toast(ex.message || "加载更多失败", "bad");
+    render();
+  });
 }
 
 /* ---------------- 跳转 / 新建 ---------------- */
@@ -2887,6 +2912,11 @@ function initEvents() {
       e.stopPropagation();
       var rowModel = pendingRows[moreBtn.dataset.moreRow];
       if (rowModel) openSnoozeMenu(rowModel, moreBtn);
+      return;
+    }
+    var snMore = e.target.closest("[data-snooze-more]");
+    if (snMore) {
+      loadMoreSnoozes();
       return;
     }
     var snRestore = e.target.closest("[data-sn-restore]");

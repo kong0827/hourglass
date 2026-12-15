@@ -3,23 +3,25 @@
 <mapper namespace="com.hourglass.mapper.VersionTaskMapper">
 
   <!-- 任务明细表 + 任务抽屉版本回填共用：带日期/类型/预估/实际工时 -->
-  <select id="selectOptionsByReq" resultType="Task">
-    SELECT t.id, t.workspace_id, t.req_id, r.name AS reqName, t.demand_id, d.title AS demandTitle, t.title, t.board_column, t.progress,
-           t.completed_at, t.category_id,
-           t.due_date, t.start_date, t.updated_at,
-           t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
-           t.branch_id AS branchId, t.req_doc_id, rd.title AS reqDocTitle,
-           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
-             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes,
-           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
-             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL
-               AND t.test_started_at IS NOT NULL AND t.test_finished_at IS NOT NULL
-               AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
-    FROM task t
+  <sql id="optionColumns">
+    t.id, t.workspace_id, t.req_id, r.name AS reqName, t.demand_id, d.title AS demandTitle, t.title, t.board_column, t.progress,
+    t.completed_at, t.category_id,
+    t.due_date, t.start_date, t.updated_at,
+    t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
+    t.branch_id AS branchId, t.req_doc_id, rd.title AS reqDocTitle,
+    (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+      WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes,
+    (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+      WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL
+        AND t.test_started_at IS NOT NULL AND t.test_finished_at IS NOT NULL
+        AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
+  </sql>
+
+  <!-- 文档可跨项目引用（同集/公共区），不要求 rd.req_id = t.req_id；
+       标题是否返回按文档级可见 + 文档所属项目可见（与 ProjectAccessService.canViewDocProject 同口径） -->
+  <sql id="optionDocJoin">
     LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
     LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
-    <!-- 文档可跨项目引用（同集/公共区），不要求 rd.req_id = t.req_id；
-         标题是否返回按文档级可见 + 文档所属项目可见（与 ProjectAccessService.canViewDocProject 同口径） -->
     LEFT JOIN requirement_doc rd ON rd.workspace_id = t.workspace_id
       AND rd.id = t.req_doc_id AND rd.deleted_at IS NULL
       AND (rd.visibility IS NULL OR rd.visibility = 'team' OR rd.owner_user_id = #{userId}
@@ -46,8 +48,46 @@
       <if test="!seeAllDrafts">
         AND (rd.published_at IS NOT NULL OR rd.owner_user_id = #{userId})
       </if>
+  </sql>
+
+  <select id="selectOptionsByReq" resultType="Task">
+    SELECT <include refid="optionColumns"/>
+    FROM task t
+    <include refid="optionDocJoin"/>
     WHERE t.workspace_id = #{workspaceId} AND t.req_id = #{reqId} AND t.deleted_at IS NULL
     ORDER BY (t.board_column = 'done'), t.board_column, t.sort_order, t.id
+  </select>
+
+  <select id="countOptionsByReq" resultType="int">
+    SELECT COUNT(*) FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.req_id = #{reqId} AND t.deleted_at IS NULL
+  </select>
+
+  <select id="selectOptionsByReqPage" resultType="Task">
+    SELECT <include refid="optionColumns"/>
+    FROM task t
+    <include refid="optionDocJoin"/>
+    WHERE t.workspace_id = #{workspaceId} AND t.req_id = #{reqId} AND t.deleted_at IS NULL
+    ORDER BY (t.board_column = 'done'), t.board_column, t.sort_order, t.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countOptionsByProjects" resultType="int">
+    SELECT COUNT(*) FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.req_id IN
+      <foreach collection="reqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>
+  </select>
+
+  <select id="selectOptionsByProjectsPage" resultType="Task">
+    SELECT <include refid="optionColumns"/>
+    FROM task t
+    <include refid="optionDocJoin"/>
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.req_id IN
+      <foreach collection="reqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>
+    ORDER BY (t.board_column = 'done'), t.board_column, t.sort_order, t.id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <!-- M1 版本阶段统计：项目全部任务 + 绑定版本 + 分支 + 累计实际工时，一次取回由服务层归组 -->
@@ -71,56 +111,45 @@
 
   <!-- 版本详情的工作项清单：按 version_task 绑定取，覆盖项目内的工作项也算；
        覆盖校验与发布范围/测试编排同一口径（宿主项目 或 version_project 已声明该项目） -->
-  <select id="selectOptionsByVersion" resultType="Task">
-    SELECT t.id, t.workspace_id, t.req_id, r.name AS reqName, t.demand_id, d.title AS demandTitle, t.title, t.board_column, t.progress,
-           t.completed_at, t.category_id,
-           t.due_date, t.start_date, t.updated_at,
-           t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
-           t.branch_id AS branchId, t.req_doc_id, rd.title AS reqDocTitle,
-           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
-             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes,
-           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
-             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL
-               AND t.test_started_at IS NOT NULL AND t.test_finished_at IS NOT NULL
-               AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
-    FROM task t
-    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
-    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
-    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
-    LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
-    <!-- 文档可跨项目引用（同集/公共区），可见口径与 selectOptionsByReq 一致 -->
-    LEFT JOIN requirement_doc rd ON rd.workspace_id = t.workspace_id
-      AND rd.id = t.req_doc_id AND rd.deleted_at IS NULL
-      AND (rd.visibility IS NULL OR rd.visibility = 'team' OR rd.owner_user_id = #{userId}
-           OR (rd.visibility = 'members' AND EXISTS (SELECT 1 FROM doc_visibility_member dvm
-               WHERE dvm.doc_id = rd.id AND dvm.user_id = #{userId})))
-      <if test="viewerId != null">
-        AND (
-          NOT EXISTS (SELECT 1 FROM project_member pm
-                      WHERE pm.workspace_id = rd.workspace_id AND pm.project_id = rd.req_id
-                        AND pm.user_id = #{viewerId} AND pm.access = 'none')
-          OR EXISTS (SELECT 1 FROM requirement rd2
-                     JOIN requirement peer ON peer.workspace_id = rd2.workspace_id
-                                          AND peer.set_id = rd2.set_id AND peer.set_id IS NOT NULL
-                                          AND peer.id &lt;&gt; rd2.id
-                     LEFT JOIN project_member pm2 ON pm2.workspace_id = peer.workspace_id
-                            AND pm2.project_id = peer.id AND pm2.user_id = #{viewerId}
-                     LEFT JOIN workspace_member wm ON wm.workspace_id = peer.workspace_id
-                            AND wm.user_id = #{viewerId}
-                     WHERE rd2.id = rd.req_id AND rd2.container_kind = 'split_container'
-                       AND rd2.set_id IS NOT NULL AND wm.user_id IS NOT NULL
-                       AND COALESCE(pm2.access, CASE WHEN wm.project_access_mode = 'assigned' THEN 'none' ELSE 'write' END) &lt;&gt; 'none')
-        )
-      </if>
-      <if test="!seeAllDrafts">
-        AND (rd.published_at IS NOT NULL OR rd.owner_user_id = #{userId})
-      </if>
+  <sql id="versionScopeWhere">
     WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
       AND (t.req_id = pv.req_id OR EXISTS (SELECT 1 FROM version_project vp
             WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
               AND vp.project_id = t.req_id))
       AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
+      <if test="_parameter.containsKey('visibleReqIds') and visibleReqIds != null">
+        AND t.req_id IN
+        <foreach collection="visibleReqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>
+      </if>
+  </sql>
+
+  <select id="selectOptionsByVersion" resultType="Task">
+    SELECT <include refid="optionColumns"/>
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    <include refid="optionDocJoin"/>
+    <include refid="versionScopeWhere"/>
     ORDER BY (t.board_column = 'done'), t.board_column, t.sort_order, t.id
+  </select>
+
+  <select id="countOptionsByVersion" resultType="int">
+    SELECT COUNT(DISTINCT t.id)
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    <include refid="versionScopeWhere"/>
+  </select>
+
+  <select id="selectOptionsByVersionPage" resultType="Task">
+    SELECT <include refid="optionColumns"/>
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    <include refid="optionDocJoin"/>
+    <include refid="versionScopeWhere"/>
+    ORDER BY (t.board_column = 'done'), t.board_column, t.sort_order, t.id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <!-- 版本统计：只取这些版本已绑定的工作项，覆盖项目内的工作项同样计入 -->

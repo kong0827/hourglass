@@ -2,6 +2,7 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.common.Ids;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.PlanVersionRow;
 import com.hourglass.dto.ReleasePlanWatchRow;
@@ -151,9 +152,10 @@ public class ReleasePrepService {
         return res;
     }
 
-    /** 通知成员弹窗：可选成员、任务数与未确认数；scope=all/owners/custom。 */
+    /** 通知成员弹窗：可选成员、任务数与未确认数；scope=all/owners/custom（分页，无参数默认首页）。 */
     public Map<String, Object> recipients(String userId, String workspaceId, String planId,
-                                          String scope, String q, Boolean onlyUnconfirmed) {
+                                          String scope, String q, Boolean onlyUnconfirmed,
+                                          Integer offset, Integer limit) {
         PlanContext ctx = requireView(userId, workspaceId, planId);
         List<TaskState> states = taskStates(ctx);
         Map<String, Integer> taskCount = new HashMap<String, Integer>();
@@ -210,10 +212,17 @@ public class ReleasePrepService {
         items.sort(Comparator
                 .comparing((Map<String, Object> it) -> !Boolean.TRUE.equals(it.get("isOwner")))
                 .thenComparing(it -> String.valueOf(it.get("name"))));
+        int total = items.size();
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        List<Map<String, Object>> page = Paging.slice(items, off, lim);
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("scope", mode);
-        res.put("items", items);
-        res.put("total", items.size());
+        res.put("items", page);
+        res.put("total", total);
+        res.put("offset", off);
+        res.put("limit", lim);
+        res.put("hasMore", off + page.size() < total);
         /* 前端预达人数必须知道 SMTP 是否真的启用，否则会把「有邮箱」误报成「邮件可达」 */
         res.put("emailAvailable", mail.isEnabled());
         return res;
@@ -393,23 +402,31 @@ public class ReleasePrepService {
 
     /* ==================== 推送记录 ==================== */
 
-    /** 计划页「推送记录」：最近的推送批次，含说明、渠道、群结果与回执人数。 */
-    public Map<String, Object> pushHistory(String userId, String workspaceId, String planId, Integer limit) {
+    /** 计划页「推送记录」：推送批次分页，含说明、渠道、群结果与回执人数；total 为批次总数。 */
+    public Map<String, Object> pushHistory(String userId, String workspaceId, String planId,
+                                           Integer offset, Integer limit) {
         requireView(userId, workspaceId, planId);
         int safeLimit = limit == null ? DEFAULT_PUSH_HISTORY
                 : Math.max(1, Math.min(MAX_PUSH_HISTORY, limit));
-        List<ReleasePlanPush> pushes = prepMapper.selectPushes(workspaceId, planId, safeLimit);
+        int off = Paging.offset(offset);
+        int total = prepMapper.countPushes(workspaceId, planId);
+        List<ReleasePlanPush> pushes = total > 0 && off < total
+                ? prepMapper.selectPushesPage(workspaceId, planId, off, safeLimit)
+                : Collections.<ReleasePlanPush>emptyList();
         List<Map<String, Object>> items = new ArrayList<Map<String, Object>>();
         for (ReleasePlanPush push : pushes) items.add(pushView(push));
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("items", items);
-        res.put("total", items.size());
+        res.put("total", total);
+        res.put("offset", off);
         res.put("limit", safeLimit);
+        res.put("hasMore", off + items.size() < total);
         return res;
     }
 
-    /** 某一批推送的收件人与回执明细，用于「未回执名单」。 */
-    public Map<String, Object> pushRecipients(String userId, String workspaceId, String planId, String pushId) {
+    /** 某一批推送的收件人与回执明细，用于「未回执名单」（分页，回执统计按全量）。 */
+    public Map<String, Object> pushRecipients(String userId, String workspaceId, String planId, String pushId,
+                                              Integer offset, Integer limit) {
         requireView(userId, workspaceId, planId);
         ReleasePlanPush push = prepMapper.selectPushById(workspaceId, planId, pushId);
         if (push == null) {
@@ -420,12 +437,19 @@ public class ReleasePrepService {
         for (Map<String, Object> row : rows) {
             if (row.get("ackedAt") != null) acked++;
         }
+        int total = rows.size();
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        List<Map<String, Object>> page = Paging.slice(rows, off, lim);
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("push", pushView(push));
-        res.put("items", rows);
-        res.put("total", rows.size());
+        res.put("items", page);
+        res.put("total", total);
+        res.put("offset", off);
+        res.put("limit", lim);
+        res.put("hasMore", off + page.size() < total);
         res.put("ackedCount", acked);
-        res.put("unackedCount", Math.max(0, rows.size() - acked));
+        res.put("unackedCount", Math.max(0, total - acked));
         return res;
     }
 

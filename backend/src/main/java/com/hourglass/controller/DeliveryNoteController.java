@@ -7,6 +7,7 @@ import com.hourglass.dto.DeliveryNoteResponse;
 import com.hourglass.dto.DeliveryNoteSaveRequest;
 import com.hourglass.dto.DeliveryShareRequest;
 import com.hourglass.dto.DeliveryShareResponse;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.PublicDeliveryNote;
 import com.hourglass.entity.DeliveryNoteShareVisit;
 import com.hourglass.service.AuditService;
@@ -60,10 +61,12 @@ public class DeliveryNoteController {
     }
 
     @GetMapping("/api/versions/{id}/delivery-note/snapshots")
-    public ApiResult<List<DeliveryNoteResponse.RevisionRow>> snapshots(@PathVariable String id,
-                                                                      @CurrentWorkspace WorkspaceCtx ctx) {
-        DeliveryNoteResponse current = notes.aggregate(ctx.getWsId(), ctx.getUserId(), id, null);
-        return ApiResult.ok(current.getRevisions());
+    public ApiResult<PageResult<DeliveryNoteResponse.RevisionRow>> snapshots(
+            @PathVariable String id,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(notes.versionSnapshotsPage(ctx.getWsId(), ctx.getUserId(), id, offset, limit));
     }
 
     /** 导出即锁定：落一条不可变快照，之后系统记录变化不影响它 */
@@ -102,9 +105,12 @@ public class DeliveryNoteController {
     }
 
     @GetMapping("/api/release-plans/{id}/delivery-note/snapshots")
-    public ApiResult<List<DeliveryNoteResponse.RevisionRow>> planSnapshots(@PathVariable String id,
-                                                                          @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(notes.planSnapshots(ctx.getWsId(), ctx.getUserId(), id));
+    public ApiResult<PageResult<DeliveryNoteResponse.RevisionRow>> planSnapshots(
+            @PathVariable String id,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(notes.planSnapshotsPage(ctx.getWsId(), ctx.getUserId(), id, offset, limit));
     }
 
     @PostMapping("/api/release-plans/{id}/delivery-note/snapshots")
@@ -151,9 +157,12 @@ public class DeliveryNoteController {
     }
 
     @GetMapping("/api/delivery-notes/{snapshotId}/share/visits")
-    public ApiResult<List<DeliveryNoteShareVisit>> shareVisits(@PathVariable String snapshotId,
-                                                               @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(notes.shareVisits(ctx.getWsId(), ctx.getUserId(), snapshotId));
+    public ApiResult<PageResult<DeliveryNoteShareVisit>> shareVisits(
+            @PathVariable String snapshotId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(notes.shareVisitsPage(ctx.getWsId(), ctx.getUserId(), snapshotId, offset, limit));
     }
 
     @DeleteMapping("/api/delivery-notes/{snapshotId}/share")

@@ -164,7 +164,7 @@ function renderPicker() {
     return;
   }
   if (pickerRows) { paintPicker(); return; }
-  API.get("/api/versions/cross-project").then(function (rows) {
+  API.getAllPages("/api/versions/cross-project").then(function (rows) {
     pickerRows = rows || [];
     if (activeView === "delivery" && !data && pickerDim === "version") paintPicker();
   }).catch(function (ex) {
@@ -197,7 +197,7 @@ function bindPickerEmpty(box) {
 /* 计划选择器：跨项目计划按未完成优先、时间倒序；已完成/已取消默认收在筛选里 */
 function loadPlanPicker() {
   if (planRows) { paintPlanPicker(); return; }
-  API.get("/api/release-plans", { status: "all" }).then(function (rows) {
+  API.getAllPages("/api/release-plans", { status: "all" }).then(function (rows) {
     planRows = rows || [];
     if (activeView === "delivery" && !data && pickerDim === "plan") paintPlanPicker();
   }).catch(function (ex) {
@@ -1423,7 +1423,7 @@ function openSnapshots() {
     + '<div class="sheet-body" id="dlSnapBody">' + UI.skeletonRows(3) + "</div>"
     + '<div class="sheet-foot"><span class="hint">分享链接挂在快照上，撤销分享不影响快照本身</span>'
     + '<button class="btn" type="button" data-dl-close>关闭</button></div>');
-  API.get(base() + "/snapshots").then(function (rows) {
+  API.getAllPages(base() + "/snapshots").then(function (rows) {
     var body = layer.querySelector("#dlSnapBody");
     if (!body) return;
     if (!rows || !rows.length) {
@@ -1596,11 +1596,11 @@ function openShare(snapshotId, docNo) {
 /* 访问明细：只给编制方看，记录 IP / 来源域名 / 动作，便于判断链接是否被转发到白名单之外 */
 function openShareVisits(snapshotId, docNo) {
   if (!snapshotId) return;
-  var layer = modal(modalHead("分享访问明细", "最近 100 次打开与下载；来源域名取自浏览器的 Referer，可能为空。")
+  var layer = modal(modalHead("分享访问明细", "打开与下载记录；来源域名取自浏览器的 Referer，可能为空。")
     + '<div class="sheet-body" id="dlVisitBody">' + UI.skeletonRows(4) + "</div>"
     + '<div class="sheet-foot"><span class="hint">' + esc(docNo || "") + "</span>"
     + '<button class="btn" type="button" data-dl-close>关闭</button></div>', "wide");
-  API.get("/api/delivery-notes/" + encodeURIComponent(snapshotId) + "/share/visits").then(function (rows) {
+  API.getAllPages("/api/delivery-notes/" + encodeURIComponent(snapshotId) + "/share/visits").then(function (rows) {
     var body = layer.querySelector("#dlVisitBody");
     if (!body) return;
     if (!rows || !rows.length) {
@@ -1636,7 +1636,7 @@ function shortUA(ua) {
 
 function refreshRevisions() {
   if (!versionId && !planId) return;
-  API.get(base() + "/snapshots").then(function (rows) {
+  API.getAllPages(base() + "/snapshots").then(function (rows) {
     if (data) data.revisions = rows || [];
   }).catch(function () { /* 修订记录只是附录，失败不打扰 */ });
 }

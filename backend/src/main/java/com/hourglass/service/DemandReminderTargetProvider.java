@@ -1,6 +1,8 @@
 package com.hourglass.service;
 
+import com.hourglass.common.Paging;
 import com.hourglass.dto.DemandPage;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.ReminderOptionView;
 import com.hourglass.entity.Demand;
@@ -67,5 +69,25 @@ public class DemandReminderTargetProvider implements ReminderTargetProvider {
             }
         }
         return out;
+    }
+
+    @Override
+    public PageResult<ReminderOptionView> searchPage(String workspaceId, String userId, String keyword,
+                                                     Integer offset, Integer limit) {
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        DemandQuery dq = new DemandQuery();
+        dq.setQ(keyword);
+        dq.setOffset(off);
+        dq.setLimit(lim);
+        DemandPage page = demandService.page(workspaceId, userId, dq);
+        List<ReminderOptionView> out = new ArrayList<ReminderOptionView>();
+        if (page != null && page.getItems() != null) {
+            for (Demand d : page.getItems()) {
+                out.add(new ReminderOptionView(d.getId(), d.getTitle()));
+            }
+        }
+        int total = page == null ? 0 : page.getTotal();
+        return PageResult.of(out, total, off, lim);
     }
 }

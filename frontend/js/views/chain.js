@@ -66,7 +66,7 @@ function loadChainData(opts){
     chainBody.innerHTML = UI.skeletonRows(6);
     chainMeta.textContent = "加载中…";
   }
-  return Promise.all([ API.get("/api/gantt/deps"), loadTaskPages(0) ]).then(function(rs){
+  return Promise.all([ API.getAllPages("/api/gantt/deps"), loadTaskPages(0) ]).then(function(rs){
     deps = rs[0] || [];
     return fillMissingTasks();
   }).then(function(){

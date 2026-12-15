@@ -94,6 +94,36 @@
     LIMIT #{limit}
   </select>
 
+  <select id="countByObject" resultType="int">
+    SELECT COUNT(*) FROM reminder r
+    WHERE r.workspace_id = #{workspaceId}
+      AND r.object_type = #{objectType} AND r.object_id = #{objectId}
+      AND (r.creator_id = #{userId}
+           OR EXISTS (SELECT 1 FROM reminder_recipient rp
+                      WHERE rp.reminder_id = r.id AND rp.user_id = #{userId}))
+    <choose>
+      <when test="status == 'all'"></when>
+      <when test="status != null">AND r.status = #{status}</when>
+      <otherwise>AND r.status = 'scheduled'</otherwise>
+    </choose>
+  </select>
+
+  <select id="selectByObjectPage" resultType="com.hourglass.entity.Reminder">
+    SELECT r.* FROM reminder r
+    WHERE r.workspace_id = #{workspaceId}
+      AND r.object_type = #{objectType} AND r.object_id = #{objectId}
+      AND (r.creator_id = #{userId}
+           OR EXISTS (SELECT 1 FROM reminder_recipient rp
+                      WHERE rp.reminder_id = r.id AND rp.user_id = #{userId}))
+    <choose>
+      <when test="status == 'all'"></when>
+      <when test="status != null">AND r.status = #{status}</when>
+      <otherwise>AND r.status = 'scheduled'</otherwise>
+    </choose>
+    ORDER BY r.fire_at ASC, r.created_at DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
   <select id="selectRecipients" resultType="com.hourglass.entity.ReminderRecipient">
     SELECT rp.id, rp.reminder_id, rp.user_id, rp.mail_enabled, rp.deliver_status,
            rp.skip_reason, rp.delivered_at, rp.created_at, u.display_name

@@ -61,6 +61,12 @@
     "expect": { "intent": "query", "queryType": "demand_gaps", "forbidDraft": true, "critical": true }
   },
   {
+    "id": "query-demand-assign-suggest",
+    "category": "query",
+    "prompt": "分析现在需求池的需求适合给哪些成员",
+    "expect": { "intent": "query", "queryType": "demand_assign_suggest", "forbidDraft": true }
+  },
+  {
     "id": "query-change-log",
     "category": "query",
     "prompt": "最近几天项目里都改了什么？",

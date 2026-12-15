@@ -354,7 +354,6 @@ public class VersionPhaseService {
     /** 项目集聚合视图：在跨项目清单上按项目集收窄，可见性与权限口径完全复用。 */
     public List<CrossProjectVersionRow> crossProjectVersions(String workspaceId, String userId, String setId) {
         Set<String> hidden = projectAccess.hiddenProjectIds(workspaceId, userId);
-        Map<String, Boolean> canManage = new HashMap<String, Boolean>();
         List<CrossProjectVersionRow> rows = new ArrayList<CrossProjectVersionRow>();
         List<CrossProjectVersionRow> source = setId == null
                 ? versionMapper.selectCrossProjectRows(workspaceId, null)
@@ -363,6 +362,37 @@ public class VersionPhaseService {
             if (hidden.contains(row.getReqId())) {
                 continue;
             }
+            rows.add(row);
+        }
+        decorateCrossProjectRows(workspaceId, userId, rows);
+        return rows;
+    }
+
+    /** 跨项目版本清单分页：隐藏项目在 SQL 侧排除，避免分页后再过滤导致页大小失真。 */
+    public com.hourglass.dto.PageResult<CrossProjectVersionRow> crossProjectVersionsPage(
+            String workspaceId, String userId, String setId, Integer offset, Integer limit) {
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        List<String> hiddenIds = new ArrayList<String>(projectAccess.hiddenProjectIds(workspaceId, userId));
+        int total = versionMapper.countCrossProjectRows(workspaceId, setId, hiddenIds);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<CrossProjectVersionRow>emptyList(),
+                    total, safeOffset, safeLimit);
+        }
+        List<CrossProjectVersionRow> rows = setId == null
+                ? versionMapper.selectCrossProjectRowsPage(workspaceId, null, hiddenIds, safeOffset, safeLimit)
+                : versionMapper.selectCrossProjectRowsBySetPage(workspaceId, setId, hiddenIds, safeOffset, safeLimit);
+        decorateCrossProjectRows(workspaceId, userId, rows);
+        return com.hourglass.dto.PageResult.of(rows, total, safeOffset, safeLimit);
+    }
+
+    /** 跨项目版本行补齐管理权限、待办数、覆盖项目、提测/测试阶段与关注状态（只看传进来的这批行）。 */
+    private void decorateCrossProjectRows(String workspaceId, String userId, List<CrossProjectVersionRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        Map<String, Boolean> canManage = new HashMap<String, Boolean>();
+        for (CrossProjectVersionRow row : rows) {
             Boolean manage = canManage.get(row.getReqId());
             if (manage == null) {
                 manage = permissions.canManageRelease(userId, workspaceId, row.getReqId());
@@ -370,9 +400,8 @@ public class VersionPhaseService {
             }
             row.setCanManage(manage);
             row.setTodoCount(listTodoCount(row));
-            rows.add(row);
         }
-        if (!rows.isEmpty() && versionProjects != null) {
+        if (versionProjects != null) {
             List<String> ids = new ArrayList<String>();
             for (CrossProjectVersionRow row : rows) ids.add(row.getVersionId());
             Map<String, List<com.hourglass.dto.VersionCoverageView>> grouped =
@@ -394,47 +423,44 @@ public class VersionPhaseService {
             }
         }
         /* 提测只读最近一轮：列表列做追溯与催办，接收状态不参与发布卡点 */
-        if (!rows.isEmpty()) {
-            List<String> ids = new ArrayList<String>();
-            for (CrossProjectVersionRow row : rows) ids.add(row.getVersionId());
-            if (testSubmissions != null) {
-                Map<String, VersionTestSubmissionSummary> latest = new HashMap<String, VersionTestSubmissionSummary>();
-                for (VersionTestSubmissionSummary summary : testSubmissions.selectLatestSummaries(workspaceId, ids)) {
-                    latest.put(summary.getVersionId(), summary);
-                }
-                for (CrossProjectVersionRow row : rows) {
-                    VersionTestSubmissionSummary summary = latest.get(row.getVersionId());
-                    row.setTestRoundNo(summary == null ? 0 : summary.getRoundNo());
-                    row.setTestSubmissionNo(summary == null ? null : summary.getSubmissionNo());
-                    row.setTestRecipientCount(summary == null ? 0 : summary.getRecipientCount());
-                    row.setTestReceivedCount(summary == null ? 0 : summary.getReceivedCount());
-                }
-            }
-            /* 测试计划只读最新一条：执行进度与失败/阻塞用于区分「测试中/待回归/测试完成」 */
-            Map<String, VersionTestPlanSummary> plans = new HashMap<String, VersionTestPlanSummary>();
-            if (testPlans != null) {
-                for (VersionTestPlanSummary summary : testPlans.selectLatestSummaries(workspaceId, ids)) {
-                    plans.put(summary.getVersionId(), summary);
-                }
+        List<String> ids = new ArrayList<String>();
+        for (CrossProjectVersionRow row : rows) ids.add(row.getVersionId());
+        if (testSubmissions != null) {
+            Map<String, VersionTestSubmissionSummary> latest = new HashMap<String, VersionTestSubmissionSummary>();
+            for (VersionTestSubmissionSummary summary : testSubmissions.selectLatestSummaries(workspaceId, ids)) {
+                latest.put(summary.getVersionId(), summary);
             }
             for (CrossProjectVersionRow row : rows) {
-                VersionTestPlanSummary plan = plans.get(row.getVersionId());
-                boolean submitted = row.getTestRoundNo() != null && row.getTestRoundNo() > 0;
-                row.setTestStage(deriveTestStage(plan, submitted));
-                row.setTestCaseCount(plan == null || plan.getCaseCount() == null ? 0 : plan.getCaseCount());
-                row.setTestExecutedCount(plan == null || plan.getExecutedCount() == null ? 0 : plan.getExecutedCount());
-                row.setTestFailedCount(plan == null || plan.getFailedCount() == null ? 0 : plan.getFailedCount());
-                row.setTestBlockedCount(plan == null || plan.getBlockedCount() == null ? 0 : plan.getBlockedCount());
+                VersionTestSubmissionSummary summary = latest.get(row.getVersionId());
+                row.setTestRoundNo(summary == null ? 0 : summary.getRoundNo());
+                row.setTestSubmissionNo(summary == null ? null : summary.getSubmissionNo());
+                row.setTestRecipientCount(summary == null ? 0 : summary.getRecipientCount());
+                row.setTestReceivedCount(summary == null ? 0 : summary.getReceivedCount());
             }
         }
-        if (userId != null && versionWatchMapper != null && !rows.isEmpty()) {
+        /* 测试计划只读最新一条：执行进度与失败/阻塞用于区分「测试中/待回归/测试完成」 */
+        Map<String, VersionTestPlanSummary> plans = new HashMap<String, VersionTestPlanSummary>();
+        if (testPlans != null) {
+            for (VersionTestPlanSummary summary : testPlans.selectLatestSummaries(workspaceId, ids)) {
+                plans.put(summary.getVersionId(), summary);
+            }
+        }
+        for (CrossProjectVersionRow row : rows) {
+            VersionTestPlanSummary plan = plans.get(row.getVersionId());
+            boolean submitted = row.getTestRoundNo() != null && row.getTestRoundNo() > 0;
+            row.setTestStage(deriveTestStage(plan, submitted));
+            row.setTestCaseCount(plan == null || plan.getCaseCount() == null ? 0 : plan.getCaseCount());
+            row.setTestExecutedCount(plan == null || plan.getExecutedCount() == null ? 0 : plan.getExecutedCount());
+            row.setTestFailedCount(plan == null || plan.getFailedCount() == null ? 0 : plan.getFailedCount());
+            row.setTestBlockedCount(plan == null || plan.getBlockedCount() == null ? 0 : plan.getBlockedCount());
+        }
+        if (userId != null && versionWatchMapper != null) {
             java.util.Set<String> watched = new java.util.HashSet<String>(
                     versionWatchMapper.selectWatchedVersionIds(workspaceId, userId));
             for (CrossProjectVersionRow row : rows) {
                 row.setWatching(watched.contains(row.getVersionId()));
             }
         }
-        return rows;
     }
 
     /**

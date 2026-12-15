@@ -80,6 +80,19 @@ public class ProjectMilestoneService {
         return buildViews(workspaceId, req, milestoneMapper.selectByReq(workspaceId, reqId));
     }
 
+    /** 里程碑列表分页：默认每页 20，最大 100；排序口径与 list 一致。 */
+    public com.hourglass.dto.PageResult<MilestoneView> listPage(String workspaceId, String reqId, String userId,
+                                                                Integer offset, Integer limit) {
+        Requirement req = requireProject(workspaceId, reqId);
+        projectAccess.assertView(workspaceId, userId, reqId);
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
+        int total = milestoneMapper.countByReq(workspaceId, reqId);
+        List<ProjectMilestone> rows = total <= off ? Collections.<ProjectMilestone>emptyList()
+                : milestoneMapper.selectByReqPage(workspaceId, reqId, off, lim);
+        return com.hourglass.dto.PageResult.of(buildViews(workspaceId, req, rows), total, off, lim);
+    }
+
     /**
      * 提醒扫描用：整空间到期候选（含已逾期），不做个人可见性校验。
      * 收件人可见性由通知投递层再校验；这里只负责把达成状态算准。

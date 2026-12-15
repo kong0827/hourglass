@@ -1,0 +1,1007 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>划线评论结论 · 写入正文闭环（原型 2026-12-15）</title>
+<style>
+  :root{
+    --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+    --success:#12B76A; --success-soft:#ECFDF3; --success-fg:#067647;
+    --danger:#F04438; --danger-soft:#FEF3F2; --danger-fg:#B42318; --danger-border:#FDA29B;
+    --warn:#DC6803; --warn-soft:#FFF6ED; --warn-fg:#B54708; --warn-border:#FEDF89;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-pill:999px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+    --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  }
+  body[data-theme="dark"]{
+    --bg-app:#101317; --surface:#1B1E23; --surface-sunken:#15181C; --surface-hover:#242830;
+    --border:#2B3037; --border-strong:#3A4048;
+    --text:#E6E8EB; --text-2:#A9B0BB; --text-3:#7D8694; --text-4:#6B7280;
+    --primary:#5B8DFF; --primary-hover:#7BA5FF; --primary-soft:rgba(91,141,255,.14); --primary-border:rgba(91,141,255,.42); --primary-fg:#9DB9FF;
+    --success:#6ABF4B; --success-soft:rgba(106,191,75,.14); --success-fg:#8FD873;
+    --danger:#F06B6B; --danger-soft:rgba(240,107,107,.13); --danger-fg:#F59A9A; --danger-border:rgba(240,107,107,.42);
+    --warn:#E0A33A; --warn-soft:rgba(224,163,58,.14); --warn-fg:#EBC27A; --warn-border:rgba(224,163,58,.4);
+    --shadow-xs:0 1px 2px rgba(0,0,0,.35);
+    --shadow-sm:0 2px 6px rgba(0,0,0,.4);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{font-family:var(--font-sans);color:var(--text);background:var(--bg-app);-webkit-font-smoothing:antialiased;}
+  button{font-family:inherit;cursor:pointer;}
+  [hidden]{display:none !important;}
+  svg{display:block;}
+
+  .topbar{height:52px;display:flex;align-items:center;gap:10px;padding:0 18px;background:var(--surface);border-bottom:1px solid var(--border);position:relative;z-index:5;}
+  .brand{font-weight:700;font-size:14px;letter-spacing:.2px;}
+  .crumb{font-size:13px;color:var(--text-3);display:flex;align-items:center;gap:6px;}
+  .crumb b{color:var(--text-2);font-weight:600;}
+  .topbar .sp{flex:1;}
+  .tb-ico{width:30px;height:30px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);}
+  .tb-ico:hover{background:var(--surface-hover);}
+
+  .demo{margin:0 20px;height:34px;display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow:auto;font-size:11px;color:var(--text-4);}
+  .demo > span:first-child{flex:none;white-space:nowrap;}
+  .demo button{border:1px solid var(--border);background:var(--surface);border-radius:var(--r-pill);font-size:11px;padding:2px 9px;color:var(--text-3);flex:none;white-space:nowrap;}
+  .demo button.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .demo .tip{margin-left:auto;flex:none;white-space:nowrap;color:var(--text-4);}
+
+  .stage{display:flex;height:calc(100% - 52px - 34px);min-height:0;}
+
+  .reader{flex:1;min-width:0;overflow:auto;padding:30px 40px 60px;}
+  .doc{max-width:720px;margin:0 auto;}
+  .doc h1{font-size:24px;line-height:1.3;margin:0 0 6px;letter-spacing:.2px;}
+  .doc .meta{font-size:12px;color:var(--text-4);margin-bottom:22px;display:flex;gap:12px;flex-wrap:wrap;}
+  .doc p{font-size:14.5px;line-height:1.85;color:var(--text-2);margin:0 0 15px;}
+  .doc h2{font-size:16px;margin:26px 0 10px;color:var(--text);}
+  .doc code{background:var(--surface-sunken);border-radius:3px;padding:0 4px;font-size:12.5px;}
+  .doc .hl{background:#FFF6D9;color:#7A4F01;border-radius:3px;box-shadow:0 0 0 2px #FFF6D9;position:relative;}
+  body[data-theme="dark"] .doc .hl{background:rgba(224,163,58,.22);color:#EBC27A;box-shadow:0 0 0 2px rgba(224,163,58,.22);}
+  .doc .hl::after{content:"2";position:absolute;top:-20px;right:-8px;font-size:10px;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-pill);padding:1px 6px;}
+
+  .doc .chg-para{position:relative;padding:8px 10px;border:1px dashed var(--warn-border);border-radius:var(--r-sm);background:var(--warn-soft);color:var(--text-2);}
+  .doc .chg-para .chg-tag{display:inline-block;margin-left:6px;font-size:10.5px;color:var(--warn-fg);background:var(--surface);border:1px solid var(--warn-border);border-radius:var(--r-pill);padding:0 6px;line-height:16px;vertical-align:1px;}
+
+  /* 写入后的结论块 */
+  .ins{border:1px solid var(--primary-border);border-left:3px solid var(--primary);border-radius:0 var(--r-md) var(--r-md) 0;
+    background:linear-gradient(180deg,color-mix(in srgb,var(--primary-soft) 60%,var(--surface)) 0%,var(--surface) 100%);
+    padding:11px 14px 10px;margin:14px 0 6px;}
+  .ins-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11.5px;}
+  .ins-badge{display:inline-flex;align-items:center;gap:4px;background:var(--primary);color:#fff;font-weight:600;border-radius:var(--r-pill);padding:1px 8px;font-size:11px;line-height:17px;}
+  .ins-from{color:var(--primary-fg);font-weight:600;}
+  .ins-head .sp{flex:1;}
+  .ins-src{font-size:11px;color:var(--text-4);}
+  .ins-text{font-size:14.5px;line-height:1.8;color:var(--text);margin:7px 0 8px;font-weight:500;}
+  .ins-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--text-4);border-top:1px dashed var(--border);padding-top:7px;}
+  .ins-foot .sp{flex:1;}
+  .ins-foot .lnk{border:none;background:transparent;color:var(--primary-fg);font-size:11.5px;padding:0;font-weight:600;}
+  .ins-foot .lnk:hover{text-decoration:underline;}
+
+  @keyframes fl{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--primary) 45%,transparent);}100%{box-shadow:0 0 0 10px transparent;}}
+  .ins.flash{animation:fl 1.3s ease;}
+  .tc-card.flash{animation:fl 1.3s ease;}
+  .doc .chg-para.flash{animation:fl 1.3s ease;}
+
+  .panel{width:388px;flex:none;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;}
+  .panel-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);flex:none;}
+  .tabs{display:flex;gap:2px;flex:1;}
+  .tab{border:none;background:transparent;font-size:13px;color:var(--text-3);padding:4px 8px;border-radius:var(--r-xs);font-weight:500;}
+  .tab.active{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .tab .n{font-size:11px;margin-left:3px;color:var(--primary-fg);}
+  .pico{width:26px;height:26px;border:none;background:transparent;color:var(--text-3);border-radius:var(--r-xs);display:inline-flex;align-items:center;justify-content:center;}
+  .pico:hover{background:var(--surface-hover);}
+
+  .pane{display:flex;flex-direction:column;flex:1;min-height:0;}
+  .cfilter{display:flex;align-items:center;gap:8px;padding:9px 14px 8px;flex:none;}
+  .seg{display:inline-flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px;gap:2px;}
+  .seg button{border:none;background:transparent;font-size:12px;color:var(--text-3);padding:4px 8px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:4px;}
+  .seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);font-weight:600;}
+  .seg .n{font-size:11px;color:var(--text-4);}
+  .seg button[aria-pressed="true"] .n{color:var(--primary-fg);}
+  .cfilter .sp{flex:1;}
+  .ai-btn{border:1px solid var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-size:12px;font-weight:600;padding:5px 9px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:5px;}
+  .ai-btn:hover{background:color-mix(in srgb,var(--primary-soft) 70%,var(--surface));}
+
+  .list{flex:1;overflow:auto;padding:4px 14px 12px;display:flex;flex-direction:column;gap:10px;}
+
+  /* 线程组 */
+  .thread{display:flex;flex-direction:column;gap:8px;}
+  .card{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:10px 11px;box-shadow:var(--shadow-xs);}
+  .card.thread-main{border-color:var(--primary-border);box-shadow:var(--shadow-sm);scroll-margin:10px;}
+  .replies{margin-left:14px;display:flex;flex-direction:column;gap:6px;}
+  .card.reply{padding:7px 9px;background:var(--surface-sunken);border-radius:var(--r-sm);box-shadow:none;}
+  .card.reply .c-head{margin-bottom:3px;}
+  .card.reply .ava{width:20px;height:20px;font-size:10.5px;}
+  .card.reply .who2{font-size:12px;}
+  .card.reply .when{font-size:11px;}
+  .card.reply .c-body{font-size:12px;line-height:1.6;}
+  .c-head{display:flex;align-items:center;gap:7px;margin-bottom:6px;}
+  .ava{width:24px;height:24px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;color:#fff;}
+  .ava.a1{background:#7A9BEF;} .ava.a2{background:#8FB7A3;} .ava.a3{background:#C0A2D8;}
+  .who2{font-size:12.5px;font-weight:600;color:var(--text);}
+  .when{font-size:11px;color:var(--text-4);}
+  .c-head .sp{flex:1;}
+  .st{font-size:10.5px;padding:1px 6px;border-radius:var(--r-pill);border:1px solid var(--border);color:var(--text-3);}
+  .st.open{border-color:#FEC84B;background:var(--warn-soft);color:var(--warn-fg);}
+  .qchip{border-left:3px solid var(--primary);background:var(--primary-soft);border-radius:0 var(--r-xs) var(--r-xs) 0;padding:4px 7px;font-size:11.5px;color:var(--text-2);margin-bottom:6px;line-height:1.5;}
+  .c-body{font-size:12.5px;line-height:1.65;color:var(--text-2);}
+  .c-acts{display:flex;align-items:center;gap:11px;margin-top:8px;flex-wrap:wrap;}
+  .c-acts button{border:none;background:transparent;font-size:11.5px;color:var(--text-3);padding:0;display:inline-flex;align-items:center;gap:4px;}
+  .c-acts button:hover{color:var(--primary-fg);}
+  .c-acts button.act-ai{color:var(--primary-fg);font-weight:600;margin-left:auto;}
+
+  /* 本条结论卡 */
+  .tc-card{border:1px solid var(--primary-border);border-radius:var(--r-md);margin-left:14px;
+    background:linear-gradient(180deg,color-mix(in srgb,var(--primary-soft) 45%,var(--surface)) 0%,var(--surface) 60%);
+    padding:10px 11px 9px;box-shadow:var(--shadow-sm);scroll-margin:10px;}
+  .tc-head{display:flex;align-items:flex-start;gap:7px;margin-bottom:7px;}
+  .ai-ico{width:22px;height:22px;border-radius:6px;background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:12px;}
+  .ai-title{font-size:12.5px;font-weight:650;color:var(--text);line-height:1.35;}
+  .ai-sub{font-size:11px;color:var(--text-4);line-height:1.4;}
+  .tc-head .sp{flex:1;}
+  .ai-x{border:none;background:transparent;color:var(--text-4);width:20px;height:20px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;flex:none;}
+  .ai-x:hover{background:var(--surface-hover);color:var(--text-2);}
+  .tc-state{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:7px;}
+  .pill{font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:var(--r-pill);border:1px solid transparent;line-height:16px;white-space:nowrap;}
+  .pill.ok{background:var(--success-soft);color:var(--success-fg);border-color:color-mix(in srgb,var(--success) 35%,transparent);}
+  .pill.warn{background:var(--warn-soft);color:var(--warn-fg);border-color:var(--warn-border);}
+  .tc-state .cons{font-size:11px;color:var(--text-3);line-height:1.5;}
+  .tc-text{font-size:12.5px;line-height:1.65;color:var(--text);font-weight:500;padding:6px 9px;border-radius:var(--r-xs);background:var(--surface);border:1px solid var(--border);}
+  .tc-more{border:none;background:transparent;color:var(--text-3);font-size:11.5px;padding:0;margin-top:7px;display:inline-flex;align-items:center;gap:4px;}
+  .tc-more:hover{color:var(--primary-fg);}
+  .tc-more .cv{display:inline-block;transition:transform .15s;font-size:10px;}
+  .tc-more[aria-expanded="true"] .cv{transform:rotate(180deg);}
+  .tc-basis{margin-top:6px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);overflow:hidden;}
+  .tc-basis .bi{display:flex;gap:6px;padding:5px 8px;font-size:11.5px;line-height:1.55;color:var(--text-2);}
+  .tc-basis .bi + .bi{border-top:1px dashed var(--border);}
+  .tc-basis .bi b{flex:none;color:var(--text-3);font-weight:600;white-space:nowrap;}
+  .tc-loc{margin-top:8px;}
+  .tc-loc .lb{font-size:11px;color:var(--text-3);margin-bottom:4px;font-weight:600;}
+  .locseg{display:flex;border:1px solid var(--border);border-radius:var(--r-xs);overflow:hidden;background:var(--surface);}
+  .locseg button{flex:1;border:none;background:transparent;font-size:11.5px;color:var(--text-2);padding:5px 6px;line-height:1.4;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;}
+  .locseg button + button{border-left:1px solid var(--border);}
+  .locseg button em{font-style:normal;font-size:10px;color:var(--success-fg);background:var(--success-soft);border-radius:var(--r-pill);padding:0 5px;line-height:15px;}
+  .locseg button[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .locseg button[aria-pressed="true"] em{background:var(--surface);}
+  .tc-loc-hint{font-size:10.5px;color:var(--text-4);line-height:1.5;margin-top:4px;}
+  .tc-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px;padding-top:8px;border-top:1px dashed var(--border);}
+  .tc-note{flex:1;min-width:120px;font-size:10.5px;color:var(--text-4);line-height:1.45;}
+  .tc-acts{display:flex;align-items:center;gap:9px;flex:none;margin-left:auto;}
+  .tc-acts button{border:none;background:transparent;color:var(--text-3);font-size:11.5px;padding:0;white-space:nowrap;}
+  .tc-acts button:hover{color:var(--primary-fg);}
+  .tc-acts button.go{background:var(--primary);color:#fff;font-weight:600;padding:5px 11px;border-radius:var(--r-xs);font-size:12px;}
+  .tc-acts button.go:hover{background:var(--primary-hover);color:#fff;}
+  .tc-acts button.go[disabled]{opacity:.45;cursor:default;}
+  .tc-acts button.soft{background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);font-weight:600;padding:4px 10px;border-radius:var(--r-xs);font-size:12px;}
+  .tc-acts button.danger{color:var(--danger-fg);}
+  .tc-acts button.danger:hover{color:var(--danger-fg);text-decoration:underline;}
+  .tc-edit{width:100%;resize:none;min-height:60px;padding:7px 9px;border:1px solid var(--primary-border);border-radius:var(--r-xs);font:inherit;font-size:12.5px;line-height:1.6;color:var(--text);background:var(--surface);outline:none;}
+  .tc-edit:focus{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft);}
+  .tc-edit-acts{display:flex;align-items:center;gap:8px;margin-top:6px;}
+  .tc-edit-acts .hint2{flex:1;font-size:10.5px;color:var(--text-4);line-height:1.4;}
+  .tc-edit-acts button{border:none;background:transparent;color:var(--text-3);font-size:11.5px;padding:0;white-space:nowrap;}
+  .tc-edit-acts button.go{background:var(--primary);color:#fff;font-weight:600;padding:4px 10px;border-radius:var(--r-xs);font-size:11.5px;}
+  .tc-where{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3);margin-top:7px;}
+  .tc-where b{color:var(--text-2);font-weight:600;}
+  .tc-where .lnk{margin-left:auto;border:none;background:transparent;color:var(--primary-fg);font-size:11.5px;padding:0;font-weight:600;}
+  .tc-where .lnk:hover{text-decoration:underline;}
+  .tc-warn{display:flex;gap:7px;padding:7px 8px;border-radius:var(--r-xs);background:var(--warn-soft);border:1px solid var(--warn-border);margin-bottom:7px;font-size:11.5px;line-height:1.55;color:var(--warn-fg);}
+  .tc-warn .wi{flex:none;width:16px;height:16px;border-radius:50%;background:var(--warn);color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;margin-top:1px;font-style:normal;}
+  .tc-warn .wtx{flex:1;min-width:0;}
+  .tc-warn .wtx b{display:block;font-weight:650;}
+  .tc-warn .wacts{display:flex;gap:10px;margin-top:5px;}
+  .tc-warn .wacts button{border:none;background:transparent;color:var(--warn-fg);font-size:11.5px;padding:0;text-decoration:underline;font-weight:600;}
+  .tc-gap{display:flex;flex-direction:column;gap:5px;}
+  .gp{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:var(--r-xs);border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text);}
+  .gp .by{margin-left:auto;font-size:11px;color:var(--text-3);white-space:nowrap;}
+  .gp.neu .who{color:var(--text-3);}
+  .tc-hint2{font-size:11px;line-height:1.55;color:var(--warn-fg);background:var(--warn-soft);border:1px dashed var(--warn-border);border-radius:var(--r-xs);padding:5px 8px;margin-top:7px;}
+  .tc-loading{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);padding:4px 0 2px;}
+  .spin{width:15px;height:15px;border:2px solid var(--primary-border);border-top-color:var(--primary);border-radius:50%;animation:sp .8s linear infinite;flex:none;}
+  @keyframes sp{to{transform:rotate(360deg);}}
+
+  .composer{flex:none;border-top:1px solid var(--border);padding:9px 14px 11px;background:var(--surface);}
+  .composer textarea{width:100%;height:44px;resize:none;padding:6px 9px;border:1px solid var(--border);border-radius:var(--r-xs);font:inherit;font-size:12.5px;line-height:1.55;color:var(--text);background:var(--surface);outline:none;}
+  .composer textarea:focus{border-color:var(--primary);}
+  .cact{display:flex;align-items:center;gap:8px;margin-top:7px;}
+  .btn{border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:12px;padding:5px 10px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:5px;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.primary{border:none;background:var(--primary);color:#fff;font-weight:600;padding:6px 13px;font-size:12.5px;}
+  .btn.primary:hover{background:var(--primary-hover);}
+  .btn.primary[disabled]{opacity:.6;cursor:default;}
+  .cact .sp{flex:1;}
+
+  /* 权限说明页 */
+  .perm{flex:1;min-height:0;overflow:auto;padding:2px 14px 14px;}
+  .perm h5{margin:12px 0 5px;font-size:12px;color:var(--text);}
+  .perm ul{margin:0;padding-left:16px;font-size:12px;line-height:1.75;color:var(--text-2);}
+  .perm li b{color:var(--text);font-weight:600;}
+
+  .notes{max-width:720px;margin:22px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px 18px;box-shadow:var(--shadow-xs);}
+  .notes h4{margin:0 0 10px;font-size:13px;color:var(--text);}
+  .notes ol{margin:0;padding-left:18px;font-size:12.5px;line-height:1.8;color:var(--text-2);}
+  .notes li b{color:var(--text);font-weight:600;}
+
+  /* 写入预览弹窗 */
+  .pv-mask{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:40;}
+  body[data-theme="dark"] .pv-mask{background:rgba(0,0,0,.62);}
+  .pv{width:min(740px,100%);max-height:100%;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 20px 50px rgba(16,24,40,.22);overflow:hidden;}
+  .pv-head{display:flex;align-items:flex-start;gap:9px;padding:14px 16px 11px;border-bottom:1px solid var(--border);flex:none;}
+  .pv-title{font-size:14.5px;font-weight:650;color:var(--text);line-height:1.4;}
+  .pv-sub{font-size:11.5px;color:var(--text-3);margin-top:2px;line-height:1.45;}
+  .pv-head .sp{flex:1;}
+  .pv-body{flex:1;min-height:0;overflow:auto;padding:12px 16px 14px;}
+  .pv-loc .lb{font-size:11.5px;font-weight:600;color:var(--text-3);display:block;margin-bottom:6px;}
+  .seg2{display:flex;gap:8px;}
+  .seg2 button{flex:1;text-align:left;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-sm);padding:7px 10px;display:flex;flex-direction:column;gap:1px;}
+  .seg2 button b{font-size:12.5px;font-weight:600;color:var(--text);}
+  .seg2 button em{font-style:normal;font-size:11px;color:var(--text-4);line-height:1.4;}
+  .seg2 button:hover{border-color:var(--primary-border);}
+  .seg2 button[aria-pressed="true"]{border-color:var(--primary-border);background:var(--primary-soft);}
+  .seg2 button[aria-pressed="true"] b{color:var(--primary-fg);}
+  .pv-label{font-size:11.5px;font-weight:600;color:var(--text-3);margin:13px 0 6px;display:flex;align-items:center;gap:8px;}
+  .pv-label:after{content:"";flex:1;height:1px;background:var(--border);}
+  .pv-doc{border:1px solid var(--border);border-radius:var(--r-md);background:var(--bg-app);padding:11px 13px;}
+  .pvd h4{margin:0 0 4px;font-size:12.5px;color:var(--text-2);}
+  .pvd p{margin:0 0 6px;font-size:12px;line-height:1.7;color:var(--text-3);}
+  .pvd .hl2{background:#FFF6D9;color:#7A4F01;border-radius:3px;box-shadow:0 0 0 2px #FFF6D9;}
+  body[data-theme="dark"] .pvd .hl2{background:rgba(224,163,58,.22);color:#EBC27A;box-shadow:0 0 0 2px rgba(224,163,58,.22);}
+  .pvd-h{font-size:11px;color:var(--primary-fg);margin:8px 0 2px;font-weight:600;}
+  .pv-arrow{font-size:10.5px;color:var(--primary-fg);text-align:center;margin:0 0 2px;font-weight:600;}
+  .ins-pv{border:1px solid var(--primary-border);border-left:3px solid var(--primary);border-radius:0 var(--r-sm) var(--r-sm) 0;background:var(--surface);padding:8px 10px;margin:6px 0 8px;position:relative;}
+  .ins-pv .np{position:absolute;top:-8px;right:8px;font-size:10px;font-weight:600;color:#fff;background:var(--success);border-radius:var(--r-pill);padding:0 6px;line-height:16px;}
+  .ins-pv .it{font-size:12.5px;line-height:1.7;color:var(--text);font-weight:500;margin:5px 0 4px;}
+  .ins-pv .im{font-size:10.5px;color:var(--text-4);display:flex;gap:6px;flex-wrap:wrap;}
+  .pv-facts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;}
+  .fact{border:1px solid var(--border);border-radius:var(--r-sm);padding:6px 9px;background:var(--surface);}
+  .fact b{display:block;font-size:11px;color:var(--text-3);font-weight:600;margin-bottom:1px;}
+  .fact span{font-size:11.5px;color:var(--text-2);line-height:1.5;}
+  .pv-foot{display:flex;align-items:center;gap:8px;padding:11px 16px;border-top:1px solid var(--border);background:var(--surface);flex:none;flex-wrap:wrap;}
+  .pv-foot .sp{flex:1;}
+  .pv-note{font-size:11px;color:var(--text-4);}
+
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:#101828;color:#fff;font-size:12.5px;line-height:1.4;padding:9px 14px;border-radius:var(--r-pill);box-shadow:0 8px 24px rgba(16,24,40,.25);z-index:60;max-width:calc(100vw - 32px);}
+  .toast button{border:none;background:transparent;color:#93B4FF;font-size:12.5px;font-weight:600;padding:0;white-space:nowrap;}
+
+  @media (max-width:720px){
+    .topbar{padding:0 12px;}
+    .crumb{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+    .stage{display:block;height:calc(100% - 52px - 34px);}
+    .reader{display:none;}
+    .panel{width:100%;height:100%;border-left:none;}
+    .cfilter{padding:8px 12px;}
+    .list{padding:2px 12px 10px;}
+    .composer{padding:9px 12px 12px;padding-bottom:calc(12px + env(safe-area-inset-bottom));}
+    .demo{margin:0 12px;}
+    .demo .tip{display:none;}
+    .tc-foot{flex-wrap:wrap;}
+  }
+  @media (max-width:640px){
+    .seg2{flex-direction:column;}
+    .pv-facts{grid-template-columns:1fr;}
+    .pv-foot .pv-note{flex-basis:100%;}
+  }
+</style>
+</head>
+<body data-theme="light">
+<div class="topbar">
+  <span class="brand">沙漏</span>
+  <span class="crumb">运营研发中心 / <b>文档</b> / 提高出金比例</span>
+  <span class="sp"></span>
+  <button class="tb-ico" id="themeBtn" type="button" title="切换主题" aria-label="切换主题">☾</button>
+  <button class="tb-ico" aria-label="帮助">?</button>
+</div>
+
+<div class="demo">
+  <span>演示：</span>
+  <button class="on" data-state="draft">① 提炼结论</button>
+  <button data-state="preview">② 写入预览</button>
+  <button data-state="applied">③ 已写入（闭环）</button>
+  <button data-state="open">④ 未达成一致</button>
+  <button data-state="stale">⑤ 正文已变更</button>
+  <span class="tip">点「写入正文…」走完整预览与写入</span>
+</div>
+
+<div class="stage">
+  <main class="reader">
+    <article class="doc">
+      <h1>提高出金比例</h1>
+      <div class="meta"><span>需求文档</span><span>负责人 刘恬恬</span><span id="docVer">第 11 版</span><span id="docUpd">更新 12-15 10:02</span></div>
+      <p>本需求调整对账补偿任务中的出金比例计算方式，覆盖运营后台与结算接口两处。目标是把比例调整从人工配置改为按规则自动计算，减少月底集中改配置带来的对账差异。</p>
+      <h2>1. 背景</h2>
+      <p>当前出金比例由运营在补偿任务里手工填写，月底会出现多版本并存。财务对账时需要逐笔核对，平均每周占用 6 小时。</p>
+      <h2>2. 计算口径</h2>
+      <p><span class="hl" id="quoteHl">出金比例按自然月计算，取当月生效的补偿规则。</span></p>
+      <div id="insInline" hidden></div>
+      <p>补偿规则由运营在「对账补偿」页维护，规则变更不影响已创建任务；历史任务按创建时规则快照计算，不做追溯重算。</p>
+      <h2>3. 接口与字段</h2>
+      <p>结算接口新增 <code>settlementRatio</code> 字段，保留原 <code>ratio</code> 字段兼容一个版本；比例精度保留 4 位小数，向下取整。</p>
+      <p id="chgPara" class="chg-para" hidden>接口字段对照表补充 <code>settlementRatio</code> 与 <code>ratio</code> 的映射示例，旧字段计划保留两个版本。<span class="chg-tag">10:40 王磊 修改</span></p>
+      <div id="insEndWrap" hidden>
+        <h2>4. 结论与决策</h2>
+        <div id="insEnd"></div>
+      </div>
+    </article>
+
+    <div class="notes">
+      <h4>原型说明 · 划线评论的结论怎么进正文</h4>
+      <ol>
+        <li><b>入口：</b>有回复的未解决划线评论，操作行多一个「✦ 提炼结论」。只读该线程（主评论 + 回复），不读文档全文和其他评论；与文档级「AI 总结」并存，互不替代。</li>
+        <li><b>结论卡：</b>先给状态（已形成结论 / 尚未形成结论），再给一句话结论、参与人态度（取自回复原文）和可展开的依据。结论文字可「改写」，依据与来源评论 id 不变。</li>
+        <li><b>写回位置二选一：</b>文末「结论与决策」区（推荐，只追加，不改原句、不移动任何划线偏移）；引用段落下方（就近阅读，原句保留，插入点之后的划线评论按字符偏移自动重算定位）。</li>
+        <li><b>先预览再写入：</b>点「写入正文…」先看插入预览和版本说明，确认后才保存为新版本并记入历史；底部 toast 一键撤销，历史版本里也能回退。</li>
+        <li><b>闭环回写：</b>写入后正文结论块带「来自评论 #2」，点「查看讨论」回到原线程；结论卡变成「已写入 · 第 12 版」，可定位或撤销。评论的解决状态不自动改，由人点「解决」。</li>
+        <li><b>两道闸门：</b>线程未达成一致时不给「写入正文」；提炼之后正文版本变了，结论卡标「需按最新正文重新提炼」，不拿旧结论覆盖新正文。</li>
+        <li><b>权限：</b>查看者只能看结论草稿与复制；写入正文要求可编辑文档。AI 只出草稿，写入由人确认并记录操作人。</li>
+      </ol>
+    </div>
+  </main>
+
+  <aside class="panel" aria-label="文档评论">
+    <div class="panel-head">
+      <div class="tabs">
+        <button class="tab active" type="button" data-tab="comments">评论<span class="n">5</span></button>
+        <button class="tab" type="button" data-tab="perm">权限说明</button>
+      </div>
+      <button class="pico" type="button" title="展开" aria-label="展开">⤢</button>
+      <button class="pico" type="button" title="关闭" aria-label="关闭">✕</button>
+    </div>
+
+    <div class="pane" id="paneComments">
+      <div class="cfilter">
+        <div class="seg" role="group" aria-label="评论筛选">
+          <button type="button" aria-pressed="true">未解决<span class="n">3</span></button>
+          <button type="button" aria-pressed="false">全部<span class="n">5</span></button>
+          <button type="button" aria-pressed="false">提到我<span class="n">1</span></button>
+        </div>
+        <span class="sp"></span>
+        <button class="ai-btn" id="aiSummaryBtn" type="button" title="文档级 AI 总结：结论、未决点、待办与风险">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l1.6 3.9L13.5 6.5 9.6 8.1 8 12l-1.6-3.9L2.5 6.5l3.9-1.6L8 1z"/><path d="M12.6 10.4l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7.7-1.7z"/></svg>
+          AI 总结
+        </button>
+      </div>
+
+      <div class="list" id="list">
+        <div class="thread" id="thread2">
+          <div class="card thread-main" id="threadMain">
+            <div class="c-head"><span class="ava a1">王</span><span class="who2">王磊</span><span class="when">今天 10:12</span><span class="sp"></span><span class="st open">未解决</span></div>
+            <div class="qchip">出金比例按自然月计算，取当月生效的补偿规则…</div>
+            <div class="c-body">跨月任务这块要确认：1 月创建、2 月执行，按哪个月算？我倾向按创建时间，和现在对账口径一致。</div>
+            <div class="c-acts">
+              <button type="button" data-mock="reply">回复</button>
+              <button type="button" data-mock="resolve">解决</button>
+              <button type="button" data-mock="task">转工作项</button>
+              <button type="button" class="act-ai" id="btnExtract">✦ 提炼结论</button>
+            </div>
+          </div>
+          <div class="replies" id="replies"></div>
+          <section class="tc-card" id="tcCard" aria-label="本条结论"></section>
+        </div>
+
+        <div class="card">
+          <div class="c-head"><span class="ava a1">王</span><span class="who2">王磊</span><span class="when">09:58</span><span class="sp"></span><span class="st open">未解决</span></div>
+          <div class="qchip">结算接口新增 settlementRatio 字段，保留原 ratio 字段兼容一个版本…</div>
+          <div class="c-body">接口这块补一张字段对照，老字段最好留两个版本再下线，给下游留迁移时间。</div>
+          <div class="c-acts">
+            <button type="button" data-mock="reply">回复</button>
+            <button type="button" data-mock="resolve">解决</button>
+            <button type="button" data-mock="task">转工作项</button>
+            <button type="button" class="act-ai" data-mock="extract3">✦ 提炼结论</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="perm" id="panePerm" hidden>
+      <h5>谁能看到什么、做什么</h5>
+      <ul>
+        <li><b>查看者（只读）：</b>能看到评论和已提炼的结论草稿，可复制；不显示「改写」「写入正文…」「撤销这次写入」。</li>
+        <li><b>可评论（测试角色）：</b>可以回复、解决、点「提炼结论」并改写草稿；不能写入正文。</li>
+        <li><b>可编辑文档：</b>可以确认写入正文、一键撤销，或在「历史版本」里回退。</li>
+        <li><b>AI 只出草稿：</b>提炼、改写都不写库、不改评论；只有人点「确认写入正文」才保存新版本并记录操作人。</li>
+        <li><b>评论的解决状态：</b>写入正文后不自动改成已解决，仍需人点「解决」，避免把「写进文档」等同于「问题已关闭」。</li>
+      </ul>
+      <h5>写入后留下了什么</h5>
+      <ul>
+        <li>正文里的结论块：结论文字、来源评论 #2、参与人、写入时间与版本号。</li>
+        <li>历史版本：写入前整篇快照，可回退；回退同样记为新版本。</li>
+        <li>评论线程里的结论卡：状态变为「已写入 · 第 N 版」，可定位或撤销。</li>
+      </ul>
+    </div>
+
+    <div class="composer">
+      <textarea id="composerText" placeholder="写下你的评论，输入 @ 可提及成员；截图可直接粘贴"></textarea>
+      <div class="cact">
+        <button class="btn" type="button">＋ 附件</button>
+        <span class="sp"></span>
+        <button class="btn primary" id="btnPublish" type="button">发表评论</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- 写入预览弹窗 -->
+<div class="pv-mask" id="pvMask" hidden>
+  <div class="pv" role="dialog" aria-modal="true" aria-labelledby="pvTitle">
+    <div class="pv-head">
+      <span class="ai-ico">✦</span>
+      <div>
+        <div class="pv-title" id="pvTitle">写入正文 · 评论 #2 的结论</div>
+        <div class="pv-sub" id="pvSub">目标文档《提高出金比例》 · 当前第 11 版</div>
+      </div>
+      <span class="sp"></span>
+      <button class="ai-x" type="button" data-pv="close" title="关闭" aria-label="关闭">✕</button>
+    </div>
+    <div class="pv-body">
+      <div class="pv-loc">
+        <span class="lb">写回位置</span>
+        <div class="seg2" role="group" aria-label="写回位置">
+          <button type="button" data-pvloc="end" aria-pressed="true"><b>文末「结论与决策」区</b><em>推荐 · 不改原句，不移动任何划线位置</em></button>
+          <button type="button" data-pvloc="inline" aria-pressed="false"><b>引用段落下方</b><em>就近阅读 · 插入点后的划线按偏移重算</em></button>
+        </div>
+      </div>
+      <div class="pv-label">插入预览</div>
+      <div class="pv-doc" id="pvDoc"></div>
+      <div class="pv-facts" id="pvFacts"></div>
+    </div>
+    <div class="pv-foot">
+      <span class="pv-note">确认后保存为新版本并记入历史，可撤销</span>
+      <span class="sp"></span>
+      <button class="btn" type="button" data-pv="close">取消</button>
+      <button class="btn primary" type="button" data-pv="confirm">确认写入正文</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button type="button" id="toastAct" hidden></button></div>
+
+<script>
+(function(){
+  var CONCLUSION = "跨月任务统一按任务创建时间归属，取创建时生效的补偿规则；已创建任务不追溯重算。";
+
+  var st = {
+    view:"draft", loc:"end", pvLoc:"end", docVer:11, text:CONCLUSION,
+    rewrite:false, basisOpen:false, cardHidden:false, rewriting:false, rewritingText:"",
+    pvBusy:false, tab:"comments", theme:"light", timer:null
+  };
+  var toastTimer = null;
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c];
+    });
+  }
+  function flash(el){
+    if(!el) return;
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+  }
+  function toast(msg, opts){
+    var box = $("toast"), tx = $("toastText"), act = $("toastAct");
+    clearTimeout(toastTimer);
+    tx.textContent = msg;
+    if(opts && opts.act){
+      act.hidden = false;
+      act.textContent = opts.act;
+      act.onclick = function(){
+        box.hidden = true;
+        clearTimeout(toastTimer);
+        if(opts.fn) opts.fn();
+      };
+    }else{
+      act.hidden = true;
+      act.onclick = null;
+    }
+    box.hidden = false;
+    toastTimer = setTimeout(function(){ box.hidden = true; }, opts && opts.act ? 6000 : 3200);
+  }
+  function copyText(text){
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ toast("已复制"); })
+        .catch(function(){ toast("复制失败，请手动选择复制"); });
+    }else{
+      toast("当前浏览器不支持一键复制，请手动选择复制");
+    }
+  }
+
+  /* ==================== 数据 ==================== */
+  var AGREE = [
+    { who:"刘恬恬", cls:"a2", ini:"刘", at:"10:18", text:"同意按创建时间，和现在对账口径一致。" },
+    { who:"陈默", cls:"a3", ini:"陈", at:"10:24", text:"接口不变，我这边没问题。" }
+  ];
+  var DISAGREE = [
+    { who:"刘恬恬", cls:"a2", ini:"刘", at:"10:18", text:"我倾向按执行月份：1 月创建的任务拖到 2 月才结算，财务对账更有体感。" },
+    { who:"陈默", cls:"a3", ini:"陈", at:"10:24", text:"两种都能做，主要看财务对账习惯；接口不变。" }
+  ];
+  var BASIS_OK = [
+    { who:"王磊", at:"10:12", text:"跨月任务建议按创建时间归属，和现在的对账口径一致。" },
+    { who:"刘恬恬", at:"10:18", text:"同意按创建时间，归属口径在「计算口径」里写清楚就行。" },
+    { who:"陈默", at:"10:24", text:"接口不变，没问题。" }
+  ];
+  var BASIS_OPEN = [
+    { who:"王磊", at:"10:12", text:"跨月任务建议按创建时间归属，和现在的对账口径一致。" },
+    { who:"刘恬恬", at:"10:18", text:"倾向按执行月份，1 月创建、2 月结算更贴合财务对账。" },
+    { who:"陈默", at:"10:24", text:"两种都能做，看财务对账习惯。" }
+  ];
+
+  /* ==================== 文档区 ==================== */
+  function insHTML(){
+    return '<div class="ins" id="insBlock">'
+      + '<div class="ins-head"><span class="ins-badge">✦ AI 提炼结论</span><span class="ins-from">来自评论 #2</span><span class="sp"></span>'
+      + '<span class="ins-src">第 ' + st.docVer + ' 版 · 12-15 10:31</span></div>'
+      + '<div class="ins-text">' + esc(st.text) + '</div>'
+      + '<div class="ins-foot"><span>由 AI 基于评论 #2 中王磊、刘恬恬、陈默的讨论提炼，经 刘恬恬 确认写入 · 原句与评论状态未改动</span><span class="sp"></span>'
+      + '<button type="button" class="lnk" data-act="to-thread">查看讨论</button></div></div>';
+  }
+  function renderDoc(){
+    var applied = st.view === "applied";
+    $("docVer").textContent = "第 " + st.docVer + " 版";
+    $("docUpd").textContent = applied ? "更新 12-15 10:31"
+      : (st.view === "stale" ? "更新 12-15 10:40" : "更新 12-15 10:02");
+    $("chgPara").hidden = st.view !== "stale";
+    $("insInline").hidden = true; $("insInline").innerHTML = "";
+    $("insEndWrap").hidden = true; $("insEnd").innerHTML = "";
+    if(!applied) return;
+    var block = insHTML();
+    if(st.loc === "inline"){
+      $("insInline").hidden = false;
+      $("insInline").innerHTML = block;
+    }else{
+      $("insEndWrap").hidden = false;
+      $("insEnd").innerHTML = block;
+    }
+  }
+  function scrollInsIntoView(){
+    var el = $("insBlock");
+    if(!el) return;
+    try{ el.scrollIntoView({ block:"center" }); }catch(e){ /* 旧浏览器忽略 */ }
+    flash(el);
+  }
+
+  /* ==================== 评论线程区 ==================== */
+  function renderReplies(){
+    var rows = st.view === "open" ? DISAGREE : AGREE;
+    $("replies").innerHTML = rows.map(function(r){
+      return '<div class="card reply"><div class="c-head"><span class="ava ' + r.cls + '">' + r.ini + '</span>'
+        + '<span class="who2">' + r.who + '</span><span class="when">' + r.at + '</span></div>'
+        + '<div class="c-body">' + esc(r.text) + '</div></div>';
+    }).join("");
+  }
+
+  function tcHeadHTML(){
+    return '<div class="tc-head"><span class="ai-ico">✦</span>'
+      + '<div><div class="ai-title">本条结论</div><div class="ai-sub">AI 提炼 · 仅基于评论 #2 的 3 条讨论</div></div>'
+      + '<span class="sp"></span>'
+      + '<button class="ai-x" type="button" data-tc="close" title="收起结论" aria-label="收起结论">✕</button></div>';
+  }
+  function basisHTML(list){
+    return '<div class="tc-basis"' + (st.basisOpen ? "" : " hidden") + '>' + list.map(function(b){
+      return '<div class="bi"><b>' + esc(b.who) + ' · ' + b.at + '</b><span>' + esc(b.text) + '</span></div>';
+    }).join("") + '</div>';
+  }
+  function locHint(){
+    return st.loc === "inline"
+      ? "原句保留不动；插入点之后的划线评论会按字符偏移自动重算定位，避免划线错位。"
+      : "正文只追加「4. 结论与决策」与结论块；原句、评论和其余划线位置都不动。";
+  }
+  function locOptionsHTML(){
+    return '<div class="tc-loc"><div class="lb">写回位置</div>'
+      + '<div class="locseg" role="group" aria-label="写回位置">'
+      + '<button type="button" data-tc="loc" data-loc="end" aria-pressed="' + (st.loc === "end" ? "true" : "false") + '">文末「结论与决策」区<em>推荐</em></button>'
+      + '<button type="button" data-tc="loc" data-loc="inline" aria-pressed="' + (st.loc === "inline" ? "true" : "false") + '">引用段落下方</button>'
+      + '</div>'
+      + '<div class="tc-loc-hint">' + locHint() + '</div></div>';
+  }
+  function basisToggleHTML(){
+    return '<button type="button" class="tc-more" data-tc="basis" aria-expanded="' + (st.basisOpen ? "true" : "false") + '">'
+      + '依据 3 条回复<span class="cv">▾</span></button>';
+  }
+
+  function tcCardHTML(){
+    if(st.rewriting){
+      return tcHeadHTML()
+        + '<div class="tc-loading"><span class="spin"></span><span>' + esc(st.rewritingText) + '</span></div>';
+    }
+    var html = tcHeadHTML();
+
+    if(st.view === "draft"){
+      html += '<div class="tc-state"><span class="pill ok">已形成结论</span><span class="cons">王磊提出 · 刘恬恬同意 · 陈默无异议</span></div>';
+      if(st.rewrite){
+        html += '<textarea class="tc-edit" id="tcEdit" rows="3" maxlength="120">' + esc(st.text) + '</textarea>'
+          + '<div class="tc-edit-acts"><span class="hint2">只改结论文字；依据与来源评论 #2 不变</span>'
+          + '<button type="button" data-tc="rw-cancel">取消</button>'
+          + '<button type="button" class="go" data-tc="rw-save">更新结论</button></div>';
+      }else{
+        html += '<div class="tc-text">' + esc(st.text) + '</div>';
+      }
+      html += basisToggleHTML() + basisHTML(BASIS_OK) + locOptionsHTML();
+      html += '<div class="tc-foot"><span class="tc-note">草稿不写入正文 · 保存为第 ' + (st.docVer + 1) + ' 版</span>'
+        + '<span class="tc-acts">'
+        + '<button type="button" data-tc="copy">复制</button>'
+        + '<button type="button" data-tc="rewrite">改写</button>'
+        + '<button type="button" class="go" data-tc="preview">写入正文…</button></span></div>';
+      return html;
+    }
+
+    if(st.view === "open"){
+      html += '<div class="tc-state"><span class="pill warn">尚未形成结论</span><span class="cons">3 人参与 · 刘恬恬持不同意见</span></div>';
+      html += '<div class="tc-gap">'
+        + '<div class="gp"><span class="who">跨月任务按创建时间归属</span><span class="by">王磊</span></div>'
+        + '<div class="gp"><span class="who">跨月任务按执行月份归属</span><span class="by">刘恬恬</span></div>'
+        + '<div class="gp neu"><span class="who">无偏好，接口不受影响</span><span class="by">陈默</span></div>'
+        + '</div>';
+      html += '<div class="tc-hint2">还缺：跨月任务的财务对账口径没有确认，先不要把任何一种说法写进正文。</div>';
+      html += basisToggleHTML() + basisHTML(BASIS_OPEN);
+      html += '<div class="tc-foot"><span class="tc-note">未达成一致，暂不可写入</span>'
+        + '<span class="tc-acts">'
+        + '<button type="button" data-tc="copy-gap">复制分歧</button>'
+        + '<button type="button" data-tc="discuss">继续讨论</button>'
+        + '<button type="button" class="soft" data-tc="re-extract">重新提炼</button></span></div>';
+      return html;
+    }
+
+    if(st.view === "stale"){
+      html += '<div class="tc-warn"><i class="wi">!</i><div class="wtx"><b>文档在提炼后已更新（第 11 版 → 第 12 版）</b>'
+        + '<span>王磊 10:40 修改了「接口与字段」。为避免旧结论盖住新正文，需要按最新正文重新核对后再写入。</span>'
+        + '<div class="wacts"><button type="button" data-tc="see-change">查看变更</button>'
+        + '<button type="button" data-tc="re-extract">按最新正文重新提炼</button></div></div></div>';
+      html += '<div class="tc-state"><span class="pill ok">已形成结论</span><span class="cons">王磊提出 · 刘恬恬同意 · 陈默无异议</span></div>';
+      html += '<div class="tc-text">' + esc(st.text) + '</div>';
+      html += basisToggleHTML() + basisHTML(BASIS_OK);
+      html += '<div class="tc-foot"><span class="tc-note">正文已更新，重新提炼后才可写入</span>'
+        + '<span class="tc-acts">'
+        + '<button type="button" data-tc="copy">复制</button>'
+        + '<button type="button" class="go" data-tc="preview" disabled title="正文已更新，请先按最新正文重新提炼">写入正文…</button></span></div>';
+      return html;
+    }
+
+    /* applied */
+    html += '<div class="tc-state"><span class="pill ok">已写入正文</span><span class="cons">第 ' + st.docVer + ' 版 · 12-15 10:31 · 操作人 刘恬恬</span></div>';
+    html += '<div class="tc-text">' + esc(st.text) + '</div>';
+    html += '<div class="tc-where">位置：<b>' + (st.loc === "inline" ? "引用段落下方" : "文末「结论与决策」区") + '</b>'
+      + '<button type="button" class="lnk" data-tc="locate">定位到正文</button></div>';
+    html += basisToggleHTML() + basisHTML(BASIS_OK);
+    html += '<div class="tc-foot"><span class="tc-note">原句、评论与解决状态都没有改动</span>'
+      + '<span class="tc-acts">'
+      + '<button type="button" data-tc="copy">复制</button>'
+      + '<button type="button" class="danger" data-tc="undo">撤销这次写入</button></span></div>';
+    return html;
+  }
+
+  function renderTc(){
+    var card = $("tcCard");
+    if(st.cardHidden){ card.hidden = true; card.innerHTML = ""; return; }
+    card.hidden = false;
+    card.innerHTML = tcCardHTML();
+  }
+  function scrollTcIntoView(){
+    var card = $("tcCard");
+    if(!card || card.hidden) return;
+    try{ card.scrollIntoView({ block:"center" }); }catch(e){ /* 旧浏览器忽略 */ }
+    flash(card);
+  }
+  function focusTcEdit(){
+    setTimeout(function(){
+      var t = $("tcEdit");
+      if(!t) return;
+      try{ t.focus(); t.setSelectionRange(t.value.length, t.value.length); }catch(e){ /* 不可聚焦时忽略 */ }
+    }, 0);
+  }
+
+  /* ==================== 写入预览 ==================== */
+  function pvBlockHTML(){
+    return '<div class="ins-pv"><span class="np">新增</span>'
+      + '<div class="ins-head"><span class="ins-badge">✦ AI 提炼结论</span><span class="ins-from">来自评论 #2</span></div>'
+      + '<div class="it">' + esc(st.text) + '</div>'
+      + '<div class="im"><span>由 AI 基于评论 #2 中王磊、刘恬恬、陈默的讨论提炼，经 刘恬恬 确认写入</span><span>·</span><span>查看讨论</span></div></div>';
+  }
+  function renderPv(){
+    Array.prototype.forEach.call(document.querySelectorAll("[data-pvloc]"), function(b){
+      b.setAttribute("aria-pressed", b.getAttribute("data-pvloc") === st.pvLoc ? "true" : "false");
+    });
+    var doc;
+    if(st.pvLoc === "inline"){
+      doc = '<div class="pvd"><h4>2. 计算口径</h4>'
+        + '<p><span class="hl2">出金比例按自然月计算，取当月生效的补偿规则。</span></p>'
+        + '<div class="pv-arrow">↓ 在引用段落下方插入（原句不动）</div>'
+        + pvBlockHTML()
+        + '<p>补偿规则由运营在「对账补偿」页维护，规则变更不影响已创建任务…</p></div>';
+    }else{
+      doc = '<div class="pvd"><h4>3. 接口与字段</h4>'
+        + '<p>结算接口新增 settlementRatio 字段，保留原 ratio 字段兼容一个版本…</p></div>'
+        + '<div class="pvd-h">＋ 文末新增二级标题「4. 结论与决策」</div>'
+        + pvBlockHTML();
+    }
+    $("pvDoc").innerHTML = doc;
+    var facts = [
+      ["保存版本", "第 " + (st.docVer + 1) + " 版（当前第 " + st.docVer + " 版）"],
+      ["撤销方式", "写入后 toast 一键撤销，或在「历史版本」回退到第 " + st.docVer + " 版"],
+      ["写回位置", st.pvLoc === "inline" ? "引用段落下方（原句保留，划线偏移重算）" : "文末「结论与决策」区（只追加，不动划线）"],
+      ["权限", "需要文档编辑权限（当前 刘恬恬 可编辑）"],
+      ["来源回写", "结论块标明「AI 提炼结论」与「来自评论 #2」，可随时定位回讨论"],
+      ["不改动", "原句、评论内容与评论解决状态都不变"]
+    ];
+    $("pvFacts").innerHTML = facts.map(function(f){
+      return '<div class="fact"><b>' + f[0] + '</b><span>' + esc(f[1]) + '</span></div>';
+    }).join("");
+    $("pvSub").textContent = "目标文档《提高出金比例》 · 当前第 " + st.docVer + " 版 · 评论 #2 线程 3 条讨论";
+  }
+  function demoState(){
+    if(!$("pvMask").hidden) return "preview";
+    return st.view;
+  }
+  function syncDemo(){
+    var cur = demoState();
+    Array.prototype.forEach.call(document.querySelectorAll(".demo button[data-state]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-state") === cur);
+    });
+  }
+  function openPreview(){
+    if(st.view !== "draft") return;
+    st.pvLoc = st.loc;
+    st.pvBusy = false;
+    var cf = $("pvMask").querySelector('[data-pv="confirm"]');
+    cf.disabled = false; cf.textContent = "确认写入正文";
+    renderPv();
+    $("pvMask").hidden = false;
+    syncDemo();
+    try{ cf.focus(); }catch(e){ /* 忽略 */ }
+  }
+  function closePreview(){
+    if(st.pvBusy) return;
+    $("pvMask").hidden = true;
+    syncDemo();
+  }
+  function confirmPreview(){
+    if(st.pvBusy) return;
+    st.pvBusy = true;
+    var cf = $("pvMask").querySelector('[data-pv="confirm"]');
+    cf.disabled = true; cf.textContent = "正在写入…";
+    setTimeout(function(){
+      st.pvBusy = false;
+      var appliedLoc = st.pvLoc;
+      $("pvMask").hidden = true;
+      st.loc = appliedLoc;
+      st.docVer = st.docVer + 1;
+      st.view = "applied";
+      st.rewrite = false;
+      st.basisOpen = false;
+      st.cardHidden = false;
+      renderAll();
+      toast("已写入正文（第 " + st.docVer + " 版）", { act:"撤销", fn: undoApply });
+      setTimeout(scrollInsIntoView, 30);
+    }, 550);
+  }
+  function undoApply(){
+    if(st.view !== "applied") return;
+    st.docVer = st.docVer - 1;
+    st.view = "draft";
+    st.cardHidden = false;
+    st.basisOpen = false;
+    st.rewrite = false;
+    renderAll();
+    toast("已撤销写入，正文回到第 " + st.docVer + " 版");
+  }
+
+  /* ==================== 状态切换 ==================== */
+  function renderAll(){
+    $("paneComments").hidden = st.tab !== "comments";
+    $("panePerm").hidden = st.tab !== "perm";
+    document.querySelector(".composer").hidden = st.tab !== "comments";
+    Array.prototype.forEach.call(document.querySelectorAll(".tabs .tab"), function(t){
+      t.classList.toggle("active", t.getAttribute("data-tab") === st.tab);
+    });
+    renderReplies();
+    renderTc();
+    renderDoc();
+    syncDemo();
+  }
+  function setView(v){
+    clearTimeout(st.timer);
+    st.pvBusy = false;
+    $("pvMask").hidden = true;
+    st.rewrite = false; st.rewriting = false; st.cardHidden = false; st.basisOpen = false;
+    st.tab = "comments";
+    if(v === "preview"){
+      st.view = "draft"; st.docVer = 11;
+      renderAll();
+      openPreview();
+      return;
+    }
+    st.view = v;
+    st.docVer = (v === "applied" || v === "stale") ? 12 : 11;
+    renderAll();
+    if(v === "applied") setTimeout(scrollInsIntoView, 40);
+    if(v === "stale"){
+      setTimeout(function(){
+        var el = $("chgPara");
+        try{ el.scrollIntoView({ block:"center" }); }catch(e){ /* 忽略 */ }
+        flash(el);
+      }, 40);
+    }
+  }
+  function runReextract(){
+    if(st.rewriting) return;
+    var fromStale = st.view === "stale";
+    st.rewriting = true;
+    st.rewritingText = fromStale ? "正在读取最新正文（第 12 版）与 3 条回复…" : "正在重新阅读 3 条回复，整理结论…";
+    renderTc();
+    clearTimeout(st.timer);
+    st.timer = setTimeout(function(){
+      st.rewriting = false;
+      if(fromStale){
+        st.view = "draft";
+        st.docVer = 12;
+        st.basisOpen = false;
+        st.cardHidden = false;
+        renderAll();
+        toast("已按最新正文（第 12 版）重新提炼，可再次写入");
+      }else{
+        renderTc();
+        toast("仍存在分歧：刘恬恬坚持按执行月份，暂不能写入正文");
+      }
+    }, 1100);
+  }
+
+  /* ==================== 事件：结论卡 ==================== */
+  $("tcCard").addEventListener("click", function(e){
+    var b = e.target.closest("[data-tc]");
+    if(!b) return;
+    var act = b.getAttribute("data-tc");
+    if(act === "close"){ st.cardHidden = true; renderTc(); return; }
+    if(act === "basis"){ st.basisOpen = !st.basisOpen; renderTc(); return; }
+    if(act === "loc"){
+      if(st.view !== "draft" || st.rewriting) return;
+      st.loc = b.getAttribute("data-loc") === "inline" ? "inline" : "end";
+      renderTc();
+      return;
+    }
+    if(act === "rewrite"){
+      if(st.view !== "draft" || st.rewriting) return;
+      st.rewrite = true; st.basisOpen = false; renderTc(); focusTcEdit(); return;
+    }
+    if(act === "rw-cancel"){ st.rewrite = false; renderTc(); return; }
+    if(act === "rw-save"){
+      var t = $("tcEdit");
+      var v = t ? String(t.value).replace(/\s+/g, " ").trim() : "";
+      if(!v){ toast("结论不能为空"); return; }
+      if(Array.from(v).length > 120) v = Array.from(v).slice(0, 120).join("").trim();
+      st.text = v; st.rewrite = false; renderTc();
+      toast("已更新结论文字，依据与来源不变");
+      return;
+    }
+    if(act === "copy"){ copyText(st.text); return; }
+    if(act === "copy-gap"){
+      copyText("跨月任务归属尚未达成一致：\n- 按创建时间归属（王磊）\n- 按执行月份归属（刘恬恬）\n- 无偏好（陈默）");
+      return;
+    }
+    if(act === "preview"){ openPreview(); return; }
+    if(act === "discuss"){
+      var c = $("composerText");
+      if(c){ try{ c.focus(); c.scrollIntoView({ block:"nearest" }); }catch(e2){ /* 忽略 */ } }
+      toast("已定位到回复框，补充讨论后可重新提炼");
+      return;
+    }
+    if(act === "re-extract"){ runReextract(); return; }
+    if(act === "see-change"){
+      if(st.view !== "stale") return;
+      var el = $("chgPara");
+      try{ el.scrollIntoView({ block:"center" }); }catch(e3){ /* 忽略 */ }
+      flash(el);
+      return;
+    }
+    if(act === "locate"){ scrollInsIntoView(); return; }
+    if(act === "undo"){ undoApply(); return; }
+  });
+
+  $("btnExtract").addEventListener("click", function(){
+    st.cardHidden = false;
+    renderTc();
+    scrollTcIntoView();
+  });
+
+  /* ==================== 事件：文档区 ==================== */
+  document.querySelector(".reader").addEventListener("click", function(e){
+    var b = e.target.closest('[data-act="to-thread"]');
+    if(!b) return;
+    st.cardHidden = false; st.tab = "comments";
+    renderAll();
+    scrollTcIntoView();
+    toast("已定位到评论 #2 的讨论");
+  });
+
+  /* ==================== 事件：预览弹窗 ==================== */
+  $("pvMask").addEventListener("click", function(e){
+    if(e.target === $("pvMask")){ closePreview(); return; }
+    var b = e.target.closest("[data-pvloc], [data-pv]");
+    if(!b) return;
+    if(b.hasAttribute("data-pvloc")){
+      if(st.pvBusy) return;
+      st.pvLoc = b.getAttribute("data-pvloc") === "inline" ? "inline" : "end";
+      renderPv();
+      return;
+    }
+    var act = b.getAttribute("data-pv");
+    if(act === "close"){ closePreview(); return; }
+    if(act === "confirm"){ confirmPreview(); }
+  });
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape" && !$("pvMask").hidden) closePreview();
+  });
+
+  /* ==================== 事件：面板其它 ==================== */
+  document.querySelector(".tabs").addEventListener("click", function(e){
+    var t = e.target.closest("[data-tab]");
+    if(!t) return;
+    st.tab = t.getAttribute("data-tab");
+    renderAll();
+  });
+  document.querySelector(".seg").addEventListener("click", function(e){
+    var b = e.target.closest("button");
+    if(!b) return;
+    Array.prototype.forEach.call(e.currentTarget.querySelectorAll("button"), function(x){
+      x.setAttribute("aria-pressed", x === b ? "true" : "false");
+    });
+  });
+  $("aiSummaryBtn").addEventListener("click", function(){
+    toast("文档级 AI 总结沿用现有卡片（见 12-08 原型）；本条结论只整理单个线程");
+  });
+  $("list").addEventListener("click", function(e){
+    var b = e.target.closest("[data-mock]");
+    if(!b) return;
+    var k = b.getAttribute("data-mock");
+    if(k === "extract3"){ toast("原型只演示评论 #2 线程的提炼、写入与回写全流程"); return; }
+    if(k === "reply"){
+      var c = $("composerText");
+      if(c){ try{ c.focus(); }catch(e2){ /* 忽略 */ } }
+      return;
+    }
+    if(k === "resolve"){ toast("解决评论仍由人点，不会因写入正文自动关闭"); return; }
+    if(k === "task"){ toast("转工作项沿用现有能力"); return; }
+  });
+  $("btnPublish").addEventListener("click", function(){
+    var t = $("composerText");
+    if(!t.value.trim()){ toast("先写点什么再发表"); t.focus(); return; }
+    t.value = "";
+    toast("已发表回复（原型示意）；有新回复后可重新提炼结论");
+  });
+
+  /* ==================== 演示状态 / 主题 ==================== */
+  document.querySelector(".demo").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-state]");
+    if(!b) return;
+    setView(b.getAttribute("data-state"));
+  });
+
+  var themeBtn = $("themeBtn");
+  function applyTheme(){
+    document.body.setAttribute("data-theme", st.theme);
+    themeBtn.textContent = st.theme === "light" ? "☾" : "☀";
+  }
+  themeBtn.addEventListener("click", function(){
+    st.theme = st.theme === "dark" ? "light" : "dark";
+    applyTheme();
+  });
+
+  /* ==================== 初始化 ==================== */
+  var qs = new URLSearchParams(location.search);
+  if(qs.get("theme") === "dark") st.theme = "dark";
+  if(qs.get("loc") === "inline") st.loc = "inline";
+  applyTheme();
+  var qstate = qs.get("state") || "draft";
+  if(["draft", "preview", "applied", "open", "stale"].indexOf(qstate) < 0) qstate = "draft";
+  setView(qstate);
+  if(qs.get("basis") === "1"){
+    st.basisOpen = true;
+    renderTc();
+  }
+})();
+</script>
+</body>
+</html>

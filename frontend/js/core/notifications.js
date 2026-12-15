@@ -1,4 +1,4 @@
-/* core/notifications · 通知中心与到期提醒 */
+/* core/notifications · 通知中心与到期事项 */
 
 import { API } from "./api.js";
 import { $, taskDrawer } from "./dom.js";
@@ -19,7 +19,7 @@ registerHelp({
     rows: [
       ["未读", "顶栏铃铛只显示最近 5 条；完整记录在本页。", "type-story"],
       ["提及", "提及是未读的子集，读过之后两边同时减少。", "type-epic"],
-      ["提醒", "截止提醒在「提醒」页签单独计数，不计入未读。", "mute"]
+      ["到期事项", "逾期、今天到期与 3 天内到期的工作项单列在「到期事项」，不计入未读。", "mute"]
     ]
   }
 });
@@ -133,6 +133,13 @@ function renderBellBadge(){
     dot.hidden = n <= 0;
     dot.textContent = n > 99 ? "99+" : n;
   }
+  /* 侧栏「通知中心」入口与铃铛同一份未读数，避免两处各算各的 */
+  var navItem = $("navMessages"), navCnt = $("navMsgCnt");
+  if(navItem) navItem.classList.toggle("has-unread", n > 0);
+  if(navCnt){
+    navCnt.hidden = n <= 0;
+    navCnt.textContent = n > 99 ? "99+" : n;
+  }
   syncDocTitle();
 }
 /* 标题栏未读计数：切到别的标签页也能扫到；导航换标题后由 router 重新同步 */
@@ -201,7 +208,7 @@ function alertCenterHTML(isPage){
         (unread > 0 ? '<span class="n">' + (unread > 99 ? "99+" : unread) + '</span>' : '') +
       '</button>' +
       '<button class="ap-tab" type="button" role="tab" data-ap-tab="due" aria-selected="' + (rt.alertTab === "due") + '">' +
-        icon("clock", 14) + '截止提醒' +
+        icon("clock", 14) + '到期事项' +
       '</button>' +
     '</div><div class="ap-body">' +
       (rt.alertTab === "notice" ? noticeFilterHTML() + noticeListHTML() : dueGroupsHTML()) +
@@ -209,7 +216,7 @@ function alertCenterHTML(isPage){
 
   var foot = "";
   /* 面板是浮层，需要一条去完整消息页的出口；消息页自身不再重复显示 */
-  if(!isPage && document.body.dataset.view !== "messages") foot += '<button class="btn sm" type="button" data-ap-all title="打开消息中心，与这个面板同一份数据">查看全部</button>';
+  if(!isPage && document.body.dataset.view !== "messages") foot += '<button class="btn sm" type="button" data-ap-all title="打开通知中心，与这个面板同一份数据">查看全部</button>';
   if(rt.alertTab === "notice"){
     /* 消息页把「一键已读」放到页头常驻；浮层面板仍放在底部，按未读数显隐 */
     if(!isPage && unread > 0 && !notifyState.error) foot += '<button class="btn sm soft" type="button" data-ap-readall>' + icon("check", 13) + '全部标为已读</button>';
@@ -309,7 +316,7 @@ function msgPageListHTML(){
     var sub = rt.noticeFilter === "all" ? "工作项到点提醒、评论与指派都会出现在这里" : "切换「全部」查看历史通知";
     var c = state.board ? state.board.counts : null;
     if(rt.noticeFilter === "all" && c && (c.over || c.today)){
-      sub = "另有 " + (c.over || 0) + " 项逾期、" + (c.today || 0) + " 项今天到期，切换到「截止提醒」查看";
+      sub = "另有 " + (c.over || 0) + " 项逾期、" + (c.today || 0) + " 项今天到期，切换到「到期事项」查看";
     }
     return '<div class="ap-empty">' + icon("checkCircle", 22) + '<div style="margin-top:6px">' + what + '</div>'
       + '<div class="ap-empty-sub">' + sub + '</div></div>';
@@ -354,7 +361,7 @@ function syncMessagesPageHead(){
   var acts = $("pageActions"), nw = $("newWrap");
   var unread = notifyState.unread || 0, mentions = notifyState.mentions || 0;
   var ws = (rt.currentWs && rt.currentWs.name) || "";
-  if(titleEl) titleEl.textContent = "消息中心";
+  if(titleEl) titleEl.textContent = "通知中心";
   if(sub){
     /* 副标题只放定位（空间名）；未读/提及等状态统一进 pagePill，避免同屏重复计数 */
     sub.innerHTML = notifyState.error
@@ -371,7 +378,7 @@ function syncMessagesPageHead(){
     acts.hidden = false;
   }
   if(nw) nw.hidden = true;
-  document.title = "消息中心 · 沙漏";
+  document.title = "通知中心 · 沙漏";
 }
 /* 消息摘要：把「未读 / 提及 / 待接收提测 / 待评审用例 / 逾期」压成一条可跳转的快照。
    数字口径：未读与提及来自服务端全量计数；其余按已加载的未读条目统计，加载更多时加「+」。
@@ -425,7 +432,7 @@ function msgBriefHTML(){
   /* 列表首屏还没到时不先摆一条缺少分类的摘要，等条目回来再出现 */
   if(notifyState.loading && !(notifyState.items || []).length) return "";
   var s = msgBriefStats();
-  /* 全部读完后摘要就收起：到期项在左栏「截止提醒」已有入口，不必再占一条横幅 */
+  /* 全部读完后摘要就收起：到期项在左栏「到期事项」已有入口，不必再占一条横幅 */
   if(!s.unread) return "";
   var needs = s.mentions + s.submissions + s.reviews;
   var title = needs > 0
@@ -445,7 +452,7 @@ function msgBriefHTML(){
     : (s.unread ? "其他类型未读，点「未读」逐条查看" : "都已读完，可以安心干活");
   var jumps = [];
   if(s.mentions) jumps.push({f:"mention", t:"", label:"提及我", n:s.mentions});
-  if(s.over || s.today) jumps.push({f:"", t:"", label:"截止提醒", due:true});
+  if(s.over || s.today) jumps.push({f:"", t:"", label:"到期事项", due:true});
   if(s.test) jumps.push({f:"unread", t:"test", label:"测试待处理", n:s.test, partial:s.partial});
   if(s.work) jumps.push({f:"unread", t:"work", label:"工作项", n:s.work, partial:s.partial});
   if(s.version) jumps.push({f:"unread", t:"version", label:"发布动态", n:s.version, partial:s.partial});
@@ -512,7 +519,7 @@ function openMsgBriefAI(){
     if(s.submissions) parts.push("提测待接收 " + s.submissions + " 份");
     if(s.reviews) parts.push("用例待评审 " + s.reviews + " 个");
     if(s.over || s.today) parts.push("逾期 " + s.over + " 项、今天到期 " + s.today + " 项");
-    var prompt = "我在消息中心看到：" + parts.join("；")
+    var prompt = "我在通知中心看到：" + parts.join("；")
       + "。请帮我判断今天最需要回应的 3 件事，按先后顺序说明理由和建议动作；"
       + "只看你能看到的我的数据，不要编造具体的消息标题或数量。";
     m.openAssistantWith(prompt, { send: true });
@@ -528,7 +535,7 @@ function renderMessagesPage(){
   syncMessagesPageHead();
   var unread = notifyState.unread || 0, mentions = notifyState.mentions || 0, total = notifyState.total || 0;
   var isDue = rt.alertTab === "due";
-  var scopeLabel = isDue ? "截止提醒" : (rt.noticeFilter === "unread" ? "未读消息" : (rt.noticeFilter === "mention" ? "提及我的消息" : "全部消息"));
+  var scopeLabel = isDue ? "到期事项" : (rt.noticeFilter === "unread" ? "未读消息" : (rt.noticeFilter === "mention" ? "提及我的消息" : "全部消息"));
   /* 类型筛选只在正文顶部一处：左栏再放一份同名按钮会让用户不确定哪处生效 */
   var dueCount = deadlineGroups.over.length + deadlineGroups.today.length + deadlineGroups.soon.length;
   var shown = isDue ? 0 : msgPageItems().length;
@@ -564,13 +571,13 @@ function renderMessagesPage(){
   box.innerHTML = head
     + (isDue || msgType || rt.noticeFilter === "mention" ? "" : msgBriefHTML())
     + '<div class="msg-layout"><aside class="msg-rail">'
-    + '<div class="msg-rail-card"><div class="msg-rail-title">消息</div>'
+    + '<div class="msg-rail-card"><div class="msg-rail-title">通知</div>'
       + msgRailItem('data-msg-filter', "all", "全部", total, !isDue && rt.noticeFilter === "all")
       + msgRailItem('data-msg-filter', "unread", "未读", unread, !isDue && rt.noticeFilter === "unread")
       + msgRailItem('data-msg-filter', "mention", "提及我", mentions, !isDue && rt.noticeFilter === "mention")
       + '</div>'
-    + '<div class="msg-rail-card"><div class="msg-rail-title">提醒</div>'
-      + msgRailItem('data-msg-due', "", "截止提醒", dueCount, isDue) + '</div>'
+    + '<div class="msg-rail-card"><div class="msg-rail-title">到期</div>'
+      + msgRailItem('data-msg-due', "", "到期事项", dueCount, isDue) + '</div>'
     + '<div class="msg-rail-note">提及是未读的子集，读过之后两边同时减少。</div>'
     + '</aside><section class="msg-pane">' + mainHead + '<div class="msg-list">' + body + '</div>' + foot + '</section></div>';
   if(!(isDue || msgType || rt.noticeFilter === "mention")) refreshStage1Digest();
@@ -708,7 +715,7 @@ function handleNoticeClick(e){
     setNoticeFilter(filterBtn.dataset.apFilter);
     return;
   }
-  /* 消息页左栏：范围 / 类型 / 截止提醒 */
+  /* 消息页左栏：范围 / 类型 / 到期事项 */
   var scopeBtn = e.target.closest("[data-msg-filter]");
   if(scopeBtn){
     setNoticeFilter(scopeBtn.dataset.msgFilter);
@@ -728,7 +735,7 @@ function handleNoticeClick(e){
     window.dispatchEvent(new CustomEvent("ds:route-go", {detail:{view:"profile"}}));
     return;
   }
-  /* 顶部 tab：通知 / 截止提醒 */
+  /* 顶部 tab：通知 / 到期事项 */
   var tabBtn = e.target.closest("[data-ap-tab]");
   if(tabBtn){
     setAlertTab(tabBtn.dataset.apTab);
@@ -821,7 +828,7 @@ function noticeListHTML(){
     var dueSub = "工作项到点提醒、评论与指派都会出现在这里";
     var c = state.board ? state.board.counts : null;
     if(c && (c.over || c.today)){
-      dueSub = "另有 " + (c.over || 0) + " 项逾期、" + (c.today || 0) + " 项今天到期，切换到「截止提醒」查看";
+      dueSub = "另有 " + (c.over || 0) + " 项逾期、" + (c.today || 0) + " 项今天到期，切换到「到期事项」查看";
     }
     return '<div class="ap-empty">' + icon("checkCircle", 22) +
       '<div style="margin-top:6px">还没有通知</div>' +
@@ -911,7 +918,7 @@ function openNoticeActionMenu(btn){
     return notifyState.items.some(function(n){ return n.id === nid && !n.readAt; });
   });
   var html = '';
-  /* 稍后 1 天：现在不处理，也不标已读；明天同一时间这条再浮回消息中心与角标 */
+  /* 稍后 1 天：现在不处理，也不标已读；明天同一时间这条再浮回通知中心与角标 */
   html += '<button class="menu-item" type="button" data-nact="snooze" title="明天同一时间再把这条提上来">'
     + icon("clock", 14) + '稍后 1 天</button>';
   if(anyUnread) html += '<button class="menu-item" type="button" data-nact="read">' + icon("check", 14) + '标记已读</button>';
@@ -1010,7 +1017,7 @@ function noticeItemHTML(g){
 function dueGroupsHTML(){
   var g = deadlineGroups;
   var allFailed = deadlineFailed.over && deadlineFailed.today && deadlineFailed.soon;
-  if(allFailed) return noticeErrorHTML("无法获取截止提醒");
+  if(allFailed) return noticeErrorHTML("无法获取到期事项");
   var total = g.over.length + g.today.length + g.soon.length;
   var anyFailed = deadlineFailed.over || deadlineFailed.today || deadlineFailed.soon;
   var html = "";
@@ -1099,7 +1106,7 @@ function loadNoticeList(opts){
 /* 切换「全部 / 未读 / 提及」：清空旧列表并重新按服务端筛选拉取 */
 function setNoticeFilter(f){
   if(f !== "unread" && f !== "mention") f = "all";
-  /* 从「截止提醒」右栏点回消息范围时要真的离开提醒模式，否则左栏高亮和右侧内容对不上 */
+  /* 从「到期事项」右栏点回消息范围时要真的离开提醒模式，否则左栏高亮和右侧内容对不上 */
   var leaveDue = rt.alertTab !== "notice";
   if(leaveDue){
     rt.alertTab = "notice";
@@ -1375,7 +1382,7 @@ function handleGoLink(){
     return import("./router.js").then(function(m){ return m.showView("mine"); });
   }
   if(!params || known.indexOf(kind) < 0 || (kind !== "mywork" && !id)){
-    return fallback("邮件链接已失效，请从消息中心重新打开");
+    return fallback("邮件链接已失效，请从通知中心重新打开");
   }
   if(!rt.currentWs) return fallback("尚未确定当前空间，请稍后重试");
   if(wsId && wsId !== rt.currentWs.id){

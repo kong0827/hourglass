@@ -1,6 +1,7 @@
 package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
+import com.hourglass.dto.PageResult;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.CaseCommentRequest;
 import com.hourglass.entity.CaseComment;
@@ -54,11 +55,13 @@ public class CaseCommentController {
 
     /** @提及候选：只返回对该用例所在项目可见的空间成员 */
     @GetMapping("/api/test-cases/{id}/mention-candidates")
-    public ApiResult<List<WorkspaceMember>> mentionCandidates(@PathVariable String id,
-                                                              @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<WorkspaceMember>> mentionCandidates(@PathVariable String id,
+                                                              @RequestParam(required = false) String workspace,
+                                                              @RequestParam(required = false) Integer offset,
+                                                              @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(commentService.mentionCandidates(userId, ws.getId(), id));
+        return ApiResult.ok(commentService.mentionCandidatesPage(userId, ws.getId(), id, offset, limit));
     }
 
     @DeleteMapping("/api/case-comments/{id}")

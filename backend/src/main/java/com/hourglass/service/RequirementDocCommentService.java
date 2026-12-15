@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Mentions;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReqDocCommentEditRequest;
 import com.hourglass.dto.ReqDocCommentReactionView;
 import com.hourglass.dto.ReqDocCommentRequest;
@@ -141,6 +143,66 @@ public class RequirementDocCommentService {
         }
         fillAttachments(workspaceId, views);
         return com.hourglass.dto.PageResult.of(views, total, safeOffset, safeLimit);
+    }
+
+    /**
+     * 取单条评论所在线程的完整视图（根评论 + 各层回复，最多 MAX_REPLY_DEPTH 层）。
+     * 传入的 commentId 可以是根评论，也可以是其中一条回复：统一上溯到根评论再展开。
+     * 可见口径与 {@link #list} 一致，只返回当前用户可见文档里的这一条线程。
+     */
+    public ReqDocCommentView threadViews(String workspaceId, String userId, String docId, String commentId) {
+        RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
+        RequirementDocComment c = requireComment(workspaceId, docId, commentId);
+        /* 上溯父链找根评论；带 visited 防历史脏数据成环 */
+        Set<String> visited = new HashSet<String>();
+        visited.add(c.getId());
+        int up = 0;
+        while (Texts.trimToNull(c.getParentId()) != null && up < MAX_REPLY_DEPTH) {
+            RequirementDocComment parent = commentMapper.selectById(c.getParentId());
+            if (parent == null || !workspaceId.equals(parent.getWorkspaceId())
+                    || !docId.equals(parent.getDocId()) || !visited.add(parent.getId())) {
+                break;
+            }
+            c = parent;
+            up++;
+        }
+        RequirementDocComment root = c;
+        Map<String, List<RequirementDocComment>> childrenByParent = new HashMap<String, List<RequirementDocComment>>();
+        List<String> frontier = new ArrayList<String>();
+        frontier.add(root.getId());
+        int depth = 0;
+        while (!frontier.isEmpty() && depth < MAX_REPLY_DEPTH) {
+            List<RequirementDocComment> kids = commentMapper.selectRepliesByParents(workspaceId, docId, frontier);
+            if (kids == null || kids.isEmpty()) {
+                break;
+            }
+            List<String> next = new ArrayList<String>();
+            for (RequirementDocComment k : kids) {
+                if (k == null || k.getId() == null || !visited.add(k.getId())) {
+                    continue;
+                }
+                List<RequirementDocComment> bucket = childrenByParent.get(k.getParentId());
+                if (bucket == null) {
+                    bucket = new ArrayList<RequirementDocComment>();
+                    childrenByParent.put(k.getParentId(), bucket);
+                }
+                bucket.add(k);
+                next.add(k.getId());
+            }
+            frontier = next;
+            depth++;
+        }
+        List<RequirementDocComment> all = new ArrayList<RequirementDocComment>();
+        all.add(root);
+        for (List<RequirementDocComment> bucket : childrenByParent.values()) {
+            all.addAll(bucket);
+        }
+        Map<String, String> userNames = namesOf(all);
+        boolean canWrite = projectAccess.canWrite(workspaceId, userId, doc.getReqId());
+        boolean canInteract = projectAccess.canInteract(workspaceId, userId, doc.getReqId());
+        ReqDocCommentView view = buildViewTree(root, childrenByParent, userNames, canWrite, canInteract, userId);
+        fillAttachments(workspaceId, Collections.singletonList(view));
+        return view;
     }
 
     /**
@@ -501,6 +563,12 @@ public class RequirementDocCommentService {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
         return projectAccess.filterVisibleMembers(workspaceId,
                 memberMapper.selectByWorkspace(workspaceId), doc.getReqId());
+    }
+
+    /** @提及候选分页：可见成员过滤后内存切片，无参数默认首页。 */
+    public PageResult<WorkspaceMember> mentionCandidatesPage(String userId, String workspaceId, String docId,
+                                                             Integer offset, Integer limit) {
+        return Paging.slicePage(mentionCandidates(userId, workspaceId, docId), offset, limit);
     }
 
     private void notifyComment(RequirementDoc doc, RequirementDocComment c, RequirementDocComment parent,

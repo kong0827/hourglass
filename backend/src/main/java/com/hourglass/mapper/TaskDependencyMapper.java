@@ -15,6 +15,19 @@ public interface TaskDependencyMapper {
     List<TaskDependency> selectVisibleByWorkspace(@Param("workspaceId") String workspaceId,
                                                   @Param("viewerId") String viewerId);
 
+    /** 甘特分页：只取任一端落在当前页任务集合内的依赖，避免整空间全量下发 */
+    List<TaskDependency> selectVisibleByWorkspaceForTasks(@Param("workspaceId") String workspaceId,
+                                                          @Param("viewerId") String viewerId,
+                                                          @Param("taskIds") List<String> taskIds);
+
+    int countVisibleByWorkspace(@Param("workspaceId") String workspaceId,
+                                @Param("viewerId") String viewerId);
+
+    List<TaskDependency> selectVisibleByWorkspacePage(@Param("workspaceId") String workspaceId,
+                                                      @Param("viewerId") String viewerId,
+                                                      @Param("offset") int offset,
+                                                      @Param("limit") int limit);
+
     /** 任务详情：只取任一端命中该任务的边，仍按项目可见范围过滤 */
     List<TaskDependency> selectVisibleByTask(@Param("workspaceId") String workspaceId,
                                              @Param("taskId") String taskId,

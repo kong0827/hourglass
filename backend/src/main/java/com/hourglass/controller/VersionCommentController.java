@@ -1,6 +1,7 @@
 package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
+import com.hourglass.dto.PageResult;
 import com.hourglass.common.CurrentWorkspace;
 import com.hourglass.config.WorkspaceCtx;
 import com.hourglass.dto.VersionCommentEditRequest;
@@ -74,9 +75,11 @@ public class VersionCommentController {
     }
 
     @GetMapping("/api/versions/{versionId}/mention-candidates")
-    public ApiResult<List<WorkspaceMember>> mentionCandidates(@PathVariable String versionId,
-                                                              @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(commentService.mentionCandidates(ctx.getUserId(), ctx.getWsId(), versionId));
+    public ApiResult<PageResult<WorkspaceMember>> mentionCandidates(@PathVariable String versionId,
+                                                              @CurrentWorkspace WorkspaceCtx ctx,
+                                                              @RequestParam(required = false) Integer offset,
+                                                              @RequestParam(required = false) Integer limit) {
+        return ApiResult.ok(commentService.mentionCandidatesPage(ctx.getUserId(), ctx.getWsId(), versionId, offset, limit));
     }
 
     @DeleteMapping("/api/versions/{versionId}/comments/{commentId}")

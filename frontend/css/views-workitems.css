@@ -91,6 +91,10 @@ body[data-view="board"] .de-float{bottom:calc(80px + var(--app-foot-h));}
   transition:background var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);
 }
 .board-col.drop-active{background:var(--primary-soft);box-shadow:inset 0 0 0 1px var(--primary-border);}
+/* 超宽屏（2K/4K）：300px 上限会让 5 列只占半屏、右侧大片空白，列随看板等分铺开 */
+@media (min-width:1920px){
+  .board-col:not(.collapsed){max-width:none;}
+}
 /* 折叠列只剩一条窄轨，需要底色才看得出可点区域 */
 .board-col.collapsed{background:var(--surface-sunken);}
 .board-col-head{
@@ -347,17 +351,19 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
 #view-chain .chain-picker-btn{max-width:320px}
 #view-chain .chain-picker-btn #btnChainPickText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #view-chain .chain-scroll{flex:1;overflow:auto;margin-top:12px}
-.chain-body{max-width:760px}
+.chain-body{max-width:none;width:100%;margin:0 auto}
 .ch-sec{margin-bottom:4px}
 .ch-sec-label{display:flex;align-items:center;gap:var(--space-2);font-size:12px;font-weight:600;color:var(--text-2);margin:14px 0 8px}
 .ch-sec-label .ch-n{font-weight:400;color:var(--text-3);background:var(--surface-active);border-radius:var(--r-md);padding:1px 8px}
 .ch-branch{margin-left:14px;border-left:2px solid var(--border);padding-left:14px;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 .ch-branch.first-level{margin-left:0;border-left:none;padding-left:0}
-.ch-node{display:flex;align-items:center;gap:var(--space-2);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--space-2) 12px;cursor:pointer;transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);max-width:640px;min-width:0}
+.ch-node{display:flex;align-items:center;gap:var(--space-2);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--space-2) 12px;cursor:pointer;transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);width:100%;box-sizing:border-box;min-width:0}
 .ch-node:hover{border-color:var(--primary-border);box-shadow:var(--shadow-sm)}
 .ch-node.is-missing{cursor:default;background:var(--surface-sunken)}
 .ch-node .ch-node-title{font-size:13px;font-weight:500;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ch-node .ch-due{font-size:11px;color:var(--text-2);flex:none}
+/* 节点上的类型/级别徽标不参与收缩：窄屏里 flex 会把「任务」压成两字竖排 */
+.ch-node .mini-tag,.ch-center-card .mini-tag{flex:0 0 auto;white-space:nowrap;}
 .ch-edge{display:flex;align-items:center;gap:var(--space-2);margin-left:24px;font-size:11px;color:var(--text-3);flex-wrap:wrap}
 .ch-edge-line{width:24px;height:12px;border-left:2px solid var(--border);border-bottom:2px solid var(--border);border-bottom-left-radius:8px;flex:none}
 .ch-dep-tag{background:var(--primary-soft);color:var(--primary-fg);border-radius:var(--r-micro);padding:1px 7px;font-weight:600;flex:none}
@@ -367,7 +373,7 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
 .ch-center-card{margin:14px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--primary-soft);border:2px solid var(--primary-border);border-radius:var(--r-lg);padding:var(--space-3) 16px;cursor:pointer;box-shadow:var(--shadow-md)}
 .ch-center-card .ch-badge{font-size:var(--fs-micro);background:var(--primary-fg);color:#fff;border-radius:var(--r-micro);padding:2px 8px;flex:none}
 .ch-center-card .ch-node-title{font-size:14px}
-.ch-empty{padding:var(--space-5);text-align:center;color:var(--text-3);font-size:12px;border:1px dashed var(--border);border-radius:var(--r-md);max-width:640px}
+.ch-empty{padding:var(--space-5);text-align:center;color:var(--text-3);font-size:12px;border:1px dashed var(--border);border-radius:var(--r-md)}
 .chain-picker-menu{padding:var(--space-2)}
 .chain-picker-menu .menu-field{margin-bottom:6px}
 .chain-picker-list{display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto}
@@ -513,7 +519,7 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
 .ver-edit-menu .plan-ver-detail{align-self:center;}
 
 /* ===== 工作项回收站 ===== */
-.trash-page{display:flex;flex-direction:column;gap:var(--space-3);max-width:1280px;margin:0 auto;width:100%;}
+.trash-page{display:flex;flex-direction:column;gap:var(--space-3);margin:0 auto;width:100%;}
 .trash-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);}
 .trash-toolbar .global-search{flex:0 1 300px;min-width:220px;}
 .trash-toolbar .mini-select{height:30px;}

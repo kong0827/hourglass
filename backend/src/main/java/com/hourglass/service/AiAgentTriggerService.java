@@ -1,6 +1,8 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.Paging;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.AiAssistantPlanConfirmRequest;
 import com.hourglass.dto.AiAssistantPlanConfirmResponse;
 import com.hourglass.dto.AiAssistantRequest;
@@ -21,6 +23,17 @@ public class AiAgentTriggerService {
 
     private static final long LEASE_SECONDS = 1800;
 
+    /** 支持的事件触发器类型：业务事件 + 阶段 2 派生的截止/阻塞/评审/缺陷密度/版本就绪事件 */
+    public static final java.util.Set<String> EVENT_TYPES = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "demand.changed", "task.changed", "version.published", "test.failed",
+            "task.overdue", "task.blocked", "demand.review_stale",
+            "defect.density_up", "version.readiness_changed"));
+
+    /** 由后台按项目定时扫描派生的信号事件，必须指定项目范围，否则无法判断扫描对象 */
+    public static final java.util.Set<String> DERIVED_EVENTS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "task.overdue", "task.blocked", "demand.review_stale",
+            "defect.density_up", "version.readiness_changed"));
+
     private final AiAgentMapper mapper;
     private final AiAssistantService assistant;
     private final AiAgentGovernanceService governance;
@@ -38,6 +51,17 @@ public class AiAgentTriggerService {
         return mapper.selectTriggers(workspaceId, userId);
     }
 
+    public PageResult<AiAgentTrigger> listPage(String userId, String workspaceId,
+                                               Integer offset, Integer limit) {
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = mapper.countTriggers(workspaceId, userId);
+        List<AiAgentTrigger> rows = total == 0 || off >= total
+                ? java.util.Collections.<AiAgentTrigger>emptyList()
+                : mapper.selectTriggersPage(workspaceId, userId, off, lim);
+        return PageResult.of(rows, total, off, lim);
+    }
+
     public AiAgentTrigger save(String userId, String workspaceId, AiAgentTrigger input) {
         if (input.getName() == null || input.getName().trim().isEmpty() || input.getName().length() > 80) {
             throw AppException.badRequest("触发器名称不合法");
@@ -51,11 +75,12 @@ public class AiAgentTriggerService {
         if ("schedule".equals(input.getTriggerType()) && !validCron(input.getScheduleCron())) {
             throw AppException.badRequest("请填写五段 Cron 表达式");
         }
-        if ("event".equals(input.getTriggerType()) && !"demand.changed".equals(input.getEventType())
-                && !"task.changed".equals(input.getEventType())
-                && !"version.published".equals(input.getEventType())
-                && !"test.failed".equals(input.getEventType())) {
+        if ("event".equals(input.getTriggerType()) && !EVENT_TYPES.contains(input.getEventType())) {
             throw AppException.badRequest("事件类型不合法");
+        }
+        if ("event".equals(input.getTriggerType()) && DERIVED_EVENTS.contains(input.getEventType())
+                && (input.getProjectId() == null || input.getProjectId().trim().isEmpty())) {
+            throw AppException.badRequest("派生事件触发器需要指定项目");
         }
         if (input.getProjectId() != null && !input.getProjectId().trim().isEmpty()
                 && !projectAccess.canView(workspaceId, userId, input.getProjectId().trim())) {

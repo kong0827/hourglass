@@ -20,6 +20,13 @@ public interface TestCaseMapper {
     List<com.hourglass.dto.CaseVersionRow> selectVersionsByCase(@Param("workspaceId") String workspaceId,
                                                                 @Param("caseId") String caseId);
 
+    int countVersionsByCase(@Param("workspaceId") String workspaceId, @Param("caseId") String caseId);
+
+    List<com.hourglass.dto.CaseVersionRow> selectVersionsByCasePage(@Param("workspaceId") String workspaceId,
+                                                                    @Param("caseId") String caseId,
+                                                                    @Param("offset") int offset,
+                                                                    @Param("limit") int limit);
+
     /** 备份导出：空间下全部用例 */
     List<TestCase> selectByWorkspace(@Param("workspaceId") String workspaceId);
 
@@ -181,6 +188,13 @@ public interface TestCaseMapper {
     /** 覆盖矩阵：按需求池需求聚合用例结果（含零用例的需求） */
     List<com.hourglass.dto.CaseCoverageRow> selectCoverageByDemand(@Param("workspaceId") String workspaceId,
                                                                    @Param("reqId") String reqId);
+
+    int countCoverageByDemand(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
+    List<com.hourglass.dto.CaseCoverageRow> selectCoverageByDemandPage(@Param("workspaceId") String workspaceId,
+                                                                       @Param("reqId") String reqId,
+                                                                       @Param("offset") int offset,
+                                                                       @Param("limit") int limit);
 
     /** 覆盖矩阵：未关联任何需求的用例单独成行 */
     com.hourglass.dto.CaseCoverageRow selectUnlinkedCoverage(@Param("workspaceId") String workspaceId,

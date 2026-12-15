@@ -81,6 +81,30 @@ public class CategoryService {
         return out;
     }
 
+    /** 分类列表分页：与 list 同口径，额外按当前用户可见项目过滤；默认每页 20。 */
+    public com.hourglass.dto.PageResult<Category> page(String workspaceId, String userId,
+                                                       String projectId, Integer offset, Integer limit) {
+        List<Category> all = list(workspaceId, projectId);
+        Set<String> hidden = projectAccess.hiddenProjectIds(workspaceId, userId);
+        List<Category> visible = new ArrayList<Category>();
+        for (Category c : all) {
+            if (hidden.isEmpty() || c.getProjectId() == null || !hidden.contains(c.getProjectId())) {
+                visible.add(c);
+            }
+        }
+        return com.hourglass.common.Paging.slicePage(visible, offset, limit);
+    }
+
+    /**
+     * 分类树分页：按 DFS 扁平节点列表分页（与总分页契约一致：offset/limit 以节点计，total 为节点数），
+     * 前端 getAllPages 用 items.length 推进 offset，若按根分页会导致 offset 单位错位、漏根目录。
+     */
+    public com.hourglass.dto.PageResult<CaseModuleNode> treePage(String workspaceId, String userId,
+                                                                 String projectId, Integer offset, Integer limit) {
+        List<CaseModuleNode> flat = tree(workspaceId, userId, projectId);
+        return com.hourglass.common.Paging.slicePage(flat, offset, limit);
+    }
+
     /** 分类树：DFS 顺序的扁平列表，带层级、直接挂载数与子树合计（用例计数） */
     public List<CaseModuleNode> tree(String workspaceId, String userId, String projectId) {
         Requirement project = requireProject(workspaceId, projectId);

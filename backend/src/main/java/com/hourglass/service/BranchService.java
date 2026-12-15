@@ -296,6 +296,23 @@ public class BranchService {
         return branchMapper.selectVersionFacets(q);
     }
 
+    /** 版本筛选候选分页：COUNT 与明细分离，旧 versions 保留兼容。 */
+    public com.hourglass.dto.PageResult<BranchVersionTag> versionsPage(String workspaceId, String userId,
+                                                                        BranchQuery query,
+                                                                        Integer offset, Integer limit) {
+        BranchQuery q = normalize(workspaceId, userId, query == null ? new BranchQuery() : query);
+        q.setStatus(null);
+        q.setVersionId(null);
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
+        q.setOffset(off);
+        q.setLimit(lim);
+        int total = branchMapper.countVersionFacets(q);
+        List<BranchVersionTag> items = total <= off ? new ArrayList<BranchVersionTag>()
+                : branchMapper.selectVersionFacetsPage(q);
+        return com.hourglass.dto.PageResult.of(items, total, off, lim);
+    }
+
     private BranchQuery normalize(String workspaceId, String userId, BranchQuery query) {
         BranchQuery q = query == null ? new BranchQuery() : query;
         q.setWorkspaceId(workspaceId);

@@ -14,6 +14,13 @@ public interface ProjectMilestoneMapper {
 
     List<ProjectMilestone> selectByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
+    int countByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
+    List<ProjectMilestone> selectByReqPage(@Param("workspaceId") String workspaceId,
+                                           @Param("reqId") String reqId,
+                                           @Param("offset") int offset,
+                                           @Param("limit") int limit);
+
     /**
      * 组合路线图：整空间未取消、未人工达成的里程碑，按目标日截断到 to。
      * 版本型里程碑在所属版本已发布/关闭/取消后不再出现在路线图里。

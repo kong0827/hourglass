@@ -147,6 +147,18 @@
     LIMIT #{limit}
   </select>
 
+  <select id="countPushes" resultType="int">
+    SELECT COUNT(*) FROM version_release_plan_push
+    WHERE workspace_id = #{workspaceId} AND plan_id = #{planId}
+  </select>
+
+  <select id="selectPushesPage" resultType="ReleasePlanPush">
+    <include refid="pushSelectColumns"/>
+    WHERE p.workspace_id = #{workspaceId} AND p.plan_id = #{planId}
+    ORDER BY p.created_at DESC, p.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
   <select id="selectPushById" resultType="ReleasePlanPush">
     <include refid="pushSelectColumns"/>
     WHERE p.workspace_id = #{workspaceId} AND p.plan_id = #{planId} AND p.id = #{pushId}

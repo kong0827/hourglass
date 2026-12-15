@@ -13,11 +13,13 @@ import com.hourglass.dto.AiAssistantPreview;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.AiAssistantRunView;
+import com.hourglass.dto.AiDemandTaskDraftRequest;
 import com.hourglass.dto.AiDomainSettingsRequest;
 import com.hourglass.dto.AiTaskBatchConfirmRequest;
 import com.hourglass.dto.AiTaskBatchConfirmResponse;
 import com.hourglass.dto.AiTaskBatchPreviewRequest;
 import com.hourglass.dto.AiTaskBatchPreviewResponse;
+import com.hourglass.dto.PageResult;
 import com.hourglass.entity.Workspace;
 import com.hourglass.dto.AiAssistantPlanStep;
 import com.hourglass.dto.AiAssistantPlanStepEdit;
@@ -117,6 +119,18 @@ public class AiAssistantController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         AiAssistantResponse res = assistantService.chat(userId, ws.getId(), ws.getName(), req);
+        fillProvenance(res);
+        return ApiResult.ok(res);
+    }
+
+    /** 需求缺口候选勾选后生成批量新建工作项确认草稿；只出草稿，确认仍走 /tasks/confirm */
+    @PostMapping("/api/ai/assistant/demand-tasks/draft")
+    public ApiResult<AiAssistantResponse> demandTasksDraft(@Valid @RequestBody AiDemandTaskDraftRequest req,
+                                                           @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        AiAssistantResponse res = assistantService.demandTasksDraft(userId, ws.getId(),
+                req.getDemandIds(), req.getOwnerUserId());
         fillProvenance(res);
         return ApiResult.ok(res);
     }
@@ -303,11 +317,12 @@ public class AiAssistantController {
     }
 
     @GetMapping("/api/ai/assistant/runs")
-    public ApiResult<List<AiAssistantRunView>> runs(@RequestParam(required = false, defaultValue = "20") int limit,
-                                                    @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<AiAssistantRunView>> runs(@RequestParam(required = false) Integer offset,
+                                                          @RequestParam(required = false) Integer limit,
+                                                          @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(assistantService.runs(userId, ws.getId(), limit));
+        return ApiResult.ok(assistantService.runsPage(userId, ws.getId(), offset, limit));
     }
 
     @PostMapping("/api/ai/assistant/plans/{id}/cancel")
@@ -436,10 +451,12 @@ public class AiAssistantController {
     }
 
     @GetMapping("/api/ai/assistant/triggers")
-    public ApiResult<List<AiAgentTrigger>> triggers(@RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<AiAgentTrigger>> triggers(@RequestParam(required = false) Integer offset,
+                                                          @RequestParam(required = false) Integer limit,
+                                                          @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(triggers.list(userId, ws.getId()));
+        return ApiResult.ok(triggers.listPage(userId, ws.getId(), offset, limit));
     }
 
     @PostMapping("/api/ai/assistant/triggers")

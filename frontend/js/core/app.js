@@ -85,7 +85,7 @@ function loadWsMembers(){
   refreshOwnerSelect();
   if(!rt.currentWs || rt.currentWs.type !== "shared") return;
   var wsId = rt.currentWs.id;
-  API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(list){
+  API.getAllPages("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(list){
     if(!rt.currentWs || rt.currentWs.id !== wsId) return;
     rt.wsMembersCache = list || [];
     refreshOwnerSelect();
@@ -171,6 +171,8 @@ function renderSideUser(u){
   if(nm){ nm.textContent = name; nm.title = name; }
   if(btn) btn.title = name + " · 个人设置（账号 / 计时 / 密码）";
 }
+/* 侧栏用户入口由核心统一绑定：profile 视图懒加载，绑在 views/profile.js 里首屏点不动 */
+if($("sideUserBtn")) $("sideUserBtn").addEventListener("click", function(){ showView("profile"); });
 /* 手机端 FAB 在滚动时收起、停稳后恢复，避免盖住列表内容 */
 var fabScrollLast = new WeakMap(), fabRevealTimer = 0;
 function onAppScroll(e){
@@ -189,7 +191,7 @@ var lastCatLoad = 0;
 function loadCategories(force){
   if(!force && Date.now() - lastCatLoad < 30000) return Promise.resolve();
   lastCatLoad = Date.now();
-  return API.get("/api/categories").then(function(list){
+  return API.getAllPages("/api/categories").then(function(list){
     var next = list || [];
     var changed = JSON.stringify(next) !== JSON.stringify(rt.categoriesCache);
     rt.categoriesCache = next;

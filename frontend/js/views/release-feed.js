@@ -231,12 +231,12 @@ function loadFeed(){
   if(!host) { loading = false; return Promise.resolve(); }
   host.innerHTML = '<div class="rf-page">' + UI.skeletonRows(6) + '</div>';
   return loadReqs().catch(function(){ return null; }).then(function(){
-    return API.get("/api/versions/cross-project");
+    return API.getAllPages("/api/versions/cross-project");
   }).then(function(rows){
     if(current !== seq) return null;
     versions = rows || [];
     return mapLimit(versions, 8, function(v){
-      return API.get("/api/versions/" + encodeURIComponent(v.versionId) + "/release-records").catch(function(){ return []; });
+      return API.getAllPages("/api/versions/" + encodeURIComponent(v.versionId) + "/release-records").catch(function(){ return []; });
     }).then(function(lists){
       if(current !== seq) return;
       var out = [];

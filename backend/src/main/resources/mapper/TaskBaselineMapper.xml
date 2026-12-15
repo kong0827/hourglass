@@ -8,11 +8,8 @@
     WHERE workspace_id = #{workspaceId}
   </select>
 
-  <select id="selectVisibleByWorkspace" resultType="TaskBaseline">
-    SELECT b.workspace_id, b.task_id, b.start_date, b.due_date, b.captured_at
-    FROM task_baseline b
-    JOIN task t ON t.id = b.task_id AND t.workspace_id = b.workspace_id
-    WHERE b.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+  <sql id="visibleFilter">
+    AND t.deleted_at IS NULL
     <if test="viewerId != null">
       AND NOT EXISTS (
         SELECT 1 FROM project_member pm
@@ -21,6 +18,42 @@
           AND pm.user_id = #{viewerId}
           AND pm.access = 'none')
     </if>
+  </sql>
+
+  <select id="selectVisibleByWorkspace" resultType="TaskBaseline">
+    SELECT b.workspace_id, b.task_id, b.start_date, b.due_date, b.captured_at
+    FROM task_baseline b
+    JOIN task t ON t.id = b.task_id AND t.workspace_id = b.workspace_id
+    WHERE b.workspace_id = #{workspaceId}
+    <include refid="visibleFilter"/>
+  </select>
+
+  <select id="selectVisibleByWorkspaceForTasks" resultType="TaskBaseline">
+    SELECT b.workspace_id, b.task_id, b.start_date, b.due_date, b.captured_at
+    FROM task_baseline b
+    JOIN task t ON t.id = b.task_id AND t.workspace_id = b.workspace_id
+    WHERE b.workspace_id = #{workspaceId}
+      AND b.task_id IN
+      <foreach collection="taskIds" item="taskId" open="(" separator="," close=")">#{taskId}</foreach>
+    <include refid="visibleFilter"/>
+  </select>
+
+  <select id="countVisibleByWorkspace" resultType="int">
+    SELECT COUNT(*)
+    FROM task_baseline b
+    JOIN task t ON t.id = b.task_id AND t.workspace_id = b.workspace_id
+    WHERE b.workspace_id = #{workspaceId}
+    <include refid="visibleFilter"/>
+  </select>
+
+  <select id="selectVisibleByWorkspacePage" resultType="TaskBaseline">
+    SELECT b.workspace_id, b.task_id, b.start_date, b.due_date, b.captured_at
+    FROM task_baseline b
+    JOIN task t ON t.id = b.task_id AND t.workspace_id = b.workspace_id
+    WHERE b.workspace_id = #{workspaceId}
+    <include refid="visibleFilter"/>
+    ORDER BY b.task_id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectCapturedAt" resultType="java.time.LocalDateTime">

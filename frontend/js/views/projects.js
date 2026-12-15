@@ -378,7 +378,7 @@ function syncProjectMembers(createMode){
   renderProjectMembers();
   if(cached) return;
   var seq = projMemberSeq, wsId = rt.currentWs.id;
-  API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(list){
+  API.getAllPages("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(list){
     if(seq !== projMemberSeq || !rt.currentWs || rt.currentWs.id !== wsId) return;
     rt.wsMembersCache = list || [];
     projMemberState = "ready";
@@ -486,7 +486,7 @@ function canManageSets(){
   return role === "owner" || role === "admin";
 }
 function loadProjectSets(){
-  return API.get("/api/project-sets").then(function(list){
+  return API.getAllPages("/api/project-sets").then(function(list){
     rt.projectSets = list || [];
     syncProjectSetOptions();
     if(btnProjectSetNew) btnProjectSetNew.hidden = !canManageSets();
@@ -584,13 +584,11 @@ function loadProjectRisks(){
   projectRiskLoading = true;
   API.get("/api/manager/risks").then(function(data){
     if(!rt.currentWs || rt.currentWs.id !== wsId) return;
-    var map = {}, fields = ["overdue", "blocked", "stagnant"];
-    fields.forEach(function(kind){
-      (data && data[kind] || []).forEach(function(t){
-        if(!t || !t.reqId) return;
-        var row = map[t.reqId] || (map[t.reqId] = { overdue:0, blocked:0, stagnant:0 });
-        row[kind]++;
-      });
+    /* 风险首屏数组按 20 条截断，项目列表的逾期/阻塞/停滞条改用服务端按项目汇总 */
+    var map = {}, byProject = (data && data.byProject) || {};
+    Object.keys(byProject).forEach(function(reqId){
+      var src = byProject[reqId] || {};
+      map[reqId] = { overdue:Number(src.overdue) || 0, blocked:Number(src.blocked) || 0, stagnant:Number(src.stagnant) || 0 };
     });
     projectRiskByReq = map;
     projectRiskWs = wsId;
@@ -811,7 +809,7 @@ function showSampleOnboarding(project, code){
       var btn = e.target.closest("[data-onb-delivery]");
       btn.disabled = true;
       btn.textContent = "打开中…";
-      API.get("/api/versions", { reqId: project.id }).then(function(rows){
+      API.getAllPages("/api/versions", { reqId: project.id }).then(function(rows){
         var v = (rows || [])[0];
         if(!v) throw new Error("示例版本还没生成，请稍后在版本页查看");
         return import("../core/view-loader.js").then(function(m){
@@ -1524,7 +1522,7 @@ function loadProjCats(reqId, opts){
   projCatReqId = forReq;
   if(!(opts && opts.silent)) UI.setSaveState(ensureCatSaveStateEl(), "", "");
   if(!(opts && opts.silent) && projCatList) projCatList.innerHTML = UI.skeletonRows(2);
-  return API.get("/api/categories?project=" + encodeURIComponent(forReq)).then(function(list){
+  return API.getAllPages("/api/categories", { project: forReq }).then(function(list){
     /* 已切到另一个项目：旧项目的分类不能填进新弹窗（否则排序/新增会写错项目） */
     if(projCatReqId !== forReq) return;
     projCatCache = list || [];

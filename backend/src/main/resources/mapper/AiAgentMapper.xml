@@ -184,6 +184,18 @@
     LIMIT #{limit}
   </select>
 
+  <select id="countRecentRuns" resultType="int">
+    SELECT COUNT(*) FROM ai_agent_run
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+  </select>
+
+  <select id="selectRecentRunsPage" resultMap="runMap">
+    SELECT * FROM ai_agent_run
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+    ORDER BY created_at DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
   <!-- 只清理已结束的运行；子步骤由外键级联删除。LIMIT 让大批量历史分批释放锁。 -->
   <delete id="deleteOldRuns">
     DELETE FROM ai_agent_run
@@ -283,6 +295,16 @@
 
   <select id="selectTriggers" resultMap="triggerMap">
     SELECT * FROM ai_agent_trigger WHERE workspace_id = #{workspaceId} AND owner_user_id = #{ownerUserId} ORDER BY created_at DESC
+  </select>
+
+  <select id="countTriggers" resultType="int">
+    SELECT COUNT(*) FROM ai_agent_trigger WHERE workspace_id = #{workspaceId} AND owner_user_id = #{ownerUserId}
+  </select>
+
+  <select id="selectTriggersPage" resultMap="triggerMap">
+    SELECT * FROM ai_agent_trigger WHERE workspace_id = #{workspaceId} AND owner_user_id = #{ownerUserId}
+    ORDER BY created_at DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectTrigger" resultMap="triggerMap">

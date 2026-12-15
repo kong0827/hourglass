@@ -46,6 +46,11 @@ public interface AiAgentMapper {
     List<AiAgentRun> selectRecentRuns(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
                                       @Param("limit") int limit);
 
+    int countRecentRuns(@Param("workspaceId") String workspaceId, @Param("userId") String userId);
+
+    List<AiAgentRun> selectRecentRunsPage(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                                          @Param("offset") int offset, @Param("limit") int limit);
+
     int deleteOldRuns(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
 
     int insertStep(AiAgentStep step);
@@ -80,6 +85,12 @@ public interface AiAgentMapper {
                     @Param("action") String action, @Param("projectId") String projectId);
 
     List<AiAgentTrigger> selectTriggers(@Param("workspaceId") String workspaceId, @Param("ownerUserId") String ownerUserId);
+
+    int countTriggers(@Param("workspaceId") String workspaceId, @Param("ownerUserId") String ownerUserId);
+
+    List<AiAgentTrigger> selectTriggersPage(@Param("workspaceId") String workspaceId,
+                                            @Param("ownerUserId") String ownerUserId,
+                                            @Param("offset") int offset, @Param("limit") int limit);
 
     AiAgentTrigger selectTrigger(String id);
 

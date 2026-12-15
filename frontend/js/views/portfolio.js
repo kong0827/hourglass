@@ -6,7 +6,7 @@ import * as listPrefs from "../core/list-preferences.js";
 import { showProjectCockpit, showView } from "../core/router.js";
 import { mountSingleScope } from "../core/project-scope-selector.js";
 import { projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId } from "../core/state.js";
-import { dueState, roleReadOnly, rt, setNameById, setSortOf } from "../core/state.js";
+import { roleReadOnly, rt, setNameById, setSortOf } from "../core/state.js";
 import { loadView } from "../core/view-loader.js";
 import { updateBrand } from "../core/filters.js";
 import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
@@ -53,7 +53,7 @@ function loadPortfolio(opts){
 /* 风险登记只取未关闭：失败只少一行关注，不影响其他区块 */
 function loadRiskBrief(){
   var current = ++riskSeq;
-  API.get("/api/project-risks", { status: "active" }).then(function(data){
+  loadAllActiveRisks().then(function(data){
     if(current !== riskSeq) return;
     riskCache = data;
     paintVerdictAndAttention();
@@ -62,6 +62,22 @@ function loadRiskBrief(){
     riskCache = null;
     paintVerdictAndAttention();
   });
+}
+/* 组合关注清单要基于全部未关闭风险排序，逐页拉满再交给视图 */
+function loadAllActiveRisks(){
+  var first = null, all = [], off = 0, guard = 0, LIMIT = 100;
+  function next(){
+    return API.get("/api/project-risks", { status: "active", offset: off, limit: LIMIT }).then(function(d){
+      d = d || {};
+      if(!first) first = d;
+      all = all.concat(d.items || []);
+      off += LIMIT;
+      guard++;
+      if(d.hasMore && guard < 200) return next();
+      return Object.assign({}, first, { items: all, total: all.length, hasMore:false });
+    });
+  }
+  return next();
 }
 /* 组合时间线单独取：失败只收起时间线，不影响关注清单与项目区 */
 function loadRoadmap(weeks){
@@ -146,49 +162,77 @@ function pfProjectIds(){
   pfSetProjects().forEach(function(p){ map[p.reqId] = 1; });
   return map;
 }
-function scopedTasks(){
-  if(!pfScopeActive()) return (cache.tasks || []);
-  var ids = pfProjectIds();
-  return (cache.tasks || []).filter(function(t){ return ids[t.reqId]; });
+/* portfolio 不再下发全量 tasks：汇总取项目卡字段，明细按范围走 /api/manager/portfolio/tasks 分页 */
+function pfSum(key){
+  var sum = 0;
+  pfSetProjects().forEach(function(p){ sum += Number(p[key]) || 0; });
+  return sum;
 }
-function tasksFor(reqId, metric){
-  var ids = pfScopeActive() ? pfProjectIds() : null;
-  var rows = (cache.tasks || []).filter(function(t){
-    if(reqId) return t.reqId === reqId;
-    return !ids || ids[t.reqId];
-  });
-  if(metric === "backlog" || metric === "doing" || metric === "ended" || metric === "done") return rows.filter(function(t){ return statusBucketOf(t) === metric; });
-  if(metric === "overdue") return rows.filter(function(t){ return dueState(t).kind === "over"; });
-  if(metric === "blocked") return rows.filter(function(t){ return t.boardColumn !== "done" && t.blocked; });
-  if(metric === "weekDone"){
-    var from = shiftDays(pfToday(), -6);
-    return rows.filter(function(t){ return t.boardColumn === "done" && t.completedAt && isoDay(t.completedAt) >= from; });
-  }
-  return rows;
-}
-function statusBucketOf(t){
-  if(t.boardColumn === "done") return "done";
-  var rule = t.processingRule;
-  if(rule === "ended") return "ended";
-  return t.boardColumn === "backlog" ? "backlog" : "doing";
-}
-/* ---------- 关注数据：全部按当前项目集 / 我负责的范围收窄 ---------- */
-function pfOverdue(){
-  return scopedTasks().filter(function(t){ return dueState(t).kind === "over"; })
-    .sort(function(a, b){
-      var da = isoDay(a.dueDate), db = isoDay(b.dueDate);
-      if(da !== db) return da < db ? -1 : 1;
-      return String(a.title || "").localeCompare(String(b.title || ""), "zh-CN");
+function pfScopeParams(extra){
+  var p = {};
+  if(pfProjectId) p.reqId = pfProjectId;
+  else if(pfSetId) p.setId = pfSetId;
+  if(pfMineOnly) p.mineOnly = true;
+  if(extra){
+    Object.keys(extra).forEach(function(k){
+      if(extra[k] !== undefined && extra[k] !== null && extra[k] !== "") p[k] = extra[k];
     });
+  }
+  return p;
 }
-function pfBlocked(){
-  return scopedTasks().filter(function(t){
-    return t.boardColumn !== "done" && t.boardColumn !== "canceled" && t.blocked;
-  }).sort(function(a, b){ return String(a.dueDate || "").localeCompare(String(b.dueDate || "")); });
+function pfFetchTasks(params, offset, limit){
+  var query = Object.assign({}, params || {}, { offset: offset || 0, limit: limit || 20 });
+  return API.get("/api/manager/portfolio/tasks", query).then(function(page){
+    return { items:(page && page.items) || [], total:(page && page.total) || 0, hasMore:!!(page && page.hasMore) };
+  });
 }
-function pfUndoneCount(){
-  return scopedTasks().filter(function(t){ return t.boardColumn !== "done" && t.boardColumn !== "canceled"; }).length;
+function pfOpenPagedTasks(title, desc, params){
+  pfFetchTasks(params, 0, 20).then(function(page){
+    var pager = {
+      total: page.total,
+      hasMore: page.hasMore,
+      fetch: function(offset){ return pfFetchTasks(params, offset, 20); }
+    };
+    openTaskTable(title + " · " + page.total, page.items, desc, pager);
+  }).catch(function(ex){ toast(ex.message || "加载明细失败", "bad"); });
 }
+function pfOverdueSamples(){
+  var rows = [];
+  pfSetProjects().forEach(function(p){
+    (p.overdueSamples || []).forEach(function(t){ rows.push(t); });
+  });
+  return rows.sort(function(a, b){
+    var da = isoDay(a.dueDate), db = isoDay(b.dueDate);
+    if(da !== db) return da < db ? -1 : 1;
+    return String(a.title || "").localeCompare(String(b.title || ""), "zh-CN");
+  });
+}
+function pfBlockedSamples(){
+  var rows = [];
+  pfSetProjects().forEach(function(p){
+    (p.blockedSamples || []).forEach(function(t){ rows.push(t); });
+  });
+  return rows.sort(function(a, b){ return String(a.dueDate || "").localeCompare(String(b.dueDate || "")); });
+}
+function pfOverdueMaxDays(){
+  var max = 0;
+  pfSetProjects().forEach(function(p){ max = Math.max(max, Number(p.overdueMaxDays) || 0); });
+  return max;
+}
+function pfOverdueEarliestDue(){
+  var earliest = "";
+  pfSetProjects().forEach(function(p){
+    var d = isoDay(p.overdueEarliestDue);
+    if(d && (!earliest || d < earliest)) earliest = d;
+  });
+  return earliest;
+}
+function pfBlockedProjects(){
+  var n = 0;
+  pfSetProjects().forEach(function(p){ if(Number(p.blocked) > 0) n++; });
+  return n;
+}
+function pfUndoneCount(){ return pfSum("backlog") + pfSum("doing") + pfSum("ended"); }
 /* 交付节点：roadmap 已含目标日已过的未交付版本 / 里程碑；再按范围过滤 */
 function pfNodes(){
   if(!roadmapCache) return [];
@@ -240,34 +284,10 @@ function pfRisks(){
     return String(a.reviewDate || "").localeCompare(String(b.reviewDate || ""));
   });
 }
-/* 近 7 天完成：优先用后端给的滚动窗口，缺字段时前端按 completedAt 回算 */
-function pfScoped(){ return !!(pfScopeActive()); }
-function pfWeekDone(){
-  var k = (cache && cache.kpis) || {};
-  if(!pfScoped() && typeof k.weekCompleted === "number") return k.weekCompleted;
-  var from = shiftDays(pfToday(), -6);
-  return scopedTasks().filter(function(t){
-    return t.boardColumn === "done" && t.completedAt && isoDay(t.completedAt) >= from;
-  }).length;
-}
-function pfWeekDonePrev(){
-  var k = (cache && cache.kpis) || {};
-  if(!pfScoped() && typeof k.weekCompletedPrev === "number") return k.weekCompletedPrev;
-  var from = shiftDays(pfToday(), -13), before = shiftDays(pfToday(), -6);
-  return scopedTasks().filter(function(t){
-    if(t.boardColumn !== "done" || !t.completedAt) return false;
-    var day = isoDay(t.completedAt);
-    return day >= from && day < before;
-  }).length;
-}
-function pfWeekMinutes(){
-  var k = (cache && cache.kpis) || {};
-  if(!pfScoped() && typeof k.weekWorkMinutes === "number") return k.weekWorkMinutes;
-  var byTask = (cache && cache.weekWorkByTask) || {};
-  var sum = 0;
-  scopedTasks().forEach(function(t){ sum += Number(byTask[t.id]) || 0; });
-  return sum;
-}
+/* 近 7 天完成 / 工时：按项目卡汇总（全量口径与 kpis 同源，收窄口径为项目卡之和） */
+function pfWeekDone(){ return pfSum("weekCompleted"); }
+function pfWeekDonePrev(){ return pfSum("weekCompletedPrev"); }
+function pfWeekMinutes(){ return pfSum("weekWorkMinutes"); }
 function projectNameOf(task){
   var p = pfProjects().filter(function(x){ return x.reqId === task.reqId; })[0];
   return p ? p.name : (reqById(task.reqId) || {}).name || "未归属项目";
@@ -353,26 +373,26 @@ function verdictTrendHTML(){
 /* ---------- 结论条 ---------- */
 function verdictHTML(){
   if(!cache) return "";
-  var tasks = scopedTasks();
-  var overdue = pfOverdue(), blocked = pfBlocked(), over = pfOverloads(), risks = pfRisks(), nodes = pfNodes();
+  var taskTotal = pfSum("total");
+  var overdueCount = pfSum("overdue"), blockedCount = pfSum("blocked");
+  var over = pfOverloads(), risks = pfRisks(), nodes = pfNodes();
   var past = nodes.filter(function(n){ return n.past; });
   var due = nodes.filter(function(n){ return n.dueSoon; });
   var undone = pfUndoneCount();
-  var overduePct = undone ? Math.round(overdue.length * 100 / undone) : 0;
+  var overduePct = undone ? Math.round(overdueCount * 100 / undone) : 0;
   var high = risks.filter(function(r){ return r.high; }).length;
   var late = risks.filter(function(r){ return r.reviewOverdue; }).length;
   var weekDone = pfWeekDone(), weekDonePrev = pfWeekDonePrev(), minutes = pfWeekMinutes();
-  var worstDays = 0;
-  overdue.forEach(function(t){ worstDays = Math.max(worstDays, Math.abs(dueState(t).n || 0)); });
-  var tone = overdue.length > undone * 0.25 ? "is-bad"
-    : ((overdue.length || past.length || due.length || over.length || blocked.length || risks.length) ? "is-warn" : "");
+  var worstDays = pfOverdueMaxDays();
+  var tone = overdueCount > undone * 0.25 ? "is-bad"
+    : ((overdueCount || past.length || due.length || over.length || blockedCount || risks.length) ? "is-warn" : "");
   var say;
-  if(!tasks.length && !nodes.length){
+  if(!taskTotal && !nodes.length){
     say = "这个范围里还没有工作项或已排期的交付节点；先在项目里建工作项、给版本补目标日，这里才会有结论。";
   }else{
     say = "近 7 天完成 <b>" + weekDone + " 项</b>、计时 <b>" + fmtHours(minutes) + "</b>；"
-      + (overdue.length
-          ? "仍有 <b>" + overdue.length + " 项逾期</b>（占未完成 " + overduePct + "%，最久 " + worstDays + " 天），"
+      + (overdueCount
+          ? "仍有 <b>" + overdueCount + " 项逾期</b>（占未完成 " + overduePct + "%，最久 " + worstDays + " 天），"
           : "没有逾期工作项，")
       + (past.length ? "<b>" + past.length + " 个交付节点</b>已过目标日未交付，" : "交付节点都还没过期，")
       + (due.length ? "未来 7 天还有 <b>" + due.length + " 个</b>要交付。" : "未来 7 天没有要交付的节点。");
@@ -388,10 +408,10 @@ function verdictHTML(){
     + '<div class="pf-v-actions"><button class="btn sm" type="button" data-pf-ai>' + icon("ai", 13) + ' AI 分析</button></div>'
     + '</div>'
     + '<div class="pf-v-strip">'
-    + stat("overdue", "逾期工作项", overdue.length, overdue.length ? "占未完成 " + overduePct + "% · 最久 " + worstDays + " 天" : "没有逾期", overdue.length ? "danger" : "", overdue.length ? "danger" : "")
+    + stat("overdue", "逾期工作项", overdueCount, overdueCount ? "占未完成 " + overduePct + "% · 最久 " + worstDays + " 天" : "没有逾期", overdueCount ? "danger" : "", overdueCount ? "danger" : "")
     + stat("node-past", "交付节点已过期", past.length, due.length ? "7 天内还有 " + due.length + " 个" : "未来 7 天无交付", past.length ? "danger" : "", past.length ? "danger" : "")
     + stat("workload", "全周期超载", over.length, over.length ? "按人去重 · 最高 " + over[0].loadPct + "%" : "没有全周期超载", over.length ? "warn" : "", over.length ? "warn" : "")
-    + stat("blocked", "被阻塞", blocked.length, blocked.length ? "仍处于被阻塞状态" : "没有被阻塞", blocked.length ? "warn" : "", blocked.length ? "warn" : "")
+    + stat("blocked", "被阻塞", blockedCount, blockedCount ? "仍处于被阻塞状态" : "没有被阻塞", blockedCount ? "warn" : "", blockedCount ? "warn" : "")
     + stat("risk", "未关闭风险", risks.length, risks.length ? (high ? "高风险 " + high : "按复盘日期排") + (late ? " · 复盘逾期 " + late : "") : "没有未关闭风险", late ? "danger" : (risks.length ? "warn" : ""), late ? "danger" : "")
     + stat("week", "近 7 天完成", weekDone, "前 7 天 " + weekDonePrev + " 项 · 计时 " + fmtHours(minutes), "", "")
     + '</div>'
@@ -403,15 +423,18 @@ function verdictHTML(){
 }
 /* ---------- 关注清单 ---------- */
 function attRows(){
-  var overdue = pfOverdue(), blocked = pfBlocked(), over = pfOverloads(), risks = pfRisks(), nodes = pfNodes();
+  var over = pfOverloads(), risks = pfRisks(), nodes = pfNodes();
   var past = nodes.filter(function(n){ return n.past; });
   var due = nodes.filter(function(n){ return n.dueSoon; });
+  var overdueCount = pfSum("overdue"), blockedCount = pfSum("blocked");
+  var overdueSamples = pfOverdueSamples(), blockedSamples = pfBlockedSamples();
   function titles(list){ return list.slice(0, 2).map(function(t){ return t.title; }).join("、"); }
-  var overdueDays = overdue.length ? Math.abs(dueState(overdue[0]).n || 0) : 0;
+  var overdueDays = pfOverdueMaxDays();
+  var overdueEarliest = pfOverdueEarliestDue();
   var rows = [
-    { kind:"overdue", group:"overdue", tone: overdue.length ? "danger" : "", title:"逾期工作项", count: overdue.length,
-      sub: overdue.length ? titles(overdue) : "没有逾期工作项",
-      note: overdue.length ? "最早 " + fmtShortMD(parseDate(overdue[0].dueDate)) + " · 最久 " + overdueDays + " 天" : "—" },
+    { kind:"overdue", group:"overdue", tone: overdueCount ? "danger" : "", title:"逾期工作项", count: overdueCount,
+      sub: overdueCount ? titles(overdueSamples) : "没有逾期工作项",
+      note: overdueCount ? "最早 " + fmtShortMD(parseDate(overdueEarliest)) + " · 最久 " + overdueDays + " 天" : "—" },
     { kind:"node-past", group:"node", tone: past.length ? "danger" : "", title:"交付节点已过期", count: past.length,
       sub: past.length ? past.slice(0, 2).map(function(n){ return n.title; }).join("、") : "没有已过期的交付节点",
       note: past.length ? "最早目标日 " + fmtShortMD(parseDate(past[0].day)) : "—" },
@@ -421,19 +444,14 @@ function attRows(){
     { kind:"workload", group:"workload", tone: over.length ? "warn" : "", title:"全周期超载成员", count: over.length,
       sub: over.length ? over.slice(0, 3).map(function(m){ return m.name; }).join("、") + (over.length > 3 ? " 等" : "") : "成员负载正常",
       note: over.length ? "最高 " + over[0].loadPct + "% · 剩余 " + fmtHours(over[0].remainingMinutes) : "—" },
-    { kind:"blocked", group:"blocked", tone: blocked.length ? "warn" : "", title:"被阻塞工作项", count: blocked.length,
-      sub: blocked.length ? titles(blocked) : "没有被阻塞工作项",
-      note: blocked.length ? "分布在 " + countProjects(blocked) + " 个项目" : "—" },
+    { kind:"blocked", group:"blocked", tone: blockedCount ? "warn" : "", title:"被阻塞工作项", count: blockedCount,
+      sub: blockedCount ? titles(blockedSamples) : "没有被阻塞工作项",
+      note: blockedCount ? "分布在 " + pfBlockedProjects() + " 个项目" : "—" },
     { kind:"risk", group:"risk", tone: risks.some(function(r){ return r.reviewOverdue; }) ? "danger" : (risks.length ? "warn" : ""), title:"未关闭风险", count: risks.length,
       sub: risks.length ? titles(risks) : "没有未关闭的风险",
       note: risks.length ? (risks.filter(function(r){ return r.high; }).length ? "高风险 " + risks.filter(function(r){ return r.high; }).length : "按复盘日期排") : "—" }
   ];
   return rows;
-}
-function countProjects(tasks){
-  var map = {};
-  tasks.forEach(function(t){ map[t.reqId] = 1; });
-  return Object.keys(map).length;
 }
 function attentionHTML(){
   if(!cache) return "";
@@ -826,7 +844,7 @@ function syncPortfolioPageHead(){
   if(sub && cache){
     var projects = pfSetProjects();
     var attention = projects.filter(function(p){ return p.health && p.health !== "green"; }).length;
-    var overdue = scopedTasks().filter(function(t){ return dueState(t).kind === "over"; }).length;
+    var overdue = pfSum("overdue");
     var nodes = pfNodes();
     var past = nodes.filter(function(n){ return n.past; }).length;
     var due = nodes.filter(function(n){ return n.dueSoon; }).length;
@@ -875,9 +893,10 @@ function exportPortfolio(){
   projects.forEach(function(p){
     rows.push([p.name,p.status,p.health,p.total,p.backlog,p.doing,p.ended || 0,p.done,p.overdue,p.blocked,p.progressPct + "%",p.weekCompleted,p.weekWorkMinutes,p.estimateMinutes,p.actualMinutes,p.overloadedMembers,p.stagnantDays]);
   });
-  var overdue = pfOverdue(), blocked = pfBlocked(), over = pfOverloads(), risks = pfRisks(), nodes = pfNodes();
+  var overdueCount = pfSum("overdue"), blockedCount = pfSum("blocked");
+  var over = pfOverloads(), risks = pfRisks(), nodes = pfNodes();
   var past = nodes.filter(function(n){ return n.past; }), due = nodes.filter(function(n){ return n.dueSoon; });
-  rows.push([], ["关注汇总", "数量"], ["逾期工作项", overdue.length], ["被阻塞", blocked.length],
+  rows.push([], ["关注汇总", "数量"], ["逾期工作项", overdueCount], ["被阻塞", blockedCount],
     ["超载成员（按人去重）", over.length], ["交付节点已过期", past.length], ["7 天内交付节点", due.length], ["未关闭风险", risks.length],
     ["近 7 天完成", pfWeekDone()], ["前 7 天完成", pfWeekDonePrev()], ["近 7 天工时(小时)", fmtHours(pfWeekMinutes())]);
   var trend = pfTrend();
@@ -994,11 +1013,9 @@ function openRiskSheet(){
 }
 function openDrill(kind){
   if(kind === "overdue"){
-    var overdue = pfOverdue();
-    openTaskTable("逾期工作项 · " + overdue.length, overdue, "按截止日从早到晚 · 点工作项行打开详情");
+    pfOpenPagedTasks("逾期工作项", "按截止日从早到晚 · 点工作项行打开详情", pfScopeParams({ metric:"overdue" }));
   }else if(kind === "blocked"){
-    var blocked = pfBlocked();
-    openTaskTable("被阻塞工作项 · " + blocked.length, blocked, "仍处于被阻塞状态 · 点工作项行打开详情");
+    pfOpenPagedTasks("被阻塞工作项", "仍处于被阻塞状态 · 点工作项行打开详情", pfScopeParams({ metric:"blocked" }));
   }else if(kind === "node-past"){
     openNodesSheet("已过期交付节点", pfNodes().filter(function(n){ return n.past; }), "目标日已过、仍未发布 / 未达成");
   }else if(kind === "node-due"){
@@ -1008,11 +1025,7 @@ function openDrill(kind){
   }else if(kind === "risk"){
     openRiskSheet();
   }else if(kind === "week"){
-    var from = shiftDays(pfToday(), -6);
-    var rows = scopedTasks().filter(function(t){
-      return t.boardColumn === "done" && t.completedAt && isoDay(t.completedAt) >= from;
-    });
-    openTaskTable("近 7 天完成 · " + rows.length, rows, "按完成时间倒序 · 点工作项行打开详情");
+    pfOpenPagedTasks("近 7 天完成", "按完成时间倒序 · 点工作项行打开详情", pfScopeParams({ metric:"weekDone" }));
   }
 }
 /* ---------- AI 分析 ---------- */
@@ -1174,7 +1187,8 @@ function onClick(e){
     var p = pfSetProjects().filter(function(x){ return x.reqId === prodDrill.dataset.projectDrill; })[0];
     var metric = prodDrill.dataset.metric;
     var names = {all:"全部工作项",backlog:"待处理",doing:"进行中",ended:"执行结束",done:"已完成",blocked:"被阻塞",overdue:"逾期"};
-    openTaskTable((p ? p.name : "项目") + " · " + names[metric], tasksFor(prodDrill.dataset.projectDrill, metric));
+    pfOpenPagedTasks((p ? p.name : "项目") + " · " + names[metric], "点击工作项行打开详情",
+      pfScopeParams({ reqId: prodDrill.dataset.projectDrill, metric: metric }));
     return;
   }
 }

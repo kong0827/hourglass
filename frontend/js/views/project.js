@@ -134,8 +134,7 @@ window.addEventListener("ds:delivery-changed", function(e){
 var projectWorkspaceId = "", memberFilter = { companyName:"", department:"", roleTitle:"" };
 function workspaceId(){ return rt.currentWs && rt.currentWs.id || ""; }
 var effectiveMode = null, drillSort = "default", drillOnlyRisk = false, drillInitialized = false;
-var DRILL_PAGE = 20, drillLimits = {};
-function drillLimit(key){ return drillLimits[key] || DRILL_PAGE; }
+var DRILL_PAGE = 20, drillLimits = {}, drillGroups = {};
 /* 页面标题承载项目名：面包屑只表示所在位置（项目 / 驾驶舱） */
 function setPageTitle(text){
   if(viewTitle) viewTitle.textContent = text;
@@ -269,7 +268,7 @@ function loadProject(opts){
     moduleUi = { adding:false, deleting:"" };
     memberFilter = { companyName:"", department:"", roleTitle:"" };
     rosterUi = { companyName:"", department:"", roleTitle:"", selected:new Set(), batchRole:"" };
-    milestoneState = { reqId:"", loading:false, error:"", data:null };
+    milestoneState = { reqId:"", loading:false, error:"", data:null, total:0, hasMore:false };
     milestoneSeq++;
     projectRiskState = { reqId:"", loading:false, error:"", data:null };
     projectRiskSeq++;
@@ -513,8 +512,24 @@ function loadRoster(reqId, force){
   rosterCache = { key:key, data:null, loading:true, error:null, seq:rosterCache.seq + 1, options:{}, promise:null };
   var my = rosterCache.seq;
   paintRoster();
+  var rosterBase = "/api/workspaces/" + encodeURIComponent(ws) + "/projects/" + encodeURIComponent(reqId) + "/members";
+  function fetchRosterPage(offset, acc, first){
+    return API.get(rosterBase, { offset: offset, limit: 100 }).then(function(data){
+      var fresh = data || {};
+      var rows = fresh.members || [];
+      acc = acc.concat(rows);
+      if(first === null) first = fresh;
+      if(fresh.membersHasMore) return fetchRosterPage(acc.length, acc, first);
+      first.members = acc;
+      first.membersTotal = typeof first.membersTotal === "number" ? first.membersTotal : acc.length;
+      first.membersOffset = 0;
+      first.membersLimit = acc.length;
+      first.membersHasMore = false;
+      return first;
+    });
+  }
   var request = Promise.all([
-    API.get("/api/workspaces/" + encodeURIComponent(ws) + "/projects/" + encodeURIComponent(reqId) + "/members"),
+    fetchRosterPage(0, [], null),
     loadMemberLabelOptions(ws, !!force).catch(function(){ return { roleTitles:DEFAULT_ROLE_TITLES }; })
   ]).then(function(values){
     if(my !== rosterCache.seq || key !== rosterCache.key || ws !== workspaceId() || reqId !== rt.managerProjectId) return null;
@@ -784,7 +799,7 @@ function deliveryPanel(p){
     + '</div></section>';
 }
 /* ---------- 项目里程碑：状态由版本发布证据 / 工作项状态 / 人工确认推导 ---------- */
-var milestoneState = { reqId:"", loading:false, error:"", data:null };
+var milestoneState = { reqId:"", loading:false, error:"", data:null, total:0, hasMore:false };
 var milestoneSeq = 0;
 function milestoneKeyMilestoneTag(m){
   return m.keyMilestone ? '<span class="tag tag-primary">关键</span>' : "";
@@ -843,33 +858,47 @@ function milestonePanelInner(){
     + '</div>'
     + '<div class="tbl-wrap"><table class="manager-tbl ms-tbl"><thead><tr><th>里程碑</th><th>达成方式</th><th class="num">目标日期</th>'
     + '<th>负责人</th><th>状态</th><th>证据</th><th>缺口证据</th><th>提醒</th></tr></thead><tbody>'
-    + list.map(milestoneRowHTML).join("") + '</tbody></table></div>';
+    + list.map(milestoneRowHTML).join("") + '</tbody></table></div>'
+    + (milestoneState.hasMore
+        ? '<div class="phase-acts"><button class="btn sm ghost" type="button" data-ms-more>加载更多（已显示 '
+          + list.length + ' / 共 ' + (milestoneState.total || 0) + ' 条）</button></div>'
+          + '<p class="foot-note">上方统计基于已加载的 ' + list.length + ' 条，加载更多后会更新。</p>'
+        : "");
 }
 function paintMilestones(){
   var box = $("projectMilestones");
   if(!box) return;
   box.innerHTML = milestonePanelInner();
 }
-function loadMilestones(reqId, force){
+function loadMilestones(reqId, force, opts){
+  opts = opts || {};
   if(!reqId) return;
+  var append = !!opts.append && milestoneState.reqId === reqId && !!milestoneState.data;
   if(milestoneState.reqId !== reqId){
-    milestoneState = { reqId:reqId, loading:true, error:"", data:null };
+    milestoneState = { reqId:reqId, loading:true, error:"", data:null, total:0, hasMore:false };
   }else if(force){
     milestoneState.loading = true;
     milestoneState.error = "";
     milestoneState.data = null;
-  }else if(milestoneState.data){
+    milestoneState.total = 0;
+    milestoneState.hasMore = false;
+  }else if(milestoneState.data && !append){
     paintMilestones();
     return;
-  }else{
+  }else if(!milestoneState.data){
     milestoneState.loading = true;
   }
   paintMilestones();
   var current = ++milestoneSeq;
-  API.get("/api/milestones", { reqId:reqId }).then(function(rows){
+  var offset = append ? (milestoneState.data || []).length : 0;
+  API.get("/api/milestones", { reqId:reqId, offset:offset, limit:20 }).then(function(page){
     if(current !== milestoneSeq || milestoneState.reqId !== reqId || rt.managerProjectId !== reqId) return;
+    page = page || {};
+    var rows = page.items || [];
     milestoneState.loading = false;
-    milestoneState.data = rows || [];
+    milestoneState.data = append ? (milestoneState.data || []).concat(rows) : rows;
+    milestoneState.total = Number(page.total || 0) || milestoneState.data.length;
+    milestoneState.hasMore = !!page.hasMore;
     paintMilestones();
   }).catch(function(ex){
     if(current !== milestoneSeq || milestoneState.reqId !== reqId) return;
@@ -1102,7 +1131,7 @@ function openMilestoneCreate(){
     }
     filterTasks();
   }
-  API.get("/api/versions", { reqId:reqId, includeCovering: 1 }).then(function(rows){
+  API.getAllPages("/api/versions", { reqId:reqId, includeCovering: 1 }).then(function(rows){
     /* 已关闭 / 已取消的版本不会再有 production 成功证据，不能作为发布型里程碑条件 */
     versions = (rows || []).filter(function(v){ return v.status !== "closed" && v.status !== "canceled"; });
     versionEl.innerHTML = versions.length
@@ -1372,7 +1401,7 @@ function loadProjectDelivery(p){
   API.getAllPages("/api/test-plans", { reqId: id }).then(function(rows){
     deliveryCache[id].plans = rows.length; paint();
   }).catch(function(){ deliveryCache[id].plans = 0; paint(); });
-  API.get("/api/versions", { reqId: id }).then(function(rows){
+  API.getAllPages("/api/versions", { reqId: id }).then(function(rows){
     deliveryCache[id].versions = (rows || []).length; paint();
   }).catch(function(ex){ fail("versions", ex); });
 }
@@ -1945,7 +1974,7 @@ function loadProjectVersionOptions(reqId){
   if(!reqId || d.versionsReqId === reqId) return;
   d.versionsReqId = reqId;
   var gen = projectContentGen;
-  API.get("/api/versions", { reqId:reqId, includeCovering: 1 }).then(function(rows){
+  API.getAllPages("/api/versions", { reqId:reqId, includeCovering: 1 }).then(function(rows){
     if(gen !== projectContentGen || d.reqId !== reqId) return;
     d.versions = rows || [];
     paintProjectContent();
@@ -2092,8 +2121,9 @@ var projectRiskSeq = 0;
 function projectRiskPanelHTML(){
   var st = projectRiskState;
   var rows = (st.data && st.data.items) || [];
+  var totalRows = (st.data && typeof st.data.total === "number") ? st.data.total : rows.length;
   var head = '<div class="manager-panel-head"><b>风险登记</b><span>'
-    + (st.loading && !st.data ? "加载中…" : (rows.length ? rows.length + " 条未关闭 · 按高风险与复盘日排" : "没有未关闭风险"))
+    + (st.loading && !st.data ? "加载中…" : (totalRows ? totalRows + " 条未关闭 · 按高风险与复盘日排" : "没有未关闭风险"))
     + '</span></div>';
   var body;
   if(st.error){
@@ -2116,7 +2146,7 @@ function projectRiskPanelHTML(){
           + '<td><span class="tag ' + (r.status === "monitoring" ? "tag-primary" : "tag-ghost") + '">'
           + esc({ open:"待处理", monitoring:"跟进中", closed:"已关闭" }[r.status] || r.status) + '</span></td></tr>';
       }).join("") + '</tbody></table></div>'
-      + (rows.length > 6 ? '<p class="roster-note">还有 ' + (rows.length - 6) + ' 条，去风险登记查看全部。</p>' : "");
+      + (totalRows > 6 ? '<p class="roster-note">还有 ' + (totalRows - 6) + ' 条，去风险登记查看全部。</p>' : "");
   }
   return head + body
     + '<p class="roster-note"><button class="btn sm ghost" type="button" data-project-risk-register="' + esc(st.reqId || "") + '">在风险登记中跟进</button></p>';
@@ -2210,7 +2240,7 @@ function loadDrill(opts){
   if(!body) return;
   syncProjectHash("", "drill");
   var wsId = workspaceId();
-  if(projectWorkspaceId !== wsId){ pfCache = null; expanded = {}; drillLimits = {}; projectWorkspaceId = wsId; }
+  if(projectWorkspaceId !== wsId){ pfCache = null; expanded = {}; drillLimits = {}; drillGroups = {}; projectWorkspaceId = wsId; }
   var current = ++seq;
   if(!opts.silent && !pfCache) body.innerHTML = UI.skeletonCards(3);
   API.get("/api/manager/portfolio").then(function(data){
@@ -2227,49 +2257,82 @@ function miniBar(pct){
   var n = Math.max(0, Math.min(100, Math.round(pct || 0)));
   return '<span class="progress mini"><span class="bar"><i style="width:' + n + '%"></i></span><span class="pv">' + n + '%</span></span>';
 }
-function drillTasks(){ return (pfCache && pfCache.tasks) || []; }
-function plainTasks(reqId){
-  return drillTasks().filter(function(t){ return t.reqId === reqId && t.itemType !== "epic"; });
+/* portfolio 不再下发全量 tasks：透视的项目/史诗行统计取项目卡，子项展开按组走分页接口 */
+function drillGroupOf(key){
+  if(!drillGroups[key]){
+    drillGroups[key] = { items:[], total:0, hasMore:false, loading:false, loaded:false, error:"", seq:0 };
+  }
+  return drillGroups[key];
 }
-function epicTasks(reqId){
-  return drillTasks().filter(function(t){ return t.reqId === reqId && t.itemType === "epic"; });
+function drillGroupMeta(key){
+  var list = (pfCache && pfCache.projects) || [];
+  for(var i = 0; i < list.length; i++){
+    var p = list[i];
+    if(key.charAt(0) === "e"){
+      var id = key.slice(2);
+      var ep = (p.epics || []).filter(function(x){ return x.id === id; })[0];
+      if(ep) return { p:p, ep:ep };
+    }else if("g:" + p.reqId === key){
+      return { p:p };
+    }
+  }
+  return null;
 }
-function childrenOf(epicId){
-  return drillTasks().filter(function(t){ return t.epicId === epicId && t.itemType !== "epic"; });
+function drillPagedTasks(params, offset, limit){
+  var q = Object.assign({}, params, { offset: offset || 0, limit: limit || DRILL_PAGE });
+  return API.get("/api/manager/portfolio/tasks", q).then(function(page){
+    return { items:(page && page.items) || [], total:(page && page.total) || 0, hasMore:!!(page && page.hasMore) };
+  });
 }
-function ungroupedOf(reqId){
-  return plainTasks(reqId).filter(function(t){ return !t.epicId; });
+function loadDrillGroup(key, append, cb){
+  var meta = drillGroupMeta(key);
+  if(!meta) return;
+  var st = drillGroupOf(key);
+  var params = meta.ep ? { reqId:meta.p.reqId, epicId:meta.ep.id } : { reqId:meta.p.reqId, ungrouped:true };
+  var offset = append ? st.items.length : 0;
+  var seq = ++st.seq;
+  st.loading = true;
+  drillPagedTasks(params, offset, DRILL_PAGE).then(function(page){
+    if(seq !== st.seq) return;
+    st.loading = false;
+    st.loaded = true;
+    st.error = "";
+    st.items = append ? st.items.concat(page.items) : page.items;
+    st.total = page.total;
+    st.hasMore = page.hasMore;
+    if(cb) cb(); else if(currentMode() === "drill") renderDrill();
+  }).catch(function(ex){
+    if(seq !== st.seq) return;
+    st.loading = false;
+    st.loaded = true;
+    st.error = ex.message || "加载失败";
+    if(cb) cb(); else if(currentMode() === "drill") renderDrill();
+  });
+}
+function drillFetchAll(params){
+  var all = [];
+  function next(offset){
+    return drillPagedTasks(params, offset, 100).then(function(page){
+      all = all.concat(page.items);
+      if(page.hasMore && page.items.length) return next(offset + page.items.length);
+      return all;
+    });
+  }
+  return next(0);
+}
+function drillOpenPaged(title, params, desc){
+  drillPagedTasks(params, 0, DRILL_PAGE).then(function(page){
+    openTaskTable(title + " · " + page.total, page.items, desc, {
+      total: page.total,
+      hasMore: page.hasMore,
+      fetch: function(offset){ return drillPagedTasks(params, offset, DRILL_PAGE); }
+    });
+  }).catch(function(ex){ toast(ex.message || "加载工作项失败", "bad"); });
 }
 function isDone(t){ return t.boardColumn === "done"; }
 /* 与后端 TaskCalc.progressOf 同口径：已完成记 100，其余取记录进度 */
 function taskPct(t){
   return isDone(t) ? 100 : Math.max(0, Math.min(100, Number(t.progress) || 0));
-}
-function avgPct(tasks){
-  if(!tasks.length) return 0;
-  var sum = 0;
-  tasks.forEach(function(t){ sum += taskPct(t); });
-  return Math.round(sum / tasks.length);
-}
-function countCols(tasks){
-  var c = { backlog:0, doing:0, ended:0, done:0, overdue:0 };
-  tasks.forEach(function(t){
-    c[statusBucket(t)]++;
-    if(dueState(t).kind === "over") c.overdue++;
-  });
-  return c;
-}
-function maxDue(tasks){
-  var best = null;
-  tasks.forEach(function(t){
-    if(t.dueDate && (!best || String(t.dueDate) > String(best))) best = t.dueDate;
-  });
-  return best;
-}
-function sumMinutes(tasks, key){
-  var n = 0;
-  tasks.forEach(function(t){ n += Number(t[key]) || 0; });
-  return n;
 }
 /** 「执行结束」不计未完成：附在已完成后单独标注，避免与已完成混算 */
 function doneCell(done, ended){
@@ -2305,34 +2368,47 @@ function drillTaskRow(t){
     + '<td class="num drill-cost">' + (t.estimateMinutes ? fmtMinutesShort(t.estimateMinutes) : "—") + '</td>'
     + '<td class="num drill-cost">' + (t.totalMinutes ? fmtMinutesShort(t.totalMinutes) : "—") + '</td></tr>';
 }
-function drillGroupRow(level, key, open, badge, title, kids, openAttr){
-  var c = countCols(kids);
-  var limit = drillLimit(key);
-  var shown = open ? kids.slice(0, limit) : [];
-  var more = open && kids.length > shown.length
-    ? '<tr class="drill-more"><td colspan="11" class="manager-more-cell"><button class="btn sm block" type="button" data-drill-more="' + esc(key) + '">'
-      + '加载更多（已加载 ' + shown.length + ' / 共 ' + kids.length + ' 项）</button></td></tr>'
-    : "";
-  var head = (kids.length ? caretBtn(key, open, "展开") : caretPlaceholder())
+function drillGroupRow(level, key, open, badge, title, stats, openAttr){
+  stats = stats || {};
+  var total = Number(stats.total) || 0;
+  var st = drillGroupOf(key);
+  var shown = open ? st.items : [];
+  var loading = open && st.loading;
+  var more = "";
+  if(open){
+    if(loading && !shown.length){
+      more = '<tr class="drill-more"><td colspan="11" class="manager-empty-cell">加载中…</td></tr>';
+    }else if(st.error && !shown.length){
+      more = '<tr class="drill-more"><td colspan="11" class="manager-empty-cell">' + esc(st.error) + '</td></tr>';
+    }else if(st.hasMore || (st.total > shown.length && !st.loaded)){
+      more = '<tr class="drill-more"><td colspan="11" class="manager-more-cell"><button class="btn sm block" type="button" data-drill-more="' + esc(key) + '"'
+        + (loading ? ' disabled' : '') + '>'
+        + (loading ? '加载中…' : '加载更多（已加载 ' + shown.length + ' / 共 ' + st.total + ' 项）')
+        + '</button></td></tr>';
+    }
+  }
+  var done = Number(stats.done) || 0;
+  var head = (total ? caretBtn(key, open, "展开") : caretPlaceholder())
     + (badge || "")
     + (openAttr
       ? '<button class="manager-drill-link" type="button" data-drill-open="' + esc(openAttr) + '" title="查看工作项明细">' + esc(title) + '</button>'
       : '<span class="manager-drill-title">' + esc(title) + '</span>')
-    + '<span class="manager-drill-count">' + c.done + ' / ' + kids.length + ' 完成</span>';
+    + '<span class="manager-drill-count">' + done + ' / ' + total + ' 完成</span>';
   return '<tr class="drill-group">'
     + drillName(level, head)
-    + '<td><span class="tag ghost">' + (!kids.length ? "—" : (c.done === kids.length ? "已完成" : "进行中")) + '</span></td>'
-    + '<td class="num">' + miniBar(avgPct(kids)) + '</td>'
-    + nums4(c)
+    + '<td><span class="tag ghost">' + (!total ? "—" : (done === total ? "已完成" : "进行中")) + '</span></td>'
+    + '<td class="num">' + miniBar(stats.progressPct) + '</td>'
+    + nums4({ backlog:Number(stats.backlog)||0, doing:Number(stats.doing)||0, done:done, ended:Number(stats.ended)||0, overdue:Number(stats.overdue)||0 })
     + '<td></td>'
-    + '<td class="num">' + esc(fmtDate(maxDue(kids))) + '</td>'
-    + '<td class="num drill-cost">' + fmtHours(sumMinutes(kids, "estimateMinutes")) + '</td>'
-    + '<td class="num drill-cost">' + fmtHours(sumMinutes(kids, "totalMinutes")) + '</td></tr>'
+    + '<td class="num">' + esc(fmtDate(stats.latestDue)) + '</td>'
+    + '<td class="num drill-cost">' + fmtHours(stats.estimateMinutes) + '</td>'
+    + '<td class="num drill-cost">' + fmtHours(stats.actualMinutes) + '</td></tr>'
     + shown.map(drillTaskRow).join("") + more;
 }
 function drillProjectRow(p){
   var key = "p:" + p.reqId, open = !!expanded[key];
-  var epics = epicTasks(p.reqId), un = ungroupedOf(p.reqId);
+  var epics = p.epics || [], unStats = p.ungrouped || { total:0 };
+  var hasUn = Number(unStats.total) > 0;
   var healthName = p.health === "green" ? "正常" : "需关注";
   var name = caretBtn(key, open, "展开项目")
     + '<i class="manager-light ' + esc(p.health) + '" title="' + healthName + '" aria-label="' + healthName + '"></i>'
@@ -2344,16 +2420,16 @@ function drillProjectRow(p){
     + '<td class="num">' + (p.backlog || 0) + '</td><td class="num">' + (p.doing || 0) + '</td><td class="num">' + doneCell(p.done, p.ended) + '</td>'
     + '<td class="num"' + (p.overdue ? ' style="color:var(--danger-fg)"' : "") + '>' + (p.overdue || 0) + '</td>'
     + '<td><span class="manager-avatars">' + (p.members || []).slice(0, 4).map(function(n){ return avatarHTML(n, "sm"); }).join("") + '</span></td>'
-    + '<td class="num">' + esc(fmtDate(maxDue(plainTasks(p.reqId)))) + '</td>'
+    + '<td class="num">' + esc(fmtDate(p.latestDue)) + '</td>'
     + '<td class="num drill-cost">' + fmtHours(p.estimateMinutes) + '</td>'
     + '<td class="num drill-cost">' + fmtHours(p.actualMinutes) + '</td></tr>';
   if(open){
-    if(epics.length || un.length){
+    if(epics.length || hasUn){
       rows += epics.map(function(ep){
         var ek = "e:" + ep.id;
-        return drillGroupRow(1, ek, !!expanded[ek], '<i class="tag tag-plum">史诗</i>', ep.title, childrenOf(ep.id), ek);
+        return drillGroupRow(1, ek, !!expanded[ek], '<i class="tag tag-plum">史诗</i>', ep.title, ep.stats || {}, ek);
       }).join("");
-      if(un.length) rows += drillGroupRow(1, "g:" + p.reqId, !!expanded["g:" + p.reqId], "", "未归入史诗", un, "g:" + p.reqId);
+      if(hasUn) rows += drillGroupRow(1, "g:" + p.reqId, !!expanded["g:" + p.reqId], "", "未归入史诗", unStats, "g:" + p.reqId);
     }else{
       rows += '<tr class="drill-empty"><td colspan="11" class="manager-empty-cell">该项目还没有工作项</td></tr>';
     }
@@ -2389,7 +2465,7 @@ function renderDrill(){
   if(!drillInitialized && projects.length){
     drillInitialized = true;
     var first = projects[0];
-    if(epicTasks(first.reqId).length || ungroupedOf(first.reqId).length) expanded["p:" + first.reqId] = true;
+    if((first.epics || []).length || Number((first.ungrouped || {}).total) > 0) expanded["p:" + first.reqId] = true;
   }
   var head = '<tr><th>名称</th><th>状态</th><th class="num">进度</th><th class="num">待处理</th><th class="num">进行中</th>'
     + '<th class="num">已完成</th><th class="num">逾期</th><th>负责人</th><th class="num">截止</th>'
@@ -2409,17 +2485,39 @@ function renderDrill(){
     + body;
 }
 function expandAllDrill(){
+  var pending = 0;
+  function doneOne(){ pending--; if(pending <= 0 && currentMode() === "drill") renderDrill(); }
   ((pfCache && pfCache.projects) || []).forEach(function(p){
-    var epics = epicTasks(p.reqId), un = ungroupedOf(p.reqId);
-    if(epics.length || un.length) expanded["p:" + p.reqId] = true;
-    epics.forEach(function(ep){ expanded["e:" + ep.id] = true; });
-    if(un.length) expanded["g:" + p.reqId] = true;
+    var epics = p.epics || [], unStats = p.ungrouped || { total:0 };
+    if(epics.length || Number(unStats.total) > 0) expanded["p:" + p.reqId] = true;
+    epics.forEach(function(ep){
+      var ek = "e:" + ep.id;
+      expanded[ek] = true;
+      var st = drillGroupOf(ek);
+      if(!st.loaded && !st.loading && Number(ep.stats && ep.stats.total) > 0){
+        pending++;
+        loadDrillGroup(ek, false, doneOne);
+      }
+    });
+    if(Number(unStats.total) > 0){
+      var gk = "g:" + p.reqId;
+      expanded[gk] = true;
+      var stg = drillGroupOf(gk);
+      if(!stg.loaded && !stg.loading){
+        pending++;
+        loadDrillGroup(gk, false, doneOne);
+      }
+    }
   });
   renderDrill();
 }
 function collapseAllDrill(){
   expanded = {};
   drillLimits = {};
+  Object.keys(drillGroups).forEach(function(k){
+    drillGroups[k].seq++;
+    drillGroups[k].loading = false;
+  });
   renderDrill();
 }
 function hoursNum(minutes){
@@ -2433,23 +2531,43 @@ function exportDrill(){
     rows.push(["工作项", t.title, p.name, taskStatusName(t), "", taskPct(t) + "%", "", "", "", "", "",
       t.owner || "未指派", fmtDate(t.dueDate), hoursNum(t.estimateMinutes), hoursNum(t.totalMinutes)]);
   }
-  function groupRow(p, name, kids){
-    var c = countCols(kids);
-    rows.push(["史诗", name, p.name, "", "", avgPct(kids) + "%", c.backlog, c.doing, c.ended, c.done, c.overdue, "",
-      fmtDate(maxDue(kids)), hoursNum(sumMinutes(kids, "estimateMinutes")), hoursNum(sumMinutes(kids, "totalMinutes"))]);
+  function groupRow(p, name, stats, kids){
+    stats = stats || {};
+    rows.push(["史诗", name, p.name, "", "", (stats.progressPct || 0) + "%",
+      stats.backlog || 0, stats.doing || 0, stats.ended || 0, stats.done || 0, stats.overdue || 0, "",
+      fmtDate(stats.latestDue), hoursNum(stats.estimateMinutes), hoursNum(stats.actualMinutes)]);
     kids.forEach(function(t){ taskRow(p, t); });
   }
+  var chain = Promise.resolve();
   (pfCache.projects || []).forEach(function(p){
-    rows.push(["项目", p.name, p.name, statusName(p.status), p.health === "green" ? "正常" : "需关注",
-      (p.progressPct || 0) + "%", p.backlog || 0, p.doing || 0, p.ended || 0, p.done || 0, p.overdue || 0,
-      (p.members || []).join("、"), fmtDate(maxDue(plainTasks(p.reqId))),
-      hoursNum(p.estimateMinutes), hoursNum(p.actualMinutes)]);
-    epicTasks(p.reqId).forEach(function(ep){ groupRow(p, ep.title, childrenOf(ep.id)); });
-    var un = ungroupedOf(p.reqId);
-    if(un.length) groupRow(p, "未归入史诗", un);
+    chain = chain.then(function(){
+      rows.push(["项目", p.name, p.name, statusName(p.status), p.health === "green" ? "正常" : "需关注",
+        (p.progressPct || 0) + "%", p.backlog || 0, p.doing || 0, p.ended || 0, p.done || 0, p.overdue || 0,
+        (p.members || []).join("、"), fmtDate(p.latestDue),
+        hoursNum(p.estimateMinutes), hoursNum(p.actualMinutes)]);
+      var step = Promise.resolve();
+      (p.epics || []).forEach(function(ep){
+        step = step.then(function(){
+          return drillFetchAll({ reqId:p.reqId, epicId:ep.id }).then(function(kids){
+            groupRow(p, ep.title, ep.stats || {}, kids);
+          });
+        });
+      });
+      var unStats = p.ungrouped || { total:0 };
+      if(Number(unStats.total) > 0){
+        step = step.then(function(){
+          return drillFetchAll({ reqId:p.reqId, ungrouped:true }).then(function(kids){
+            groupRow(p, "未归入史诗", unStats, kids);
+          });
+        });
+      }
+      return step;
+    });
   });
-  downloadCsv("项目透视-" + pfCache.today + ".csv", rows);
-  toast("已导出项目透视", "fs");
+  chain.then(function(){
+    downloadCsv("项目透视-" + pfCache.today + ".csv", rows);
+    toast("已导出项目透视", "fs");
+  }).catch(function(ex){ toast(ex.message || "导出失败", "bad"); });
 }
 function metricTasks(kind){
   var rows = cache.tasks || [];
@@ -2592,15 +2710,28 @@ function onClick(e){
     if(toggle){
       var key = toggle.dataset.drillToggle;
       expanded[key] = !expanded[key];
-      if(!expanded[key]) delete drillLimits[key];
+      if(!expanded[key]){
+        delete drillLimits[key];
+        if(key.charAt(0) === "e" || key.charAt(0) === "g"){
+          var closing = drillGroupOf(key);
+          closing.seq++;
+          closing.loading = false;
+        }
+      }else if(key.charAt(0) === "e" || key.charAt(0) === "g"){
+        var opening = drillGroupOf(key);
+        if(!opening.loaded && !opening.loading) loadDrillGroup(key, false);
+      }
       renderDrill();
       return;
     }
     var drillMore = e.target.closest("[data-drill-more]");
     if(drillMore){
       var mkey = drillMore.dataset.drillMore;
-      drillLimits[mkey] = drillLimit(mkey) + DRILL_PAGE;
-      renderDrill();
+      var mst = drillGroupOf(mkey);
+      if(!mst.loading && mst.hasMore){
+        loadDrillGroup(mkey, true);
+        renderDrill();
+      }
       return;
     }
     if(e.target.closest("[data-drill-risk]")){
@@ -2615,14 +2746,14 @@ function onClick(e){
     if(e.target.closest("[data-drill-export]")){ exportDrill(); return; }
     var epicOpen = e.target.closest("[data-drill-open]");
     if(epicOpen){
-      var ok = epicOpen.dataset.drillOpen, reqId = ok.substring(2);
-      var proj = ((pfCache.projects) || []).filter(function(x){ return x.reqId === reqId; })[0];
-      var prefix = proj ? proj.name + " · " : "";
-      if(ok.charAt(0) === "e"){
-        var ep = drillTasks().filter(function(t){ return t.id === reqId; })[0];
-        openTaskTable(prefix + (ep ? ep.title : "史诗") + " · 子项", childrenOf(reqId));
+      var ok = epicOpen.dataset.drillOpen;
+      var meta = drillGroupMeta(ok);
+      if(!meta) return;
+      var prefix = meta.p ? meta.p.name + " · " : "";
+      if(meta.ep){
+        drillOpenPaged(prefix + meta.ep.title + " · 子项", { reqId:meta.p.reqId, epicId:meta.ep.id });
       }else{
-        openTaskTable(prefix + "未归入史诗", ungroupedOf(reqId));
+        drillOpenPaged(prefix + "未归入史诗", { reqId:meta.p.reqId, ungrouped:true });
       }
       return;
     }
@@ -2645,6 +2776,7 @@ function onClick(e){
     return;
   }
   if(e.target.closest("[data-ms-retry]")){ loadMilestones(milestoneState.reqId || rt.managerProjectId, true); return; }
+  if(e.target.closest("[data-ms-more]")){ loadMilestones(milestoneState.reqId || rt.managerProjectId, false, { append:true }); return; }
   var msRow = e.target.closest("[data-ms-open]");
   if(msRow){ openMilestoneDetailById(msRow.dataset.msOpen); return; }
   var metricBtn = e.target.closest("[data-project-metric]");

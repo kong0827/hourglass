@@ -23,6 +23,13 @@ public interface WorkSnoozeMapper {
     List<WorkSnoozeRow> selectActive(@Param("userId") String userId, @Param("workspaceId") String workspaceId,
                                      @Param("now") LocalDateTime now);
 
+    int countActive(@Param("userId") String userId, @Param("workspaceId") String workspaceId,
+                    @Param("now") LocalDateTime now);
+
+    List<WorkSnoozeRow> selectActivePage(@Param("userId") String userId, @Param("workspaceId") String workspaceId,
+                                         @Param("now") LocalDateTime now,
+                                         @Param("offset") int offset, @Param("limit") int limit);
+
     int deleteById(@Param("id") String id, @Param("userId") String userId);
 
     int deleteExpired(@Param("userId") String userId, @Param("now") LocalDateTime now);

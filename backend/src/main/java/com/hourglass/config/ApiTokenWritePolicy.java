@@ -100,6 +100,9 @@ public final class ApiTokenWritePolicy {
             "PUT /api/project-risks/*",
             "POST /api/project-risks/from-task/*",
 
+            /* CI / 自动化测试结果回传：流水线以个人访问令牌推送测试结果 */
+            "POST /api/ci/test-results",
+
             /* 提醒与项目模块 */
             "POST /api/reminders",
             "PATCH /api/reminders/*",

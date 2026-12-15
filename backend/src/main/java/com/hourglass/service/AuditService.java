@@ -135,7 +135,21 @@ public class AuditService {
     /** 单实体变更记录：只返回该实体自身的审计行，调用方必须先做项目可见性校验 */
     public List<EntityTimelineItem> timeline(String workspaceId, String targetType, String targetId, int limit) {
         int size = Math.max(1, Math.min(200, limit));
-        List<AuditLog> rows = mapper.selectByTarget(workspaceId, targetType, targetId, size);
+        return toTimelineItems(mapper.selectByTarget(workspaceId, targetType, targetId, size));
+    }
+
+    /** 实体变更记录分页（最近在前）：默认每页 20，最大 100。 */
+    public com.hourglass.dto.PageResult<EntityTimelineItem> timelinePage(
+            String workspaceId, String targetType, String targetId, Integer offset, Integer limit) {
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
+        int total = mapper.countByTarget(workspaceId, targetType, targetId);
+        List<AuditLog> rows = total <= off ? new ArrayList<AuditLog>()
+                : mapper.selectByTargetPage(workspaceId, targetType, targetId, off, lim);
+        return com.hourglass.dto.PageResult.of(toTimelineItems(rows), total, off, lim);
+    }
+
+    private List<EntityTimelineItem> toTimelineItems(List<AuditLog> rows) {
         List<EntityTimelineItem> out = new ArrayList<EntityTimelineItem>();
         for (AuditLog a : rows) {
             EntityTimelineItem item = new EntityTimelineItem();

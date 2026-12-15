@@ -11,6 +11,11 @@ import com.hourglass.dto.AiDefectAssignRequest;
 import com.hourglass.dto.AiDefectAssignResponse;
 import com.hourglass.dto.AiPlanAuditResponse;
 import com.hourglass.dto.CaseQuery;
+import com.hourglass.dto.AiCommentConclusionApplyRequest;
+import com.hourglass.dto.AiCommentConclusionApplyResponse;
+import com.hourglass.dto.AiCommentConclusionRequest;
+import com.hourglass.dto.AiCommentConclusionResponse;
+import com.hourglass.dto.AiCommentConclusionUndoRequest;
 import com.hourglass.dto.AiCommentSummaryRequest;
 import com.hourglass.dto.AiCommentSummaryResponse;
 import com.hourglass.dto.AiConfigRequest;
@@ -45,6 +50,7 @@ import com.hourglass.service.AiPlanAuditService;
 import com.hourglass.service.AiCommentInsightService;
 import com.hourglass.service.AiConfigService;
 import com.hourglass.service.AiDemandSplitService;
+import com.hourglass.service.AiDocConclusionService;
 import com.hourglass.service.AiDraftAdjustService;
 import com.hourglass.service.AiDocInsightService;
 import com.hourglass.service.AiInvestmentService;
@@ -94,6 +100,7 @@ public class AiController {
     private final AiSelectionService selectionService;
     private final AiDocInsightService insightService;
     private final AiCommentInsightService commentInsightService;
+    private final AiDocConclusionService conclusionService;
     private final WorkspaceService workspaceService;
     private final AiUsageService usageService;
     private final AiCapabilityGuard capabilityGuard;
@@ -106,6 +113,7 @@ public class AiController {
                         AiInvestmentService investmentService, AiPortfolioService portfolioService,
                         AiSelectionService selectionService, AiDocInsightService insightService,
                         AiCommentInsightService commentInsightService,
+                        AiDocConclusionService conclusionService,
                         WorkspaceService workspaceService, AiUsageService usageService,
                         AiCapabilityGuard capabilityGuard) {
         this.configService = configService;
@@ -122,6 +130,7 @@ public class AiController {
         this.selectionService = selectionService;
         this.insightService = insightService;
         this.commentInsightService = commentInsightService;
+        this.conclusionService = conclusionService;
         this.workspaceService = workspaceService;
         this.usageService = usageService;
         this.capabilityGuard = capabilityGuard;
@@ -271,6 +280,42 @@ public class AiController {
 
     private static String instructionOf(AiCommentSummaryRequest req) {
         return req == null ? null : req.getInstruction();
+    }
+
+    /** 提炼单条划线讨论的结论草稿（只读该线程，不写正文、不改评论） */
+    @PostMapping("/api/ai/reqdoc/{id}/comments/conclusion")
+    public ApiResult<AiCommentConclusionResponse> commentConclusion(
+            @PathVariable String id,
+            @Valid @RequestBody AiCommentConclusionRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "reqdoc.comment_conclusion",
+                () -> conclusionService.extract(userId, ws.getId(), id, req.getCommentId(), req.getInstruction()),
+                AiCommentConclusionResponse::getUsage));
+    }
+
+    /** 把讨论结论写入正文（文末「结论与决策」区或引用段落下方）；确认后才保存新版本，不自动解决评论 */
+    @PostMapping("/api/ai/reqdoc/{id}/comments/conclusion/apply")
+    public ApiResult<AiCommentConclusionApplyResponse> applyCommentConclusion(
+            @PathVariable String id,
+            @Valid @RequestBody AiCommentConclusionApplyRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        capabilityGuard.checkApply(ws.getId(), "reqdoc.comment_conclusion");
+        return ApiResult.ok(conclusionService.apply(userId, ws.getId(), id, req));
+    }
+
+    /** 撤销一次结论写入（按结论块标识移除），同样留历史版本；不走 AI 额度 */
+    @PostMapping("/api/ai/reqdoc/{id}/comments/conclusion/undo")
+    public ApiResult<AiCommentConclusionApplyResponse> undoCommentConclusion(
+            @PathVariable String id,
+            @Valid @RequestBody AiCommentConclusionUndoRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(conclusionService.undo(userId, ws.getId(), id, req));
     }
 
     /** 单文档问答：只在本篇章节里检索，回答引用可点回具体章节 */

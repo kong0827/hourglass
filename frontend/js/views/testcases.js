@@ -2401,13 +2401,13 @@ function renderDefects(){
 function defectVersionsFor(scopeIds){
   if(defReqId){
     /* 缺陷的发现版本可以是覆盖该项目的集级版本 */
-    return API.get("/api/versions", { reqId: defReqId, includeCovering: 1 }).then(function(rows){
+    return API.getAllPages("/api/versions", { reqId: defReqId, includeCovering: 1 }).then(function(rows){
       return (rows || []).map(function(v){
         return { id: v.id, name: v.name || v.id, reqId: defReqId, projectName: defectProjectName(defReqId) };
       });
     }).catch(function(){ return []; });
   }
-  return API.get("/api/versions/cross-project").then(function(rows){
+  return API.getAllPages("/api/versions/cross-project").then(function(rows){
     return (rows || []).filter(function(r){ return scopeIds.indexOf(r.reqId) !== -1; })
       .map(function(r){
         return {
@@ -2420,7 +2420,7 @@ function defectVersionsFor(scopeIds){
 function defectLinksFor(reqIds){
   if(!reqIds.length) return Promise.resolve([]);
   return Promise.all(reqIds.map(function(reqId){
-    return API.get("/api/test-cases/linked-bugs", { reqId: reqId }).catch(function(){ return []; });
+    return API.getAllPages("/api/test-cases/linked-bugs", { reqId: reqId }).catch(function(){ return []; });
   })).then(function(pages){
     var all = [];
     pages.forEach(function(page){ all = all.concat(page || []); });
@@ -2981,7 +2981,7 @@ function loadCoverage(){
   $("tcCoverage").innerHTML = UI.skeletonRows(4);
   Promise.all(reqIds.map(function(rid){
     return Promise.all([
-      API.get("/api/test-cases/coverage", { reqId: rid }),
+      API.getAllPages("/api/test-cases/coverage", { reqId: rid }),
       loadAllCases({ reqId: rid })
     ]).then(function(rs){
       return {
@@ -3294,7 +3294,7 @@ function loadTestReport(){
     API.get("/api/test-cases/stats", { reqId: reqId }),
     loadAllCases({ reqId: reqId, status: "failed" }),
     loadAllCases({ reqId: reqId, status: "blocked" }),
-    API.get("/api/test-cases/coverage", { reqId: reqId }),
+    API.getAllPages("/api/test-cases/coverage", { reqId: reqId }),
     API.get("/api/test-cases/run-stats", { reqId: reqId }).catch(function(){ return null; }),
     loadPlanEvidence(reqId),
     API.get("/api/test-cases/effectiveness", { reqId: reqId }).catch(function(){ return null; })
@@ -3581,7 +3581,7 @@ function openRunDrill(dim, key, label, total, rowEl){
   panel.scrollIntoView({ block:"nearest", behavior:"smooth" });
   var seq = ++runDrillSeq;
   var reqId = caseReqId;
-  API.get("/api/test-cases/run-stats/drill", { reqId: reqId, dim: dim, key: key }).then(function(rows){
+  API.getAllPages("/api/test-cases/run-stats/drill", { reqId: reqId, dim: dim, key: key }).then(function(rows){
     if(seq !== runDrillSeq || caseReqId !== reqId) return;
     renderRunDrill(rows || [], total || 0);
   }).catch(function(ex){
@@ -4383,7 +4383,7 @@ function loadCaseTimeline(id, seq){
   var list = $("caseTimelineList");
   var cnt = $("caseTimelineCount");
   list.innerHTML = '<p class="tl-empty">加载中…</p>';
-  API.get("/api/test-cases/" + encodeURIComponent(id) + "/timeline").then(function(rows){
+  API.getAllPages("/api/test-cases/" + encodeURIComponent(id) + "/timeline").then(function(rows){
     if(seq !== caseTimelineSeq) return;
     list.setAttribute("data-loaded", "1");
     var items = rows || [];
@@ -5276,7 +5276,7 @@ function resolveModuleName(reqId, name){
   var hit = null;
   caseModuleNodes.forEach(function(n){ if(n.name === name) hit = n.id; });
   if(hit || (reqId === caseReqId && caseModuleNodes.length)) return Promise.resolve(hit);
-  return API.get("/api/test-modules", { reqId: reqId }).then(function(nodes){
+  return API.getAllPages("/api/test-modules", { reqId: reqId }, { parallel: true }).then(function(nodes){
     var id = null;
     (nodes || []).forEach(function(n){ if(n.name === name) id = n.id; });
     return id;
@@ -5879,6 +5879,15 @@ if(window.ResizeObserver && $("tcQueryBar")){
   new ResizeObserver(syncListHeadVar).observe($("tcQueryBar"));
   window.addEventListener("resize", syncListHeadVar);
 }
+/* 操作列在断点切换时会隐藏次要按钮：视口变化后重新量一次，避免旧的 --tc-acts-w 把标题列挤没 */
+var tcActsResizeTimer = null;
+window.addEventListener("resize", function(){
+  if(tcActsResizeTimer) clearTimeout(tcActsResizeTimer);
+  tcActsResizeTimer = setTimeout(function(){
+    tcActsResizeTimer = null;
+    if(activeView === "testcases" && tcMode === "cases") syncTcColumnWidth();
+  }, 120);
+});
 /* 批量改分类 / 改优先级共用一个弹框：只改填写的项，其余保持原值 */
 function openBatchDialog(focus){
   if(!caseHasSel()){ toast("请先勾选用例", "warn"); return; }
@@ -5891,7 +5900,7 @@ function openBatchDialog(focus){
      记下发起时的项目：弹窗开着切了范围，回来的目录不能贴到新项目上 */
   var batchReq = caseAllProj;
   if(caseScopeAll && batchReq && !caseModuleNodes.length){
-    API.get("/api/test-modules", { reqId: batchReq }).then(function(nodes){
+    API.getAllPages("/api/test-modules", { reqId: batchReq }, { parallel: true }).then(function(nodes){
       if(!caseAllNarrow() || caseAllProj !== batchReq) return;
       caseModuleNodes = nodes || [];
       fillModuleSelect($("bModule"), caseModuleNodes, "", true);
@@ -6412,7 +6421,7 @@ function loadCaseTaskOptions(){
   caseTaskLoading = true;
   caseTaskError = null;
   renderCaseTaskPicker();
-  API.get("/api/test-cases/task-options", { reqId: caseFormReqId, demandId: demandId }).then(function(rows){
+  API.getAllPages("/api/test-cases/task-options", { reqId: caseFormReqId, demandId: demandId }).then(function(rows){
     if(seq !== caseTaskSeq) return;
     caseTaskLoading = false;
     caseTaskOptions = rows || [];
@@ -6750,7 +6759,7 @@ function loadFormModules(reqId, selected){
   fillModuleSelect($("cModule"), [], selected, false);
   appendNewModuleOption();
   renderModuleTag();
-  return API.get("/api/test-modules", { reqId: reqId }).then(function(nodes){
+  return API.getAllPages("/api/test-modules", { reqId: reqId }, { parallel: true }).then(function(nodes){
     if(caseFormModuleReq !== reqId) return caseFormModules;
     caseFormModules = nodes || [];
     fillModuleSelect($("cModule"), caseFormModules, selected, false);
@@ -6886,7 +6895,7 @@ function openCaseDetail(id){
 var CASE_VERSION_STATUS = { planned: "计划中", active: "进行中", released: "已发布" };
 function loadCaseVersions(id){
   caseDetailVersions = { id: id, loading: true, list: null, error: "" };
-  API.get("/api/test-cases/" + encodeURIComponent(id) + "/versions").then(function(rows){
+  API.getAllPages("/api/test-cases/" + encodeURIComponent(id) + "/versions").then(function(rows){
     if(!caseDetailVersions || caseDetailVersions.id !== id) return;
     caseDetailVersions.loading = false;
     caseDetailVersions.list = rows || [];
@@ -7358,14 +7367,14 @@ function loadPlanFollowUpOptions(reqIds){
   if(cats.length){
     planFollowUpBoard.setOptions({ categories: cats });
   }else{
-    API.get("/api/categories").then(function(list){
+    API.getAllPages("/api/categories").then(function(list){
       rt.categoriesCache = list || [];
       if(seq !== planFollowUpOptSeq || !planFollowUpBoard) return;
       planFollowUpBoard.setOptions({ categories: (list || []).filter(function(c){ return c.projectId === single; })
         .map(function(c){ return { id: c.id, name: c.name }; }) });
     }).catch(function(){ /* 同上 */ });
   }
-  API.get("/api/versions", { reqId: single, includeCovering: 1 }).then(function(list){
+  API.getAllPages("/api/versions", { reqId: single, includeCovering: 1 }).then(function(list){
     if(seq !== planFollowUpOptSeq || !planFollowUpBoard) return;
     var versions = (list || []).filter(function(v){
       return !v.releasedAt && ["released", "closed", "canceled"].indexOf(v.status) < 0;
@@ -7949,7 +7958,7 @@ function bindCaseCommentForm(c){
   if(!input || !c) return;
   caseCommentMention = createMentionPicker(input, {
     excludeUserId: function(){ return (rt.currentUser && rt.currentUser.id) || ""; },
-    loadMembers: function(){ return API.get("/api/test-cases/" + encodeURIComponent(c.id) + "/mention-candidates"); }
+    loadMembers: function(){ return API.getAllPages("/api/test-cases/" + encodeURIComponent(c.id) + "/mention-candidates"); }
   });
   input.addEventListener("keydown", function(e){
     if(e.key === "Enter" && (e.ctrlKey || e.metaKey)){ e.preventDefault(); submitCaseComment(c.id); }
@@ -7957,10 +7966,10 @@ function bindCaseCommentForm(c){
 }
 function loadCaseDetailComments(id){
   var seq = caseDetailSeq;
-  API.get("/api/test-cases/" + encodeURIComponent(id) + "/comments", { limit: 100 }).then(function(page){
+  API.getAllPages("/api/test-cases/" + encodeURIComponent(id) + "/comments").then(function(list){
     if(seq !== caseDetailSeq || caseDetailId !== id) return;
-    caseDetailComments = (page && page.items) || [];
-    caseDetailCommentsTotal = (page && page.total) || caseDetailComments.length;
+    caseDetailComments = list || [];
+    caseDetailCommentsTotal = caseDetailComments.length;
     syncCaseDetailCounts();
     if(caseDetailTab === "comments") renderCaseDetail();
   }).catch(function(ex){
@@ -8294,7 +8303,7 @@ function loadCaseDetailModules(reqId){
   if(caseDetailModules.reqId === reqId && caseDetailModules.loading) return caseDetailModules.loading;
   caseDetailModules.reqId = reqId;
   caseDetailModules.list = [];
-  caseDetailModules.loading = API.get("/api/test-modules", { reqId: reqId }).then(function(nodes){
+  caseDetailModules.loading = API.getAllPages("/api/test-modules", { reqId: reqId }, { parallel: true }).then(function(nodes){
     if(caseDetailModules.reqId !== reqId) return caseDetailModules.list;
     caseDetailModules.list = nodes || [];
     caseDetailModules.loading = null;
@@ -8317,7 +8326,7 @@ function loadCaseDetailSets(c, force){
   caseDetailSets.caseId = id;
   caseDetailSets.error = "";
   if(force) caseDetailSets.list = [];
-  var p = API.get("/api/case-sets", { reqId: reqId, caseId: id }).then(function(list){
+  var p = API.getAllPages("/api/case-sets", { reqId: reqId, caseId: id }).then(function(list){
     if(my !== caseDetailSets.seq) return caseDetailSets.list;
     caseDetailSets.list = list || [];
     caseDetailSets.loading = null;
@@ -8710,7 +8719,7 @@ function openCaseTasksPop(anchor, c){
   var seq = ++caseInlinePickSeq;
   var sel = {};
   (target.tasks || []).forEach(function(t){ sel[t.taskId] = t; });
-  API.get("/api/test-cases/task-options", { reqId: c.reqId, demandId: target.demandId }).then(function(rows){
+  API.getAllPages("/api/test-cases/task-options", { reqId: c.reqId, demandId: target.demandId }).then(function(rows){
     if(seq !== caseInlinePickSeq) return;
     var list = rows || [];
     var note = el.querySelector(".case-pop-note");
@@ -9223,9 +9232,9 @@ function loadAiCaseDocs(reqId){
   aiCaseDocs = { reqId: reqId, list: [], error: null };
   var sel = $("aiCaseDocSel");
   sel.innerHTML = '<option value="">文档加载中…</option>';
-  return API.get("/api/req-docs", { reqId: reqId, offset: 0, limit: 100 }).then(function(page){
+  return API.getAllPages("/api/req-docs", { reqId: reqId }).then(function(list){
     if(aiCaseDocs.reqId !== reqId) return;
-    aiCaseDocs.list = page.items || [];
+    aiCaseDocs.list = list || [];
     var opts = ['<option value="">请选择文档</option>'];
     aiCaseDocs.list.forEach(function(d){
       opts.push('<option value="' + esc(d.id) + '">' + esc(d.title) + (d.publishedAt ? "" : "（草稿）") + '</option>');
@@ -9397,6 +9406,12 @@ function applyAiCases(){
     syncAiCaseFoot(aiCaseBoard ? aiCaseBoard.selectedCount() : 0);
     toast(ex.message || "新建失败", "bad");
   });
+}
+/* 助手从上传文件创建的用例：若正停在对应项目的用例列表或覆盖率，就地刷新 */
+function reloadCurrentTestCases(reqId){
+  if(reqId && caseReqId && reqId !== caseReqId) return;
+  if(tcMode === "coverage") loadCoverage();
+  else if(tcMode === "cases") loadCases();
 }
 /* ---------- 执行结果 ---------- */
 
@@ -9640,7 +9655,7 @@ function loadDefectVersions(reqId, select, preferredId){
   if(!select) return;
   select.dataset.reqId = reqId || "";
   select.innerHTML = '<option value="">不指定</option>';
-  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
+  API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
     if(select.dataset.reqId !== (reqId || "")) return;
     select.innerHTML = '<option value="">不指定</option>' + (vs || []).map(function(v){
       return '<option value="' + esc(v.id) + '">' + esc(v.name || v.id) + '</option>';
@@ -10279,7 +10294,7 @@ function fetchAllScopeVersions(){
   planVersionAllKey = key;
   planVersionAllLoading = true;
   var seq = ++planVersionAllSeq;
-  API.get("/api/versions/options", { reqIds: projectIds.join(",") }).then(function(rows){
+  API.getAllPages("/api/versions/options", { reqIds: projectIds.join(",") }).then(function(rows){
     if(seq !== planVersionAllSeq) return;
     planVersionAll = rows || [];
     planVersionAllLoading = false;
@@ -10341,7 +10356,7 @@ function fillPlanVersionFilter(){
   var cached = planVersionCache[caseReqId];
   if(cached){ apply(cached); return; }
   var req = caseReqId;
-  API.get("/api/versions", { reqId: req, includeCovering: 1 }).then(function(vs){
+  API.getAllPages("/api/versions", { reqId: req, includeCovering: 1 }).then(function(vs){
     planVersionCache[req] = vs || [];
     if(req === caseReqId && !caseScopeAll) apply(vs);
   }).catch(function(){
@@ -10559,7 +10574,7 @@ function openPlanBulkVersionDialog(){
   var sel = layer.querySelector("[data-bulkv-select]");
   var ok = layer.querySelector("[data-bulkv-ok]");
   Promise.all(Object.keys(reqIds).map(function(rid){
-    return API.get("/api/versions", { reqId: rid, includeCovering: 1 }).then(function(vs){ return vs || []; })
+    return API.getAllPages("/api/versions", { reqId: rid, includeCovering: 1 }).then(function(vs){ return vs || []; })
       .catch(function(){ return []; });
   })).then(function(groups){
     var merged = {}, list = [];
@@ -10762,7 +10777,7 @@ function loadPlanTimeline(planId){
   var seq = ++planTimelineSeq;
   planTimeline.loading = true;
   paintPlanTimeline("加载中…");
-  API.get("/api/test-plans/" + encodeURIComponent(planId) + "/timeline").then(function(rows){
+  API.getAllPages("/api/test-plans/" + encodeURIComponent(planId) + "/timeline").then(function(rows){
     if(seq !== planTimelineSeq || planTimeline.id !== planId) return;
     planTimeline.rows = rows || [];
     planTimeline.error = "";
@@ -11602,7 +11617,7 @@ function openPlanDialog(id, targetReqId){
   $("btnSavePlan").textContent = "保存";
   UI.openModal($("dlgPlan"), "input");
   var dialogSeq = ++planDialogSeq;
-  API.get("/api/versions", { reqId: planFormReqId, includeCovering: 1 }).then(function(vs){
+  API.getAllPages("/api/versions", { reqId: planFormReqId, includeCovering: 1 }).then(function(vs){
     if(dialogSeq !== planDialogSeq) return;
     var cur = $("pVersion").value;
     var html = '<option value="">不关联版本</option>', found = false;
@@ -11744,7 +11759,7 @@ function loadPwVersionGroups(){
   if(pwVersionLoading) return;
   pwVersionLoading = true;
   var seq = ++pwGroupSeq;
-  API.get("/api/versions/cross-project").then(function(rows){
+  API.getAllPages("/api/versions/cross-project").then(function(rows){
     if(seq !== pwGroupSeq) return;
     pwVersionLoading = false;
     pwVersionGroups = groupPwVersions(rows || []);
@@ -11831,7 +11846,7 @@ function pwVersionChanged(){
 }
 function loadPwProjectVersions(reqId){
   var seq = ++pwVerSeq;
-  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
+  API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
     if(seq !== pwVerSeq) return;
     var html = '<option value="">不关联版本</option>';
     (vs || []).forEach(function(v){ html += '<option value="' + esc(v.id) + '">' + esc(v.name) + '</option>'; });
@@ -12016,8 +12031,8 @@ function pwCreateVersionPlans(){
   var chain = Promise.resolve();
   targets.forEach(function(p, idx){
     chain = chain.then(function(){
-      return API.get("/api/test-plans", { reqId: p.id, versionId: g.id, limit: 100 }).then(function(page){
-        var hit = ((page && page.items) || []).filter(function(x){ return x.versionId === g.id; })[0];
+      return API.getAllPages("/api/test-plans", { reqId: p.id, versionId: g.id }).then(function(plans){
+        var hit = (plans || []).filter(function(x){ return x.versionId === g.id; })[0];
         if(hit){ skipped.push({ reqId: p.id, planId: hit.id, name: hit.name }); return; }
         return API.post("/api/test-plans", {
           reqId: p.id, name: names[idx], versionId: g.id,
@@ -12257,6 +12272,32 @@ function doPlanPick(){
 
 /* ---------- 按版本带入用例：版本 → 工作项 → 用例候选，差异预览后勾选加入 ---------- */
 var vcPlanId = null, vcData = null, vcSel = {}, vcBusy = false, vcSeq = 0, vcOnDone = null;
+/* 三类候选共用同一 offset/limit 分页；循环拉全避免静默只拿首页 */
+function fetchVersionCasesAll(planId){
+  var base = "/api/test-plans/" + encodeURIComponent(planId) + "/version-cases";
+  var out = null, offset = 0, guard = 0, LIMIT = 100;
+  function next(){
+    return API.get(base, { offset: offset, limit: LIMIT }).then(function(d){
+      d = d || {};
+      if(!out){
+        out = Object.assign({}, d, { newCases: [], already: [], missingTasks: [] });
+      }
+      out.newCases = out.newCases.concat(d.newCases || []);
+      out.already = out.already.concat(d.already || []);
+      out.missingTasks = out.missingTasks.concat(d.missingTasks || []);
+      var maxTotal = Math.max(Number(d.newTotal || d.newCount || 0) || 0,
+        Number(d.alreadyTotal || d.alreadyCount || 0) || 0,
+        Number(d.missingTotal || 0) || 0);
+      offset += LIMIT;
+      guard++;
+      if(offset < maxTotal && guard < 200) return next();
+      out.newCount = out.newCases.length;
+      out.alreadyCount = out.already.length;
+      return out;
+    });
+  }
+  return next();
+}
 function openVersionCaseImport(planId, versionId, opts){
   if(!planId){ toast("先打开一个测试计划", "warn"); return; }
   vcPlanId = planId;
@@ -12273,7 +12314,7 @@ function openVersionCaseImport(planId, versionId, opts){
   $("vcSelectAll").checked = true;
   $("btnDoVersionCases").disabled = true;
   UI.openModal($("dlgVersionCases"), "#vcSelectAll");
-  API.get("/api/test-plans/" + encodeURIComponent(planId) + "/version-cases").then(function(d){
+  fetchVersionCasesAll(planId).then(function(d){
     if(seq !== vcSeq) return;
     vcData = d || {};
     (vcData.newCases || []).forEach(function(c){ if(c.caseId) vcSel[c.caseId] = true; });
@@ -13082,7 +13123,7 @@ function loadCaseSets(force){
   caseSetsError = "";
   if(caseSide === "set") renderSetPanel();
   loadCaseSetNoneTotal(reqId, seq);
-  return API.get("/api/case-sets", { reqId: reqId }).then(function(list){
+  return API.getAllPages("/api/case-sets", { reqId: reqId }).then(function(list){
     if(seq !== caseSetSeq) return caseSets;
     caseSets = list || [];
     caseSetsReq = reqId;
@@ -13166,7 +13207,7 @@ function loadProjectSetsAll(reqId, seq){
   e.loading = true;
   e.error = "";
   return Promise.all([
-    API.get("/api/case-sets", { reqId: reqId }),
+    API.getAllPages("/api/case-sets", { reqId: reqId }),
     API.get("/api/test-cases", { reqId: reqId, setId: "__none", limit: 1 })
   ]).then(function(rs){
     if(seq !== caseAllSetSeq) return;
@@ -13518,7 +13559,7 @@ function ensureProjectSetDict(){
 }
 function refreshProjectSetDict(){
   caseSetDictDone = true;
-  API.get("/api/project-sets").then(function(list){
+  API.getAllPages("/api/project-sets").then(function(list){
     rt.projectSets = list || [];
     if(caseScopeAll && caseSide === "set") renderAllSetPanel();
   }).catch(function(){ /* 取不到就按项目自带的 setName 分组，顺序退化为按名称 */ });
@@ -14918,11 +14959,11 @@ function loadPbfPlans(){
   pbf.loading = true;
   pbf.error = "";
   renderPbfPlanSelect();
-  API.get("/api/test-plans", { reqId: caseReqId, offset: 0, limit: 200 }).then(function(page){
+  API.getAllPages("/api/test-plans", { reqId: caseReqId }).then(function(plans){
     if(seq !== pbf.seq) return;
     pbf.loading = false;
     /* 已完成的计划是快照口径，服务端拒绝再加用例，这里直接不列 */
-    pbf.plans = ((page && page.items) || []).filter(function(p){ return p.status !== "done"; });
+    pbf.plans = (plans || []).filter(function(p){ return p.status !== "done"; });
     pbf.planId = pbf.plans.length ? pbf.plans[0].id : "__new";
     renderPbfPlanSelect();
     refreshPbfSum();
@@ -15217,7 +15258,8 @@ if($("tcDomain")){
     var b = e.target.closest("[data-tc-domain]");
     if(!b) return;
     var to = b.dataset.tcDomain;
-    if(to === "testcases") return;
+    /* 测试用例入口本身承载「用例 / 缺陷」等页签：当前停在缺陷页签时也要切回用例，而不是直接忽略点击 */
+    if(to === "testcases"){ if(tcMode !== "cases") setTcMode("cases"); return; }
     if(to === "projects"){ showView("projects"); return; }
     var reqId = tcDomainScopeId();
     if(to === "project"){
@@ -17324,7 +17366,7 @@ function loadCoverageTasks(demandId){
   if(!demandId) return;
   covTaskCache[demandId] = null;
   renderCoverage();
-  API.get("/api/test-cases/task-coverage", { demandId: demandId }).then(function(rows){
+  API.getAllPages("/api/test-cases/task-coverage", { demandId: demandId }).then(function(rows){
     covTaskCache[demandId] = rows || [];
     if(tcMode === "coverage") renderCoverage();
   }).catch(function(){
@@ -17671,4 +17713,4 @@ function aiContext(){
   return out;
 }
 
-export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDefectsForVersion, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject, aiStartCaseSteps, aiStartCaseAudit, aiStartPlanAudit };
+export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDefectsForVersion, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, reloadCurrentTestCases, setTcMode, setTcProject, aiStartCaseSteps, aiStartCaseAudit, aiStartPlanAudit };

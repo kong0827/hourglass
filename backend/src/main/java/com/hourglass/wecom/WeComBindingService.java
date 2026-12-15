@@ -49,6 +49,14 @@ public class WeComBindingService {
         return mapper.selectByUser(userId);
     }
 
+    public int countForUser(String userId) {
+        return mapper.countByUser(userId);
+    }
+
+    public List<WeComUserBind> listForUserPage(String userId, int offset, int limit) {
+        return mapper.selectByUserPage(userId, offset, limit);
+    }
+
     public List<WeComUserBind> listForCorp(String corpId) {
         return mapper.selectByCorp(corpId);
     }

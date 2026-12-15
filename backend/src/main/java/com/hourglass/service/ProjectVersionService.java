@@ -213,6 +213,108 @@ public class ProjectVersionService {
     }
 
     /**
+     * 版本列表分页：排序、可见性校验与 {@link #list} 完全一致，只对当前页回填任务/覆盖/关注信息。
+     * 无参数调用方仍走旧全量方法。
+     */
+    public com.hourglass.dto.PageResult<ProjectVersion> page(String workspaceId, String reqId, String userId,
+                                                             boolean includeCovering,
+                                                             Integer offset, Integer limit) {
+        requireProject(workspaceId, reqId);
+        List<ProjectVersion> versions = includeCovering
+                ? versionMapper.selectByReqCovering(workspaceId, reqId)
+                : versionMapper.selectByReq(workspaceId, reqId);
+        List<String> visibleProjects = new ArrayList<String>();
+        visibleProjects.add(reqId);
+        if (includeCovering) {
+            for (ProjectVersion version : versions) {
+                for (String projectId : coverageOf(version)) {
+                    if (!visibleProjects.contains(projectId)) {
+                        visibleProjects.add(projectId);
+                    }
+                }
+            }
+            projectAccess.assertViewAny(workspaceId, userId, visibleProjects, "项目不存在或你没有访问权限");
+        } else {
+            projectAccess.assertView(workspaceId, userId, reqId);
+        }
+        versions.sort((a, b) -> {
+            int byStatus = Integer.compare(versionStatusRank(a.getStatus()), versionStatusRank(b.getStatus()));
+            if (byStatus != 0) {
+                return byStatus;
+            }
+            int byName = com.hourglass.common.VersionOrdering.compareDesc(a.getName(), b.getName());
+            return byName != 0 ? byName : a.getId().compareTo(b.getId());
+        });
+        int total = versions.size();
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<ProjectVersion>emptyList(),
+                    total, safeOffset, safeLimit);
+        }
+        List<ProjectVersion> page = new ArrayList<ProjectVersion>(
+                versions.subList(safeOffset, Math.min(safeOffset + safeLimit, total)));
+        boolean hasHostVersion = false;
+        for (ProjectVersion version : page) {
+            if (!(includeCovering && !reqId.equals(version.getReqId()))) {
+                hasHostVersion = true;
+                break;
+            }
+        }
+        Map<String, List<Task>> tasksByVersion = new HashMap<String, List<Task>>();
+        if (hasHostVersion) {
+            List<Task> options = includeCovering
+                    ? taskOptionsForProjects(workspaceId, reqId, visibleProjects, userId)
+                    : taskOptions(workspaceId, reqId, userId);
+            for (Task task : options) {
+                for (String versionId : task.getVersionIds()) {
+                    tasksByVersion.computeIfAbsent(versionId, key -> new ArrayList<Task>()).add(task);
+                }
+            }
+        }
+        for (ProjectVersion version : page) {
+            /* 覆盖本项目的集级版本：宿主任务列表里拿不到它的工作项，按实际绑定取并做逐项目可见性过滤 */
+            boolean covering = includeCovering && !reqId.equals(version.getReqId());
+            version.setContentLocked("released".equals(version.getStatus()));
+            List<Task> tasks = covering
+                    ? visibleCoverageTasks(workspaceId, version, userId)
+                    : tasksByVersion.get(version.getId());
+            if (tasks == null) {
+                tasks = Collections.emptyList();
+            }
+            version.setTasks(tasks);
+            version.setTaskCount(tasks.size());
+            int done = 0;
+            int progressSum = 0;
+            for (Task task : tasks) {
+                if ("done".equals(task.getBoardColumn())) {
+                    done++;
+                    progressSum += 100;
+                } else {
+                    progressSum += task.getProgress() == null ? 0 : task.getProgress();
+                }
+            }
+            version.setDoneCount(done);
+            version.setProgressPct(tasks.isEmpty() ? 0 : (int) Math.round((double) progressSum / tasks.size()));
+            if (userId != null) {
+                boolean manage = permissions.canManageRelease(userId, workspaceId, version.getReqId())
+                        && !isEnded(version.getStatus());
+                version.setCanManageReleasePlan(manage);
+                version.setCanPublish(manage);
+            }
+        }
+        if (userId != null && versionWatchMapper != null) {
+            java.util.Set<String> watched = new java.util.HashSet<String>(
+                    versionWatchMapper.selectWatchedVersionIds(workspaceId, userId));
+            for (ProjectVersion version : page) {
+                version.setWatching(watched.contains(version.getId()));
+            }
+        }
+        enrichCoverage(workspaceId, page, userId);
+        return com.hourglass.dto.PageResult.of(page, total, safeOffset, safeLimit);
+    }
+
+    /**
      * 跨项目版本候选（测试计划「全部项目」筛选用）：从版本库取候选，而不是按已加载计划归纳。
      * 只取 id / 名称 / 宿主项目；逐项目按查看者判定可见性（含 assigned 模式未分配项目），
      * 宿主项目不可见时清空项目名，避免暴露项目存在。
@@ -257,6 +359,59 @@ public class ProjectVersionService {
             }
         }
         return rows;
+    }
+
+    /** 跨项目版本候选分页：可见项目先筛出再计数/分页，宿主项目不可见时仍清空项目名。 */
+    public com.hourglass.dto.PageResult<com.hourglass.dto.VersionOptionView> optionsPage(
+            String workspaceId, String userId, List<String> projectIds, Integer offset, Integer limit) {
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        if (projectIds == null || projectIds.isEmpty()) {
+            return com.hourglass.dto.PageResult.of(
+                    Collections.<com.hourglass.dto.VersionOptionView>emptyList(), 0, safeOffset, safeLimit);
+        }
+        Map<String, Boolean> viewable = new HashMap<String, Boolean>();
+        List<String> visible = new ArrayList<String>();
+        Set<String> seen = new HashSet<String>();
+        for (String raw : projectIds) {
+            String id = Texts.trimToNull(raw);
+            if (id == null || !seen.add(id)) {
+                continue;
+            }
+            Boolean ok = viewable.get(id);
+            if (ok == null) {
+                ok = projectAccess.canView(workspaceId, userId, id);
+                viewable.put(id, ok);
+            }
+            if (Boolean.TRUE.equals(ok)) {
+                visible.add(id);
+            }
+        }
+        if (visible.isEmpty()) {
+            return com.hourglass.dto.PageResult.of(
+                    Collections.<com.hourglass.dto.VersionOptionView>emptyList(), 0, safeOffset, safeLimit);
+        }
+        int total = versionMapper.countOptionsByProjects(workspaceId, visible);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(
+                    Collections.<com.hourglass.dto.VersionOptionView>emptyList(), total, safeOffset, safeLimit);
+        }
+        List<com.hourglass.dto.VersionOptionView> rows =
+                versionMapper.selectOptionsByProjectsPage(workspaceId, visible, safeOffset, safeLimit);
+        for (com.hourglass.dto.VersionOptionView row : rows) {
+            if (row.getReqId() == null) {
+                continue;
+            }
+            Boolean ok = viewable.get(row.getReqId());
+            if (ok == null) {
+                ok = projectAccess.canView(workspaceId, userId, row.getReqId());
+                viewable.put(row.getReqId(), ok);
+            }
+            if (!Boolean.TRUE.equals(ok)) {
+                row.setReqName(null);
+            }
+        }
+        return com.hourglass.dto.PageResult.of(rows, total, safeOffset, safeLimit);
     }
 
     /** 一次批量补齐覆盖项目与逐项目就绪事实，避免 N+1；覆盖行与发布范围可见性都按查看者过滤。 */
@@ -393,6 +548,131 @@ public class ProjectVersionService {
             docs.add(doc);
         }
         return docs;
+    }
+
+    /** 单项目工作项候选分页：项目可见性校验与旧接口一致，只对当前页补齐版本绑定与发布信息。 */
+    public com.hourglass.dto.PageResult<Task> taskOptionsPage(String workspaceId, String reqId, String userId,
+                                                              Integer offset, Integer limit) {
+        requireProject(workspaceId, reqId);
+        projectAccess.assertView(workspaceId, userId, reqId);
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        int total = versionTaskMapper.countOptionsByReq(workspaceId, reqId);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<Task>emptyList(), total, safeOffset, safeLimit);
+        }
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        List<Task> tasks = versionTaskMapper.selectOptionsByReqPage(workspaceId, reqId, userId, viewerId,
+                seeAllDrafts, safeOffset, safeLimit);
+        versionTaskMapper.enrichTasks(workspaceId, tasks);
+        publications.enrichTasks(workspaceId, tasks);
+        return com.hourglass.dto.PageResult.of(tasks, total, safeOffset, safeLimit);
+    }
+
+    /** 集级版本候选工作项分页：先按逐项目可见性筛出项目，再计数/分页。 */
+    public com.hourglass.dto.PageResult<Task> taskOptionsForProjectsPage(String workspaceId, String reqId,
+                                                                         List<String> projectIds, String userId,
+                                                                         Integer offset, Integer limit) {
+        requireProject(workspaceId, reqId);
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        List<String> scope = projectIds == null || projectIds.isEmpty()
+                ? Collections.singletonList(reqId) : projectIds;
+        List<String> visible = new ArrayList<String>();
+        for (String projectId : scope) {
+            if (projectId != null && !visible.contains(projectId)
+                    && projectAccess.canView(workspaceId, userId, projectId)) {
+                visible.add(projectId);
+            }
+        }
+        if (visible.isEmpty()) {
+            return com.hourglass.dto.PageResult.of(Collections.<Task>emptyList(), 0, safeOffset, safeLimit);
+        }
+        int total = versionTaskMapper.countOptionsByProjects(workspaceId, visible);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<Task>emptyList(), total, safeOffset, safeLimit);
+        }
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        List<Task> tasks = versionTaskMapper.selectOptionsByProjectsPage(workspaceId, visible, userId, viewerId,
+                seeAllDrafts, safeOffset, safeLimit);
+        versionTaskMapper.enrichTasks(workspaceId, tasks);
+        publications.enrichTasks(workspaceId, tasks);
+        return com.hourglass.dto.PageResult.of(tasks, total, safeOffset, safeLimit);
+    }
+
+    /** 版本详情已绑定工作项分页：按覆盖项目逐项目可见性过滤，SQL 侧直接限定可见项目。 */
+    public com.hourglass.dto.PageResult<Task> taskOptionsForVersionPage(String workspaceId, String versionId,
+                                                                       String userId, Integer offset, Integer limit) {
+        ProjectVersion version = versionMapper.selectById(versionId);
+        if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
+            throw AppException.notFound("版本不存在：" + versionId);
+        }
+        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        List<String> visibleReqIds = new ArrayList<String>();
+        if (version.getReqId() != null) {
+            visibleReqIds.add(version.getReqId());
+        }
+        for (String projectId : coverageOf(version)) {
+            if (projectId != null && !visibleReqIds.contains(projectId)
+                    && projectAccess.canView(workspaceId, userId, projectId)) {
+                visibleReqIds.add(projectId);
+            }
+        }
+        if (visibleReqIds.isEmpty()) {
+            return com.hourglass.dto.PageResult.of(Collections.<Task>emptyList(), 0, safeOffset, safeLimit);
+        }
+        int total = versionTaskMapper.countOptionsByVersion(workspaceId, versionId, visibleReqIds);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<Task>emptyList(), total, safeOffset, safeLimit);
+        }
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        List<Task> tasks = versionTaskMapper.selectOptionsByVersionPage(workspaceId, versionId, userId, viewerId,
+                seeAllDrafts, visibleReqIds, safeOffset, safeLimit);
+        versionTaskMapper.enrichTasks(workspaceId, tasks);
+        publications.enrichTasks(workspaceId, tasks);
+        return com.hourglass.dto.PageResult.of(tasks, total, safeOffset, safeLimit);
+    }
+
+    /** 版本关联文档分页：先取候选文档归属项目，按查看人可见性筛出后计数/分页。 */
+    public com.hourglass.dto.PageResult<com.hourglass.dto.ReqDocView> docsForVersionPage(
+            String workspaceId, String versionId, String userId, Integer offset, Integer limit) {
+        ProjectVersion version = versionMapper.selectById(versionId);
+        if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
+            throw AppException.notFound("版本不存在：" + versionId);
+        }
+        assertViewVersion(workspaceId, userId, version);
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        List<String> candidateProjects = docMapper.selectByVersionDocProjectIds(workspaceId, versionId,
+                version.getReqId(), viewerId, userId, seeAllDrafts);
+        List<String> visibleReqIds = new ArrayList<String>();
+        if (version.getReqId() != null) {
+            visibleReqIds.add(version.getReqId());
+        }
+        if (candidateProjects != null) {
+            for (String projectId : candidateProjects) {
+                if (projectId != null && !visibleReqIds.contains(projectId)
+                        && projectAccess.canView(workspaceId, userId, projectId)) {
+                    visibleReqIds.add(projectId);
+                }
+            }
+        }
+        int total = docMapper.countByVersion(workspaceId, versionId, version.getReqId(), viewerId, userId,
+                seeAllDrafts, visibleReqIds);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<com.hourglass.dto.ReqDocView>emptyList(),
+                    total, safeOffset, safeLimit);
+        }
+        List<com.hourglass.dto.ReqDocView> docs = docMapper.selectByVersionPage(workspaceId, versionId,
+                version.getReqId(), viewerId, userId, seeAllDrafts, visibleReqIds, safeOffset, safeLimit);
+        return com.hourglass.dto.PageResult.of(docs, total, safeOffset, safeLimit);
     }
 
     /** 集级版本在「覆盖本项目的版本候选」里展示时，计数口径与版本详情一致。 */

@@ -61,7 +61,7 @@ function enterSettingsLazy(isCurrent){
 }
 var VIEWS = {
   mine:     { title:"我的工作", sub:"我负责的开发、我带的测试、我发起的与关注的事项", enter:enterMineView },
-  reminders:{ title:"我的提醒", sub:"我设置的和别人点名提醒我的对象提醒", enter:lazyEnter("reminders", "enterRemindersView") },
+  reminders:{ title:"定时提醒", sub:"我定时设置或别人点名提醒我的事项，到点后发送通知", enter:lazyEnter("reminders", "enterRemindersView") },
   catchup:  { title:"周五补记", sub:"把本周的痕迹逐条确认，10 分钟完成", enter:lazyEnter("catchup", "enterCatchupView") },
   board:    { title:"工作项", sub:"按状态分列，拖拽卡片流转", enter:null },
   workcolumn: { title:"工作项", sub:"单列聚焦，逐条推进状态", enter:lazyEnter("workcolumn", "enterWorkColumn") },
@@ -97,7 +97,7 @@ var VIEWS = {
   riskregister: { title:"风险登记", sub:"概率 × 影响 · 复盘提醒 · 关闭留痕", enter:lazyEnter("riskregister", "enterRiskRegisterView") },
   report: { title:"交付图表", sub:"近 14 天燃尽 · 近 4 周速度 · 近 8 周流与缺陷", enter:lazyEnter("report", "enterReportView") },
   investment: { title:"投入结构", sub:"预估与实际分开口径", enter:lazyEnter("investment", "enterInvestmentView") },
-  messages: { title:"消息中心", sub:"通知与 @ 提醒", enter:lazyEnter("messages", "enterMessagesView") },
+  messages: { title:"通知中心", sub:"通知与 @ 提醒", enter:lazyEnter("messages", "enterMessagesView") },
   settings: { title:"设置", sub:"空间配置、成员与可见范围", enter:enterSettingsLazy },
   profile:  { title:"个人设置", sub:"账号、计时与密码", enter:lazyEnter("profile", "enterProfileView") }
 };
@@ -155,7 +155,7 @@ function subnavKey(navKey, name){
 var SUBNAV_PARENT = { project:"projects", workcolumn:"board", canceled:"board" };
 /* 移动端「更多视图」的分组顺序，与侧栏保持一致 */
 var NAV_GROUPS = [
-  { title:"我的", items:[["mine","我的工作"],["reminders","我的提醒"],["review","周回顾"]] },
+  { title:"我的", items:[["mine","我的工作"],["messages","通知中心"],["reminders","定时提醒"],["review","周回顾"]] },
   { title:"规划", items:[["demands","需求池"],["portfolio","组合概览"],["phase","版本总览"],["release","发布计划"],["release-feed","发布记录"]] },
   { title:"交付", items:[["requirements","文档"],["testcases","测试"],["branches","分支"]] },
   { title:"分析", items:[["insight","洞察"],["investment","投入结构"],["workload","成员负载"],["risks","逾期与阻塞"],["riskregister","风险登记"]] },

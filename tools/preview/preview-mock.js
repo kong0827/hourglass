@@ -918,21 +918,31 @@
       var bid = clean.split("/")[3];
       return tasks.filter(function (t) { return t.branchId === bid; });
     }
+    /* 分支版本筛选 / 待确认队列改为分页返回，须先于单 id 正则匹配 */
+    if (clean === "/api/branches/versions") {
+      return { items: [], total: 0, offset: 0, limit: 20, hasMore: false };
+    }
+    if (clean === "/api/branches/pending") {
+      return { items: [], total: 0, offset: 0, limit: 20, hasMore: false };
+    }
     if (/^\/api\/branches\/[A-Za-z0-9_-]+$/.test(clean)) {
       var brId = clean.split("/").pop();
       for (var bi = 0; bi < branches.length; bi++) if (branches[bi].id === brId) return branches[bi];
       return branches[0];
     }
-    /* 文档分类是扁平数组；缺这条会落到通用兜底返回对象，文档树在 cats.forEach 处直接抛错 */
-    if (clean === "/api/doc-categories") { return []; }
-    /* 用例分组同样是扁平数组：覆盖团队共享 / 指定成员 / 仅自己、可编辑与不可编辑、含子组的情况 */
+    /* 文档分类分页返回 {items,total,hasMore}：前端统一走 getAllPages */
+    if (clean === "/api/doc-categories") {
+      return { items: [], total: 0, offset: 0, limit: 20, hasMore: false };
+    }
+    /* 用例分组同样分页：覆盖团队共享 / 指定成员 / 仅自己、可编辑与不可编辑、含子组的情况 */
     if (clean === "/api/case-sets") {
-      return [
+      var caseSetRows = [
         { id: "S1", name: "登录与鉴权", parentId: "", visibility: "team", editable: true, caseCount: 4, subtreeCount: 6, note: "" },
         { id: "S1-1", name: "令牌续期", parentId: "S1", visibility: "team", editable: true, caseCount: 2, subtreeCount: 2, note: "" },
         { id: "S2", name: "日终批处理", parentId: "", visibility: "members", editable: false, caseCount: 3, subtreeCount: 3, note: "李娜等 2 人可见" },
         { id: "S3", name: "我的回归清单", parentId: "", visibility: "personal", editable: true, kind: "dynamic", caseCount: 2, subtreeCount: 2, note: "P0 且近 30 天改动" }
       ];
+      return { items: caseSetRows, total: caseSetRows.length, offset: 0, limit: 20, hasMore: false };
     }
     if (clean === "/api/req-docs") {
       /* 生产接口分页返回 {items,total,hasMore}，前端统一走 getAllPages（读 page.items）；
@@ -995,7 +1005,12 @@
         { userId: "U3", displayName: "李雷", username: "lilei", role: "member", access: "write",
           companyName: "上海研发", jobTitle: "测试", effectiveRoleTitle: "测试", secondaryRoleTitles: ["质量保障"] }
       ];
-      return /\/projects\/[A-Za-z0-9_-]+\/members$/.test(clean) ? { members: roster } : roster;
+      if (/\/projects\/[A-Za-z0-9_-]+\/members$/.test(clean)) {
+        var pmPage = mockPage(roster, u);
+        return { members: pmPage.items, canEditRole: true, canManageAccess: true,
+          membersTotal: pmPage.total, membersOffset: pmPage.offset, membersLimit: pmPage.limit, membersHasMore: pmPage.hasMore };
+      }
+      return mockPage(roster, u);
     }
     return {};
   }
@@ -1038,28 +1053,171 @@
     }
     return count;
   }
+  function mockBaselinePage(u, map, at) {
+    var off = Number((/[?&]offset=(\d+)/.exec(u) || [])[1] || 0);
+    var lim = Number((/[?&]limit=(\d+)/.exec(u) || [])[1] || 100);
+    lim = Math.min(Math.max(lim, 1), 500);
+    var keys = Object.keys(map || {}).sort();
+    var slice = keys.slice(off, off + lim);
+    var baseline = {};
+    slice.forEach(function (k) { baseline[k] = map[k]; });
+    return { baseline: baseline, baselineAt: at, total: keys.length, offset: off, limit: lim,
+             hasMore: off + slice.length < keys.length };
+  }
+
   function mockWorkload(u) {
-    var fm = /[?&]from=(\d{4}-\d{2}-\d{2})/.exec(u), tm = /[?&]to=(\d{4}-\d{2}-\d{2})/.exec(u);
-    if (!fm || !tm) return workload;
-    var from = fm[1], to = tm[1];
-    if (from > to) { var swap = from; from = to; to = swap; }
-    /* 与后端一致：超过 92 天从终点往前截断 */
-    if (isoAdd(to, -91) > from) from = isoAdd(to, -91);
+    function isPub(t) {
+      return !!(t.publishedAt || t.everPublished === true || t.manualPublished === true
+        || (t.publicationState && t.publicationState !== "unpublished"));
+    }
+    function countsOf(list) {
+      var c = { open: 0, doing: 0, backlog: 0, ended: 0, overdue: 0, blocked: 0, unestimated: 0, latestDue: "" };
+      var today = shift(0);
+      (list || []).forEach(function (t) {
+        var col = t.boardColumn || "";
+        if (col === "done" || col === "canceled") return;
+        var bucket = col === "backlog" ? "backlog"
+          : ((t.processingRule === "ended" || col === "ended") ? "ended" : "doing");
+        c.open++;
+        c[bucket]++;
+        if (t.dueDate && t.dueDate < today) c.overdue++;
+        if (t.blocked) c.blocked++;
+        if (!t.estimateMinutes || t.estimateMinutes <= 0) c.unestimated++;
+        if (t.dueDate && t.dueDate > c.latestDue) c.latestDue = t.dueDate;
+      });
+      return c;
+    }
+    function dayIdxOf(date, startIso) {
+      if (!date || !startIso) return -1;
+      return Math.round((Date.parse(date) - Date.parse(startIso)) / 86400000);
+    }
+    function decorate(out) {
+      (out.members || []).forEach(function (m) {
+        var tasks = m.tasks || [];
+        m.taskTotal = tasks.length;
+        m.taskCounts = countsOf(tasks);
+        m.taskCountsPublished = countsOf(tasks.filter(isPub));
+        m.taskCountsUnpublished = countsOf(tasks.filter(function (t) { return !isPub(t); }));
+        m.ungroupedCounts = countsOf(tasks.filter(function (t) { return !t.reqId; }));
+        (m.projects || []).forEach(function (p) {
+          var list = tasks.filter(function (t) { return (t.reqId || "") === (p.reqId || ""); });
+          p.counts = countsOf(list);
+          p.countsPublished = countsOf(list.filter(isPub));
+          p.countsUnpublished = countsOf(list.filter(function (t) { return !isPub(t); }));
+        });
+        m.tasks = tasks.slice(0, 20);
+        m.tasksHasMore = m.taskTotal > m.tasks.length;
+        var weekLogs = m.weekLogs || [], lastLogs = m.lastWeekLogs || [];
+        var dayCounts = [0, 0, 0, 0, 0, 0, 0], lastCounts = [0, 0, 0, 0, 0, 0, 0];
+        var lastDayMinutes = [0, 0, 0, 0, 0, 0, 0];
+        weekLogs.forEach(function (l) { var i = dayIdxOf(l.date, out.weekStart); if (i >= 0 && i < 7) dayCounts[i]++; });
+        lastLogs.forEach(function (l) {
+          var i = dayIdxOf(l.date, out.lastWeekStart);
+          if (i >= 0 && i < 7) { lastCounts[i]++; lastDayMinutes[i] += Number(l.minutes) || 0; }
+        });
+        m.weekDayCounts = dayCounts;
+        m.lastWeekDayCounts = lastCounts;
+        if (!Array.isArray(m.lastWeekDayMinutes)) m.lastWeekDayMinutes = lastDayMinutes;
+        m.weekLogTotal = weekLogs.length;
+        m.weekLogsHasMore = weekLogs.length > 20;
+        m.weekLogs = weekLogs.slice(0, 20);
+        m.lastWeekLogTotal = lastLogs.length;
+        m.lastWeekLogsHasMore = lastLogs.length > 20;
+        m.lastWeekLogs = lastLogs.slice(0, 20);
+        var latest = "";
+        weekLogs.concat(lastLogs).forEach(function (l) { if (l.date && l.date > latest) latest = l.date; });
+        m.lastLogDate = latest || null;
+      });
+      return out;
+    }
     var out = JSON.parse(JSON.stringify(workload));
-    out.rangeFrom = from;
-    out.rangeTo = to;
-    out.rangeWorkdays = workdaysBetween(from, to);
-    out.members.forEach(function (m) {
-      var minutes = 0;
-      (m.weekLogs || []).concat(m.lastWeekLogs || []).forEach(function (l) {
-        if (l.date >= from && l.date <= to) minutes += Number(l.minutes) || 0;
+    var fm = /[?&]from=(\d{4}-\d{2}-\d{2})/.exec(u), tm = /[?&]to=(\d{4}-\d{2}-\d{2})/.exec(u);
+    if (fm && tm) {
+      var from = fm[1], to = tm[1];
+      if (from > to) { var swap = from; from = to; to = swap; }
+      /* 与后端一致：超过 92 天从终点往前截断 */
+      if (isoAdd(to, -91) > from) from = isoAdd(to, -91);
+      out.rangeFrom = from;
+      out.rangeTo = to;
+      out.rangeWorkdays = workdaysBetween(from, to);
+      out.members.forEach(function (m) {
+        var minutes = 0;
+        (m.weekLogs || []).concat(m.lastWeekLogs || []).forEach(function (l) {
+          if (l.date >= from && l.date <= to) minutes += Number(l.minutes) || 0;
+        });
+        (workloadExtraLogs[m.key] || []).forEach(function (l) {
+          if (l.date >= from && l.date <= to) minutes += Number(l.minutes) || 0;
+        });
+        m.rangeMinutes = minutes;
       });
-      (workloadExtraLogs[m.key] || []).forEach(function (l) {
-        if (l.date >= from && l.date <= to) minutes += Number(l.minutes) || 0;
-      });
-      m.rangeMinutes = minutes;
+    }
+    return decorate(out);
+  }
+
+  function mockQueryParam(u, name) {
+    var m = new RegExp("[?&]" + name + "=([^&]*)").exec(u);
+    return m ? decodeURIComponent(m[1].replace(/\+/g, " ")) : "";
+  }
+
+  function mockWorkloadMemberTasks(u) {
+    var key = mockQueryParam(u, "memberKey");
+    var m = workload.members.filter(function (x) { return x.key === key; })[0];
+    var off = Number(mockQueryParam(u, "offset") || 0);
+    var lim = Number(mockQueryParam(u, "limit") || 20);
+    lim = Math.min(Math.max(lim, 1), 100);
+    if (!m) return { items: [], total: 0, offset: off, limit: lim, hasMore: false };
+    var projectReq = mockQueryParam(u, "projectReqId");
+    var ungrouped = mockQueryParam(u, "ungrouped") === "true";
+    var pub = mockQueryParam(u, "pub");
+    var filter = mockQueryParam(u, "filter") || "all";
+    var today = shift(0);
+    function isPub(t) {
+      return !!(t.publishedAt || t.everPublished === true || t.manualPublished === true
+        || (t.publicationState && t.publicationState !== "unpublished"));
+    }
+    var rows = (m.tasks || []).filter(function (t) {
+      var req = t.reqId || "";
+      if (ungrouped) { if (req) return false; }
+      else if (projectReq && req !== projectReq) return false;
+      if (pub === "published" && !isPub(t)) return false;
+      if (pub === "unpublished" && isPub(t)) return false;
+      var col = t.boardColumn || "";
+      var bucket = col === "backlog" ? "backlog"
+        : ((t.processingRule === "ended" || col === "ended") ? "ended"
+          : ((col === "done" || col === "canceled") ? "done" : "doing"));
+      if ((filter === "doing" || filter === "backlog" || filter === "ended") && bucket !== filter) return false;
+      if (filter === "overdue" && !(t.dueDate && t.dueDate < today)) return false;
+      if (filter === "blocked" && !t.blocked) return false;
+      return true;
     });
-    return out;
+    var page = rows.slice(off, off + lim);
+    return { items: page, total: rows.length, offset: off, limit: lim, hasMore: off + page.length < rows.length };
+  }
+
+  function mockWorkloadMemberLogs(u) {
+    var key = mockQueryParam(u, "memberKey");
+    var m = workload.members.filter(function (x) { return x.key === key; })[0];
+    var off = Number(mockQueryParam(u, "offset") || 0);
+    var lim = Number(mockQueryParam(u, "limit") || 20);
+    lim = Math.min(Math.max(lim, 1), 100);
+    if (!m) return { items: [], total: 0, offset: off, limit: lim, hasMore: false };
+    var last = mockQueryParam(u, "logScope") === "last";
+    var start = last ? workload.lastWeekStart : workload.weekStart;
+    var logs = (last ? (m.lastWeekLogs || []) : (m.weekLogs || [])).map(function (l, i) {
+      return Object.assign({ id: (last ? "L" : "W") + (i + 1) }, l);
+    });
+    var dayIdx = mockQueryParam(u, "dayIdx");
+    if (dayIdx !== "") {
+      var idx = Number(dayIdx);
+      var target = isoAdd(start, idx);
+      logs = logs.filter(function (l) { return l.date === target; });
+    }
+    logs.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return String(b.id).localeCompare(String(a.id));
+    });
+    var page = logs.slice(off, off + lim);
+    return { items: page, total: logs.length, offset: off, limit: lim, hasMore: off + page.length < logs.length };
   }
 
   /* 任务清单分页：明细按 offset/limit 切页，统计字段按全月口径汇总（与后端一致） */
@@ -1128,11 +1286,12 @@
       unscheduledCount: unplanned.length,
       unscheduled: unplanned.slice(0, 200)
     };
-    if (off === 0) {
-      res.deps = ganttDeps;
-      res.baseline = ganttBaseline;
-      res.baselineAt = ganttBaselineAt;
-    }
+    var ids = {};
+    page.forEach(function (t) { ids[t.id] = 1; });
+    res.deps = ganttDeps.filter(function (d) { return ids[d.fromTaskId] || ids[d.toTaskId]; });
+    res.baseline = {};
+    Object.keys(ganttBaseline || {}).forEach(function (id) { if (ids[id]) res.baseline[id] = ganttBaseline[id]; });
+    res.baselineAt = ganttBaselineAt;
     return res;
   }
 
@@ -1241,6 +1400,14 @@
     return watchResult(taskId);
   }
 
+  function mockPage(rows, url) {
+    var p = new URLSearchParams(url.split("?")[1] || "");
+    var offset = Number(p.get("offset") || 0), limit = Number(p.get("limit") || 20);
+    var page = (rows || []).slice(offset, offset + limit);
+    return { items: page, total: (rows || []).length, offset: offset, limit: limit,
+      hasMore: offset + page.length < (rows || []).length };
+  }
+
   window.fetch = function (url, opts) {
     var method = (opts && opts.method) || "GET";
     var u = String(url), clean = u.split("?")[0];
@@ -1253,7 +1420,7 @@
     var data;
     if (clean === "/api/calendar") {
       var mM = /[?&]month=(\d+)/.exec(u), yM = /[?&]year=(\d+)/.exec(u);
-      data = { year: yM ? Number(yM[1]) : Y, month: mM ? Number(mM[1]) : M, tasks: calTasks };
+      data = { year: yM ? Number(yM[1]) : Y, month: mM ? Number(mM[1]) : M, tasks: calTasks, total: calTasks.length, truncated: false, limit: 500 };
     } else if (clean === "/api/tasks/list") {
       /* 列表/甘特/未排期共用：按查询参数筛选，并保持 {items,total} 结构 */
       data = mockTaskList(u);
@@ -1305,9 +1472,13 @@
     } else if (clean === "/api/release-plan-tasks") {
       /* 多版本计划的候选池：生产返回工作项数组，前端直接 forEach；
          回空对象会抛 "source.forEach is not a function"，计划页签整块空白 */
-      data = tasks;
+      data = mockPage(tasks, u);
     } else if (clean === "/api/manager/workload") {
       data = mockWorkload(u);
+    } else if (clean === "/api/manager/workload/member/tasks") {
+      data = mockWorkloadMemberTasks(u);
+    } else if (clean === "/api/manager/workload/member/logs") {
+      data = mockWorkloadMemberLogs(u);
     } else if (/^\/api\/projects\/[A-Za-z0-9_-]+\/release-policy$/.test(clean)) {
       /* 策略即时保存：写回内存，重新打开项目也保持刚才的选择 */
       if (method === "PUT") {
@@ -1393,7 +1564,22 @@
       var cpm = /[?&]project=([^&]+)/.exec(u);
       var cpid = cpm ? decodeURIComponent(cpm[1]) : "";
       var allCats = routes["/api/categories"];
-      data = cpid ? allCats.filter(function (c) { return c.projectId === cpid; }) : allCats;
+      data = mockPage(cpid ? allCats.filter(function (c) { return c.projectId === cpid; }) : allCats, u);
+    } else if (clean === "/api/milestones" && method === "GET") {
+      data = mockPage([], u);
+    } else if (clean === "/api/project-risks" && method === "GET") {
+      /* 风险列表分页：items 按 offset/limit 返回，counts 为全量口径 */
+      data = Object.assign(mockPage([], u), {
+        counts: { active: 0, open: 0, monitoring: 0, closed: 0, high: 0, reviewOverdue: 0, dueSoon: 0, stale: 0 },
+        today: iso(new Date()), scope: {}
+      });
+    } else if (clean === "/api/project-risks/options" && method === "GET") {
+      data = { versions: [], demands: [], versionTotal: 0, demandTotal: 0, offset: 0, limit: 20,
+        versionHasMore: false, demandHasMore: false };
+    } else if (clean === "/api/project-sets" && method === "GET") {
+      data = mockPage([], u);
+    } else if (clean === "/api/test-modules" && method === "GET") {
+      data = mockPage([], u);
     } else if (clean === "/api/categories" && method === "POST") {
       var npm = /[?&]project=([^&]+)/.exec(u);
       var np = npm ? decodeURIComponent(npm[1]) : "";
@@ -1436,34 +1622,37 @@
           defaultBranch: "master", createdAt: ts(-60, 10, 0) }
       ];
     } else if (/^\/api\/workspaces\/[A-Za-z0-9_-]+\/member-roles$/.test(clean) && method === "GET") {
-      /* 成员/负载页按 userId 过滤这份数组；返回对象会让 (rows||[]).filter 直接抛错 */
-      data = [
+      /* 成员/负载页按 userId 过滤这份分页结果 */
+      data = mockPage([
         { userId: "U1", projectId: "R1", roleTitle: "前端开发", secondaryRoleTitles: ["需求负责人"] },
         { userId: "U2", projectId: "R1", roleTitle: "后端开发", secondaryRoleTitles: [] },
         { userId: "U3", projectId: "R2", roleTitle: "测试", secondaryRoleTitles: ["质量保障"] }
-      ];
+      ], u);
     } else if (clean === "/api/versions" && method === "GET") {
       /* 工作项抽屉的「计划版本」候选与版本页共用一份，生产按项目过滤 */
       var vqM = /[?&]reqId=([^&]*)/.exec(u);
       var vqReq = vqM ? decodeURIComponent(vqM[1]) : "";
-      data = previewVersions.filter(function (v) { return !vqReq || v.reqId === vqReq; });
+      data = mockPage(previewVersions.filter(function (v) { return !vqReq || v.reqId === vqReq; }), u);
     } else if (clean === "/api/versions/cross-project" && method === "GET") {
       /* 记录发布的「待记录」清单：跨项目版本 + 下一计划 + 发布事实 */
-      data = crossProjectRows;
+      data = mockPage(crossProjectRows, u);
     } else if (/^\/api\/versions\/[A-Za-z0-9_-]+\/release-plans$/.test(clean)) {
       var rpVid = clean.split("/")[3];
-      data = releasePlans.filter(function (p) { return (p.versionIds || []).indexOf(rpVid) >= 0; });
+      data = mockPage(releasePlans.filter(function (p) { return (p.versionIds || []).indexOf(rpVid) >= 0; }), u);
     } else if (/^\/api\/versions\/[A-Za-z0-9_-]+\/release-records$/.test(clean)) {
       var rrVid = clean.split("/")[3];
-      data = releaseRecords.filter(function (r) { return r.versionId === rrVid; });
+      data = mockPage(releaseRecords.filter(function (r) { return r.versionId === rrVid; }), u);
     } else if (clean === "/api/release-plans" && method === "GET") {
-      data = releasePlans;
+      data = mockPage(releasePlans, u);
     } else if (clean === "/api/release-plan-options") {
-      data = { projects: ["R1", "R2"].map(function (rid) {
-        return { id: rid, name: rid === "R1" ? "流程引擎" : "结算改造",
-          versions: previewVersions.filter(function (v) { return v.reqId === rid; })
-            .map(function (v) { return { id: v.id, name: v.name, status: v.status, targetDate: v.targetDate }; }) };
-      }) };
+      var planOptFlat = [];
+      ["R1", "R2"].forEach(function (rid) {
+        previewVersions.filter(function (v) { return v.reqId === rid; }).forEach(function (v) {
+          planOptFlat.push({ reqId: rid, projectName: rid === "R1" ? "流程引擎" : "结算改造",
+            versionId: v.id, versionName: v.name, versionStatus: v.status, targetDate: v.targetDate });
+        });
+      });
+      data = mockPage(planOptFlat, u);
     } else if (clean === "/api/versions/stats" && method === "GET") {
       var vsM = /[?&]reqId=([^&]*)/.exec(u);
       var vsReq = vsM ? decodeURIComponent(vsM[1]) : "";
@@ -1508,12 +1697,18 @@
             testMinutes: 0, blocked: false, boardColumn: "done" }
         ]);
       }
+      data = mockPage(data, u);
     } else if (clean === "/api/completions") {
       data = mockCompletions(u);
     } else if (clean === "/api/gantt") {
       data = mockGantt(u);
     } else if (clean === "/api/gantt/deps" && method === "GET") {
-      data = ganttDeps;
+      var gdOff = Number((/[?&]offset=(\d+)/.exec(u) || [])[1] || 0);
+      var gdLim = Number((/[?&]limit=(\d+)/.exec(u) || [])[1] || 100);
+      gdLim = Math.min(Math.max(gdLim, 1), 100);
+      var gdRows = ganttDeps.slice(gdOff, gdOff + gdLim);
+      data = { items: gdRows, total: ganttDeps.length, offset: gdOff, limit: gdLim,
+               hasMore: gdOff + gdRows.length < ganttDeps.length };
     } else if (clean === "/api/gantt/deps" && method === "POST") {
       var nd = { id: "D" + (ganttDeps.length + 1), workspaceId: "W1", fromTaskId: reqBody.fromTaskId,
                  toTaskId: reqBody.toTaskId, depType: reqBody.depType || "FS", lagDays: reqBody.lagDays || 0 };
@@ -1528,14 +1723,14 @@
       ganttDeps = ganttDeps.filter(function (d) { return d.id !== did3; });
       data = {};
     } else if (clean === "/api/gantt/baseline" && method === "GET") {
-      data = { baseline: ganttBaseline, baselineAt: ganttBaselineAt };
+      data = mockBaselinePage(u, ganttBaseline, ganttBaselineAt);
     } else if (clean === "/api/gantt/baseline" && method === "POST") {
       ganttBaseline = {};
       tasks.forEach(function (t) {
         if (t.startDate || t.dueDate) ganttBaseline[t.id] = { startDate: t.startDate, dueDate: t.dueDate };
       });
       ganttBaselineAt = ts(0, 12, 0);
-      data = { baseline: ganttBaseline, baselineAt: ganttBaselineAt };
+      data = mockBaselinePage(u, ganttBaseline, ganttBaselineAt);
     } else if (clean === "/api/gantt/baseline" && method === "DELETE") {
       ganttBaseline = {};
       ganttBaselineAt = null;

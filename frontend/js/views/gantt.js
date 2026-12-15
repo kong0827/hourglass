@@ -406,11 +406,9 @@ function ganttLoadPage(seq, offset){
     }
     if(offset === 0){
       ganttState.tasks = items.slice();
-      var deps = (d && d.deps) || [];
-      ganttState.deps = deps;
+      ganttState.deps = [];
       ganttState.depById = {};
-      deps.forEach(function(dep){ ganttState.depById[dep.id] = dep; });
-      ganttState.baseline = (d && d.baseline) || {};
+      ganttState.baseline = {};
       ganttState.baselineAt = (d && d.baselineAt) || null;
       /* 服务端返回 deps 字段（哪怕空数组）就说明迁移过，不再回落到 blockedByTaskId */
       ganttState.depsLoaded = !!(d && d.deps);
@@ -431,7 +429,17 @@ function ganttLoadPage(seq, offset){
       ganttState.tasks.forEach(function(x){ known[x.id] = 1; });
       items = items.filter(function(x){ return !known[x.id]; });
       ganttState.tasks = ganttState.tasks.concat(items);
+      if(d && d.baselineAt) ganttState.baselineAt = d.baselineAt;
     }
+    /* 依赖 / 基线随每页任务裁剪返回，逐页去重合并 */
+    var pageDeps = (d && Array.isArray(d.deps)) ? d.deps : [];
+    pageDeps.forEach(function(dep){
+      if(!dep || !dep.id || ganttState.depById[dep.id]) return;
+      ganttState.depById[dep.id] = dep;
+      ganttState.deps.push(dep);
+    });
+    var pageBaseline = (d && d.baseline) || {};
+    Object.keys(pageBaseline).forEach(function(k){ ganttState.baseline[k] = pageBaseline[k]; });
     ganttState.paging.nextOffset = offset + fetched.length;
     if(!fetched.length) ganttState.paging.hasMore = false;
     var present = {};
@@ -1272,6 +1280,20 @@ function ganttToggleBaseline(){
   renderGantt();
   renderGanttAnalysisMenu();
 }
+function ganttFetchAllBaseline(){
+  var map = {}, at = null;
+  function next(offset){
+    return API.get("/api/gantt/baseline", { offset: offset, limit: 200 }).then(function(page){
+      var pts = (page && page.baseline) || {};
+      var keys = Object.keys(pts);
+      keys.forEach(function(k){ map[k] = pts[k]; });
+      if(page && page.baselineAt) at = page.baselineAt;
+      if(page && page.hasMore && keys.length) return next(offset + keys.length);
+      return { baseline: map, baselineAt: at };
+    });
+  }
+  return next(0);
+}
 function ganttCaptureBaseline(){
   if(ganttReadOnly()){ toast("移动端只读，不能设置基线", "warn"); return; }
   if(!(rt.currentWs && (rt.currentWs.myRole === "owner" || rt.currentWs.myRole === "admin"))){
@@ -1279,6 +1301,9 @@ function ganttCaptureBaseline(){
     return;
   }
   API.post("/api/gantt/baseline").then(function(info){
+    /* 后端重拍后只返回第一页基线；有多页时拉全，保证对比基线完整 */
+    return info && info.hasMore ? ganttFetchAllBaseline() : info;
+  }).then(function(info){
     ganttApplyBaselineInfo(info);
     ganttState.baselineOn = !!ganttState.baselineAt;
     saveGanttPrefs();
@@ -1436,7 +1461,7 @@ function ganttRevokeShare(){
   });
 }
 function refreshGanttDeps(){
-  API.get("/api/gantt/deps").then(function(list){
+  API.getAllPages("/api/gantt/deps").then(function(list){
     ganttState.deps = list || [];
     ganttState.depsLoaded = true;
     ganttState.depById = {};
@@ -1669,7 +1694,7 @@ function loadGanttMilestones(reqId){
   ganttState.milestones = [];
   if(!reqId) return;
   var seq = ganttState.seq;
-  API.get("/api/milestones", { reqId:reqId }).then(function(rows){
+  API.getAllPages("/api/milestones", { reqId:reqId }).then(function(rows){
     if(seq !== ganttState.seq || ganttState.milestoneReqId !== reqId) return;
     ganttState.milestones = rows || [];
     if(ganttScroll && ganttScroll.querySelector(".gantt-grid")) renderGantt();

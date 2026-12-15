@@ -763,7 +763,32 @@ public class AiOpsService {
 
     public Map<String, Object> releasePrepRecipients(String userId, String workspaceId, String planId,
                                                      String scope, Boolean onlyUnconfirmed) {
-        return releasePrepService.recipients(userId, workspaceId, planId, scope, null, onlyUnconfirmed);
+        /* 供 AI 预检统计总数与未确认人数：逐页拉全，避免只算到首页 */
+        Map<String, Object> first = null;
+        java.util.List<Object> all = new java.util.ArrayList<Object>();
+        int offset = 0;
+        while (true) {
+            Map<String, Object> page = releasePrepService.recipients(userId, workspaceId, planId,
+                    scope, null, onlyUnconfirmed, offset, 100);
+            if (first == null) {
+                first = new java.util.LinkedHashMap<String, Object>(page);
+            }
+            Object items = page.get("items");
+            if (items instanceof java.util.List) {
+                all.addAll((java.util.List<?>) items);
+            }
+            if (!Boolean.TRUE.equals(page.get("hasMore")) || offset > 100000) {
+                break;
+            }
+            offset += 100;
+        }
+        if (first != null) {
+            first.put("items", all);
+            first.put("offset", 0);
+            first.put("limit", all.size());
+            first.put("hasMore", false);
+        }
+        return first;
     }
 
     public Map<String, Object> releasePrepNotify(String userId, String workspaceId, String planId,

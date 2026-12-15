@@ -118,28 +118,32 @@ public class BranchController {
 
     /** 版本筛选候选：当前项目/可见范围内分支的影响版本及分支数 */
     @GetMapping("/api/branches/versions")
-    public ApiResult<List<com.hourglass.dto.BranchVersionTag>> versions(
+    public ApiResult<com.hourglass.dto.PageResult<com.hourglass.dto.BranchVersionTag>> versions(
             @RequestParam(required = false) String workspace,
             @RequestParam(required = false) String project,
-            @RequestParam(required = false) String projects) {
+            @RequestParam(required = false) String projects,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         com.hourglass.dto.BranchQuery query = new com.hourglass.dto.BranchQuery();
         query.setProjectId(project);
         query.setProjectIds(splitProjects(projects));
-        return ApiResult.ok(branchService.versions(ws.getId(), userId, query));
+        return ApiResult.ok(branchService.versionsPage(ws.getId(), userId, query, offset, limit));
     }
 
     /** 待确认队列：按仓库分组，条数与「待确认」chips 同口径 */
     @GetMapping("/api/branches/pending")
-    public ApiResult<List<com.hourglass.dto.BranchPendingGroup>> pending(
+    public ApiResult<com.hourglass.dto.PageResult<com.hourglass.dto.BranchPendingGroup>> pending(
             @RequestParam(required = false) String workspace,
             @RequestParam(required = false) String project,
             @RequestParam(required = false) String projects,
             @RequestParam(required = false) String repo,
             @RequestParam(required = false) String ownerUserId,
             @RequestParam(required = false) String version,
-            @RequestParam(required = false) String q) {
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         com.hourglass.dto.BranchQuery query = new com.hourglass.dto.BranchQuery();
@@ -149,7 +153,7 @@ public class BranchController {
         query.setOwnerUserId(ownerUserId);
         query.setVersionId(version);
         query.setQ(q);
-        return ApiResult.ok(gitSyncService.pendingGroups(ws.getId(), userId, query));
+        return ApiResult.ok(gitSyncService.pendingGroupsPage(ws.getId(), userId, query, offset, limit));
     }
 
     /** 人工判定：done / canceled / ignored；decision 为空串 = 撤销判定并按远程事实重算 */

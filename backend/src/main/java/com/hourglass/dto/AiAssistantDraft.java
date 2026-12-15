@@ -91,6 +91,14 @@ public class AiAssistantDraft {
     /** replace|append|prepend */
     private String docBodyMode;
 
+    /* ---- create_doc / update_doc_body：来源留痕（助手对话上传文件时由服务端回填） ---- */
+    /** ai_file：正文直接来自本轮上传文件，确认时落库 requirement_doc.source_kind */
+    private String docSourceKind;
+    /** 来源文件清单 JSON（name/ext/chars/truncated 数组） */
+    private String docSourceFiles;
+    /** 来源文件个数（卡片展示用） */
+    private Integer docSourceFileCount;
+
     /* ---- manage_doc：发布 / 状态 / 收藏 / 复制 / 回收站 / 换项目 / 历史版本 / 同级排序 ---- */
     /** publish|unpublish|status|favorite|unfavorite|duplicate|trash|restore|purge|move_project|restore_version|reorder */
     private String docAction;
@@ -1070,6 +1078,11 @@ public class AiAssistantDraft {
     private String priorityCurrentName;
     private String priorityCurrentColor;
     private List<AiAssistantOption> priorityRows = new ArrayList<AiAssistantOption>();
+
+    /* ---- 需求缺口补齐：create_demand_tasks ---- */
+    /** 每条缺口需求默认新建一个工作项；服务端解析后回填，确认时按 demandTasks 重新校验 */
+    private List<AiAssistantDemandTaskItem> demandTaskItems = new ArrayList<AiAssistantDemandTaskItem>();
+    private Integer demandTaskTotal;
 
     /* ---- 批次9：周五补记 ---- */
     /** start|submit|undo|skip|no_other_risk|decision|time */

@@ -496,8 +496,31 @@ public class DemandService {
         return out;
     }
 
-    /** 单条需求的生命周期：与甘特同一套阶段口径，详情抽屉按需加载。 */
+    /** 单条需求的生命周期：与甘特同一套阶段口径，详情抽屉按需加载（发布记录返回全量，兼容既有调用）。 */
     public DemandTimeline timeline(String workspaceId, String userId, String id) {
+        DemandTimeline timeline = computeTimeline(workspaceId, userId, id);
+        timeline.setReleaseRecordOffset(0);
+        timeline.setReleaseRecordLimit(timeline.getReleaseRecordTotal());
+        timeline.setReleaseRecordHasMore(false);
+        return timeline;
+    }
+
+    /** 单条需求生命周期分页：releaseRecords 按 offset/limit 返回（默认每页 20），统计口径仍按全量算。 */
+    public DemandTimeline timelinePage(String workspaceId, String userId, String id,
+                                       Integer offset, Integer limit) {
+        DemandTimeline timeline = computeTimeline(workspaceId, userId, id);
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
+        List<com.hourglass.entity.VersionRelease> all = timeline.getReleaseRecords();
+        int total = timeline.getReleaseRecordTotal();
+        timeline.setReleaseRecords(com.hourglass.common.Paging.slice(all, off, lim));
+        timeline.setReleaseRecordOffset(off);
+        timeline.setReleaseRecordLimit(lim);
+        timeline.setReleaseRecordHasMore(off + timeline.getReleaseRecords().size() < total);
+        return timeline;
+    }
+
+    private DemandTimeline computeTimeline(String workspaceId, String userId, String id) {
         Demand d = requireDemand(workspaceId, id);
         projectAccess.assertView(workspaceId, userId, d.getReqId());
         List<String> ids = java.util.Collections.singletonList(id);
@@ -537,6 +560,7 @@ public class DemandService {
         DemandTimeline timeline = timelineOf(d, logs.get(id), docs.get(id), tasks.get(id),
                 taskStarts.get(id), tests.get(id), releaseDates.get(id), LocalDate.now());
         applyReleaseEvidence(id, actual, publicationRecords, timeline);
+        timeline.setReleaseRecordTotal(actual.size());
         return timeline;
     }
 

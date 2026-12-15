@@ -4,6 +4,7 @@ import com.hourglass.common.AppException;
 import com.hourglass.common.CaseMeta;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.common.Ids;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.CaseDefectRequest;
 import com.hourglass.dto.CaseQuery;
@@ -14,6 +15,7 @@ import com.hourglass.dto.CaseStatsView;
 import com.hourglass.dto.CaseEffectivenessView;
 import com.hourglass.dto.CaseRunStatsView;
 import com.hourglass.dto.EntityTimelineItem;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.TestCasePage;
 import com.hourglass.dto.TestCaseSaveRequest;
@@ -563,6 +565,31 @@ public class TestCaseService {
         return rows;
     }
 
+    /** 覆盖矩阵分页：需求逐行分页，末尾「未关联需求」汇总行按同一 total 计入。 */
+    public PageResult<com.hourglass.dto.CaseCoverageRow> coveragePage(
+            String workspaceId, String userId, String reqId, Integer offset, Integer limit) {
+        String rid = ensureProject(workspaceId, reqId);
+        projectAccess.assertView(workspaceId, userId, rid);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int demandTotal = caseMapper.countCoverageByDemand(workspaceId, rid);
+        com.hourglass.dto.CaseCoverageRow unlinked = caseMapper.selectUnlinkedCoverage(workspaceId, rid);
+        boolean hasUnlinked = unlinked != null && unlinked.getCaseTotal() != null && unlinked.getCaseTotal() > 0;
+        int total = demandTotal + (hasUnlinked ? 1 : 0);
+        List<com.hourglass.dto.CaseCoverageRow> rows = new ArrayList<com.hourglass.dto.CaseCoverageRow>();
+        int end = Math.min(total, off + lim);
+        if (off < demandTotal && off < end) {
+            int demandEnd = Math.min(demandTotal, end);
+            rows.addAll(caseMapper.selectCoverageByDemandPage(workspaceId, rid, off, demandEnd - off));
+        }
+        if (hasUnlinked && off <= demandTotal && demandTotal < end) {
+            unlinked.setDemandTitle("未关联需求");
+            unlinked.setDemandStatus("");
+            rows.add(unlinked);
+        }
+        return PageResult.of(rows, total, off, lim);
+    }
+
     /**
      * 用例编辑器的工作项候选：只返回本例主需求下的工作项。
      * 没有主需求时返回空列表——先选需求，再选需求下的工作项。
@@ -588,6 +615,57 @@ public class TestCaseService {
                 key == null ? null : Texts.cut(key, 50), itemNo, 200);
         applyLinkPublication(workspaceId, links);
         return links;
+    }
+
+    /** 工作项候选分页（编辑器下拉搜索）：默认每页 20，最大 100。 */
+    public PageResult<com.hourglass.dto.CaseTaskLink> taskOptionsPage(String workspaceId, String userId,
+                                                                      String reqId, String demandId, String q,
+                                                                      Integer offset, Integer limit) {
+        String rid = ensureProject(workspaceId, reqId);
+        projectAccess.assertView(workspaceId, userId, rid);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        String did = Texts.trimToNull(demandId);
+        if (did == null) {
+            return PageResult.of(new ArrayList<com.hourglass.dto.CaseTaskLink>(), 0, off, lim);
+        }
+        requireDemandInProject(workspaceId, rid, did);
+        String key = Texts.trimToNull(q);
+        if (key != null && key.matches("(?i)^WI-?\\d+$")) {
+            key = key.replaceAll("(?i)^WI-?0*", "");
+            if (key.isEmpty()) {
+                key = "0";
+            }
+        }
+        Integer itemNo = key != null && key.matches("^\\d{1,9}$") ? Integer.valueOf(key) : null;
+        String qq = key == null ? null : Texts.cut(key, 50);
+        int total = caseTaskMapper.countOptions(workspaceId, rid, did, qq, itemNo);
+        List<com.hourglass.dto.CaseTaskLink> links = total <= off ? new ArrayList<com.hourglass.dto.CaseTaskLink>()
+                : caseTaskMapper.selectOptionsPage(workspaceId, rid, did, qq, itemNo, off, lim);
+        applyLinkPublication(workspaceId, links);
+        return PageResult.of(links, total, off, lim);
+    }
+
+    /** 需求详情的工作项级覆盖分页。 */
+    public PageResult<com.hourglass.dto.TaskCoverageRow> taskCoveragePage(
+            String workspaceId, String userId, String demandId, Integer offset, Integer limit) {
+        String did = Texts.trimToNull(demandId);
+        if (did == null) {
+            throw AppException.badRequest("请选择需求");
+        }
+        Demand d = demandMapper.selectById(did);
+        if (d == null || !workspaceId.equals(d.getWorkspaceId())) {
+            throw AppException.notFound("需求不存在：" + did);
+        }
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = caseTaskMapper.countCoverageByDemand(workspaceId, did);
+        List<com.hourglass.dto.TaskCoverageRow> rows = total <= off
+                ? new ArrayList<com.hourglass.dto.TaskCoverageRow>()
+                : caseTaskMapper.selectCoverageByDemandPage(workspaceId, did, off, lim);
+        applyTaskRowPublication(workspaceId, rows);
+        return PageResult.of(rows, total, off, lim);
     }
 
     /** 需求详情的工作项级覆盖：每项工作项被多少条用例验证、结果分布。 */
@@ -839,11 +917,44 @@ public class TestCaseService {
         return runMapper.selectRunsByDimension(workspaceId, rid, dim, k, 1000);
     }
 
+    /** 执行统计下钻分页：口径同 runDrill，默认每页 20。 */
+    public PageResult<com.hourglass.dto.CaseRunDrillRow> runDrillPage(
+            String workspaceId, String userId, String reqId, String dim, String key,
+            Integer offset, Integer limit) {
+        String rid = ensureProject(workspaceId, reqId);
+        projectAccess.assertView(workspaceId, userId, rid);
+        if (!"executor".equals(dim) && !"environment".equals(dim) && !"round".equals(dim)) {
+            throw AppException.badRequest("不支持的统计维度：" + dim);
+        }
+        String k = (key == null || "__none".equals(key)) ? "" : key;
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = runMapper.countRunsByDimension(workspaceId, rid, dim, k);
+        List<com.hourglass.dto.CaseRunDrillRow> rows = total <= off
+                ? new ArrayList<com.hourglass.dto.CaseRunDrillRow>()
+                : runMapper.selectRunsByDimensionPage(workspaceId, rid, dim, k, off, lim);
+        return PageResult.of(rows, total, off, lim);
+    }
+
     /** 缺陷反查用例：执行流水记录过的 bug → 用例，缺陷 tab 展示来源用例 */
     public List<com.hourglass.dto.CaseBugLink> linkedBugs(String workspaceId, String userId, String reqId) {
         String rid = ensureProject(workspaceId, reqId);
         projectAccess.assertView(workspaceId, userId, rid);
         return runMapper.selectBugCaseLinks(workspaceId, rid);
+    }
+
+    /** 缺陷反查用例分页（缺陷 tab 主列表）：默认每页 20。 */
+    public PageResult<com.hourglass.dto.CaseBugLink> linkedBugsPage(
+            String workspaceId, String userId, String reqId, Integer offset, Integer limit) {
+        String rid = ensureProject(workspaceId, reqId);
+        projectAccess.assertView(workspaceId, userId, rid);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = runMapper.countBugCaseLinks(workspaceId, rid);
+        List<com.hourglass.dto.CaseBugLink> rows = total <= off
+                ? new ArrayList<com.hourglass.dto.CaseBugLink>()
+                : runMapper.selectBugCaseLinksPage(workspaceId, rid, off, lim);
+        return PageResult.of(rows, total, off, lim);
     }
 
     public TestCase get(String workspaceId, String id) {
@@ -859,6 +970,14 @@ public class TestCaseService {
         TestCase c = get(workspaceId, caseId);
         projectAccess.assertView(workspaceId, userId, c.getReqId());
         return auditService.timeline(workspaceId, "test_case", caseId, 100);
+    }
+
+    /** 变更记录分页（最近在前）：默认每页 20，最大 100。 */
+    public PageResult<EntityTimelineItem> timelinePage(String workspaceId, String userId, String caseId,
+                                                       Integer offset, Integer limit) {
+        TestCase c = get(workspaceId, caseId);
+        projectAccess.assertView(workspaceId, userId, c.getReqId());
+        return auditService.timelinePage(workspaceId, "test_case", caseId, offset, limit);
     }
 
     /** 执行历史（最近在前）：每轮带失败证据附件，供详情与测试报告追溯 */
@@ -1895,6 +2014,20 @@ public class TestCaseService {
         TestCase c = get(workspaceId, caseId);
         projectAccess.assertView(workspaceId, userId, c.getReqId());
         return caseMapper.selectVersionsByCase(workspaceId, caseId);
+    }
+
+    /** 覆盖版本分页：默认每页 20。 */
+    public PageResult<com.hourglass.dto.CaseVersionRow> versionsPage(
+            String workspaceId, String userId, String caseId, Integer offset, Integer limit) {
+        TestCase c = get(workspaceId, caseId);
+        projectAccess.assertView(workspaceId, userId, c.getReqId());
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = caseMapper.countVersionsByCase(workspaceId, caseId);
+        List<com.hourglass.dto.CaseVersionRow> rows = total <= off
+                ? new ArrayList<com.hourglass.dto.CaseVersionRow>()
+                : caseMapper.selectVersionsByCasePage(workspaceId, caseId, off, lim);
+        return PageResult.of(rows, total, off, lim);
     }
 
     /**

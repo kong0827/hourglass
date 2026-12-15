@@ -42,20 +42,30 @@ public class ProjectSetController {
     }
 
     @GetMapping("/api/project-sets")
-    public ApiResult<List<ProjectSet>> list(@RequestParam(required = false) String workspace) {
-        Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
-        return ApiResult.ok(projectSetService.list(ws.getId(), CurrentUser.id()));
+    public ApiResult<com.hourglass.dto.PageResult<ProjectSet>> list(
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(projectSetService.listPage(ws.getId(), userId, offset, limit));
     }
 
     /**
      * 项目集「版本与发布」聚合（方案 A）：版本仍归各子项目，
-     * 本接口只汇总集内可见项目、版本与包含这些版本的发布计划。
+     * 本接口只汇总集内可见项目、版本与包含这些版本的发布计划；两个列表独立分页。
      */
     @GetMapping("/api/project-sets/{id}/version-release")
-    public ApiResult<ProjectSetVersionReleaseResponse> versionRelease(@PathVariable String id,
-                                                                      @RequestParam(required = false) String workspace) {
+    public ApiResult<ProjectSetVersionReleaseResponse> versionRelease(
+            @PathVariable String id,
+            @RequestParam(required = false) Integer versionOffset,
+            @RequestParam(required = false) Integer versionLimit,
+            @RequestParam(required = false) Integer planOffset,
+            @RequestParam(required = false) Integer planLimit,
+            @RequestParam(required = false) String workspace) {
         Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
-        return ApiResult.ok(aggregationService.versionRelease(ws.getId(), CurrentUser.id(), id));
+        return ApiResult.ok(aggregationService.versionRelease(ws.getId(), CurrentUser.id(), id,
+                versionOffset, versionLimit, planOffset, planLimit));
     }
 
     @PostMapping("/api/project-sets")

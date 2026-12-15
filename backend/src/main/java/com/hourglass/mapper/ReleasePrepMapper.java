@@ -60,6 +60,13 @@ public interface ReleasePrepMapper {
                                        @Param("planId") String planId,
                                        @Param("limit") int limit);
 
+    int countPushes(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
+
+    List<ReleasePlanPush> selectPushesPage(@Param("workspaceId") String workspaceId,
+                                           @Param("planId") String planId,
+                                           @Param("offset") int offset,
+                                           @Param("limit") int limit);
+
     ReleasePlanPush selectPushById(@Param("workspaceId") String workspaceId,
                                    @Param("planId") String planId,
                                    @Param("pushId") String pushId);

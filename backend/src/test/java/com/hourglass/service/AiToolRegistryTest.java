@@ -26,13 +26,14 @@ class AiToolRegistryTest {
     private static final List<String> GUARDED_WRITES = Arrays.asList(
             "create_test_plan", "set_test_plan_status", "add_test_plan_cases", "assign_test_plan_cases",
             "remove_test_plan_cases", "copy_test_plan",
-            "update_doc", "update_case", "update_version", "version_action", "set_branch_status");
+            "update_doc", "update_case", "update_version", "version_action", "set_branch_status",
+            "create_demand_tasks");
 
     private static final List<String> READS = Arrays.asList(
             "my_work", "project_health", "version_progress", "demand_trace", "release_readiness",
             "team_load", "demand_gaps", "change_log",
             "test_plan_progress", "test_coverage", "branch_progress", "risk_register", "review_week",
-            "access_explain", "project_digest", "bug_triage", "doc_search");
+            "access_explain", "project_digest", "bug_triage", "doc_search", "demand_assign_suggest");
 
     @Test
     void writeToolsAreRegistered() {

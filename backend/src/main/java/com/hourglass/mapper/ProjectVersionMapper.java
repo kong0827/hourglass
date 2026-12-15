@@ -22,6 +22,29 @@ public interface ProjectVersionMapper {
     List<com.hourglass.dto.VersionOptionView> selectOptionsByProjects(@Param("workspaceId") String workspaceId,
                                                                      @Param("reqIds") List<String> reqIds);
 
+    int countOptionsByProjects(@Param("workspaceId") String workspaceId, @Param("reqIds") List<String> reqIds);
+
+    List<com.hourglass.dto.VersionOptionView> selectOptionsByProjectsPage(@Param("workspaceId") String workspaceId,
+                                                                          @Param("reqIds") List<String> reqIds,
+                                                                          @Param("offset") int offset,
+                                                                          @Param("limit") int limit);
+
+    /** 跨项目版本清单分页：可见项目在 SQL 侧排除，避免分页后再过滤导致页大小失真 */
+    List<CrossProjectVersionRow> selectCrossProjectRowsPage(@Param("workspaceId") String workspaceId,
+                                                            @Param("setId") String setId,
+                                                            @Param("hiddenIds") List<String> hiddenIds,
+                                                            @Param("offset") int offset,
+                                                            @Param("limit") int limit);
+
+    List<CrossProjectVersionRow> selectCrossProjectRowsBySetPage(@Param("workspaceId") String workspaceId,
+                                                                 @Param("setId") String setId,
+                                                                 @Param("hiddenIds") List<String> hiddenIds,
+                                                                 @Param("offset") int offset,
+                                                                 @Param("limit") int limit);
+
+    int countCrossProjectRows(@Param("workspaceId") String workspaceId, @Param("setId") String setId,
+                              @Param("hiddenIds") List<String> hiddenIds);
+
     /** 跨项目版本清单：工作项数与最近生产发布时间在 SQL 侧聚合，版本按目标/发布日期倒序；setId 为空表示全部项目 */
     List<CrossProjectVersionRow> selectCrossProjectRows(@Param("workspaceId") String workspaceId,
                                                         @Param("setId") String setId);

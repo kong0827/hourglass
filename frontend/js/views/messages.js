@@ -1,4 +1,4 @@
-/* views/messages · 消息中心完整页
+/* views/messages · 通知中心完整页
    与右上角通知面板共用同一份结构与点击处理，避免两处口径漂移 */
 import { $ } from "../core/dom.js";
 import { enterMessagesView as enterCenter, handleNoticeClick } from "../core/notifications.js";

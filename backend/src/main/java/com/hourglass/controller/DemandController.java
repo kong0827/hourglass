@@ -396,11 +396,13 @@ public class DemandController {
         return ApiResult.ok(demandService.hours(ctx.getWsId(), ctx.getUserId(), id));
     }
 
-    /** 需求详情「生命周期」：与甘特同一套阶段口径，单个需求懒加载。 */
+    /** 需求详情「生命周期」：与甘特同一套阶段口径，单个需求懒加载；发布记录按 offset/limit 分页 */
     @GetMapping("/api/demands/{id}/timeline")
     public ApiResult<DemandTimeline> timeline(@PathVariable String id,
+                                              @RequestParam(required = false) Integer offset,
+                                              @RequestParam(required = false) Integer limit,
                                               @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(demandService.timeline(ctx.getWsId(), ctx.getUserId(), id));
+        return ApiResult.ok(demandService.timelinePage(ctx.getWsId(), ctx.getUserId(), id, offset, limit));
     }
 
     /** 排期带入候选：需求名下尚未绑定目标版本的工作项，供二次确认弹窗展示。 */

@@ -22,6 +22,10 @@ public interface ReleaseMapper {
     Task selectTaskForUpdate(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);
     List<Task> selectScope(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
     List<Task> selectScopeForVersions(@Param("workspaceId") String workspaceId, @Param("versionIds") List<String> versionIds);
+    int countScopeForVersions(@Param("workspaceId") String workspaceId, @Param("versionIds") List<String> versionIds);
+    List<Task> selectScopeForVersionsPage(@Param("workspaceId") String workspaceId,
+                                          @Param("versionIds") List<String> versionIds,
+                                          @Param("offset") int offset, @Param("limit") int limit);
     /** 版本范围的工作项 ID（不加锁，发布检查只读用） */
     List<String> selectScopeTaskIds(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
     /** 目标版本为本版本的需求 ID（用于发布检查的需求级覆盖分母） */
@@ -32,6 +36,12 @@ public interface ReleaseMapper {
                                           @Param("versionId") String versionId);
     List<PlanVersionRow> selectPlanVersions(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
     List<ReleasePlanOptionRow> selectPlanVersionOptions(@Param("workspaceId") String workspaceId);
+    /** 计划可选版本覆盖的项目（去重），供服务层先按发布权限过滤再分页 */
+    List<String> selectPlanVersionOptionProjects(@Param("workspaceId") String workspaceId);
+    int countPlanVersionOptions(@Param("workspaceId") String workspaceId, @Param("reqIds") List<String> reqIds);
+    List<ReleasePlanOptionRow> selectPlanVersionOptionsPage(@Param("workspaceId") String workspaceId,
+                                                            @Param("reqIds") List<String> reqIds,
+                                                            @Param("offset") int offset, @Param("limit") int limit);
     int insertPlanVersion(@Param("workspaceId") String workspaceId, @Param("planId") String planId,
                           @Param("versionId") String versionId, @Param("reqId") String reqId);
     int deletePlanVersions(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
@@ -49,6 +59,9 @@ public interface ReleaseMapper {
     Requirement selectProjectForUpdate(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
     List<Demand> selectDemandsByProjectForUpdate(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
     List<VersionReleasePlan> selectPlans(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+    int countPlans(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+    List<VersionReleasePlan> selectPlansPage(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                                             @Param("offset") int offset, @Param("limit") int limit);
     List<com.hourglass.dto.ReleasePlanRow> selectPlanSchedule(@Param("workspaceId") String workspaceId,
                                                              @Param("from") LocalDate from,
                                                              @Param("to") LocalDate to,
@@ -57,6 +70,22 @@ public interface ReleaseMapper {
                                                              @Param("statuses") List<String> statuses,
                                                              @Param("viewerId") String viewerId,
                                                              @Param("limit") int limit);
+    int countPlanSchedule(@Param("workspaceId") String workspaceId,
+                          @Param("from") LocalDate from,
+                          @Param("to") LocalDate to,
+                          @Param("reqId") String reqId,
+                          @Param("environment") String environment,
+                          @Param("statuses") List<String> statuses,
+                          @Param("viewerId") String viewerId);
+    List<com.hourglass.dto.ReleasePlanRow> selectPlanSchedulePage(@Param("workspaceId") String workspaceId,
+                                                                  @Param("from") LocalDate from,
+                                                                  @Param("to") LocalDate to,
+                                                                  @Param("reqId") String reqId,
+                                                                  @Param("environment") String environment,
+                                                                  @Param("statuses") List<String> statuses,
+                                                                  @Param("viewerId") String viewerId,
+                                                                  @Param("offset") int offset,
+                                                                  @Param("limit") int limit);
     /** 项目集聚合：只取包含该集可见版本的计划，供项目集「版本与发布」一次拉取。 */
     List<com.hourglass.dto.ReleasePlanRow> selectPlanScheduleBySet(@Param("workspaceId") String workspaceId,
                                                                   @Param("viewerId") String viewerId,
@@ -84,6 +113,9 @@ public interface ReleaseMapper {
                               @Param("key") String key);
     VersionRelease selectSuccess(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
     List<VersionRelease> selectRecords(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+    int countRecords(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+    List<VersionRelease> selectRecordsPage(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                                           @Param("offset") int offset, @Param("limit") int limit);
     List<VersionRelease> selectTaskRecords(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);
     int insertRecord(VersionRelease record);
     /** 项目内下一个发布记录编号（sql/82）；并发撞 uk_release_no 时由调用方重算重试 */
@@ -117,6 +149,9 @@ public interface ReleaseMapper {
                             @Param("actorId") String actorId, @Param("detail") String detail,
                             @Param("changeData") String changeData);
     List<Map<String, Object>> selectLogs(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+    int countLogs(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+    List<Map<String, Object>> selectLogsPage(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                                             @Param("offset") int offset, @Param("limit") int limit);
     int countRecordsByProject(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
     int countSuccessByProject(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
     int countSuccessByWorkspace(@Param("workspaceId") String workspaceId);

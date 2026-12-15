@@ -29,7 +29,6 @@
 /* ---------------- 页面壳 ---------------- */
 
 #view-catchup .view-page{padding-top:14px;padding-bottom:28px;}
-.cu-page{max-width:1120px;}
 .cu-page.cu-busy{opacity:.72;pointer-events:none;}
 
 .cu-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px;}

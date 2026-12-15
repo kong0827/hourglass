@@ -419,7 +419,7 @@ function loadReqs(){
   /* 项目集与项目并行取：所有项目下拉都要按集分组，不能等某个视图单独补 */
   var pending = Promise.all([
     API.getAllPages("/api/reqs"),
-    API.get("/api/project-sets").catch(function(){ return rt.projectSets || []; })
+    API.getAllPages("/api/project-sets").catch(function(){ return rt.projectSets || []; })
   ]).then(function(res){
     if(seq !== reqLoadSeq) return;
     if(wsId && (!rt.currentWs || rt.currentWs.id !== wsId)) return;

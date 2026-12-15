@@ -12,4 +12,8 @@ import java.util.List;
 public class DocLinksResponse {
     private List<DocLinkView> visible;
     private int hiddenCount;
+    private int total;
+    private int offset;
+    private int limit;
+    private boolean hasMore;
 }

@@ -69,7 +69,23 @@ export function loadProjectMembers(wsId, projectId, force){
   if(memberCache[key]) return Promise.resolve(memberCache[key]);
   if(memberPending[key]) return memberPending[key];
   var rev = revision(key);
-  var promise = API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/projects/" + encodeURIComponent(projectId) + "/members").then(function(data){
+  var memberBase = "/api/workspaces/" + encodeURIComponent(wsId) + "/projects/" + encodeURIComponent(projectId) + "/members";
+  function fetchMembersPage(offset, acc, first){
+    return API.get(memberBase, { offset: offset, limit: 100 }).then(function(data){
+      var fresh = data || {};
+      var rows = fresh.members || [];
+      acc = acc.concat(rows);
+      if(first === null) first = fresh;
+      if(fresh.membersHasMore) return fetchMembersPage(acc.length, acc, first);
+      first.members = acc;
+      first.membersTotal = typeof first.membersTotal === "number" ? first.membersTotal : acc.length;
+      first.membersOffset = 0;
+      first.membersLimit = acc.length;
+      first.membersHasMore = false;
+      return first;
+    });
+  }
+  var promise = fetchMembersPage(0, [], null).then(function(data){
     if(revision(key) === rev) memberCache[key] = data;
     return data;
   });

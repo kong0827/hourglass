@@ -109,10 +109,19 @@ function loadRiskRegister(opts){
   var body = $("riskRegisterBody");
   if(!body) return;
   var current = ++seq;
-  if(!opts.silent) body.innerHTML = UI.skeletonCards(2);
-  API.get("/api/project-risks", { status: filter.status, reqId: filter.reqId || "" }).then(function(data){
+  var append = !!opts.append && !!cache;
+  var qText = filter.q.trim();
+  var params = { status: filter.status, reqId: filter.reqId || "", offset: append ? ((cache.items || []).length) : 0, limit: 20 };
+  if(!opts.silent && !append) body.innerHTML = UI.skeletonCards(2);
+  var request = qText ? fetchRiskPages(params) : API.get("/api/project-risks", params);
+  request.then(function(data){
     if(current !== seq) return;
-    cache = data;
+    data = data || {};
+    if(append){
+      cache = Object.assign({}, cache, data, { items: (cache.items || []).concat(data.items || []) });
+    }else{
+      cache = data;
+    }
     renderRiskRegister();
     var openId = pendingOpenId;
     pendingOpenId = "";
@@ -130,6 +139,22 @@ function loadRiskRegister(opts){
     if(current === seq) body.innerHTML = UI.errorState(ex.message);
   });
 }
+/* 搜索在本地按已加载行过滤；有关键词时先把整个筛选范围拉全，避免只搜到首页 */
+function fetchRiskPages(params){
+  var first = null, all = [], off = 0, guard = 0, LIMIT = 100;
+  function next(){
+    return API.get("/api/project-risks", Object.assign({}, params, { offset: off, limit: LIMIT })).then(function(d){
+      d = d || {};
+      if(!first) first = d;
+      all = all.concat(d.items || []);
+      off += LIMIT;
+      guard++;
+      if(d.hasMore && guard < 200) return next();
+      return Object.assign({}, first, { items: all, total: all.length, offset: 0, limit: LIMIT, hasMore: false });
+    });
+  }
+  return next();
+}
 function projectOptions(){
   return (rt.reqList || []).slice().sort(function(a, b){ return String(a.name).localeCompare(String(b.name), "zh-Hans-CN"); });
 }
@@ -137,16 +162,18 @@ function projectNameOf(reqId){
   var hit = (rt.reqList || []).filter(function(r){ return r.id === reqId; })[0];
   return hit ? hit.name : reqId;
 }
+function riskMatchesQ(r, q){
+  if(!q) return true;
+  return [r.title, r.projectName, r.ownerName, r.description, r.response].some(function(v){
+    return String(v || "").toLowerCase().indexOf(q) >= 0;
+  });
+}
 function filteredItems(){
   /* 状态与项目范围由服务端按同一把尺子过滤，KPI 计数不受当前状态页签影响 */
   var q = filter.q.trim().toLowerCase();
   var rows = (cache && cache.items) || [];
   if(!q) return rows;
-  return rows.filter(function(r){
-    return [r.title, r.projectName, r.ownerName, r.description, r.response].some(function(v){
-      return String(v || "").toLowerCase().indexOf(q) >= 0;
-    });
-  });
+  return rows.filter(function(r){ return riskMatchesQ(r, q); });
 }
 function flagHTML(r){
   var flags = [];
@@ -233,14 +260,32 @@ function renderRiskRegister(){
         chips:[scopeChipHTML({ kind:"项目", text: projectNameOf(filter.reqId), attrs:"data-rk-scope-proj", title:"取消项目范围，查看全部项目风险" })],
         actions:'<button class="btn sm ghost" type="button" data-rk-scope-reset>清空范围</button>'
       }) : "")
-    + listHTML(rows);
+    + listHTML(rows)
+    + (cache.hasMore && !filter.q.trim()
+        ? '<div class="rk-more"><button class="btn sm" type="button" data-rk-more>加载更多（已显示 '
+          + rows.length + ' / 共 ' + (cache.total || 0) + ' 条）</button></div>'
+        : "");
   body.innerHTML = html;
 }
 function ensureOptions(reqId){
   if(optionsCache[reqId]) return Promise.resolve(optionsCache[reqId]);
-  return API.get("/api/project-risks/options", { reqId: reqId }).then(function(data){
-    optionsCache[reqId] = data || { versions: [], demands: [] };
-    return optionsCache[reqId];
+  var all = { versions: [], demands: [] }, off = 0, guard = 0, LIMIT = 100;
+  function next(){
+    return API.get("/api/project-risks/options", { reqId: reqId, offset: off, limit: LIMIT }).then(function(data){
+      data = data || {};
+      all.versions = all.versions.concat(data.versions || []);
+      all.demands = all.demands.concat(data.demands || []);
+      var vt = Number(data.versionTotal || 0) || 0;
+      var dt = Number(data.demandTotal || 0) || 0;
+      off += LIMIT;
+      guard++;
+      if(off < Math.max(vt, dt) && guard < 100) return next();
+      return all;
+    });
+  }
+  return next().then(function(data){
+    optionsCache[reqId] = data;
+    return data;
   }).catch(function(){ return { versions: [], demands: [] }; });
 }
 function optionsHTML(list, selected, placeholder){
@@ -443,16 +488,35 @@ function openCloseForm(risk){
 }
 function exportRisks(){
   if(!cache) return;
-  var rows = [["风险登记 · " + (filter.status === "closed" ? "已关闭" : (filter.status === "all" ? "全部" : "未关闭"))], [],
-    ["标题", "项目", "版本", "需求", "工作项", "概率", "影响", "负责人", "复盘日期", "状态", "来源", "描述", "应对措施", "关闭说明", "创建时间", "更新时间"]];
-  filteredItems().forEach(function(r){
-    rows.push([r.title, r.projectName || "", r.versionName || "", r.demandTitle || "", r.taskTitle || "",
-      LEVEL_NAME[r.probability] || r.probability, LEVEL_NAME[r.impact] || r.impact, r.ownerName || "",
-      r.reviewDate || "", (STATUS_META[r.status] || {}).name || r.status, SOURCE_NAME[r.source] || r.source || "",
-      r.description || "", r.response || "", r.closeNote || "", r.createdAt || "", r.updatedAt || ""]);
+  var params = { status: filter.status, reqId: filter.reqId || "" };
+  var q = filter.q.trim().toLowerCase();
+  var all = [], off = 0, guard = 0, LIMIT = 100, today = cache.today || "";
+  /* 导出必须全量：逐页拉满再按当前关键词过滤，避免只导出已加载的首页 */
+  function next(){
+    return API.get("/api/project-risks", Object.assign({}, params, { offset: off, limit: LIMIT })).then(function(d){
+      d = d || {};
+      if(!today) today = d.today || "";
+      all = all.concat(d.items || []);
+      off += LIMIT;
+      guard++;
+      if(d.hasMore && guard < 200) return next();
+      return { items: all, today: today };
+    });
+  }
+  next().then(function(res){
+    var rows = [["风险登记 · " + (filter.status === "closed" ? "已关闭" : (filter.status === "all" ? "全部" : "未关闭"))], [],
+      ["标题", "项目", "版本", "需求", "工作项", "概率", "影响", "负责人", "复盘日期", "状态", "来源", "描述", "应对措施", "关闭说明", "创建时间", "更新时间"]];
+    (res.items || []).filter(function(r){ return riskMatchesQ(r, q); }).forEach(function(r){
+      rows.push([r.title, r.projectName || "", r.versionName || "", r.demandTitle || "", r.taskTitle || "",
+        LEVEL_NAME[r.probability] || r.probability, LEVEL_NAME[r.impact] || r.impact, r.ownerName || "",
+        r.reviewDate || "", (STATUS_META[r.status] || {}).name || r.status, SOURCE_NAME[r.source] || r.source || "",
+        r.description || "", r.response || "", r.closeNote || "", r.createdAt || "", r.updatedAt || ""]);
+    });
+    downloadCsv("风险登记-" + (res.today || "") + ".csv", rows);
+    toast("已导出风险登记", "fs");
+  }).catch(function(ex){
+    toast(ex.message || "导出失败", "bad");
   });
-  downloadCsv("风险登记-" + (cache.today || "") + ".csv", rows);
-  toast("已导出风险登记", "fs");
 }
 function onClick(e){
   if(e.target.closest("[data-rk-scope-proj]") || e.target.closest("[data-rk-scope-reset]")){
@@ -471,6 +535,8 @@ function onClick(e){
   }
   var newBtn = e.target.closest("[data-rk-new]");
   if(newBtn){ openRiskForm(null); return; }
+  var moreBtn = e.target.closest("[data-rk-more]");
+  if(moreBtn){ loadRiskRegister({ append: true, silent: true }); return; }
   var exportBtn = e.target.closest("[data-rk-export]");
   if(exportBtn){ exportRisks(); return; }
   var copyBtn = e.target.closest("[data-rk-copy]");

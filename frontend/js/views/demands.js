@@ -557,7 +557,7 @@ function loadDemands(opts){
       deliveryStage: demBoardStage === "all" ? null : demBoardStage,
       watching: demSmart.watching ? 1 : null
     }),
-    boardScope.reqId ? API.get("/api/versions", { reqId: boardScope.reqId, includeCovering: 1 }) : Promise.resolve([])
+    boardScope.reqId ? API.getAllPages("/api/versions", { reqId: boardScope.reqId, includeCovering: 1 }) : Promise.resolve([])
   ]).then(function(rs){
     if(seq !== demandLoadSeq || (rt.demandReqId || demSmart.boardReq || "") !== rawReqId) return;
     if(wsId && (!rt.currentWs || rt.currentWs.id !== wsId)) return;
@@ -2503,7 +2503,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
   function loadMenu(){
     menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
     /* 包含覆盖该项目的集级版本：需求可排到跨项目的集级版本 */
-    API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
+    API.getAllPages("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
       if(!document.body.contains(menu)) return;
       allNames = versionNamesOf(list || []);
       usable = (list || []).filter(function(v){
@@ -3558,7 +3558,7 @@ function demExportCardHTML(){
     + '<div class="dem-exp-body">'
     +   '<div class="dem-exp-meta"><span>' + esc(meta) + '</span><span>' + esc(t.status === "failed" ? (t.error || "请稍后重试") : running ? "后台生成 CSV" : "") + '</span></div>'
     +   '<div class="dem-exp-bar"><i style="width:' + pct + '%"></i></div>'
-    +   '<div class="dem-exp-note">' + esc(running ? "导出在后台进行，完成后会在消息中心通知你。" : t.status === "success" ? "文件保留 30 天，可在任务卡重复下载。" : "可以重新发起导出。") + '</div>'
+    +   '<div class="dem-exp-note">' + esc(running ? "导出在后台进行，完成后会在通知中心通知你。" : t.status === "success" ? "文件保留 30 天，可在任务卡重复下载。" : "可以重新发起导出。") + '</div>'
     +   '<div class="dem-exp-acts">' + acts + '</div>'
     + '</div></div>';
 }
@@ -6142,7 +6142,7 @@ function openPlanDialog(id, replan){
 function loadPlanVersions(d, id){
   id = id || planDemandId;
   planVersionNamesAll = [];
-  API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
+  API.getAllPages("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
     if(planDemandId !== id) return;
     (list || []).forEach(function(v){ versionNames[v.id] = v.name; });
     planVersionNamesAll = versionNamesOf(list || []);
@@ -6448,14 +6448,13 @@ function loadPlanTaskCandidates(){
   if(dpTaskSearch) dpTaskSearch.value = "";
   if(dpTaskEmpty) dpTaskEmpty.hidden = true;
   if(dpTaskSummary) dpTaskSummary.textContent = "正在查找需求名下的工作项…";
-  API.get("/api/demands/" + encodeURIComponent(demandId) + "/version-task-candidates", {
-    versionId: verId, offset: 0, limit: 100
-  }).then(function(page){
+  API.getAllPages("/api/demands/" + encodeURIComponent(demandId) + "/version-task-candidates", {
+    versionId: verId
+  }).then(function(list){
     if(seq !== planTaskState.seq || planDemandId !== demandId) return;
-    page = page || {};
-    var items = page.items || [];
+    var items = list || [];
     planTaskState.items = items;
-    planTaskState.total = Number(page.total) || items.length;
+    planTaskState.total = items.length;
     planTaskState.selected = {};
     /* 已完成工作项通常已随历史版本交付，默认不勾，由用户自己决定是否回填 */
     items.forEach(function(t){ if(t.boardColumn !== "done") planTaskState.selected[t.id] = true; });
@@ -6537,11 +6536,10 @@ function openDemandVersionBackfill(demandId, versionId, label, opts){
     refreshDemandDetailIfOpen(demandId);
     refreshDemandsInline();
   }
-  API.get("/api/demands/" + encodeURIComponent(demandId) + "/version-task-candidates", {
-    versionId: versionId, offset: 0, limit: 100
-  }).then(function(page){
-    page = page || {};
-    var items = page.items || [], total = Number(page.total) || 0;
+  API.getAllPages("/api/demands/" + encodeURIComponent(demandId) + "/version-task-candidates", {
+    versionId: versionId
+  }).then(function(list){
+    var items = list || [], total = items.length;
     if(!total){
       toast(opts.emptyText || "没有可带入的工作项（可能已全部在版本中）", "fs");
       return;
@@ -6734,7 +6732,7 @@ function loadDemandTasks(layer, id, targetVersionId){
   API.getAllPages("/api/demands/" + encodeURIComponent(id) + "/tasks").then(function(tasks){
     return Promise.all([
       Promise.resolve(tasks),
-      API.get("/api/test-cases/task-coverage", { demandId: id }).catch(function(){ return []; })
+      API.getAllPages("/api/test-cases/task-coverage", { demandId: id }).catch(function(){ return []; })
     ]);
   }).then(function(results){
     if(!layer.isConnected) return;
@@ -6979,7 +6977,7 @@ function loadDemandLifecycle(layer, id, d){
     var docCount = Number(t.docCount) || 0, docPublished = Number(t.docPublished) || 0;
     var taskCount = Number(t.taskCount) || 0, taskDone = Number(t.taskDone) || 0;
     var caseCount = Number(t.caseCount) || 0, casePending = Number(t.casePending) || 0;
-    var releases = (t.releaseRecords || []).length;
+    var releases = Number(t.releaseRecordTotal || 0) || 0;
     var chips = [
       ["文档", docCount ? docPublished + " / " + docCount + " 已发布" : "未关联"],
       ["工作项", taskCount ? taskDone + " / " + taskCount + " 完成" : "未拆分"],
@@ -7514,8 +7512,8 @@ function demandJudgementSectionHTML(d){
 function loadDemandJudgements(layer, id){
   var ul = layer.querySelector("#demJudgementLogs");
   if(!ul) return;
-  API.get("/api/demands/" + encodeURIComponent(id) + "/delivery-judgements", { offset:0, limit:100 }).then(function(res){
-    var list = (res && res.items) || [];
+  API.getAllPages("/api/demands/" + encodeURIComponent(id) + "/delivery-judgements").then(function(rows){
+    var list = rows || [];
     if(!ul.isConnected) return;
     ul.innerHTML = list.length ? list.map(function(j){
       var revoked = !!j.revokedAt;
@@ -8946,7 +8944,7 @@ function openDemandWatchPop(anchor, layer, id){
       var taken = {};
       (res.watchers || []).forEach(function(w){ taken[w.userId] = 1; });
       if(res.creatorId) taken[res.creatorId] = 1;
-      API.get("/api/demands/" + encodeURIComponent(id) + "/mention-candidates").then(function(members){
+      API.getAllPages("/api/demands/" + encodeURIComponent(id) + "/mention-candidates").then(function(members){
         var opts = (members || []).filter(function(m){ return m.userId && !taken[m.userId]; }).map(memberToOption);
         openPeoplePicker({
           anchor:anchor, title:"添加提醒人", options:opts,
@@ -9149,7 +9147,7 @@ function loadDemandAiOptions(reqId){
     }).catch(function(){ /* 同上 */ });
   }
   if(!reqId) return;
-  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
+  API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
     if(seq !== demandAiOptSeq || !demandAiBoard) return;
     var versions = (list || []).filter(function(v){
       return !v.releasedAt && ["released", "closed", "canceled"].indexOf(v.status) < 0;
@@ -10093,7 +10091,7 @@ function renderDemandDetail(d, opts){
       canOpen: function(){ return layer.isConnected; },
       excludeUserId: function(){ return rt.currentUser && rt.currentUser.id; },
       loadMembers: function(){
-        return API.get("/api/demands/" + encodeURIComponent(id) + "/mention-candidates");
+        return API.getAllPages("/api/demands/" + encodeURIComponent(id) + "/mention-candidates");
       }
     };
     var commentInput = layer.querySelector("#demCommentInput");

@@ -41,6 +41,15 @@ public interface ReminderMapper {
                                   @Param("userId") String userId, @Param("status") String status,
                                   @Param("limit") int limit);
 
+    int countByObject(@Param("workspaceId") String workspaceId,
+                      @Param("objectType") String objectType, @Param("objectId") String objectId,
+                      @Param("userId") String userId, @Param("status") String status);
+
+    List<Reminder> selectByObjectPage(@Param("workspaceId") String workspaceId,
+                                      @Param("objectType") String objectType, @Param("objectId") String objectId,
+                                      @Param("userId") String userId, @Param("status") String status,
+                                      @Param("offset") int offset, @Param("limit") int limit);
+
     List<ReminderRecipient> selectRecipients(@Param("reminderId") String reminderId);
 
     List<ReminderRecipient> selectRecipientsByReminderIds(@Param("ids") List<String> ids);

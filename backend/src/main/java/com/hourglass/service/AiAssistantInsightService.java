@@ -6,6 +6,9 @@ import com.hourglass.dto.ActivityFeed;
 import com.hourglass.dto.ActivityFeedItem;
 import com.hourglass.dto.ActivityQuery;
 import com.hourglass.dto.AiAssistantContext;
+import com.hourglass.dto.AiAssistantDemandAssignCandidate;
+import com.hourglass.dto.AiAssistantDemandAssignSuggestion;
+import com.hourglass.dto.AiAssistantDemandGap;
 import com.hourglass.dto.AiAssistantFact;
 import com.hourglass.dto.AiAssistantLink;
 import com.hourglass.dto.AiAssistantResponse;
@@ -33,6 +36,8 @@ import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TestCase;
 import com.hourglass.entity.WorkspaceMember;
+import com.hourglass.mapper.DemandMapper;
+import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.springframework.stereotype.Service;
@@ -49,6 +54,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -69,6 +75,9 @@ public class AiAssistantInsightService {
     private static final int SHOW_TASKS = 8;
     private static final int SHOW_FACTS = 8;
     private static final int MAX_DEMANDS = 100;
+    private static final int SHOW_ASSIGN = 8;
+    private static final int MAX_ASSIGN_CANDIDATES = 3;
+    private static final double ASSIGN_LOW_CONFIDENCE = 0.5;
     private static final java.time.format.DateTimeFormatter STATS_TS =
             java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final Pattern QUOTED = Pattern.compile("[「“\"]([^」”\"]{2,40})[」”\"]");
@@ -78,7 +87,8 @@ public class AiAssistantInsightService {
             "release_readiness", "team_load", "demand_gaps", "change_log",
             "test_plan_progress", "test_coverage", "case_demands",
             "branch_progress", "risk_register", "review_week",
-            "access_explain", "project_digest", "bug_triage", "doc_search"));
+            "access_explain", "project_digest", "bug_triage", "doc_search",
+            "demand_assign_suggest"));
 
     private static final Map<String, String> WORK_STATUS = new HashMap<String, String>();
     private static final Map<String, String> VERSION_STATUS = new HashMap<String, String>();
@@ -120,6 +130,22 @@ public class AiAssistantInsightService {
     private final ReviewService reviewService;
     private final WorkspaceMemberMapper memberMapper;
     private final SearchService searchService;
+    private final DemandMapper demandMapper;
+    private final TaskMapper taskMapper;
+
+    /** 最近一次需求缺口候选：供下一句「给第 1、3 条建工作项 / 全部建一个」按序号或全量出草稿 */
+    private final Map<String, GapSnapshot> lastGaps = new ConcurrentHashMap<String, GapSnapshot>();
+    private static final long GAP_CACHE_MS = 30L * 60L * 1000L;
+
+    private static final class GapSnapshot {
+        final List<AiAssistantDemandGap> rows;
+        final long at;
+
+        GapSnapshot(List<AiAssistantDemandGap> rows) {
+            this.rows = rows;
+            this.at = System.currentTimeMillis();
+        }
+    }
 
     public AiAssistantInsightService(RequirementService requirementService, ProjectAccessService projectAccess,
                                      TaskQueryService taskQuery, ManagerService managerService,
@@ -130,7 +156,8 @@ public class AiAssistantInsightService {
                                      TestPlanService testPlanService, TestCaseService testCaseService,
                                      BranchService branchService,
                                      ProjectRiskService projectRiskService, ReviewService reviewService,
-                                     WorkspaceMemberMapper memberMapper, SearchService searchService) {
+                                     WorkspaceMemberMapper memberMapper, SearchService searchService,
+                                     DemandMapper demandMapper, TaskMapper taskMapper) {
         this.requirementService = requirementService;
         this.projectAccess = projectAccess;
         this.taskQuery = taskQuery;
@@ -149,6 +176,8 @@ public class AiAssistantInsightService {
         this.reviewService = reviewService;
         this.memberMapper = memberMapper;
         this.searchService = searchService;
+        this.demandMapper = demandMapper;
+        this.taskMapper = taskMapper;
     }
 
     public boolean supports(String tool) {
@@ -188,6 +217,31 @@ public class AiAssistantInsightService {
         if (s.matches(".*(帮我|给我|替我|把|将).{0,8}(创建|新建|建|加|提|移|挪|改|排期|通过|拒绝|驳回|取消|恢复|拆).*")) {
             return null;
         }
+        /* 漏建工作项清单：「哪些需求还缺少工作项 / 列一下缺少工作项的需求」是只读问法，
+           不能被下面的通用「创建/新建」写操作挡掉；带「帮我/把/补齐/为…建」的仍按写操作处理 */
+        boolean gapPhrase = s.matches(".*需求.{0,14}(缺少工作项|缺工作项|没建工作项|没建任务|未建工作项|没创建工作项|缺少任务|缺任务).*")
+                || s.matches(".*需求.{0,14}(没|未|没有|还没).{0,4}(建|创建|新建).{0,4}(工作项|任务).*")
+                || s.matches(".*(缺少工作项|缺工作项|没建工作项|没建任务|未建工作项|没创建工作项).{0,6}的需求.*");
+        boolean gapWriteCommand = s.matches(".*(帮我|给我|替我|把|将|补齐|补上|补建|建一个|加一个|新建一个|创建一个).*")
+                || s.matches(".*(给|为|对|帮|替).{0,12}(建|创建|新建|补).{0,4}(工作项|任务).*");
+        if (gapPhrase && !gapWriteCommand) {
+            return "demand_gaps";
+        }
+        /* 需求适配推荐也是只读问法：「需求适合谁 / 分配建议」不能被下面的「分配/指派」写操作挡掉；
+           带「把/帮我指派/指定给」的仍按写操作处理 */
+        boolean assignPhrase = s.matches(".*需求.{0,14}(适合|适配|匹配).{0,8}(谁|哪位|哪个成员|哪些成员|哪个同学|哪个同事|谁来做|谁来负责|谁负责|谁接手).*")
+                || s.matches(".*(哪些|哪个|哪位|什么).{0,4}(成员|同学|同事|人).{0,10}(适合|适配|负责|承接|来做).{0,10}需求.*")
+                || s.matches(".*需求.{0,12}(适配推荐|分配建议|指派建议|负责人推荐|推荐负责人|该给谁|给谁|给谁做|谁来做|谁来负责|由谁).*")
+                || s.matches(".*(分析|看看|盘点|推荐).{0,14}需求.{0,16}(适合|适配|成员|谁来|谁做|给谁|推荐人).*")
+                || s.matches(".*(推荐|适合|适配).{0,8}需求.{0,10}(负责人|成员|人选|同学|同事).*")
+                || (ctx != null && Texts.trimToNull(ctx.getDemandId()) != null
+                && s.matches(".*(适合谁|适配谁|谁来|给谁|推荐谁|推荐负责人|哪个成员).*"));
+        boolean assignWriteCommand = s.matches(".*(帮我|给我|替我|把|将).{0,14}(指派|分配|指定|设为|设成|改为|安排给).*")
+                || s.matches(".*(指派|分配|指定)给(?!谁|哪位|哪个|哪些|什么).*")
+                || s.matches(".*(帮我|给我|替|把|将).{0,14}(创建|新建|建).{0,4}(工作项|任务).*");
+        if (assignPhrase && !assignWriteCommand) {
+            return "demand_assign_suggest";
+        }
         /* 一句话里带写动作的（「再建一个」「然后移到进行中」）是多步计划或写操作，
            不能被前半句的只读问法抢走；只有纯数据问题才走确定性查询 */
         if (s.matches(".*(创建|新建|建一个|加一个|登记|上报|提交|改成|改为|修改|更新|移到|挪到|移动到|删除|删掉|指派|分配|补记|评论|拆成|拆解|生成).*")) {
@@ -221,7 +275,7 @@ public class AiAssistantInsightService {
         if (s.matches(".*(覆盖率|覆盖情况|覆盖到|覆盖了哪些|覆盖哪些|没覆盖|未覆盖|覆盖缺口|需求覆盖|用例覆盖|测试覆盖|覆盖怎么样|覆盖得怎么样|缺少用例|缺用例|无用例).*")) {
             return "test_coverage";
         }
-        if (s.matches(".*(哪些|什么|多少|几条|几个|有没有).{0,10}需求.{0,10}(没排期|未排期|没工作项|没有工作项|没用例|没有用例|缺口|漏了).*")
+        if (s.matches(".*(哪些|什么|多少|几条|几个|有没有).{0,10}需求.{0,10}(没排期|未排期|没工作项|没有工作项|无用例|没有用例|缺口|漏了|缺少工作项|缺工作项|没建工作项|没建任务|没创建工作项).*")
                 || s.matches(".*需求缺口.*")) {
             return "demand_gaps";
         }
@@ -355,6 +409,9 @@ public class AiAssistantInsightService {
             }
             if ("doc_search".equals(tool)) {
                 return docSearch(userId, workspaceId, a.get("question"), question);
+            }
+            if ("demand_assign_suggest".equals(tool)) {
+                return demandAssignSuggest(userId, workspaceId, projectId, projects, ctx, question, a.get("demand"));
             }
         } catch (RuntimeException e) {
             /* 越权/不存在不向外抛：助手只给可读提示，不暴露目标是否存在 */
@@ -1162,12 +1219,17 @@ public class AiAssistantInsightService {
             res.getFacts().add(fact(cut(d.getTitle(), 30), nz(d.getPriority()) + " · " + d.getDeliveryStage(),
                     "normal", "#/demands?demand=" + d.getId()));
         }
+        List<AiAssistantDemandGap> candidates = gapCandidates(userId, workspaceId, projects, gaps);
+        res.setDemandGaps(candidates);
+        rememberGaps(userId, workspaceId, candidates);
+        int creatable = creatableCount(candidates);
         if (gaps.isEmpty()) {
             res.setAnswer(scope + "的未关闭需求没有发现未排期、无工作项或无用例的缺口。");
         } else {
             res.setAnswer(scope + "有 " + gaps.size() + " 条需求存在缺口：未排期 " + noVersion + " 条、无工作项 "
                     + noTask + " 条、无测试用例 " + noCase + " 条、P0/P1 缺期望日期 " + noExpect
-                    + " 条。下面列出最靠前的 " + Math.min(SHOW_FACTS, gaps.size()) + " 条。");
+                    + " 条。下面列出最靠前的 " + Math.min(SHOW_FACTS, gaps.size()) + " 条。"
+                    + (creatable > 0 ? "其中 " + creatable + " 条缺少工作项且你可新建，可在下方勾选后让我生成确认草稿。" : ""));
         }
         res.getLinks().add(link("#/demands", "需求池"));
         return res;
@@ -1232,17 +1294,690 @@ public class AiAssistantInsightService {
             res.getFacts().add(fact(cut(d.getTitle(), 30), nz(d.getPriority()) + " · " + d.getDeliveryStage(),
                     "normal", "#/demands?demand=" + d.getId()));
         }
+        List<AiAssistantDemandGap> candidates = gapCandidates(userId, workspaceId, projects, gaps);
+        res.setDemandGaps(candidates);
+        rememberGaps(userId, workspaceId, candidates);
+        int creatable = creatableCount(candidates);
         if (gaps.isEmpty()) {
             res.setAnswer(scope + "的 " + total + " 条需求没有发现无工作项、无用例或 P0/P1 缺期望日期的问题。"
                     + (unplanned > 0 ? "项目内还有 " + unplanned + " 条未排期需求可作为候选。" : ""));
         } else {
             res.setAnswer(scope + "有 " + gaps.size() + " 条需求存在缺口：无工作项 " + noTask + " 条、无测试用例 "
                     + noCase + " 条、P0/P1 缺期望日期 " + noExpect + " 条。"
-                    + (unplanned > 0 ? "项目内还有 " + unplanned + " 条未排期需求可作为候选。" : ""));
+                    + (unplanned > 0 ? "项目内还有 " + unplanned + " 条未排期需求可作为候选。" : "")
+                    + (creatable > 0 ? "其中 " + creatable + " 条缺少工作项且你可新建，可在下方勾选后让我生成确认草稿。" : ""));
         }
         res.getLinks().add(link(versionHref(version.getId(), projectId), "本版本需求"));
         res.getLinks().add(link("#/demands", "需求池"));
         return res;
+    }
+
+    private List<AiAssistantDemandGap> gapCandidates(String userId, String workspaceId, List<Project> projects,
+                                                     List<Demand> gaps) {
+        List<AiAssistantDemandGap> rows = new ArrayList<AiAssistantDemandGap>();
+        for (Demand d : gaps) {
+            AiAssistantDemandGap row = new AiAssistantDemandGap();
+            row.setDemandId(d.getId());
+            row.setTitle(Texts.cut(nz(d.getTitle()), 60));
+            row.setReqId(d.getReqId());
+            row.setProjectName(projectName(d.getReqId(), projects));
+            row.setPriority(d.getPriority());
+            row.setStatus(d.getStatus());
+            row.setStatusName(demandStatusLabel(d.getStatus()));
+            if (Texts.trimToNull(d.getDeliveryStage()) != null) {
+                row.setGaps(new ArrayList<String>(Arrays.asList(d.getDeliveryStage().split("、"))));
+            }
+            row.setTaskCount(nz(d.getTaskCount()));
+            row.setCaseCount(nz(d.getCaseCount()));
+            row.setPlannedStart(d.getPlannedStart() == null ? null : d.getPlannedStart().toString());
+            row.setPlannedEnd(d.getPlannedEnd() == null ? null : d.getPlannedEnd().toString());
+            row.setExpectDate(d.getExpectDate() == null ? null : d.getExpectDate().toString());
+            row.setHref("#/demands?demand=" + d.getId());
+            String reason = null;
+            if (nz(d.getTaskCount()) > 0) {
+                reason = "已有工作项";
+            } else if (!"review".equals(d.getStatus()) && !"pass".equals(d.getStatus())
+                    && !"plan".equals(d.getStatus())) {
+                reason = "需求" + demandStatusLabel(d.getStatus()) + "，不能新建工作项";
+            } else if (d.getReqId() == null || !projectAccess.canWrite(workspaceId, userId, d.getReqId())) {
+                reason = "所在项目只读或不可写";
+            }
+            row.setCanCreateTask(reason == null);
+            row.setDisabledReason(reason);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private static int creatableCount(List<AiAssistantDemandGap> rows) {
+        int n = 0;
+        for (AiAssistantDemandGap row : rows) {
+            if (row.isCanCreateTask()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static String demandStatusLabel(String status) {
+        if (status == null) {
+            return "";
+        }
+        switch (status) {
+            case "review": return "待评审";
+            case "pass": return "已通过";
+            case "plan": return "已排期";
+            case "done": return "已完成";
+            case "closed": return "已关闭";
+            case "rej": return "已拒绝";
+            case "canceled": return "已取消";
+            default: return status;
+        }
+    }
+
+    private void rememberGaps(String userId, String workspaceId, List<AiAssistantDemandGap> rows) {
+        String key = userId + "|" + workspaceId;
+        if (lastGaps.size() >= 500 && !lastGaps.containsKey(key)) {
+            lastGaps.clear();
+        }
+        lastGaps.put(key, new GapSnapshot(new ArrayList<AiAssistantDemandGap>(rows)));
+    }
+
+    /** 最近一次需求缺口候选（按展示顺序）；超过 30 分钟或没查过返回 null */
+    public List<AiAssistantDemandGap> lastDemandGaps(String userId, String workspaceId) {
+        GapSnapshot snap = lastGaps.get(userId + "|" + workspaceId);
+        if (snap == null || System.currentTimeMillis() - snap.at > GAP_CACHE_MS) {
+            return null;
+        }
+        return new ArrayList<AiAssistantDemandGap>(snap.rows);
+    }
+
+    // ==================== 需求适配推荐 ====================
+
+    private AiAssistantResponse demandAssignSuggest(String userId, String workspaceId, String projectId,
+                                                    List<Project> projects, AiAssistantContext ctx,
+                                                    String question, String demandArg) {
+        AiAssistantResponse res = base("demand_assign_suggest");
+        DemandQuery q = new DemandQuery();
+        q.setWorkspaceId(workspaceId);
+        q.setViewerId(userId);
+        q.setLimit(MAX_DEMANDS);
+        q.setSort("priority");
+        if (projectId != null) {
+            q.setReqId(projectId);
+        }
+        DemandPage page = demandService.page(workspaceId, userId, q);
+        List<Demand> items = page == null || page.getItems() == null
+                ? new ArrayList<Demand>() : page.getItems();
+        List<Demand> active = new ArrayList<Demand>();
+        for (Demand d : items) {
+            if (d != null && isAssignableStatus(d.getStatus())) {
+                active.add(d);
+            }
+        }
+        List<Demand> targets = new ArrayList<Demand>();
+        String s = question == null ? "" : question.replaceAll("\\s+", "");
+        String ctxDemandId = ctx == null ? null : Texts.trimToNull(ctx.getDemandId());
+        if (ctxDemandId != null && s.matches(".*(这个需求|这条需求|该需求|当前需求|它).*")) {
+            try {
+                Demand focused = demandService.getVisible(workspaceId, userId, ctxDemandId);
+                if (focused != null && isAssignableStatus(focused.getStatus())) {
+                    targets.add(focused);
+                }
+            } catch (RuntimeException ignored) {
+                /* 上下文需求不可见：当作没有指代 */
+            }
+        }
+        String wanted = Texts.trimToNull(demandArg);
+        if (targets.isEmpty() && wanted != null) {
+            String n = normalize(wanted);
+            for (Demand d : active) {
+                if (wanted.equals(d.getId()) || normalize(nz(d.getTitle())).contains(n)) {
+                    targets.add(d);
+                    break;
+                }
+            }
+        }
+        if (targets.isEmpty()) {
+            targets.addAll(active);
+        }
+        String scope = projectId == null ? "当前可见范围" : ("项目「" + projectName(projectId, projects) + "」");
+        res.setContextLabel(scope);
+        res.setTotal(active.size());
+
+        Recommender rec = new Recommender(workspaceId, userId, projects);
+        int shown = Math.min(SHOW_ASSIGN, targets.size());
+        int withStrong = 0;
+        List<AiAssistantDemandAssignSuggestion> rows = new ArrayList<AiAssistantDemandAssignSuggestion>();
+        for (int i = 0; i < shown; i++) {
+            Demand d = targets.get(i);
+            AiAssistantDemandAssignSuggestion row = new AiAssistantDemandAssignSuggestion();
+            row.setDemandId(d.getId());
+            row.setTitle(Texts.cut(nz(d.getTitle()), 60));
+            row.setReqId(d.getReqId());
+            row.setProjectName(projectName(d.getReqId(), projects));
+            row.setPriority(d.getPriority());
+            row.setStatus(d.getStatus());
+            row.setStatusName(demandStatusLabel(d.getStatus()));
+            row.setPlannedStart(d.getPlannedStart() == null ? null : d.getPlannedStart().toString());
+            row.setPlannedEnd(d.getPlannedEnd() == null ? null : d.getPlannedEnd().toString());
+            row.setExpectDate(d.getExpectDate() == null ? null : d.getExpectDate().toString());
+            row.setTaskCount(nz(d.getTaskCount()));
+            row.setHref("#/demands?demand=" + d.getId());
+            List<AiAssistantDemandAssignCandidate> candidates = rec.candidates(d);
+            row.setCandidates(candidates);
+            if (!candidates.isEmpty() && !candidates.get(0).isLowConfidence()
+                    && !"workload".equals(candidates.get(0).getSource())) {
+                withStrong++;
+            }
+            rows.add(row);
+        }
+        res.setDemandAssignSuggestions(rows);
+        res.getFacts().add(fact("待适配需求", targets.size() + " 条", "normal", "#/demands"));
+        res.getFacts().add(fact("候选成员", rec.members.size() + " 人", "normal", "#/workload"));
+        res.getFacts().add(fact("有历史依据推荐", withStrong + " / " + shown + " 条",
+                withStrong > 0 ? "good" : "warn", null));
+        if (targets.isEmpty()) {
+            res.setAnswer(scope + "没有待适配的未完成需求（需求池可能为空或都已关闭/完成）。");
+        } else if (rec.members.isEmpty()) {
+            res.setAnswer(scope + "有 " + targets.size() + " 条待适配需求，但当前空间没有启用且可访问对应项目的成员，无法给出推荐。");
+        } else {
+            res.setAnswer(scope + "有 " + targets.size() + " 条待适配需求。结合需求评审人/创建人、同模块与同项目历史工作项、"
+                    + "相似需求以及成员当前负载，为前 " + rows.size() + " 条给出候选（其中 " + withStrong
+                    + " 条有明确历史依据）。推荐仅供参考，不会自动指派或写入；如需新建工作项可在确认卡里改选负责人。");
+        }
+        res.getLinks().add(link("#/demands", "需求池"));
+        res.getLinks().add(link("#/workload", "成员负载"));
+        return res;
+    }
+
+    /**
+     * 供 create_demand_tasks 草稿预填：只返回有明确历史依据且置信度不低的头号候选；
+     * 规则失败、无候选或只有负载兜底时返回空，不影响草稿创建。
+     */
+    public Map<String, AiAssistantDemandAssignCandidate> recommendDemandOwners(String workspaceId, String userId,
+                                                                               List<Demand> demands) {
+        Map<String, AiAssistantDemandAssignCandidate> out = new HashMap<String, AiAssistantDemandAssignCandidate>();
+        if (demands == null || demands.isEmpty()) {
+            return out;
+        }
+        try {
+            List<Project> projects = loadProjects(workspaceId, userId);
+            Recommender rec = new Recommender(workspaceId, userId, projects);
+            for (Demand d : demands) {
+                if (d == null || d.getId() == null) {
+                    continue;
+                }
+                List<AiAssistantDemandAssignCandidate> candidates = rec.candidates(d);
+                if (candidates.isEmpty()) {
+                    continue;
+                }
+                AiAssistantDemandAssignCandidate top = candidates.get(0);
+                if (!top.isLowConfidence() && !"workload".equals(top.getSource())) {
+                    out.put(d.getId(), top);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            /* 推荐只是草稿预填的加分项：任何取数失败都不阻塞新建工作项草稿 */
+        }
+        return out;
+    }
+
+    private static boolean isAssignableStatus(String status) {
+        return "review".equals(status) || "pass".equals(status) || "plan".equals(status);
+    }
+
+    private static final class TaskStat {
+        int total;
+        int done;
+    }
+
+    private static final class SimilarHit {
+        final Demand demand;
+        final int overlap;
+
+        SimilarHit(Demand demand, int overlap) {
+            this.demand = demand;
+            this.overlap = overlap;
+        }
+    }
+
+    /** 推荐上下文：一次加载成员、负载、历史工作项与可见需求，逐条需求复用。 */
+    private final class Recommender {
+        final String workspaceId;
+        final String userId;
+        final List<AppUser> members = new ArrayList<AppUser>();
+        final Map<String, WorkspaceMember> memberMeta = new HashMap<String, WorkspaceMember>();
+        final Map<String, String> workloadJobTitle = new HashMap<String, String>();
+        final Map<String, String> workloadDepartment = new HashMap<String, String>();
+        final Map<String, Integer> loadPct = new HashMap<String, Integer>();
+        final Set<String> overloaded = new HashSet<String>();
+        final Map<String, Map<String, TaskStat>> categoryStats = new HashMap<String, Map<String, TaskStat>>();
+        final Map<String, Map<String, TaskStat>> projectStats = new HashMap<String, Map<String, TaskStat>>();
+        final List<Demand> historyDemands = new ArrayList<Demand>();
+        final Set<String> visibleProjects = new HashSet<String>();
+        final Map<String, Boolean> viewCache = new HashMap<String, Boolean>();
+
+        Recommender(String workspaceId, String userId, List<Project> projects) {
+            this.workspaceId = workspaceId;
+            this.userId = userId;
+            if (projects != null) {
+                for (Project p : projects) {
+                    if (p != null && p.id != null) {
+                        visibleProjects.add(p.id);
+                    }
+                }
+            }
+            try {
+                List<AppUser> list = userMapper.selectWorkspaceAssignable(workspaceId);
+                if (list != null) {
+                    for (AppUser u : list) {
+                        if (u != null && Texts.trimToNull(u.getId()) != null) {
+                            members.add(u);
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                /* 成员列表取不到时返回空推荐 */
+            }
+            try {
+                List<WorkspaceMember> wm = memberMapper.selectByWorkspace(workspaceId);
+                if (wm != null) {
+                    for (WorkspaceMember m : wm) {
+                        if (m != null && Texts.trimToNull(m.getUserId()) != null) {
+                            memberMeta.put(m.getUserId(), m);
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                /* 岗位/部门只是展示补充 */
+            }
+            try {
+                Map<String, Object> data = managerService.workload(workspaceId, userId);
+                Object raw = data == null ? null : data.get("members");
+                if (raw instanceof List) {
+                    for (Object o : (List<?>) raw) {
+                        if (!(o instanceof Map)) {
+                            continue;
+                        }
+                        Map<?, ?> m = (Map<?, ?>) o;
+                        String uid = Texts.trimToNull(str(m.get("userId")));
+                        if (uid == null) {
+                            continue;
+                        }
+                        loadPct.put(uid, intOf(m.get("loadPct")));
+                        if (Boolean.TRUE.equals(m.get("overloaded"))) {
+                            overloaded.add(uid);
+                        }
+                        String title = Texts.trimToNull(str(m.get("jobTitle")));
+                        if (title != null) {
+                            workloadJobTitle.put(uid, title);
+                        }
+                        String dept = Texts.trimToNull(str(m.get("department")));
+                        if (dept != null) {
+                            workloadDepartment.put(uid, dept);
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                /* 负载取不到时不参与打分 */
+            }
+            Set<String> ended = endedColumns(workspaceId);
+            try {
+                List<Task> tasks = taskMapper.selectAllVisible(workspaceId, userId);
+                if (tasks != null) {
+                    for (Task t : tasks) {
+                        if (t == null) {
+                            continue;
+                        }
+                        String owner = Texts.trimToNull(t.getOwnerUserId());
+                        if (owner == null) {
+                            continue;
+                        }
+                        String reqId = Texts.trimToNull(t.getReqId());
+                        if (reqId != null && !visibleProjects.contains(reqId)) {
+                            continue;
+                        }
+                        boolean done = ended.contains(t.getBoardColumn()) || DONE.equals(t.getBoardColumn())
+                                || "done".equals(t.getProcessingRule());
+                        if (reqId != null) {
+                            addStat(projectStats, reqId, owner, done);
+                            String catId = Texts.trimToNull(t.getCategoryId());
+                            if (catId != null) {
+                                addStat(categoryStats, reqId + "|" + catId, owner, done);
+                            }
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                /* 历史工作项取不到时退化为无历史信号 */
+            }
+            try {
+                List<Demand> ds = demandMapper.selectByWorkspace(workspaceId);
+                if (ds != null) {
+                    for (Demand d : ds) {
+                        if (d == null) {
+                            continue;
+                        }
+                        String reqId = Texts.trimToNull(d.getReqId());
+                        if (reqId == null || !visibleProjects.contains(reqId)) {
+                            continue;
+                        }
+                        historyDemands.add(d);
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                /* 历史需求取不到时退化为无相似需求信号 */
+            }
+        }
+
+        private void addStat(Map<String, Map<String, TaskStat>> root, String key, String owner, boolean done) {
+            Map<String, TaskStat> byOwner = root.get(key);
+            if (byOwner == null) {
+                byOwner = new HashMap<String, TaskStat>();
+                root.put(key, byOwner);
+            }
+            TaskStat stat = byOwner.get(owner);
+            if (stat == null) {
+                stat = new TaskStat();
+                byOwner.put(owner, stat);
+            }
+            stat.total++;
+            if (done) {
+                stat.done++;
+            }
+        }
+
+        private boolean canView(String memberId, String projectId) {
+            if (projectId == null) {
+                return true;
+            }
+            String key = memberId + "|" + projectId;
+            Boolean cached = viewCache.get(key);
+            if (cached == null) {
+                try {
+                    cached = projectAccess.canView(workspaceId, memberId, projectId);
+                } catch (RuntimeException e) {
+                    cached = Boolean.FALSE;
+                }
+                viewCache.put(key, cached);
+            }
+            return Boolean.TRUE.equals(cached);
+        }
+
+        private String memberName(AppUser u) {
+            String display = Texts.trimToNull(u.getDisplayName());
+            if (display != null) {
+                return display;
+            }
+            String username = Texts.trimToNull(u.getUsername());
+            return username == null ? u.getId() : username;
+        }
+
+        private List<AiAssistantDemandAssignCandidate> candidates(Demand d) {
+            List<AiAssistantDemandAssignCandidate> out = new ArrayList<AiAssistantDemandAssignCandidate>();
+            if (d == null) {
+                return out;
+            }
+            String reqId = Texts.trimToNull(d.getReqId());
+            List<AppUser> eligible = new ArrayList<AppUser>();
+            for (AppUser m : members) {
+                if (m == null || m.getId() == null) {
+                    continue;
+                }
+                if (reqId != null && !canView(m.getId(), reqId)) {
+                    continue;
+                }
+                eligible.add(m);
+            }
+            if (eligible.isEmpty()) {
+                return out;
+            }
+            List<SimilarHit> similar = similarDemands(d, reqId);
+            boolean anySignal = false;
+            for (AppUser m : eligible) {
+                String uid = m.getId();
+                double score = 0;
+                double bestWeight = 0;
+                String source = null;
+                List<String> reasons = new ArrayList<String>();
+                String reviewerId = Texts.trimToNull(d.getReviewerUserId());
+                if (uid.equals(reviewerId)) {
+                    score += 0.8;
+                    bestWeight = 0.8;
+                    source = "demand_reviewer";
+                    reasons.add("当前需求的评审人");
+                    anySignal = true;
+                }
+                String creatorId = Texts.trimToNull(d.getCreatedBy());
+                if (uid.equals(creatorId)) {
+                    score += 0.65;
+                    if (0.65 > bestWeight) {
+                        bestWeight = 0.65;
+                        source = "demand_creator";
+                    }
+                    reasons.add("当前需求的创建人");
+                    anySignal = true;
+                }
+                String catId = Texts.trimToNull(d.getCategoryId());
+                TaskStat cs = null;
+                if (reqId != null && catId != null) {
+                    Map<String, TaskStat> byOwner = categoryStats.get(reqId + "|" + catId);
+                    cs = byOwner == null ? null : byOwner.get(uid);
+                }
+                if (cs != null && cs.total > 0) {
+                    double ratio = (double) cs.done / cs.total;
+                    double weight = Math.min(0.6, 0.25 + 0.07 * Math.min(cs.total, 3) + 0.12 * ratio);
+                    score += weight;
+                    if (weight > bestWeight) {
+                        bestWeight = weight;
+                        source = "category_history";
+                    }
+                    reasons.add("同模块历史工作项 " + cs.total + " 个（已完成 " + cs.done + " 个）");
+                    anySignal = true;
+                }
+                TaskStat ps = null;
+                if (reqId != null) {
+                    Map<String, TaskStat> byOwner = projectStats.get(reqId);
+                    ps = byOwner == null ? null : byOwner.get(uid);
+                }
+                if (ps != null && ps.total > 0) {
+                    double weight = Math.min(0.35, 0.08 + 0.03 * Math.min(ps.total, 9));
+                    score += weight;
+                    if (weight > bestWeight) {
+                        bestWeight = weight;
+                        source = "project_history";
+                    }
+                    reasons.add("同项目历史工作项 " + ps.total + " 个（已完成 " + ps.done + " 个）");
+                    anySignal = true;
+                }
+                for (int i = 0; i < similar.size(); i++) {
+                    Demand h = similar.get(i).demand;
+                    double factor = i == 0 ? 1.0 : (i == 1 ? 0.8 : 0.6);
+                    String hTitle = cut(nz(h.getTitle()), 18);
+                    if (uid.equals(Texts.trimToNull(h.getReviewerUserId()))) {
+                        double weight = 0.35 * factor;
+                        score += weight;
+                        if (weight > bestWeight) {
+                            bestWeight = weight;
+                            source = "similar_demand";
+                        }
+                        reasons.add("相似需求「" + hTitle + "」的评审人");
+                        anySignal = true;
+                    }
+                    if (uid.equals(Texts.trimToNull(h.getCreatedBy()))) {
+                        double weight = 0.25 * factor;
+                        score += weight;
+                        if (weight > bestWeight) {
+                            bestWeight = weight;
+                            source = "similar_demand";
+                        }
+                        reasons.add("相似需求「" + hTitle + "」的创建人");
+                        anySignal = true;
+                    }
+                }
+                if (source == null) {
+                    continue;
+                }
+                Integer pctVal = loadPct.get(uid);
+                int pct = pctVal == null ? -1 : pctVal;
+                boolean isOverloaded = overloaded.contains(uid);
+                if (pct >= 0) {
+                    if (isOverloaded || pct >= 100) {
+                        score -= 0.25;
+                        reasons.add("当前负载 " + pct + "% 偏高");
+                    } else if (pct >= 80) {
+                        score -= 0.1;
+                        reasons.add("当前负载 " + pct + "% 较高");
+                    } else if (pct <= 40) {
+                        score += 0.05;
+                        reasons.add("当前负载 " + pct + "% 较轻");
+                    }
+                } else if (isOverloaded) {
+                    score -= 0.25;
+                    reasons.add("当前负载偏高");
+                }
+                double confidence = Math.round(Math.max(0.05, Math.min(0.98, score)) * 100.0) / 100.0;
+                if (score <= 0) {
+                    continue;
+                }
+                out.add(candidateOf(m, source, confidence, joinReasons(reasons), pct, isOverloaded));
+            }
+            if (out.isEmpty()) {
+                if (!anySignal) {
+                    AiAssistantDemandAssignCandidate fallback = fallbackCandidate(eligible);
+                    if (fallback != null) {
+                        out.add(fallback);
+                    }
+                }
+                return out;
+            }
+            out.sort(new Comparator<AiAssistantDemandAssignCandidate>() {
+                @Override
+                public int compare(AiAssistantDemandAssignCandidate a, AiAssistantDemandAssignCandidate b) {
+                    int c = Double.compare(b.getConfidence(), a.getConfidence());
+                    return c != 0 ? c : nz(a.getName()).compareTo(nz(b.getName()));
+                }
+            });
+            if (out.size() > MAX_ASSIGN_CANDIDATES) {
+                return new ArrayList<AiAssistantDemandAssignCandidate>(out.subList(0, MAX_ASSIGN_CANDIDATES));
+            }
+            return out;
+        }
+
+        private List<SimilarHit> similarDemands(Demand d, String reqId) {
+            List<SimilarHit> hits = new ArrayList<SimilarHit>();
+            Set<String> target = bigrams(d.getTitle());
+            if (target.size() < 2) {
+                return hits;
+            }
+            for (Demand h : historyDemands) {
+                if (h == null || h.getId() == null || h.getId().equals(d.getId())) {
+                    continue;
+                }
+                if (reqId != null && !reqId.equals(h.getReqId())) {
+                    continue;
+                }
+                if (!isAssignableStatus(h.getStatus())) {
+                    continue;
+                }
+                int overlap = overlap(target, bigrams(h.getTitle()));
+                if (overlap >= 2) {
+                    hits.add(new SimilarHit(h, overlap));
+                }
+            }
+            hits.sort(new Comparator<SimilarHit>() {
+                @Override
+                public int compare(SimilarHit a, SimilarHit b) {
+                    return b.overlap - a.overlap;
+                }
+            });
+            if (hits.size() > 3) {
+                return new ArrayList<SimilarHit>(hits.subList(0, 3));
+            }
+            return hits;
+        }
+
+        private AiAssistantDemandAssignCandidate fallbackCandidate(List<AppUser> eligible) {
+            AppUser best = null;
+            int bestPct = Integer.MAX_VALUE;
+            for (AppUser m : eligible) {
+                Integer pct = loadPct.get(m.getId());
+                int value = pct == null ? 50 : pct;
+                if (best == null || value < bestPct || (value == bestPct
+                        && memberName(m).compareTo(memberName(best)) < 0)) {
+                    best = m;
+                    bestPct = value;
+                }
+            }
+            if (best == null) {
+                return null;
+            }
+            String pctText = loadPct.containsKey(best.getId())
+                    ? "当前负载 " + loadPct.get(best.getId()) + "%，成员中最低"
+                    : "暂无历史匹配，按成员负载兜底";
+            Integer bestLoad = loadPct.get(best.getId());
+            return candidateOf(best, "workload", 0.3, "暂无历史匹配；" + pctText,
+                    bestLoad == null ? -1 : bestLoad, overloaded.contains(best.getId()));
+        }
+
+        private AiAssistantDemandAssignCandidate candidateOf(AppUser m, String source, double confidence,
+                                                            String reason, int pct, boolean isOverloaded) {
+            AiAssistantDemandAssignCandidate c = new AiAssistantDemandAssignCandidate();
+            c.setUserId(m.getId());
+            c.setName(memberName(m));
+            c.setSource(source);
+            c.setConfidence(confidence);
+            c.setReason(reason);
+            c.setLowConfidence(confidence < ASSIGN_LOW_CONFIDENCE);
+            c.setLoadPct(pct < 0 ? null : pct);
+            c.setOverloaded(isOverloaded);
+            WorkspaceMember meta = memberMeta.get(m.getId());
+            String jobTitle = workloadJobTitle.get(m.getId());
+            if (jobTitle == null && meta != null) {
+                jobTitle = Texts.trimToNull(meta.getJobTitle());
+            }
+            String dept = workloadDepartment.get(m.getId());
+            if (dept == null && meta != null) {
+                dept = Texts.trimToNull(meta.getDepartment());
+            }
+            c.setJobTitle(jobTitle);
+            c.setDepartment(dept);
+            return c;
+        }
+    }
+
+    private static String joinReasons(List<String> reasons) {
+        StringBuilder sb = new StringBuilder();
+        for (String r : reasons) {
+            if (r == null || r.isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append("；");
+            }
+            sb.append(r);
+        }
+        return cut(sb.toString(), 120);
+    }
+
+    private static Set<String> bigrams(String s) {
+        Set<String> out = new HashSet<String>();
+        String t = s == null ? "" : s.replaceAll("[\\s\\p{Punct}，。、；：？！（）【】《》“”‘’]", "");
+        for (int i = 0; i + 1 < t.length(); i++) {
+            out.add(t.substring(i, i + 2));
+        }
+        return out;
+    }
+
+    private static int overlap(Set<String> a, Set<String> b) {
+        int n = 0;
+        for (String s : a) {
+            if (b.contains(s)) {
+                n++;
+            }
+        }
+        return n;
     }
 
     // ==================== 最近变更 ====================
@@ -2473,7 +3208,11 @@ public class AiAssistantInsightService {
 
     private Set<String> endedColumns(String workspaceId) {
         Set<String> ended = new HashSet<String>();
-        for (BoardColumn c : metaCache.columns(workspaceId)) {
+        List<BoardColumn> columns = metaCache.columns(workspaceId);
+        if (columns == null) {
+            return ended;
+        }
+        for (BoardColumn c : columns) {
             if ("ended".equals(c.getProcessingRule())) {
                 ended.add(c.getId());
             }

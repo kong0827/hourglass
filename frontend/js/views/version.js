@@ -719,7 +719,7 @@ var st = {
   cmtFilter:"unresolved", cmtDraft:"", cmtReply:null, cmtEditing:"", cmtFiles:[]
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
-function side(){ return { rows:null, loading:false, error:"" }; }
+function side(){ return { rows:null, loading:false, error:"", page:null, loadingMore:false }; }
 var extra = { demands:side(), docs:side(), docPick:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
 var pickerRows = null, pickerQuery = "";
 
@@ -962,17 +962,17 @@ function load(){
     rt.phaseReqId = reqId;
     syncRoute(false);
     /* 先取版本列表拿到覆盖项目，再由覆盖项目取候选工作项；覆盖项目成员也能打开集级版本 */
-    return API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(versions){
+    return API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(versions){
       if(!alive(current) || st.reqId !== reqId) return null;
       st.versions = versions || [];
       st.version = st.versions.filter(function(v){ return v.id === st.id; })[0] || null;
       var coverage = coverageIds(reqId);
       return Promise.all([
         API.get("/api/versions/stats", { reqId: reqId, includeCovering: 1 }),
-        API.get("/api/versions/task-options", { reqId: reqId, projectIds: coverage }),
+        API.getAllPages("/api/versions/task-options", { reqId: reqId, projectIds: coverage }),
         API.get("/api/phase/stats", { reqId: reqId }).catch(function(){ return null; }),
-        API.get("/api/milestones", { reqId: reqId }).catch(function(){ return []; }),
-        API.get("/api/categories", { project: reqId }).catch(function(){ return []; }),
+        API.getAllPages("/api/milestones", { reqId: reqId }).catch(function(){ return []; }),
+        API.getAllPages("/api/categories", { project: reqId }).catch(function(){ return []; }),
         /* 关注状态是个人关系，读取失败不阻塞版本主体 */
         API.get("/api/versions/" + encodeURIComponent(st.id) + "/watch").catch(function(){ return null; })
       ]);
@@ -1004,7 +1004,7 @@ function load(){
 }
 /* 只给了版本 id 的深链（手输 / 外部粘贴）：用跨项目清单反查所属项目 */
 function resolveProject(versionId){
-  return API.get("/api/versions/cross-project").then(function(rows){
+  return API.getAllPages("/api/versions/cross-project").then(function(rows){
     var hit = (rows || []).filter(function(r){ return r.versionId === versionId; })[0];
     pickerRows = rows || [];
     return hit ? hit.reqId : "";
@@ -1053,7 +1053,7 @@ function sideCoverageReq(){
   var ids = coverageProjectIds();
   if(!ids.length) return Promise.resolve({});
   return Promise.all(ids.map(function(pid){
-    return API.get("/api/test-cases/coverage", { reqId: pid }).catch(function(){ return []; });
+    return API.getAllPages("/api/test-cases/coverage", { reqId: pid }).catch(function(){ return []; });
   })).then(function(lists){
     var map = {};
     lists.forEach(function(rows){
@@ -1168,17 +1168,59 @@ function fetchSide(key, current, get){
   var slot = extra[key];
   slot.loading = true;
   slot.error = "";
-  get().then(function(rows){
+  get().then(function(res){
     if(!alive(current)) return;
+    var rows = res, page = null;
+    if(res && !Array.isArray(res) && Array.isArray(res.items)){
+      rows = res.items;
+      page = { total:num(res.total), hasMore:!!res.hasMore, offset:num(res.offset), limit:num(res.limit) };
+    }
+    slot.page = page;
     slot.rows = rows || [];
     slot.loading = false;
     sideArrived(key);
   }).catch(function(ex){
     if(!alive(current)) return;
     slot.rows = null;
+    slot.page = null;
     slot.loading = false;
     slot.error = ex.message || "加载失败";
     sideArrived(key);
+  });
+}
+/* 侧栏分页列表加载更多：docs / plans / records / log 共用 PageResult 翻页语义 */
+function sideMorePath(key){
+  if(key === "docs") return "/api/versions/" + sideId() + "/docs";
+  if(key === "plans") return "/api/versions/" + encodeURIComponent(st.id) + "/release-plans";
+  if(key === "records") return "/api/versions/" + encodeURIComponent(st.id) + "/release-records";
+  if(key === "log") return "/api/versions/" + encodeURIComponent(st.id) + "/release-history";
+  return "";
+}
+function sideMoreHTML(key){
+  var slot = extra[key];
+  if(!slot || !slot.page || !slot.page.hasMore) return "";
+  return '<div class="vd-side-more" style="padding:8px 0;text-align:center"><button class="btn sm" type="button" data-vd-side-more="' + key + '"'
+    + (slot.loadingMore ? " disabled" : "") + '>' + (slot.loadingMore ? "加载中…"
+      : "加载更多（已加载 " + (slot.rows ? slot.rows.length : 0) + " / 共 " + slot.page.total + " 条）") + '</button></div>';
+}
+function loadMoreSide(key){
+  var slot = extra[key], path = sideMorePath(key);
+  if(!slot || !path || slot.loadingMore || !slot.page || !slot.page.hasMore) return;
+  slot.loadingMore = true;
+  renderAll();
+  var seq = st.seq;
+  API.get(path, { offset: slot.rows.length, limit: slot.page.limit || 20 }).then(function(res){
+    if(!alive(seq)) return;
+    slot.loadingMore = false;
+    var items = (res && res.items) || [];
+    slot.rows = (slot.rows || []).concat(items);
+    if(res) slot.page = { total:num(res.total), hasMore:!!res.hasMore, offset:num(res.offset), limit:num(res.limit) };
+    renderAll();
+  }).catch(function(ex){
+    if(!alive(seq)) return;
+    slot.loadingMore = false;
+    toast(ex.message || "加载更多失败", "bad");
+    renderAll();
   });
 }
 /* 侧栏数据迟到时只重画用得上它的那一页：别把正在输入的筛选框冲掉 */
@@ -1191,6 +1233,29 @@ function sideArrived(key){
     || ((key === "check" || key === "note") && st.tab === "releases")
     || (key === "log" && st.tab === "log")) renderAll();
 }
+/* 从分支 / 链路体检返回版本详情：胶囊返回时 router 先 showView("version")，
+   若地址栏没有 id 会落成选择器，这里用 replaceState 写回原版本再重新进入 */
+function restoreVersionDetail(reqId, versionId, tab){
+  if(!versionId) return;
+  st.id = versionId;
+  st.reqId = reqId || "";
+  st.from = "";
+  st.setId = "";
+  st.tab = TAB_KEYS.indexOf(tab) >= 0 ? tab : DEFAULT_TAB;
+  st.filters = blankFilters();
+  resetDemTable();
+  syncRoute(false);
+  if(activeView === "version") enterVersionView();
+  else showView("version");
+}
+function versionReturnOrigin(){
+  var reqId = st.reqId, versionId = st.id, tab = st.tab;
+  return {
+    view:"version",
+    label:"版本 " + versionName(),
+    restore: function(){ restoreVersionDetail(reqId, versionId, tab); }
+  };
+}
 /* 分支只在本版本上下文里看：带 project / version，进入后不再暴露全空间分支入口 */
 function openVersionBranches(){
   var qs = [];
@@ -1198,7 +1263,7 @@ function openVersionBranches(){
   if(st.id) qs.push("version=" + encodeURIComponent(st.id));
   var h = "#/branches" + (qs.length ? "?" + qs.join("&") : "");
   try{ history.pushState(null, "", h); }catch(e){ try{ window.location.hash = h; }catch(e2){ /* noop */ } }
-  setReturnOrigin({ view:"version", label:"版本 " + versionName() });
+  setReturnOrigin(versionReturnOrigin());
   showView("branches");
 }
 /* 链路体检：从当前版本进，范围固定在本版本覆盖的项目；返回时回到本版本 */
@@ -1208,7 +1273,7 @@ function openChainHealth(){
   if(st.id) qs.push("versionId=" + encodeURIComponent(st.id));
   var h = "#/health" + (qs.length ? "?" + qs.join("&") : "");
   try{ history.pushState(null, "", h); }catch(e){ try{ window.location.hash = h; }catch(e2){ /* noop */ } }
-  setReturnOrigin({ view:"version", label:"版本 " + versionName() });
+  setReturnOrigin(versionReturnOrigin());
   showView("health");
 }
 function reload(){
@@ -1798,7 +1863,7 @@ function infoPanelHTML(){
   }).join("") + '</dl>');
 }
 /* ==================== 相关人员名单 ==================== */
-function memberGroupHTML(title, hint, rows, kind, canManage){
+function memberGroupHTML(title, hint, rows, kind, canManage, total){
   rows = rows || [];
   var inner;
   if(!rows.length){
@@ -1823,8 +1888,69 @@ function memberGroupHTML(title, hint, rows, kind, canManage){
     }).join("") + '</div>';
   }
   return '<section class="vd-member-sec"><div class="vd-member-sec-h">'
-    + '<h4>' + esc(title) + '<span class="tag ghost">' + rows.length + ' 人</span></h4>'
+    + '<h4>' + esc(title) + '<span class="tag ghost">' + (total != null ? total : rows.length) + ' 人</span></h4>'
     + (hint ? '<span class="vd-member-hint">' + esc(hint) + '</span>' : "") + '</div>' + inner + '</section>';
+}
+function membersSheetHTML(d, canManage){
+  var footHint = canManage
+    ? "提醒只发给当前相关人员，操作人自己不会收到"
+    : "仅项目负责人或具备发布维护权限的成员可调整名单；版本发布或终态后名单锁定";
+  var hasMore = !!(d.manualHasMore || d.ownersHasMore || d.testersHasMore);
+  var more = hasMore
+    ? '<div class="vd-side-more" style="padding:8px 0;text-align:center"><button class="btn sm" type="button" data-vd-members-more'
+      + (d._moreLoading ? " disabled" : "") + '>' + (d._moreLoading ? "加载中…" : "加载更多名单") + '</button></div>'
+    : "";
+  return '<div class="sheet vd-member-sheet">'
+    + '<div class="sheet-head"><div style="flex:1;min-width:0">'
+    + '<h2 id="vdMembersTitle">相关人员</h2>'
+    + '<div class="desc">' + esc((reqNameById(st.reqId) || "项目") + " · " + versionName() + " · 共 " + num(d.totalCount) + " 人") + '</div>'
+    + '</div><button class="icon-btn sm" type="button" data-vd-members-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body">'
+    + '<p class="vd-add-intro">相关人员 = 手动名单 + 工作项负责人 + 提测收件人；范围变化、发布与逾期提醒会同时发给这三类人。</p>'
+    + memberGroupHTML("手动名单", canManage ? "可增删，仅限本空间且对项目可见的成员" : "只读", d.manual, "manual", canManage, d.manualTotal)
+    + memberGroupHTML("工作项负责人", "自动派生 · 随版本工作项实时变化", d.owners, "owners", canManage, d.ownersTotal)
+    + memberGroupHTML("提测收件人", "自动派生 · 历轮提测的接收人", d.testers, "testers", canManage, d.testersTotal)
+    + more
+    + '</div>'
+    + '<div class="sheet-foot"><span class="hint">' + esc(footHint) + '</span><span style="flex:1"></span>'
+    + '<button class="btn" type="button" data-vd-members-remind' + (canManage && num(d.totalCount) ? "" : " disabled") + '>提醒相关人员</button>'
+    + (canManage ? '<button class="btn primary" type="button" data-vd-members-add>添加人员</button>' : "")
+    + '</div></div>';
+}
+function loadMoreMembers(layer){
+  var slot = extra.members, d = slot && slot.rows;
+  if(!d || d._moreLoading) return;
+  if(!(d.manualHasMore || d.ownersHasMore || d.testersHasMore)) return;
+  d._moreLoading = true;
+  layer.innerHTML = membersSheetHTML(d, d.canManage === true);
+  var nextOffset = num(d.offset) + num(d.limit || 20);
+  API.get("/api/versions/" + encodeURIComponent(st.id) + "/members", { offset: nextOffset, limit: num(d.limit) || 20 }).then(function(next){
+    d._moreLoading = false;
+    if(!next || !document.body.contains(layer)) return;
+    function merge(group, rows){
+      var seen = {};
+      (group || []).forEach(function(r){ seen[r.userId || r.userName] = 1; });
+      (rows || []).forEach(function(r){
+        var k = r.userId || r.userName;
+        if(seen[k]) return;
+        seen[k] = 1;
+        group.push(r);
+      });
+    }
+    d.manual = d.manual || []; d.owners = d.owners || []; d.testers = d.testers || [];
+    merge(d.manual, next.manual); merge(d.owners, next.owners); merge(d.testers, next.testers);
+    d.offset = num(next.offset); d.limit = num(next.limit) || d.limit;
+    d.manualHasMore = !!next.manualHasMore; d.ownersHasMore = !!next.ownersHasMore; d.testersHasMore = !!next.testersHasMore;
+    d.manualTotal = next.manualTotal != null ? next.manualTotal : d.manualTotal;
+    d.ownersTotal = next.ownersTotal != null ? next.ownersTotal : d.ownersTotal;
+    d.testersTotal = next.testersTotal != null ? next.testersTotal : d.testersTotal;
+    if(next.totalCount != null) d.totalCount = next.totalCount;
+    layer.innerHTML = membersSheetHTML(d, d.canManage === true);
+  }, function(ex){
+    d._moreLoading = false;
+    if(document.body.contains(layer)) layer.innerHTML = membersSheetHTML(d, d.canManage === true);
+    toast((ex && ex.message) || "加载更多名单失败", "bad");
+  });
 }
 function openMembersSheet(){
   if(!st.id) return;
@@ -1840,24 +1966,7 @@ function openMembersSheet(){
   layer.setAttribute("role", "dialog");
   layer.setAttribute("aria-modal", "true");
   layer.setAttribute("aria-labelledby", "vdMembersTitle");
-  var footHint = canManage
-    ? "提醒只发给当前相关人员，操作人自己不会收到"
-    : "仅项目负责人或具备发布维护权限的成员可调整名单；版本发布或终态后名单锁定";
-  layer.innerHTML = '<div class="sheet vd-member-sheet">'
-    + '<div class="sheet-head"><div style="flex:1;min-width:0">'
-    + '<h2 id="vdMembersTitle">相关人员</h2>'
-    + '<div class="desc">' + esc((reqNameById(st.reqId) || "项目") + " · " + versionName() + " · 共 " + num(d.totalCount) + " 人") + '</div>'
-    + '</div><button class="icon-btn sm" type="button" data-vd-members-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
-    + '<div class="sheet-body">'
-    + '<p class="vd-add-intro">相关人员 = 手动名单 + 工作项负责人 + 提测收件人；范围变化、发布与逾期提醒会同时发给这三类人。</p>'
-    + memberGroupHTML("手动名单", canManage ? "可增删，仅限本空间且对项目可见的成员" : "只读", d.manual, "manual", canManage)
-    + memberGroupHTML("工作项负责人", "自动派生 · 随版本工作项实时变化", d.owners, "owners", canManage)
-    + memberGroupHTML("提测收件人", "自动派生 · 历轮提测的接收人", d.testers, "testers", canManage)
-    + '</div>'
-    + '<div class="sheet-foot"><span class="hint">' + esc(footHint) + '</span><span style="flex:1"></span>'
-    + '<button class="btn" type="button" data-vd-members-remind' + (canManage && num(d.totalCount) ? "" : " disabled") + '>提醒相关人员</button>'
-    + (canManage ? '<button class="btn primary" type="button" data-vd-members-add>添加人员</button>' : "")
-    + '</div></div>';
+  layer.innerHTML = membersSheetHTML(d, canManage);
   document.body.appendChild(layer);
   layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 200); };
   UI.openModal(layer);
@@ -1865,6 +1974,7 @@ function openMembersSheet(){
     if(e.target.closest("[data-vd-members-x]")){ UI.closeModal(layer); return; }
     var rm = e.target.closest("[data-vd-member-remove]");
     if(rm){ removeVersionMember(rm.getAttribute("data-vd-member-remove"), rm, layer); return; }
+    if(e.target.closest("[data-vd-members-more]")){ loadMoreMembers(layer); return; }
     if(e.target.closest("[data-vd-members-add]")){ openMemberPicker(layer); return; }
     var remind = e.target.closest("[data-vd-members-remind]");
     if(remind && !remind.disabled){ remindVersionMembers(remind); }
@@ -1898,9 +2008,11 @@ function openMemberPicker(parentLayer){
   var wsId = rt.currentWs && rt.currentWs.id;
   if(!wsId || !st.reqId){ toast("缺少项目上下文，无法加载成员", "bad"); return; }
   var existing = {};
-  ((extra.members.rows && extra.members.rows.manual) || []).forEach(function(r){ if(r.userId) existing[r.userId] = 1; });
-  import("../lib/member-labels.js").then(function(m){
-    return m.loadProjectMembers(wsId, st.reqId);
+  API.getAllPagedGroups("/api/versions/" + encodeURIComponent(st.id) + "/members", {}, ["manual"]).then(function(rs){
+    ((rs && rs.manual) || []).forEach(function(r){ if(r.userId) existing[r.userId] = 1; });
+    return import("../lib/member-labels.js").then(function(m){
+      return m.loadProjectMembers(wsId, st.reqId);
+    });
   }).then(function(data){
     if(!alive(st.seq) || activeView !== "version") return;
     var rows = ((data && data.members) || []).filter(function(m){ return m && m.userId && !existing[m.userId]; });
@@ -3163,7 +3275,7 @@ function docPickerHTML(linked){
 }
 function docsHTML(){
   var slot = extra.docs, canEdit = writable() && !readOnly();
-  var meta = '<span class="meta-right">' + (slot.rows ? slot.rows.length + ' 篇' : '')
+  var meta = '<span class="meta-right">' + (slot.rows ? (slot.page ? slot.page.total : slot.rows.length) + ' 篇' : '')
     + ' · 手动挂载与需求 / 工作项引用</span>';
   if(slot.error) return panel("交付文档", meta,
     '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>');
@@ -3190,7 +3302,7 @@ function docsHTML(){
   }).join("");
   return panel("交付文档", meta,
     tableWrap('<th>文档</th><th>类型</th><th>所属项目</th><th>来源</th><th>负责人</th><th class="num">更新时间</th><th class="num">操作</th>', body)
-    + add);
+    + sideMoreHTML("docs") + add);
 }
 /* 手动挂载后同时刷新清单与候选：已挂载的要从选择框里去掉 */
 function refreshDocsSide(){
@@ -3618,7 +3730,7 @@ function plansPanel(){
       : '<p class="hint vd-tl-empty">没有匹配的发布计划，切换上方筛选看看。</p>')
     : '<div class="vd-rel-empty"><b>还没有发布计划</b><p>临近发布窗口时创建：确定环境与窗口、勾交付内容、通过就绪检查后到点执行。</p>'
       + (canManage && !readOnly() ? '<button class="btn sm primary" type="button" data-vd-new-plan>＋ 新建发布计划</button>' : "") + '</div>';
-  return '<section class="panel vd-panel vd-rel-plans">' + head + body + permNote + '</section>';
+  return '<section class="panel vd-panel vd-rel-plans">' + head + body + sideMoreHTML("plans") + permNote + '</section>';
 }
 var PLAN_CHIPS = [["all", "全部"], ["ready", "就绪"], ["completed", "已完成"]];
 function planMatchesChip(p){
@@ -3711,7 +3823,7 @@ function recordsPanel(){
       ? '<ol class="vd-timeline">' + rows.map(releaseTimelineItemHTML).join("") + '</ol>'
       : '<p class="hint vd-tl-empty">没有匹配的发布记录，切换上方筛选看看。</p>')
     : '<div class="vd-rel-empty"><b>还没有发布记录</b><p>发布动作执行完后，回到这里记录真实结果——成功、失败、回滚都算事实。</p></div>';
-  return '<section class="panel vd-panel vd-rel-records">' + head + body + '</section>';
+  return '<section class="panel vd-panel vd-rel-records">' + head + body + sideMoreHTML("records") + '</section>';
 }
 
 /* ==================== 测试（版本提测） ==================== */
@@ -4897,7 +5009,7 @@ function bindCmtMention(){
   cmtPick = createMentionPicker(ta, {
     canOpen: function(){ return cmtCanInteract() && !!(host && host.querySelector("#vdCmtInput")); },
     excludeUserId: function(){ return cmtMineId(); },
-    loadMembers: function(){ return API.get("/api/versions/" + sideId() + "/mention-candidates"); }
+    loadMembers: function(){ return API.getAllPages("/api/versions/" + sideId() + "/mention-candidates"); }
   });
 }
 
@@ -4918,8 +5030,8 @@ function logHTML(){
       + (l.reason ? '<span class="vd-log-reason">理由：' + esc(l.reason) + '</span>' : "")
       + '</span></li>';
   }).join("");
-  return panel("版本操作记录", '<span class="meta-right">' + slot.rows.length + ' 条 · 与正式发布记录分开</span>',
-    '<ul class="vd-log">' + items + '</ul>'
+  return panel("版本操作记录", '<span class="meta-right">' + (slot.page ? slot.page.total : slot.rows.length) + ' 条 · 与正式发布记录分开</span>',
+    '<ul class="vd-log">' + items + '</ul>' + sideMoreHTML("log")
     + '<p class="foot-note">这里只记版本自身的变更留痕；真实部署事实在「发布」页。</p>');
 }
 
@@ -4931,7 +5043,7 @@ function renderPicker(){
     + '<h1 class="vd-title">选择版本</h1></div></header>'
     + '<div class="vd-body"><div id="vdPicker">' + UI.skeletonRows(4) + '</div></div>';
   if(pickerRows){ paintPicker(); return; }
-  API.get("/api/versions/cross-project").then(function(rows){
+  API.getAllPages("/api/versions/cross-project").then(function(rows){
     pickerRows = rows || [];
     if(activeView === "version" && !st.id) paintPicker();
   }).catch(function(ex){
@@ -5320,7 +5432,7 @@ function openAddItems(){
   function loadOptions(){
     state.options = null; state.optionsError = "";
     /* 集级版本覆盖多个项目：候选工作项按覆盖项目取，才能把其他项目的工作项带入本版本 */
-    API.get("/api/versions/task-options", { reqId:reqId, projectIds: coverageIds(reqId) }).then(function(rows){
+    API.getAllPages("/api/versions/task-options", { reqId:reqId, projectIds: coverageIds(reqId) }).then(function(rows){
       if(seq !== addDrawerSeq || !layer.isConnected) return;
       state.options = rows || [];
       var sources = openSources();
@@ -6167,6 +6279,8 @@ function wire(){
       focusAssistantInput();
       return;
     }
+    var sideMore = e.target.closest("[data-vd-side-more]");
+    if(sideMore){ loadMoreSide(sideMore.getAttribute("data-vd-side-more")); return; }
     if(e.target.closest("[data-vd-recheck]")){
       if(!st.id) return;
       extra.check.rows = null;

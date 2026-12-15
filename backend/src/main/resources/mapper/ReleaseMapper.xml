@@ -82,10 +82,7 @@
                       AND vp.project_id = t.req_id))))
     ORDER BY t.id
   </select>
-  <select id="selectScopeForVersions" resultType="Task" useCache="false" flushCache="true">
-    SELECT DISTINCT t.*, t.is_blocked AS blocked,
-      (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
-       WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes
+  <sql id="scopeForVersionsFromWhere">
     FROM task t
     INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
     INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
@@ -95,7 +92,25 @@
             WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
               AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
       AND t.board_column &lt;&gt; 'canceled'
+  </sql>
+  <select id="selectScopeForVersions" resultType="Task" useCache="false" flushCache="true">
+    SELECT DISTINCT t.*, t.is_blocked AS blocked,
+      (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+       WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes
+    <include refid="scopeForVersionsFromWhere"/>
     ORDER BY t.id
+  </select>
+  <select id="countScopeForVersions" resultType="int">
+    SELECT COUNT(DISTINCT t.id)
+    <include refid="scopeForVersionsFromWhere"/>
+  </select>
+  <select id="selectScopeForVersionsPage" resultType="Task" useCache="false" flushCache="true">
+    SELECT DISTINCT t.*, t.is_blocked AS blocked,
+      (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+       WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes
+    <include refid="scopeForVersionsFromWhere"/>
+    ORDER BY t.id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
   <select id="selectPlanVersions" resultType="com.hourglass.dto.PlanVersionRow">
     SELECT prv.version_id AS versionId, pv.name AS versionName, pv.req_id AS reqId,
@@ -108,14 +123,40 @@
     WHERE prv.workspace_id = #{workspaceId} AND prv.plan_id = #{planId}
     ORDER BY r.name, COALESCE(pv.target_date, DATE(pv.released_at), DATE(pv.created_at)) DESC, pv.created_at DESC, pv.id DESC
   </select>
-  <select id="selectPlanVersionOptions" resultType="com.hourglass.dto.ReleasePlanOptionRow">
-    SELECT r.id AS reqId, r.name AS projectName, v.id AS versionId, v.name AS versionName,
-      v.status AS versionStatus, v.target_date AS targetDate
+  <sql id="planVersionOptionsFromWhere">
     FROM project_version v
     INNER JOIN requirement r ON r.workspace_id = v.workspace_id AND r.id = v.req_id
     WHERE v.workspace_id = #{workspaceId} AND r.archived_at IS NULL
       AND v.status NOT IN ('closed', 'canceled')
+      <if test="_parameter.containsKey('reqIds') and reqIds != null">
+        AND v.req_id IN
+        <foreach collection="reqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>
+      </if>
+  </sql>
+  <select id="selectPlanVersionOptions" resultType="com.hourglass.dto.ReleasePlanOptionRow">
+    SELECT r.id AS reqId, r.name AS projectName, v.id AS versionId, v.name AS versionName,
+      v.status AS versionStatus, v.target_date AS targetDate
+    <include refid="planVersionOptionsFromWhere"/>
     ORDER BY r.name, COALESCE(v.target_date, DATE(v.released_at), DATE(v.created_at)) DESC, v.created_at DESC, v.id DESC
+  </select>
+  <select id="selectPlanVersionOptionProjects" resultType="string">
+    SELECT DISTINCT v.req_id
+    FROM project_version v
+    INNER JOIN requirement r ON r.workspace_id = v.workspace_id AND r.id = v.req_id
+    WHERE v.workspace_id = #{workspaceId} AND r.archived_at IS NULL
+      AND v.status NOT IN ('closed', 'canceled')
+    ORDER BY v.req_id
+  </select>
+  <select id="countPlanVersionOptions" resultType="int">
+    SELECT COUNT(*)
+    <include refid="planVersionOptionsFromWhere"/>
+  </select>
+  <select id="selectPlanVersionOptionsPage" resultType="com.hourglass.dto.ReleasePlanOptionRow">
+    SELECT r.id AS reqId, r.name AS projectName, v.id AS versionId, v.name AS versionName,
+      v.status AS versionStatus, v.target_date AS targetDate
+    <include refid="planVersionOptionsFromWhere"/>
+    ORDER BY r.name, COALESCE(v.target_date, DATE(v.released_at), DATE(v.created_at)) DESC, v.created_at DESC, v.id DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
   <insert id="insertPlanVersion">
     INSERT INTO version_release_plan_version (workspace_id, plan_id, version_id, req_id)
@@ -203,19 +244,30 @@
     SELECT * FROM version_release_item WHERE workspace_id = #{workspaceId} AND release_id = #{releaseId}
     ORDER BY id FOR UPDATE
   </select>
-  <select id="selectPlans" resultMap="plan">
-    SELECT p.* FROM version_release_plan p
+  <sql id="plansWhere">
+    FROM version_release_plan p
     WHERE p.workspace_id = #{workspaceId}
       AND (EXISTS (SELECT 1 FROM version_release_plan_version x
                    WHERE x.workspace_id = p.workspace_id AND x.plan_id = p.id AND x.version_id = #{versionId})
            OR (p.version_id = #{versionId}
                AND NOT EXISTS (SELECT 1 FROM version_release_plan_version y
                                WHERE y.workspace_id = p.workspace_id AND y.plan_id = p.id)))
+  </sql>
+  <select id="selectPlans" resultMap="plan">
+    SELECT p.* <include refid="plansWhere"/>
     ORDER BY p.created_at DESC, p.id DESC
+  </select>
+  <select id="countPlans" resultType="int">
+    SELECT COUNT(*) <include refid="plansWhere"/>
+  </select>
+  <select id="selectPlansPage" resultMap="plan">
+    SELECT p.* <include refid="plansWhere"/>
+    ORDER BY p.created_at DESC, p.id DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
   <!-- 跨项目发布日程：只读；项目可见范围与项目列表同口径，归档项目不进入日程。
        片段被不同入参的语句共用，可选筛选项先判 containsKey，避免未传的键在 OGNL 判空时抛 Parameter not found。 -->
-  <sql id="planScheduleRows">
+  <sql id="planScheduleColumns">
     SELECT rp.id AS id, rp.workspace_id AS workspaceId, rp.version_id AS versionId,
       pv.name AS versionName, pv.status AS versionStatus, pv.target_date AS versionTargetDate,
       pv.req_id AS reqId, r.name AS projectName,
@@ -267,6 +319,8 @@
         WHERE pt.workspace_id = rp.workspace_id AND pt.plan_id = rp.id) AS plannedTaskCount,
       (SELECT COUNT(*) FROM version_release_plan_watch w
         WHERE w.workspace_id = rp.workspace_id AND w.plan_id = rp.id) AS watcherCount
+  </sql>
+  <sql id="planScheduleFromWhere">
     FROM version_release_plan rp
     INNER JOIN project_version pv ON pv.workspace_id = rp.workspace_id AND pv.id = rp.version_id
     INNER JOIN requirement r ON r.workspace_id = pv.workspace_id AND r.id = pv.req_id
@@ -292,12 +346,28 @@
       <if test="_parameter.containsKey('statuses') and statuses != null">
         AND rp.status IN <foreach collection="statuses" item="status" open="(" separator="," close=")">#{status}</foreach>
       </if>
+  </sql>
+  <sql id="planScheduleRows">
+    <include refid="planScheduleColumns"/>
+    <include refid="planScheduleFromWhere"/>
     ORDER BY (rp.planned_at IS NULL), rp.planned_at, rp.id
     LIMIT #{limit}
   </sql>
 
   <select id="selectPlanSchedule" resultType="com.hourglass.dto.ReleasePlanRow">
     <include refid="planScheduleRows"/>
+  </select>
+
+  <select id="countPlanSchedule" resultType="int">
+    SELECT COUNT(*)
+    <include refid="planScheduleFromWhere"/>
+  </select>
+
+  <select id="selectPlanSchedulePage" resultType="com.hourglass.dto.ReleasePlanRow">
+    <include refid="planScheduleColumns"/>
+    <include refid="planScheduleFromWhere"/>
+    ORDER BY (rp.planned_at IS NULL), rp.planned_at, rp.id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <!-- 项目集聚合：只取包含该集内可见版本的计划；多集共享的计划在每个集各出现一次 -->
@@ -338,6 +408,14 @@
   <select id="selectRecords" resultMap="record">
     SELECT * FROM version_release WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
     ORDER BY occurred_at DESC, recorded_at DESC, id DESC
+  </select>
+  <select id="countRecords" resultType="int">
+    SELECT COUNT(*) FROM version_release WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </select>
+  <select id="selectRecordsPage" resultMap="record">
+    SELECT * FROM version_release WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+    ORDER BY occurred_at DESC, recorded_at DESC, id DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
   <select id="selectTaskRecords" resultMap="record">
     SELECT vr.* FROM version_release vr
@@ -396,6 +474,17 @@
       u.display_name AS actorName, l.reason, l.change_data AS changeData, l.created_at AS createdAt
     FROM version_log l LEFT JOIN app_user u ON u.id = l.actor_id
     WHERE l.workspace_id = #{workspaceId} AND l.version_id = #{versionId} ORDER BY l.id DESC
+  </select>
+  <select id="countLogs" resultType="int">
+    SELECT COUNT(*) FROM version_log l
+    WHERE l.workspace_id = #{workspaceId} AND l.version_id = #{versionId}
+  </select>
+  <select id="selectLogsPage" resultType="java.util.HashMap">
+    SELECT l.id, l.version_id AS versionId, l.action, l.actor_id AS actorId,
+      u.display_name AS actorName, l.reason, l.change_data AS changeData, l.created_at AS createdAt
+    FROM version_log l LEFT JOIN app_user u ON u.id = l.actor_id
+    WHERE l.workspace_id = #{workspaceId} AND l.version_id = #{versionId} ORDER BY l.id DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
   <select id="countRecordsByProject" resultType="int">
     SELECT COUNT(*) FROM version_release WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}

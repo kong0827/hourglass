@@ -37,6 +37,7 @@
 <link rel="stylesheet" href="css/assistant.css" />
 <link rel="stylesheet" href="css/ai-trust.css" />
 <link rel="stylesheet" href="css/ai-stage1.css" />
+<link rel="stylesheet" href="css/ai-stage2.css" />
 <link rel="stylesheet" href="css/ornament.css" />
 <link rel="stylesheet" href="css/sand-say.css" />
 <link rel="stylesheet" href="css/catchup.css" />
@@ -176,9 +177,14 @@
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.8 12.4 8l5.6.5-4.2 3.7 1.2 5.5L10 14.9l-5 2.8 1.2-5.5L2 8.5 7.6 8Z"/></svg>
         <span class="nl">我的工作</span>
       </button>
-      <button class="nav-item" type="button" data-view="reminders" title="我的提醒">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6a5.2 5.2 0 0 0-5.2 5.2c0 3.6-1.4 4.8-1.4 4.8h13.2s-1.4-1.2-1.4-4.8A5.2 5.2 0 0 0 10 2.6Z"/><path d="M8.2 15.4a1.9 1.9 0 0 0 3.6 0"/></svg>
-        <span class="nl">我的提醒</span>
+      <button class="nav-item" type="button" data-view="messages" id="navMessages" title="通知中心">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 11.6 5.6 4.4h8.8l2.2 7.2v3a1.8 1.8 0 0 1-1.8 1.8H5.2a1.8 1.8 0 0 1-1.8-1.8Z"/><path d="M3.4 11.6h4l.9 2h3.4l.9-2h4"/></svg>
+        <span class="nl">通知中心</span>
+        <span class="nav-cnt" id="navMsgCnt" hidden></span>
+      </button>
+      <button class="nav-item" type="button" data-view="reminders" title="定时提醒">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 5.8V10l3 1.8"/></svg>
+        <span class="nl">定时提醒</span>
       </button>
       <button class="nav-item" type="button" data-view="review" title="周回顾">
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M6.8 10.3 9 12.5l4.4-4.7"/></svg>
@@ -648,8 +654,8 @@
         </div>
       </section>
 
-      <!-- ===== 我的提醒（个人视图，不占业务菜单） ===== -->
-      <section class="view" id="view-reminders" aria-label="我的提醒"></section>
+      <!-- ===== 定时提醒（个人视图，不占业务菜单） ===== -->
+      <section class="view" id="view-reminders" aria-label="定时提醒"></section>
 
       <!-- ===== 我的工作（跨空间聚合，N-3） ===== -->
       <section class="view" id="view-mine" aria-label="我的工作">
@@ -2262,14 +2268,14 @@
             </button>
             <div class="dh-head-main">
               <h1 id="docHistoryDocName">加载中…</h1>
-              <div class="dh-sub"><span class="dh-kicker">历史版本</span><span id="docHistoryProject"></span><span class="dh-hint"><span class="dh-sep">·</span>正文每次保留一版快照，最多保留最近 20 版；恢复前当前内容会先留档</span></div>
+              <div class="dh-sub"><span class="dh-kicker">历史版本</span><span class="dh-hint"><span class="dh-sep">·</span>正文每次保留一版快照，最多保留最近 20 版；恢复前当前内容会先留档</span></div>
             </div>
           </header>
           <div class="rh-body">
             <aside class="rh-vlist" aria-label="历史快照">
               <div class="rh-vlist-head"><span>历史快照</span><em id="reqDocHistoryCount"></em></div>
               <div class="rh-vscroll" id="reqDocHistoryList"></div>
-              <div class="rh-vlist-foot">快照记录的是「保存前」的正文；最近一次保存后的内容即当前版本。</div>
+              <div class="rh-vlist-foot">快照记录的是「保存前」的正文；摘要是这一版相对上一版的差异，仅供快速浏览，点开看右侧明细。</div>
             </aside>
             <div class="rh-pane">
               <div class="rh-pane-head">
@@ -3768,8 +3774,8 @@
         <div class="view-page wide manager-page" id="investmentBody"></div>
       </section>
 
-      <!-- ===== 消息：通知中心完整页（移动端「消息」tab 的落地页） ===== -->
-      <section class="view" id="view-messages" aria-label="消息">
+      <!-- ===== 通知中心完整页（移动端「通知中心」入口的落地页） ===== -->
+      <section class="view" id="view-messages" aria-label="通知中心">
         <div class="view-page" id="messagesBody"></div>
       </section>
 
@@ -3873,7 +3879,7 @@
                   <div class="subcard-head"><span>推送开关</span></div>
                   <div class="swrow">
                     <label class="sw"><input type="checkbox" id="wsNotifyInAppEnabled" /> 站内通知</label>
-                    <span class="tiny">顶栏铃铛与消息中心，关闭后仍会记录，只是不提醒</span>
+                    <span class="tiny">顶栏铃铛即通知中心，关闭后仍会记录，只是不提醒</span>
                   </div>
                   <div class="swrow">
                     <label class="sw"><input type="checkbox" id="wsNotifyEnabled" /> 外部推送</label>
@@ -3958,6 +3964,48 @@
                 <button class="btn primary" type="button" id="btnAutomationSave">保存规则</button>
                 <span class="foot-note" id="automationState"></span>
               </div>
+            </div>
+
+            <div class="panel" data-set-pane="integration" id="set-ai-automation" hidden>
+              <div class="panel-head">
+                <h3>AI 自动化规则</h3>
+                <span class="meta-right" id="aiAutoHint">读取中…</span>
+              </div>
+              <p class="set-hint">用一句话描述要自动检查的事，或直接选模板调参数；保存后先试运行查看命中范围与接收人，确认后再启用。规则只发提醒，不改动任何业务数据。</p>
+              <div class="set-grid">
+                <div class="field ai-field-wide">
+                  <label for="aiAutoNl">用一句话描述（可选）</label>
+                  <div class="ai-auto-nl">
+                    <input id="aiAutoNl" type="text" maxlength="1000" autocomplete="off" placeholder="例如：当工作项逾期超过 3 天还没完成时，提醒负责人" />
+                    <button class="btn soft" type="button" id="aiAutoParse">识别模板</button>
+                  </div>
+                  <span class="hint" id="aiAutoParseHint"></span>
+                </div>
+                <div class="field">
+                  <label for="aiAutoTemplate">规则模板</label>
+                  <select id="aiAutoTemplate"></select>
+                  <span class="hint" id="aiAutoTemplateDesc"></span>
+                </div>
+                <div class="field">
+                  <label for="aiAutoProject">限定项目（可选）</label>
+                  <select id="aiAutoProject"><option value="">全部可见项目</option></select>
+                </div>
+                <div class="field ai-field-wide">
+                  <label for="aiAutoName">规则名称（可选，留空自动生成）</label>
+                  <input id="aiAutoName" type="text" maxlength="120" autocomplete="off" />
+                </div>
+                <div class="field ai-field-wide">
+                  <label>规则参数</label>
+                  <div class="ai-auto-params" id="aiAutoParams"></div>
+                </div>
+              </div>
+              <div class="set-actions">
+                <button class="btn soft" type="button" id="aiAutoReset" hidden>取消编辑</button>
+                <button class="btn primary" type="button" id="aiAutoSave">保存规则</button>
+                <span class="foot-note" id="aiAutoState"></span>
+              </div>
+              <div class="ai-auto-preview" id="aiAutoPreview" hidden></div>
+              <div class="auto-rules ai-auto-rules" id="aiAutoRules"></div>
             </div>
 
             <div class="panel" data-set-pane="integration" id="set-reports" hidden>
@@ -5065,7 +5113,7 @@
                   <h4>每日沙签</h4>
                   <span>一天一条 · 只存本机</span>
                 </div>
-                <p class="set-hint">每天一条沙签：宜、忌，加一句和你今天工作有关的话。第一次打开「我的工作」时右下角会出现一张轻卡；不弹遮罩、不发通知、不进消息中心。忽略后今天不再出现，关闭后页头和气泡回到「沙漏说」。</p>
+                <p class="set-hint">每天一条沙签：宜、忌，加一句和你今天工作有关的话。第一次打开「我的工作」时右下角会出现一张轻卡；不弹遮罩、不发通知、不进通知中心。忽略后今天不再出现，关闭后页头和气泡回到「沙漏说」。</p>
                 <div class="ai-assist-row">
                   <span class="ai-assist-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="3.4" width="13.2" height="13.2" rx="2.6"/><path d="M7 7.4h6M7 10h6M7 12.6h3.4"/></svg></span>
                   <div class="ai-assist-txt">
@@ -5320,10 +5368,15 @@
                         <option value="task.changed">工作项变更</option>
                         <option value="version.published">版本发布</option>
                         <option value="test.failed">用例执行失败</option>
+                        <option value="task.overdue">工作项逾期</option>
+                        <option value="task.blocked">工作项被阻塞</option>
+                        <option value="demand.review_stale">需求评审停留</option>
+                        <option value="defect.density_up">缺陷密度上升</option>
+                        <option value="version.readiness_changed">版本就绪变化</option>
                       </select>
                     </div>
                     <div class="field ai-field-wide">
-                      <label for="meAiTriggerProject">项目（可选）</label>
+                      <label for="meAiTriggerProject">项目（事件类触发器必填；定时可选）</label>
                       <select id="meAiTriggerProject"><option value="">当前空间</option></select>
                     </div>
                     <div class="field ai-field-wide">

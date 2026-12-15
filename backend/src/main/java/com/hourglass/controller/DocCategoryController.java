@@ -41,14 +41,17 @@ public class DocCategoryController {
      * 传 reqId（空串=空间级，非空=项目级）→ 只返回该范围的树。
      */
     @GetMapping("/api/doc-categories")
-    public ApiResult<List<DocCategoryNode>> list(@RequestParam(required = false) String reqId,
-                                                 @RequestParam(required = false) String workspace) {
+    public ApiResult<com.hourglass.dto.PageResult<DocCategoryNode>> list(
+            @RequestParam(required = false) String reqId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         if (reqId == null) {
-            return ApiResult.ok(categoryService.listAll(ws.getId(), userId));
+            return ApiResult.ok(categoryService.listAllPage(ws.getId(), userId, offset, limit));
         }
-        return ApiResult.ok(categoryService.tree(ws.getId(), userId, reqId));
+        return ApiResult.ok(categoryService.treePage(ws.getId(), userId, reqId, offset, limit));
     }
 
     @PostMapping("/api/doc-categories")

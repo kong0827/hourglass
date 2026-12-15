@@ -923,6 +923,10 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
   .tc-c-mod,.tc-c-pri,.tc-c-time{display:none;}
   .tc-thead > :nth-child(4),.tc-thead > :nth-child(5),.tc-thead > :nth-child(8){display:none;}
   .tc-acts{justify-content:flex-start;}
+  /* 窄屏操作列只留「记录 / 执行 / 更多」：关联缺陷与转缺陷收进用例详情，
+     否则带缺陷的行把操作列撑到 300px 以上，跨项目概览的标题列会被挤成 0 */
+  #view-testcases:not(.tc-single) .tc-acts > [data-tc-bug],
+  #view-testcases:not(.tc-single) .tc-acts > [data-tc-defect]{display:none;}
 }
 /* 手机：执行人让位给标题；行内只留「更多」入口，执行动作进详情 */
 @media (max-width:620px){
@@ -1244,6 +1248,13 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
   .tc-side{flex-basis:220px;width:220px;}
   .tc-seg-legend{display:none;}
   .tc-seg-name{max-width:60%;}
+}
+/* 平板及以下：归类面板叠到列表上方（与手机一致），列表独占整行宽度。
+   必须放在 .tc-side 基础规则与 1100 断点之后，否则同权重会被后面的宽度/吸顶覆盖 */
+@media (max-width:1023px){
+  .tc-cases-wrap{flex-direction:column;gap:var(--space-2);}
+  .tc-side{position:static;flex:0 0 auto;width:100%;min-height:0;max-height:none;}
+  .tc-side-body{max-height:36vh;}
 }
 @media (max-width:820px){
   .pbf-grid{grid-template-columns:minmax(0,1fr);}

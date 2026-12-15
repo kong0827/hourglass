@@ -1,6 +1,8 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.Paging;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReminderOptionView;
 import com.hourglass.dto.ReqDocView;
 import com.hourglass.entity.Requirement;
@@ -84,5 +86,26 @@ public class DocReminderTargetProvider implements ReminderTargetProvider {
             }
         }
         return out;
+    }
+
+    @Override
+    public PageResult<ReminderOptionView> searchPage(String workspaceId, String userId, String keyword,
+                                                     Integer offset, Integer limit) {
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        List<ReminderOptionView> out = new ArrayList<ReminderOptionView>();
+        int total;
+        try {
+            PageResult<ReqDocView> page = docService.page(workspaceId, userId, keyword, off, lim);
+            if (page != null && page.getItems() != null) {
+                for (ReqDocView doc : page.getItems()) {
+                    out.add(new ReminderOptionView(doc.getId(), doc.getTitle()));
+                }
+            }
+            total = page == null ? 0 : page.getTotal();
+        } catch (AppException e) {
+            return PageResult.of(new ArrayList<ReminderOptionView>(), 0, off, lim);
+        }
+        return PageResult.of(out, total, off, lim);
     }
 }

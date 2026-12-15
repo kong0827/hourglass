@@ -2,7 +2,9 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.common.Mentions;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.PageResult;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.CaseComment;
 import com.hourglass.entity.TestCase;
@@ -115,6 +117,12 @@ public class CaseCommentService {
         TestCase c = requireVisibleCase(workspaceId, userId, caseId);
         return projectAccess.filterVisibleMembers(workspaceId,
                 memberMapper.selectByWorkspace(workspaceId), c.getReqId());
+    }
+
+    /** @提及候选分页：可见成员过滤后内存切片，无参数默认首页。 */
+    public PageResult<WorkspaceMember> mentionCandidatesPage(String userId, String workspaceId, String caseId,
+                                                             Integer offset, Integer limit) {
+        return Paging.slicePage(mentionCandidates(userId, workspaceId, caseId), offset, limit);
     }
 
     @Transactional

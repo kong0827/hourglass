@@ -105,6 +105,45 @@ public class VersionMemberService {
         return response;
     }
 
+    /** 人员名单分页：手动名单/负责人/测试收件人三组同步按 offset/limit 切片，各组总数与 hasMore 独立。 */
+    public VersionMembersResponse listPage(String workspaceId, String versionId, String userId,
+                                           Integer offset, Integer limit) {
+        ProjectVersion version = requireVersion(workspaceId, versionId);
+        versionService.assertViewVersion(workspaceId, userId, version);
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        int manualTotal = members.countManual(workspaceId, versionId);
+        int ownersTotal = members.countOwners(workspaceId, versionId);
+        int testersTotal = members.countTesters(workspaceId, versionId);
+        List<VersionMemberView> manual = safeOffset >= manualTotal
+                ? new ArrayList<VersionMemberView>()
+                : members.selectManualPage(workspaceId, versionId, safeOffset, safeLimit);
+        List<VersionMemberView> owners = safeOffset >= ownersTotal
+                ? new ArrayList<VersionMemberView>()
+                : members.selectOwnersPage(workspaceId, versionId, safeOffset, safeLimit);
+        List<VersionMemberView> testers = safeOffset >= testersTotal
+                ? new ArrayList<VersionMemberView>()
+                : members.selectTestersPage(workspaceId, versionId, safeOffset, safeLimit);
+        int totalCount = members.selectRelatedUserIds(workspaceId, versionId).size()
+                + members.countTextOwners(workspaceId, versionId);
+
+        VersionMembersResponse response = new VersionMembersResponse();
+        response.setManual(manual);
+        response.setOwners(owners);
+        response.setTesters(testers);
+        response.setTotalCount(totalCount);
+        response.setCanManage(canManage(userId, workspaceId, version));
+        response.setOffset(safeOffset);
+        response.setLimit(safeLimit);
+        response.setManualTotal(manualTotal);
+        response.setOwnersTotal(ownersTotal);
+        response.setTestersTotal(testersTotal);
+        response.setManualHasMore(safeOffset + manual.size() < manualTotal);
+        response.setOwnersHasMore(safeOffset + owners.size() < ownersTotal);
+        response.setTestersHasMore(safeOffset + testers.size() < testersTotal);
+        return response;
+    }
+
     @Transactional
     public VersionMembersResponse add(String actorId, String workspaceId, String versionId, List<String> userIds) {
         ProjectVersion version = requireManageable(actorId, workspaceId, versionId);

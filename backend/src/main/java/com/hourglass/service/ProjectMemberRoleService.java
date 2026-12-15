@@ -2,6 +2,7 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.common.MemberLabelRules;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.ProjectMemberRoleOverview;
 import com.hourglass.dto.ProjectMemberRoleView;
@@ -119,7 +120,29 @@ public class ProjectMemberRoleService {
         overview.setCanEditRole(canEdit);
         overview.setCanManageAccess(projectAccess.canManageProject(
                 workspaceId, viewerId, project.getId(), project.getOwnerUserId()));
+        overview.setMembersTotal(views.size());
+        overview.setMembersOffset(0);
+        overview.setMembersLimit(views.size());
+        overview.setMembersHasMore(false);
         return overview;
+    }
+
+    /** 项目花名册分页：可见成员过滤后内存切片，membersTotal 为过滤后的总数。 */
+    public ProjectMemberRoleOverview roster(String workspaceId, Requirement project, String viewerId,
+                                            Integer offset, Integer limit) {
+        ProjectMemberRoleOverview full = roster(workspaceId, project, viewerId);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        List<ProjectMemberRoleView> all = full.getMembers() == null
+                ? Collections.<ProjectMemberRoleView>emptyList() : full.getMembers();
+        int total = all.size();
+        List<ProjectMemberRoleView> page = Paging.slice(all, off, lim);
+        full.setMembers(page);
+        full.setMembersTotal(total);
+        full.setMembersOffset(off);
+        full.setMembersLimit(lim);
+        full.setMembersHasMore(off + page.size() < total);
+        return full;
     }
 
     /** 未提供兼岗字段时保持既有值；空主职能且无兼岗才删除覆盖行。 */

@@ -113,6 +113,14 @@ public class TestPlanService {
         return auditService.timeline(workspaceId, "test_plan", id, 100);
     }
 
+    /** 变更记录分页（最近在前）：默认每页 20，最大 100。 */
+    public com.hourglass.dto.PageResult<EntityTimelineItem> timelinePage(
+            String workspaceId, String userId, String id, Integer offset, Integer limit) {
+        TestPlan plan = requirePlan(workspaceId, id);
+        projectAccess.assertView(workspaceId, userId, plan.getReqId());
+        return auditService.timelinePage(workspaceId, "test_plan", id, offset, limit);
+    }
+
     public com.hourglass.dto.PageResult<TestPlanCaseView> cases(
             String workspaceId, String userId, String id, int offset, int limit) {
         TestPlan plan = requirePlan(workspaceId, id);
@@ -606,6 +614,12 @@ public class TestPlanService {
      * 不动计划模型：计划已有 version_id，这里只多一个批量加入的动作。
      */
     public Map<String, Object> versionCasesPreview(String userId, String workspaceId, String planId) {
+        return versionCasesPreview(userId, workspaceId, planId, null, null);
+    }
+
+    /** 同上，三类候选列表按 offset/limit 分页返回，附带各自总数；诊断与带入写入仍用全量口径。 */
+    public Map<String, Object> versionCasesPreview(String userId, String workspaceId, String planId,
+                                                   Integer offset, Integer limit) {
         TestPlan p = requirePlan(workspaceId, planId);
         projectAccess.assertView(workspaceId, userId, p.getReqId());
         com.hourglass.entity.ProjectVersion version = requireVersion(p);
@@ -620,6 +634,10 @@ public class TestPlanService {
             }
             (inPlan.contains(row.getCaseId()) ? already : fresh).add(row);
         }
+        List<com.hourglass.dto.VersionTestCaseRow> missing =
+                planMapper.selectTasksWithoutCases(workspaceId, p.getReqId(), version.getId());
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
         TestPlanView view = planMapper.selectViewById(planId);
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("planId", planId);
@@ -628,11 +646,16 @@ public class TestPlanService {
         out.put("versionStatus", version.getStatus());
         out.put("planCaseCount", view == null ? 0 : view.getCaseCount());
         out.put("requiredCount", view == null ? 0 : view.getRequiredCount());
-        out.put("newCases", fresh);
-        out.put("already", already);
-        out.put("missingTasks", planMapper.selectTasksWithoutCases(workspaceId, p.getReqId(), version.getId()));
+        out.put("newCases", com.hourglass.common.Paging.slice(fresh, off, lim));
+        out.put("already", com.hourglass.common.Paging.slice(already, off, lim));
+        out.put("missingTasks", com.hourglass.common.Paging.slice(missing, off, lim));
         out.put("newCount", fresh.size());
         out.put("alreadyCount", already.size());
+        out.put("newTotal", fresh.size());
+        out.put("alreadyTotal", already.size());
+        out.put("missingTotal", missing == null ? 0 : missing.size());
+        out.put("offset", off);
+        out.put("limit", lim);
         return out;
     }
 

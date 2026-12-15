@@ -37,25 +37,17 @@ public class CategoryController {
         this.projectAccess = projectAccess;
     }
 
-    /** project 为空返回空间内全部项目的模块（跨项目展示/筛选），带 project 只返回该项目清单 */
+    /** project 为空返回空间内全部项目的模块（跨项目展示/筛选），带 project 只返回该项目清单；分页返回 */
     @GetMapping("/api/categories")
-    public ApiResult<List<Category>> list(@RequestParam(required = false) String project,
-                                          @RequestParam(required = false) String workspace) {
+    public ApiResult<com.hourglass.dto.PageResult<Category>> list(
+            @RequestParam(required = false) String project,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        List<Category> list = categoryService.list(ws.getId(), project);
         /* 与任务/需求同一可见口径：被设为「不可见」的项目，其模块名也不下发 */
-        Set<String> hidden = projectAccess.hiddenProjectIds(ws.getId(), userId);
-        if (hidden.isEmpty()) {
-            return ApiResult.ok(list);
-        }
-        List<Category> visible = new ArrayList<Category>();
-        for (Category c : list) {
-            if (c.getProjectId() == null || !hidden.contains(c.getProjectId())) {
-                visible.add(c);
-            }
-        }
-        return ApiResult.ok(visible);
+        return ApiResult.ok(categoryService.page(ws.getId(), userId, project, offset, limit));
     }
 
     @PostMapping("/api/categories")

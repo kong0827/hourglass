@@ -32,6 +32,25 @@
     ORDER BY ws.snooze_until ASC, ws.created_at ASC
   </select>
 
+  <select id="countActive" resultType="int">
+    SELECT COUNT(*) FROM work_snooze ws
+    WHERE ws.user_id = #{userId}
+      AND ws.snooze_until &gt; #{now}
+      AND (ws.object_type = 'task' OR ws.workspace_id = #{workspaceId})
+  </select>
+
+  <select id="selectActivePage" resultType="com.hourglass.dto.WorkSnoozeRow">
+    SELECT ws.id, ws.workspace_id, w.name AS workspace_name,
+           ws.object_type, ws.object_id, ws.object_title, ws.project_name, ws.snooze_until
+    FROM work_snooze ws
+    LEFT JOIN workspace w ON w.id = ws.workspace_id
+    WHERE ws.user_id = #{userId}
+      AND ws.snooze_until &gt; #{now}
+      AND (ws.object_type = 'task' OR ws.workspace_id = #{workspaceId})
+    ORDER BY ws.snooze_until ASC, ws.created_at ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
   <delete id="deleteById">
     DELETE FROM work_snooze WHERE id = #{id} AND user_id = #{userId}
   </delete>

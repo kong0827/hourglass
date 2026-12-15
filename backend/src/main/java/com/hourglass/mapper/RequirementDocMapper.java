@@ -3,6 +3,7 @@ package com.hourglass.mapper;
 import com.hourglass.dto.ReqDocView;
 import com.hourglass.entity.DemandDocLink;
 import com.hourglass.entity.RequirementDoc;
+import com.hourglass.entity.RequirementDocWatchPrompt;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -181,6 +182,25 @@ public interface RequirementDocMapper {
                                      @Param("viewerId") String viewerId, @Param("userId") String userId,
                                      @Param("seeAllDrafts") boolean seeAllDrafts);
 
+    int countByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                       @Param("hostReqId") String hostReqId,
+                       @Param("viewerId") String viewerId, @Param("userId") String userId,
+                       @Param("seeAllDrafts") boolean seeAllDrafts,
+                       @Param("visibleReqIds") List<String> visibleReqIds);
+
+    List<ReqDocView> selectByVersionPage(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                                         @Param("hostReqId") String hostReqId,
+                                         @Param("viewerId") String viewerId, @Param("userId") String userId,
+                                         @Param("seeAllDrafts") boolean seeAllDrafts,
+                                         @Param("visibleReqIds") List<String> visibleReqIds,
+                                         @Param("offset") int offset, @Param("limit") int limit);
+
+    /** 版本关联文档的归属项目去重清单：服务层据此按项目可见性过滤后再分页 */
+    List<String> selectByVersionDocProjectIds(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                                              @Param("hostReqId") String hostReqId,
+                                              @Param("viewerId") String viewerId, @Param("userId") String userId,
+                                              @Param("seeAllDrafts") boolean seeAllDrafts);
+
     /** 版本级显式挂载的文档：只存引用，返回值由 selectByVersion 合并去重 */
     int linkVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
                     @Param("docId") String docId, @Param("userId") String userId);
@@ -313,6 +333,38 @@ public interface RequirementDocMapper {
     /** 空间删除时连带清理关注 */
     int deleteWatchesByWorkspace(@Param("workspaceId") String workspaceId);
 
+    /* ---------------- 文档关注提示状态 ---------------- */
+
+    RequirementDocWatchPrompt selectWatchPrompt(@Param("workspaceId") String workspaceId,
+                                                @Param("userId") String userId,
+                                                @Param("docId") String docId);
+
+    /** 首次展示提示：写入计数 1 并把下次可提示时间推到 2 天后；已有记录时幂等跳过 */
+    int insertWatchPromptClaim(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                               @Param("docId") String docId);
+
+    /** 再次展示提示：未永久关闭、未满上限且暂停期已过时计数 +1 并顺延 2 天 */
+    int bumpWatchPromptClaim(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                             @Param("docId") String docId, @Param("maxCount") int maxCount);
+
+    /** 点「下次再说」：暂停 2 天；永久关闭的文档不改写 */
+    int snoozeWatchPrompt(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                          @Param("docId") String docId);
+
+    /** 点「不再提示」或取消关注：永久关闭该文档的主动提示 */
+    int neverPromptWatch(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                         @Param("docId") String docId);
+
+    /** 关注后清掉提示状态，下次取消关注会重新记为不再提示 */
+    int deleteWatchPrompt(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                          @Param("docId") String docId);
+
+    int deleteWatchPromptsByDoc(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
+
+    int deleteWatchPromptsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
+    int deleteWatchPromptsByWorkspace(@Param("workspaceId") String workspaceId);
+
     /** 文档间引用：保存正文时按 hgdoc:// 解析重建 */
     int deleteDocLinksByFromDoc(@Param("workspaceId") String workspaceId, @Param("fromDocId") String fromDocId);
 
@@ -336,4 +388,24 @@ public interface RequirementDocMapper {
                                                            @Param("docId") String docId,
                                                            @Param("userId") String userId,
                                                            @Param("viewerId") String viewerId);
+
+    int countDocLinksOutVisible(@Param("workspaceId") String workspaceId, @Param("docId") String docId,
+                                @Param("userId") String userId, @Param("viewerId") String viewerId);
+
+    int countDocLinksBackVisible(@Param("workspaceId") String workspaceId, @Param("docId") String docId,
+                                 @Param("userId") String userId, @Param("viewerId") String viewerId);
+
+    List<com.hourglass.dto.DocLinkView> selectDocLinksOutPage(@Param("workspaceId") String workspaceId,
+                                                              @Param("docId") String docId,
+                                                              @Param("userId") String userId,
+                                                              @Param("viewerId") String viewerId,
+                                                              @Param("offset") int offset,
+                                                              @Param("limit") int limit);
+
+    List<com.hourglass.dto.DocLinkView> selectDocLinksBackPage(@Param("workspaceId") String workspaceId,
+                                                               @Param("docId") String docId,
+                                                               @Param("userId") String userId,
+                                                               @Param("viewerId") String viewerId,
+                                                               @Param("offset") int offset,
+                                                               @Param("limit") int limit);
 }

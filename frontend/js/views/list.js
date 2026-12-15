@@ -1458,7 +1458,7 @@ function openTaskVersionMenu(anchor, opts){
     if(reqIds.length > 1){
       /* 跨项目：只保留同时出现在每个项目版本清单里的版本，避免给工作项挂上不覆盖其项目的版本。
          每份清单都带覆盖本项目的集级版本，交集才是同时覆盖所有所选项目的版本。 */
-      Promise.all(reqIds.map(function(rid){ return API.get("/api/versions", { reqId: rid, includeCovering: 1 }).catch(function(){ return []; }); }))
+      Promise.all(reqIds.map(function(rid){ return API.getAllPages("/api/versions", { reqId: rid, includeCovering: 1 }).catch(function(){ return []; }); }))
         .then(function(lists){
           if(!document.body.contains(el)) return;
           var maps = lists.map(function(list){ var m = {}; (list || []).forEach(function(v){ m[v.id] = v; }); return m; });
@@ -1479,7 +1479,7 @@ function openTaskVersionMenu(anchor, opts){
         });
       return;
     }
-    API.get("/api/versions", { reqId: opts.reqId, includeCovering: 1 }).then(function(list){
+    API.getAllPages("/api/versions", { reqId: opts.reqId, includeCovering: 1 }).then(function(list){
       if(!document.body.contains(el)) return;
       /* 锁定版本只保留「当前已关联」的项：既能看到勾选来源，也不能新增或移除 */
       versions = (list || []).filter(function(v){

@@ -1,7 +1,9 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.WorkSnoozeCreateRequest;
 import com.hourglass.dto.WorkSnoozeRow;
 import com.hourglass.entity.WorkSnooze;
@@ -55,6 +57,21 @@ public class WorkSnoozeService {
         mapper.deleteExpired(userId, now);
         List<WorkSnoozeRow> rows = mapper.selectActive(userId, workspaceId, now);
         return rows == null ? Collections.<WorkSnoozeRow>emptyList() : rows;
+    }
+
+    /** 当前有效的稍后条目（分页）：先清到期行，再 COUNT 与当前页分离查询。 */
+    @Transactional
+    public PageResult<WorkSnoozeRow> activePage(String workspaceId, String userId,
+                                                Integer offset, Integer limit) {
+        LocalDateTime now = LocalDateTime.now(ZONE);
+        mapper.deleteExpired(userId, now);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = mapper.countActive(userId, workspaceId, now);
+        List<WorkSnoozeRow> rows = total == 0 || off >= total
+                ? Collections.<WorkSnoozeRow>emptyList()
+                : mapper.selectActivePage(userId, workspaceId, now, off, lim);
+        return PageResult.of(rows, total, off, lim);
     }
 
     /** 稍后一个待办；同一对象重复稍后只更新到期时间。 */

@@ -12,4 +12,9 @@ public class ProjectMemberRoleOverview {
     private boolean canEditRole;
     /** 项目负责人/空间管理员可为成员调整本项目的可见与测试权限 */
     private boolean canManageAccess;
+    /** 花名册分页：members 为当前页，membersTotal 为可见成员总数 */
+    private int membersTotal;
+    private int membersOffset;
+    private int membersLimit;
+    private boolean membersHasMore;
 }

@@ -2,7 +2,7 @@
    一条版本覆盖集内多个项目；一次生产发布只写一条记录。
    页面骨架复用 .page-toolbar / .panel / .form-grid / .sheet，这里只补本页专属块。 */
 
-.sv-page{display:flex;flex-direction:column;gap:12px;max-width:2000px;margin:0 auto;width:100%;}
+.sv-page{display:flex;flex-direction:column;gap:12px;margin:0 auto;width:100%;}
 .sv-set-label{font-size:12px;color:var(--text-3);}
 .sv-set-select{max-width:280px;}
 .sv-strong{font-weight:600;color:var(--text);}

@@ -501,6 +501,7 @@ public class TaskCascade {
         requirementDocMapper.deleteVisibilityMembersByWorkspace(workspaceId);
         requirementDocMapper.deleteFavoritesByWorkspace(workspaceId);
         requirementDocMapper.deleteWatchesByWorkspace(workspaceId);
+        requirementDocMapper.deleteWatchPromptsByWorkspace(workspaceId);
         requirementDocMapper.deleteAllByWorkspace(workspaceId);
         attachmentService.deleteAllWithFiles(workspaceId);
         deleteRepoBindings(workspaceId);
@@ -542,6 +543,7 @@ public class TaskCascade {
             requirementDocMapper.deleteVisibilityMembersByWorkspace(workspaceId);
             requirementDocMapper.deleteFavoritesByWorkspace(workspaceId);
             requirementDocMapper.deleteWatchesByWorkspace(workspaceId);
+            requirementDocMapper.deleteWatchPromptsByWorkspace(workspaceId);
             requirementDocMapper.deleteAllByWorkspace(workspaceId);
         }
         if (clearBranches) {

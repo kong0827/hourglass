@@ -59,6 +59,12 @@ public class DocCategoryService {
         return buildTree(categoryMapper.selectByScope(workspaceId, scope), scope, userId);
     }
 
+    /** 分类树分页：按 DFS 扁平节点列表分页（与总分页契约一致，见 sliceRoots）。 */
+    public com.hourglass.dto.PageResult<DocCategoryNode> treePage(
+            String workspaceId, String userId, String reqId, Integer offset, Integer limit) {
+        return sliceRoots(tree(workspaceId, userId, reqId), offset, limit);
+    }
+
     /** 空间下全部可见分类（前端一次取回后按 reqId 分组到项目 / 空间两棵树）。 */
     public List<DocCategoryNode> listAll(String workspaceId, String userId) {
         List<DocCategory> rows = categoryMapper.selectByWorkspace(workspaceId);
@@ -80,6 +86,19 @@ public class DocCategoryService {
             out.addAll(buildTree(e.getValue(), e.getKey(), userId));
         }
         return out;
+    }
+
+    /** 全部可见分类分页：按 DFS 扁平节点列表分页（total 为节点数，与 getAllPages 的 offset 口径一致）。 */
+    public com.hourglass.dto.PageResult<DocCategoryNode> listAllPage(
+            String workspaceId, String userId, Integer offset, Integer limit) {
+        return sliceRoots(listAll(workspaceId, userId), offset, limit);
+    }
+
+    private com.hourglass.dto.PageResult<DocCategoryNode> sliceRoots(
+            List<DocCategoryNode> flat, Integer offset, Integer limit) {
+        /* total 必须是节点总数而不是根数：前端 getAllPages 以累计 items.length 推进 offset，
+           按根分页会出现 offset 单位错位，导致后续根分类被跳过或 hasMore 误判 */
+        return com.hourglass.common.Paging.slicePage(flat, offset, limit);
     }
 
     private List<DocCategoryNode> buildTree(List<DocCategory> rows, String scope, String userId) {

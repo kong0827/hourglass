@@ -35,6 +35,7 @@ export const CSS_ORDER = [
   "css/assistant.css",
   "css/ai-trust.css",
   "css/ai-stage1.css",
+  "css/ai-stage2.css",
   "css/ornament.css",
   "css/sand-say.css",
   "css/delivery.css",

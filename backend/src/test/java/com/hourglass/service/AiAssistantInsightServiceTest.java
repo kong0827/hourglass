@@ -1,6 +1,9 @@
 package com.hourglass.service;
 
 import com.hourglass.dto.AiAssistantContext;
+import com.hourglass.dto.AiAssistantDemandAssignCandidate;
+import com.hourglass.dto.AiAssistantDemandAssignSuggestion;
+import com.hourglass.dto.AiAssistantDemandGap;
 import com.hourglass.dto.AiAssistantFact;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.CaseCoverageRow;
@@ -22,6 +25,8 @@ import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TestCase;
 import com.hourglass.entity.WorkspaceMember;
+import com.hourglass.mapper.DemandMapper;
+import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.junit.jupiter.api.Test;
@@ -34,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -71,12 +77,14 @@ class AiAssistantInsightServiceTest {
     private final ReviewService reviewService = mock(ReviewService.class);
     private final WorkspaceMemberMapper memberMapper = mock(WorkspaceMemberMapper.class);
     private final SearchService searchService = mock(SearchService.class);
+    private final DemandMapper demandMapper = mock(DemandMapper.class);
+    private final TaskMapper taskMapper = mock(TaskMapper.class);
 
     private final AiAssistantInsightService service = new AiAssistantInsightService(
             requirementService, projectAccess, taskQuery, managerService, versionPhaseService,
             deliveryNoteService, versionReleaseService, demandService, activityService, metaCache, userMapper,
             testPlanService, testCaseService, branchService, projectRiskService, reviewService, memberMapper,
-            searchService);
+            searchService, demandMapper, taskMapper);
 
     @Test
     void detectRoutesDataQuestionsButNotHowToOrWrites() {
@@ -84,6 +92,12 @@ class AiAssistantInsightServiceTest {
         assertEquals("project_health", service.detect("哪个项目风险最高？", null));
         assertEquals("team_load", service.detect("谁最忙？", null));
         assertEquals("demand_gaps", service.detect("有哪些需求没排期？", null));
+        assertEquals("demand_gaps", service.detect("哪些需求还缺少工作项", null));
+        assertEquals("demand_gaps", service.detect("列一下缺少工作项的需求", null));
+        assertEquals("demand_gaps", service.detect("哪些需求还没有建工作项？", null));
+        assertEquals("test_coverage", service.detect("哪些需求缺少用例", null), "缺少用例仍走覆盖率");
+        assertEquals("test_coverage", service.detect("哪些必测需求缺少用例？", null),
+                "「缺少用例」也是覆盖率问题");
         assertEquals("release_readiness", service.detect("v2.3 能发了吗？", null));
         assertEquals("test_plan_progress", service.detect("测试计划进度怎么样？", null));
         assertEquals("test_coverage", service.detect("问下测试覆盖率", null));
@@ -111,8 +125,6 @@ class AiAssistantInsightServiceTest {
                 "测试问题不能被版本进度先接走");
         assertEquals("test_plan_progress", service.detect("版本测试计划进度怎么样？", version));
         assertEquals("release_readiness", service.detect("这个版本发布还缺什么？", version));
-        assertEquals("test_coverage", service.detect("哪些必测需求缺少用例？", null),
-                "「缺少用例」也是覆盖率问题");
 
         AiAssistantContext testCase = new AiAssistantContext();
         testCase.setCaseId("C1");
@@ -122,6 +134,7 @@ class AiAssistantInsightServiceTest {
                 "问项目覆盖率不能被当前用例接走");
 
         assertNull(service.detect("怎么创建工作项？", null), "咨询类走 FAQ");
+        assertNull(service.detect("帮我把缺少工作项的需求新建工作项", null), "写动作不能走只读查询");
         assertNull(service.detect("帮我把这条任务移到进行中", null), "写动作不能走只读查询");
         assertNull(service.detect("把本版本工作项关联的用例带入测试计划", version),
                 "版本带入是写操作，不能被测试计划只读查询抢走");
@@ -290,6 +303,67 @@ class AiAssistantInsightServiceTest {
         assertFact(res, "用例执行覆盖", "2 / 5 条 · 40%");
         assertFact(res, "未关联需求用例", "2 条");
         assertTrue(res.getAnswer().contains("需求覆盖率 50%"));
+    }
+
+    @Test
+    void demandGapsReturnsStructuredCandidatesWithCreateEligibility() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(projectAccess.canWrite(WS, USER, "P1")).thenReturn(true);
+        when(projectAccess.canWrite(WS, USER, "P2")).thenReturn(false);
+
+        Demand d1 = demand("D1", "登录埋点", "P0", 0, 0, null, "plan");
+        d1.setReqId("P1");
+        d1.setVersionId("V1");
+        d1.setDeliveryStage("无工作项、无用例、缺少期望日期");
+        Demand d2 = demand("D2", "导出报表", "P2", 1, 0, null, "plan");
+        d2.setReqId("P1");
+        d2.setVersionId("V1");
+        Demand d3 = demand("D3", "待评审需求", "P1", 0, 1, null, "review");
+        d3.setReqId("P1");
+        d3.setVersionId("V1");
+        Demand d4 = demand("D4", "只读项目需求", "P1", 0, 1, null, "pass");
+        d4.setReqId("P2");
+        d4.setVersionId("V1");
+        Demand d5 = demand("D5", "已完成需求", "P1", 0, 1, null, "done");
+        d5.setReqId("P1");
+        d5.setVersionId("V1");
+        DemandPage page = new DemandPage();
+        page.setItems(Arrays.asList(d1, d2, d3, d4, d5));
+        page.setTotal(5);
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(page);
+
+        AiAssistantResponse res = service.run("demand_gaps", USER, WS, null, "哪些需求还缺少工作项", null);
+
+        assertNotNull(res);
+        assertEquals("query", res.getIntent());
+        List<AiAssistantDemandGap> rows = res.getDemandGaps();
+        assertNotNull(rows);
+        assertEquals(5, rows.size());
+        AiAssistantDemandGap r1 = rows.get(0);
+        assertEquals("D1", r1.getDemandId());
+        assertEquals("登录埋点", r1.getTitle());
+        assertEquals("P1", r1.getReqId());
+        assertEquals("已排期", r1.getStatusName());
+        assertEquals("#/demands?demand=D1", r1.getHref());
+        assertTrue(r1.isCanCreateTask());
+        assertNull(r1.getDisabledReason());
+        assertTrue(r1.getGaps().contains("无工作项"));
+
+        assertFalse(rows.get(1).isCanCreateTask());
+        assertEquals("已有工作项", rows.get(1).getDisabledReason());
+        assertTrue(rows.get(2).isCanCreateTask(), "待评审也可新建工作项");
+        assertNull(rows.get(2).getDisabledReason());
+        assertFalse(rows.get(3).isCanCreateTask());
+        assertEquals("所在项目只读或不可写", rows.get(3).getDisabledReason());
+        assertFalse(rows.get(4).isCanCreateTask());
+        assertEquals("需求已完成，不能新建工作项", rows.get(4).getDisabledReason());
+
+        assertTrue(res.getAnswer().contains("2 条缺少工作项且你可新建"), res.getAnswer());
+        List<AiAssistantDemandGap> snapshot = service.lastDemandGaps(USER, WS);
+        assertNotNull(snapshot);
+        assertEquals(5, snapshot.size());
+        assertEquals("D1", snapshot.get(0).getDemandId());
     }
 
     @Test
@@ -752,6 +826,213 @@ class AiAssistantInsightServiceTest {
         v.setStatus(status);
         v.setOwnerName(owner);
         return v;
+    }
+
+    // ==================== 需求适配推荐 ====================
+
+    @Test
+    void detectRoutesDemandAssignQuestionsButNotAssignWrites() {
+        assertEquals("demand_assign_suggest",
+                service.detect("分析一下需求池的需求适合给哪些成员", null));
+        assertEquals("demand_assign_suggest", service.detect("哪些成员适合负责这些需求？", null));
+        assertEquals("demand_assign_suggest", service.detect("这个需求分配给谁合适", null));
+        assertEquals("demand_assign_suggest", service.detect("给这些需求推荐负责人", null));
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setDemandId("D9");
+        assertEquals("demand_assign_suggest", service.detect("它适合谁来做？", ctx));
+        assertNull(service.detect("把这个需求指派给张三", null), "写操作不能走只读查询");
+        assertNull(service.detect("帮我把这条需求分配给李四", null), "写操作不能走只读查询");
+        assertNull(service.detect("帮我把缺少工作项的需求新建工作项", null), "新建工作项仍是写操作");
+        assertNull(service.detect("今天天气怎么样", null));
+    }
+
+    @Test
+    void demandAssignSuggestRanksSignalsFiltersByProjectAccessAndLoad() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        Map<String, Object> workload = new HashMap<String, Object>();
+        List<Map<String, Object>> wm = new ArrayList<Map<String, Object>>();
+        wm.add(workloadRow("U1", 40));
+        wm.add(workloadRow("U2", 90));
+        wm.add(workloadRow("U3", 20));
+        wm.add(workloadRow("U4", 10));
+        workload.put("members", wm);
+        when(managerService.workload(WS, USER)).thenReturn(workload);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                member("U1", "张三"), member("U2", "李四"), member("U3", "王五"), member("U4", "赵六")));
+        when(projectAccess.canView(WS, "U1", "P1")).thenReturn(true);
+        when(projectAccess.canView(WS, "U2", "P1")).thenReturn(true);
+        when(projectAccess.canView(WS, "U3", "P1")).thenReturn(true);
+        when(projectAccess.canView(WS, "U4", "P1")).thenReturn(false);
+        when(metaCache.columns(WS)).thenReturn(Arrays.asList(
+                column("C1", "待处理", "backlog"), column("C9", "已完成", "ended")));
+        when(taskMapper.selectAllVisible(WS, USER)).thenReturn(Arrays.asList(
+                historyTask("T1", "P1", "CAT1", "C9", "U1"),
+                historyTask("T2", "P1", "CAT1", "C9", "U1"),
+                historyTask("T3", "P1", "CAT1", "C9", "U1")));
+        when(demandMapper.selectByWorkspace(WS)).thenReturn(new ArrayList<Demand>());
+        Demand d1 = demand("D1", "登录埋点改造", "P0", 0, 0, null, "plan");
+        d1.setReqId("P1");
+        d1.setCategoryId("CAT1");
+        d1.setReviewerUserId("U3");
+        d1.setCreatedBy("U2");
+        DemandPage page = new DemandPage();
+        page.setItems(Arrays.asList(d1));
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(page);
+
+        AiAssistantResponse res = service.run("demand_assign_suggest", USER, WS, null,
+                "分析现在需求池的需求适合给哪些成员", null);
+
+        assertNotNull(res);
+        assertEquals("demand_assign_suggest", res.getQueryType());
+        assertFact(res, "待适配需求", "1 条");
+        assertFact(res, "候选成员", "4 人");
+        assertFact(res, "有历史依据推荐", "1 / 1 条");
+        List<AiAssistantDemandAssignSuggestion> rows = res.getDemandAssignSuggestions();
+        assertEquals(1, rows.size());
+        AiAssistantDemandAssignSuggestion row = rows.get(0);
+        assertEquals("D1", row.getDemandId());
+        assertEquals("项目甲", row.getProjectName());
+        assertEquals("#/demands?demand=D1", row.getHref());
+        List<AiAssistantDemandAssignCandidate> cands = row.getCandidates();
+        assertEquals(3, cands.size(), "无项目权限的 U4 被过滤，最多保留 3 名候选");
+        assertEquals("U3", cands.get(0).getUserId());
+        assertEquals("demand_reviewer", cands.get(0).getSource());
+        assertEquals(0.85, cands.get(0).getConfidence(), 0.001);
+        assertFalse(cands.get(0).isLowConfidence());
+        assertTrue(cands.get(0).getReason().contains("评审人"));
+        assertEquals(Integer.valueOf(20), cands.get(0).getLoadPct());
+
+        assertEquals("U1", cands.get(1).getUserId());
+        assertEquals("category_history", cands.get(1).getSource());
+        assertEquals(0.8, cands.get(1).getConfidence(), 0.001);
+        assertTrue(cands.get(1).getReason().contains("同模块历史工作项 3 个"));
+        assertTrue(cands.get(1).getReason().contains("已完成 3 个"));
+
+        assertEquals("U2", cands.get(2).getUserId());
+        assertEquals("demand_creator", cands.get(2).getSource());
+        assertEquals(0.55, cands.get(2).getConfidence(), 0.001);
+        assertTrue(cands.get(2).getReason().contains("创建人"));
+        assertTrue(cands.get(2).getReason().contains("当前负载 90% 较高"));
+
+        Map<String, AiAssistantDemandAssignCandidate> prefills =
+                service.recommendDemandOwners(WS, USER, Arrays.asList(d1));
+        assertNotNull(prefills.get("D1"), "有明确历史依据的头号候选用于草稿预填");
+        assertEquals("U3", prefills.get("D1").getUserId());
+    }
+
+    @Test
+    void demandAssignSuggestFallsBackToLeastLoadedMemberWithoutPrefill() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        Map<String, Object> workload = new HashMap<String, Object>();
+        List<Map<String, Object>> wm = new ArrayList<Map<String, Object>>();
+        wm.add(workloadRow("U1", 50));
+        wm.add(workloadRow("U2", 20));
+        workload.put("members", wm);
+        when(managerService.workload(WS, USER)).thenReturn(workload);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                member("U1", "张三"), member("U2", "李四")));
+        when(projectAccess.canView(WS, "U1", "P1")).thenReturn(true);
+        when(projectAccess.canView(WS, "U2", "P1")).thenReturn(true);
+        when(metaCache.columns(WS)).thenReturn(new ArrayList<BoardColumn>());
+        when(taskMapper.selectAllVisible(WS, USER)).thenReturn(new ArrayList<Task>());
+        when(demandMapper.selectByWorkspace(WS)).thenReturn(new ArrayList<Demand>());
+        Demand d2 = demand("D2", "无历史需求", "P2", 0, 0, null, "review");
+        d2.setReqId("P1");
+        Demand d1 = demand("D1", "另一条需求", "P0", 0, 0, null, "plan");
+        d1.setReqId("P1");
+        DemandPage page = new DemandPage();
+        page.setItems(Arrays.asList(d1, d2));
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(page);
+        when(demandService.getVisible(WS, USER, "D2")).thenReturn(d2);
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setDemandId("D2");
+
+        AiAssistantResponse res = service.run("demand_assign_suggest", USER, WS, ctx,
+                "这个需求适合谁？", null);
+
+        assertEquals(1, res.getDemandAssignSuggestions().size());
+        AiAssistantDemandAssignSuggestion row = res.getDemandAssignSuggestions().get(0);
+        assertEquals("D2", row.getDemandId(), "带上下文时聚焦当前需求");
+        List<AiAssistantDemandAssignCandidate> cands = row.getCandidates();
+        assertEquals(1, cands.size());
+        assertEquals("U2", cands.get(0).getUserId());
+        assertEquals("workload", cands.get(0).getSource());
+        assertEquals(0.3, cands.get(0).getConfidence(), 0.001);
+        assertTrue(cands.get(0).isLowConfidence(), "负载兜底只作参考");
+        assertTrue(cands.get(0).getReason().contains("当前负载 20%"));
+        assertFact(res, "有历史依据推荐", "0 / 1 条");
+
+        Map<String, AiAssistantDemandAssignCandidate> prefills =
+                service.recommendDemandOwners(WS, USER, Arrays.asList(d2));
+        assertTrue(prefills.isEmpty(), "低频/兜底候选不预填进草稿");
+    }
+
+    @Test
+    void demandAssignSuggestUsesSimilarDemandHistoricallyAndFlagsLowConfidence() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                member("U1", "张三"), member("U2", "李四")));
+        when(projectAccess.canView(WS, "U1", "P1")).thenReturn(true);
+        when(projectAccess.canView(WS, "U2", "P1")).thenReturn(true);
+        when(metaCache.columns(WS)).thenReturn(new ArrayList<BoardColumn>());
+        when(taskMapper.selectAllVisible(WS, USER)).thenReturn(new ArrayList<Task>());
+        Demand d3 = demand("D3", "登录埋点改造", "P1", 0, 0, null, "plan");
+        d3.setReqId("P1");
+        Demand old = demand("D0", "登录埋点优化", "P1", 3, 0, null, "plan");
+        old.setReqId("P1");
+        old.setReviewerUserId("U1");
+        old.setCreatedBy("U2");
+        when(demandMapper.selectByWorkspace(WS)).thenReturn(Arrays.asList(d3, old));
+        DemandPage page = new DemandPage();
+        page.setItems(Arrays.asList(d3));
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(page);
+
+        AiAssistantResponse res = service.run("demand_assign_suggest", USER, WS, null,
+                "需求适配推荐", null);
+
+        List<AiAssistantDemandAssignCandidate> cands = res.getDemandAssignSuggestions().get(0).getCandidates();
+        assertEquals(2, cands.size());
+        assertEquals("U1", cands.get(0).getUserId());
+        assertEquals("similar_demand", cands.get(0).getSource());
+        assertEquals(0.35, cands.get(0).getConfidence(), 0.001);
+        assertTrue(cands.get(0).isLowConfidence());
+        assertTrue(cands.get(0).getReason().contains("相似需求「登录埋点优化」的评审人"));
+        assertEquals("U2", cands.get(1).getUserId());
+        assertEquals(0.25, cands.get(1).getConfidence(), 0.001);
+        assertTrue(cands.get(1).getReason().contains("创建人"));
+        assertTrue(service.recommendDemandOwners(WS, USER, Arrays.asList(d3)).isEmpty(),
+                "低置信度候选不自动预填");
+    }
+
+    private static Map<String, Object> workloadRow(String userId, int pct) {
+        Map<String, Object> row = new HashMap<String, Object>();
+        row.put("userId", userId);
+        row.put("loadPct", pct);
+        row.put("overloaded", pct >= 100);
+        return row;
+    }
+
+    private static AppUser member(String id, String name) {
+        AppUser u = new AppUser();
+        u.setId(id);
+        u.setUsername("user" + id);
+        u.setDisplayName(name);
+        return u;
+    }
+
+    private static Task historyTask(String id, String reqId, String categoryId, String column, String owner) {
+        Task t = new Task();
+        t.setId(id);
+        t.setWorkspaceId(WS);
+        t.setReqId(reqId);
+        t.setCategoryId(categoryId);
+        t.setBoardColumn(column);
+        t.setOwnerUserId(owner);
+        t.setTitle(id);
+        return t;
     }
 
     private static ReqProgress project(String id, String name) {

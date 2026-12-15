@@ -32,6 +32,22 @@ public class ManagerController {
         return ApiResult.ok(managerService.portfolio(ctx.getWsId(), ctx.getUserId()));
     }
 
+    /** 组合下钻工作项分页：按范围（reqId/setId/mineOnly）、指标与分组（epicId/ungrouped）过滤。 */
+    @GetMapping("/portfolio/tasks")
+    public ApiResult<PageResult<Map<String, Object>>> portfolioTasks(
+            @RequestParam(required = false) String reqId,
+            @RequestParam(required = false) String setId,
+            @RequestParam(required = false) Boolean mineOnly,
+            @RequestParam(required = false) String metric,
+            @RequestParam(required = false) String epicId,
+            @RequestParam(required = false) Boolean ungrouped,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(managerService.portfolioTasks(ctx.getWsId(), ctx.getUserId(),
+                reqId, setId, mineOnly, metric, epicId, ungrouped, offset, limit));
+    }
+
     /** 组合路线图：未来 N 周（默认 8 周）内可见项目的版本与里程碑，按目标日排序。 */
     @GetMapping("/roadmap")
     public ApiResult<Map<String, Object>> roadmap(@RequestParam(required = false) Integer weeks,
@@ -101,9 +117,70 @@ public class ManagerController {
                 companyName, department));
     }
 
+    /** 成员工作台「手里的工作项」分页：与 /workload 同筛选口径，支持项目/发布/状态分桶过滤。 */
+    @GetMapping("/workload/member/tasks")
+    public ApiResult<PageResult<Map<String, Object>>> workloadMemberTasks(
+            @RequestParam String memberKey,
+            @RequestParam(required = false) List<String> reqIds,
+            @RequestParam(required = false) String roleTitle,
+            @RequestParam(required = false) String companyName,
+            @RequestParam(required = false) String department,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String projectReqId,
+            @RequestParam(required = false) Boolean ungrouped,
+            @RequestParam(required = false) String pub,
+            @RequestParam(required = false) String filter,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(managerService.workloadMemberTasks(ctx.getWsId(), ctx.getUserId(),
+                memberKey, reqIds, roleTitle, companyName, department, from, to,
+                projectReqId, Boolean.TRUE.equals(ungrouped), pub, filter, offset, limit));
+    }
+
+    /** 成员工作台计时明细分页：按本周/上周与星期几过滤。 */
+    @GetMapping("/workload/member/logs")
+    public ApiResult<PageResult<Map<String, Object>>> workloadMemberLogs(
+            @RequestParam String memberKey,
+            @RequestParam(required = false) List<String> reqIds,
+            @RequestParam(required = false) String roleTitle,
+            @RequestParam(required = false) String companyName,
+            @RequestParam(required = false) String department,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String logScope,
+            @RequestParam(required = false) Integer dayIdx,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(managerService.workloadMemberLogs(ctx.getWsId(), ctx.getUserId(),
+                memberKey, reqIds, roleTitle, companyName, department, from, to,
+                logScope, dayIdx, offset, limit));
+    }
+
     @GetMapping("/risks")
-    public ApiResult<Map<String, Object>> risks(@CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(managerService.risks(ctx.getWsId(), ctx.getUserId()));
+    public ApiResult<Map<String, Object>> risks(@RequestParam(required = false) String scope,
+                                                @RequestParam(required = false) String owner,
+                                                @RequestParam(required = false) String q,
+                                                @RequestParam(required = false) String sort,
+                                                @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(managerService.risks(ctx.getWsId(), ctx.getUserId(), scope, owner, q, sort));
+    }
+
+    /** 风险列表分页：type=overdue|blocked|stagnant，配合范围/负责人/关键字/排序筛选。 */
+    @GetMapping("/risks/tasks")
+    public ApiResult<PageResult<Map<String, Object>>> riskTasks(
+            @RequestParam String type,
+            @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String owner,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(managerService.riskTasks(ctx.getWsId(), ctx.getUserId(),
+                type, scope, owner, q, sort, offset, limit));
     }
 
     @GetMapping("/investment")

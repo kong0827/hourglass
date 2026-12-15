@@ -68,6 +68,8 @@ public class TaskQueryService {
     private static final int LIST_LIMIT = 100;
     /** 我的任务分页上限（与 /api/tasks/list 的 100 上限一致） */
     public static final int MY_TASKS_MAX_LIMIT = 100;
+    /** 日历单月最多返回任务条数：超出时截断并在响应里标记 truncated */
+    public static final int CALENDAR_LIMIT = 500;
 
     private static final DateTimeFormatter LOG_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final Map<String, String> LOG_FIELD_LABELS = new HashMap<String, String>();
@@ -890,7 +892,13 @@ public class TaskQueryService {
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         /* SQL 先把区间收敛到 due_date（走 idx_ws_due）；「提前完成收敛到完成日」的精确判定仍在这里，口径不变 */
         List<Task> tasks = new ArrayList<Task>();
-        for (Task t : taskMapper.selectCalendar(workspaceId, viewerId, first, last)) {
+        /* 单月硬上限：候选多取 1 条用于判断是否被截断，避免整月无上限下发 */
+        boolean truncated = false;
+        List<Task> candidates = taskMapper.selectCalendar(workspaceId, viewerId, first, last, CALENDAR_LIMIT + 1);
+        if (candidates != null && candidates.size() > CALENDAR_LIMIT) {
+            truncated = true;
+        }
+        for (Task t : candidates == null ? new ArrayList<Task>() : candidates) {
             LocalDate end = t.getDueDate();
             if (end == null) {
                 // 没有截止日期的任务进「本月未排期」区，不占日历格
@@ -921,10 +929,17 @@ public class TaskQueryService {
             }
             tasks = filtered;
         }
+        if (tasks.size() > CALENDAR_LIMIT) {
+            tasks = new ArrayList<Task>(tasks.subList(0, CALENDAR_LIMIT));
+            truncated = true;
+        }
         CalendarResponse resp = new CalendarResponse();
         resp.setYear(y);
         resp.setMonth(m);
         resp.setTasks(tasks);
+        resp.setTotal(tasks.size());
+        resp.setTruncated(truncated);
+        resp.setLimit(CALENDAR_LIMIT);
         return resp;
     }
 

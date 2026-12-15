@@ -13,7 +13,7 @@ import java.util.Map;
 
 /**
  * 甘特图数据：任务分页 + 依赖 + 基线 + 未排期计数。
- * 依赖与基线只随第一页返回，后续分页请求不重复传输。
+ * 依赖与基线按当前页任务裁剪返回，前端逐页合并；未排期只随第一页返回。
  */
 @Data
 public class GanttResponse {
@@ -42,5 +42,10 @@ public class GanttResponse {
     public static class BaselinePointMapHolder {
         private Map<String, BaselinePoint> baseline = new LinkedHashMap<String, BaselinePoint>();
         private LocalDateTime baselineAt;
+        /** 分页字段：基线列表按 task_id 稳定分页 */
+        private int total;
+        private int offset;
+        private int limit;
+        private boolean hasMore;
     }
 }

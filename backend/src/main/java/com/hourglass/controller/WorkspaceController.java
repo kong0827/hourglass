@@ -14,6 +14,7 @@ import com.hourglass.dto.ProjectMemberRoleBatchRequest;
 import com.hourglass.dto.ProjectMemberRoleCopyRequest;
 import com.hourglass.dto.ProjectMemberRoleOverview;
 import com.hourglass.dto.ProjectMemberRoleRequest;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReleaseAccessScopeDto;
 import com.hourglass.dto.WorkspaceCreateRequest;
 import com.hourglass.dto.WorkspaceUpdateRequest;
@@ -134,10 +135,12 @@ public class WorkspaceController {
         return ApiResult.ok();
     }
 
-    /** 成员列表 */
+    /** 成员列表（分页，无参数默认首页） */
     @GetMapping("/api/workspaces/{id}/members")
-    public ApiResult<List<WorkspaceMember>> members(@PathVariable String id) {
-        return ApiResult.ok(workspaceService.members(CurrentUser.id(), id));
+    public ApiResult<PageResult<WorkspaceMember>> members(@PathVariable String id,
+                                                         @RequestParam(required = false) Integer offset,
+                                                         @RequestParam(required = false) Integer limit) {
+        return ApiResult.ok(workspaceService.membersPage(CurrentUser.id(), id, offset, limit));
     }
 
     /**
@@ -147,13 +150,15 @@ public class WorkspaceController {
      */
     /** 添加成员时的候选搜索：与直接加人同一权限（平台管理员 + 空间主），只返回选人字段 */
     @GetMapping("/api/workspaces/{id}/member-candidates")
-    public ApiResult<List<MemberCandidate>> memberCandidates(@PathVariable String id,
-                                                             @RequestParam(required = false) String q) {
+    public ApiResult<PageResult<MemberCandidate>> memberCandidates(@PathVariable String id,
+                                                                   @RequestParam(required = false) String q,
+                                                                   @RequestParam(required = false) Integer offset,
+                                                                   @RequestParam(required = false) Integer limit) {
         AppUser me = userMapper.selectById(CurrentUser.id());
         if (me == null || !"admin".equals(me.getRole())) {
             throw new AppException(403, "共享空间成员需通过邀请链接加入：请生成邀请链接发给对方，对方确认后才会成为成员");
         }
-        return ApiResult.ok(workspaceService.searchMemberCandidates(CurrentUser.id(), id, q));
+        return ApiResult.ok(workspaceService.searchMemberCandidatesPage(CurrentUser.id(), id, q, offset, limit));
     }
 
     @PostMapping("/api/workspaces/{id}/members")
@@ -293,10 +298,12 @@ public class WorkspaceController {
         return ApiResult.ok(result);
     }
 
-    /** 设置页成员表的「项目角色」汇总：按项目可见性过滤后返回 */
+    /** 设置页成员表的「项目角色」汇总：按项目可见性过滤后返回（分页，无参数默认首页） */
     @GetMapping("/api/workspaces/{id}/member-roles")
-    public ApiResult<List<ProjectMemberRole>> memberProjectRoles(@PathVariable String id) {
-        return ApiResult.ok(workspaceService.memberProjectRoles(CurrentUser.id(), id));
+    public ApiResult<PageResult<ProjectMemberRole>> memberProjectRoles(@PathVariable String id,
+                                                                      @RequestParam(required = false) Integer offset,
+                                                                      @RequestParam(required = false) Integer limit) {
+        return ApiResult.ok(workspaceService.memberProjectRolesPage(CurrentUser.id(), id, offset, limit));
     }
 
     @GetMapping("/api/workspaces/{id}/member-label-options")
@@ -404,15 +411,17 @@ public class WorkspaceController {
         return ApiResult.ok(projectMemberRoleService.copyRoles(id, project, req.getSourceProjectId(), req.isOverwrite(), me));
     }
 
-    /** 项目花名册：可见且非查看者的成员 + 公司 + 本项目角色 + 有效权限 */
+    /** 项目花名册：可见且非查看者的成员 + 公司 + 本项目角色 + 有效权限（members 按页返回） */
     @GetMapping("/api/workspaces/{id}/projects/{projectId}/members")
     public ApiResult<ProjectMemberRoleOverview> projectMembers(@PathVariable String id,
-                                                               @PathVariable String projectId) {
+                                                               @PathVariable String projectId,
+                                                               @RequestParam(required = false) Integer offset,
+                                                               @RequestParam(required = false) Integer limit) {
         String me = CurrentUser.id();
         workspaceService.requireMember(me, id);
         Requirement project = requireProject(id, projectId);
         projectAccessService.assertView(id, me, projectId);
-        return ApiResult.ok(projectMemberRoleService.roster(id, project, me));
+        return ApiResult.ok(projectMemberRoleService.roster(id, project, me, offset, limit));
     }
 
     /** 保存项目职能覆盖：空间主/管理员或项目负责人可写；兼岗未提供保持，[] 清除。 */
@@ -431,19 +440,26 @@ public class WorkspaceController {
 
     /** 项目可见范围矩阵：成员 × 项目 + 现有显式配置（仅空间主/管理员可见） */
     @GetMapping("/api/workspaces/{id}/project-access")
-    public ApiResult<Map<String, Object>> projectAccess(@PathVariable String id) {
+    public ApiResult<Map<String, Object>> projectAccess(@PathVariable String id,
+                                                        @RequestParam(required = false) Integer offset,
+                                                        @RequestParam(required = false) Integer limit) {
         String me = CurrentUser.id();
         Workspace ws = workspaceService.requireMember(me, id);
         projectAccessService.requireManage(id, me);
         requireSharedWorkspace(ws, "项目可见范围");
 
-        List<WorkspaceMember> members = workspaceService.members(me, id);
+        com.hourglass.dto.PageResult<WorkspaceMember> memberPage =
+                workspaceService.membersPage(me, id, offset, limit);
         List<Requirement> projects = requirementMapper.selectAll(id);
         List<ProjectMember> grants = projectAccessService.grants(id);
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("myRole", ws.getMyRole());
-        result.put("members", members);
+        result.put("members", memberPage.getItems());
+        result.put("membersTotal", memberPage.getTotal());
+        result.put("membersOffset", memberPage.getOffset());
+        result.put("membersLimit", memberPage.getLimit());
+        result.put("membersHasMore", memberPage.isHasMore());
         result.put("projects", projects);
         result.put("grants", grants);
         /* 分配抽屉按项目集分组：集合清单 + 成员×项目集默认权限 */

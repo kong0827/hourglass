@@ -1510,6 +1510,7 @@
       AND (t.due_date &lt;= #{last} OR t.start_date &lt;= #{last} OR DATE(t.completed_at) &lt;= #{last})
     <include refid="visibleProject"/>
     ORDER BY t.board_column, t.sort_order, t.id
+    LIMIT #{limit}
   </select>
 
   <!-- buildMeta / 到期计数：只取窄列，顺序与 selectAll 一致，保证 owners/cats 排列不变 -->

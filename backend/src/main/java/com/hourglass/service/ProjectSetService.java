@@ -107,6 +107,12 @@ public class ProjectSetService {
         return out;
     }
 
+    /** 项目集列表分页：按可见性过滤后再切片（默认每页 20）；可见性与排序同 list。 */
+    public com.hourglass.dto.PageResult<ProjectSet> listPage(String workspaceId, String userId,
+                                                             Integer offset, Integer limit) {
+        return com.hourglass.common.Paging.slicePage(list(workspaceId, userId), offset, limit);
+    }
+
     @Transactional
     public ProjectSet create(String workspaceId, String userId, ProjectSetSaveRequest req) {
         requireManage(workspaceId, userId);

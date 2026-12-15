@@ -3,10 +3,12 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
 import com.hourglass.common.Ids;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
 import com.hourglass.common.Webhooks;
 import com.hourglass.dto.MemberCandidate;
 import com.hourglass.dto.MemberLabelOptions;
+import com.hourglass.dto.PageResult;
 import com.hourglass.entity.ProjectMemberRole;
 import com.hourglass.mapper.WorkspaceMemberLabelOptionMapper;
 import com.hourglass.dto.WorkspaceUpdateRequest;
@@ -477,6 +479,19 @@ public class WorkspaceService {
         return memberMapper.selectByWorkspace(workspaceId);
     }
 
+    /** 成员列表分页：COUNT 与明细分离，无参数默认第一页。 */
+    public PageResult<WorkspaceMember> membersPage(String userId, String workspaceId,
+                                                   Integer offset, Integer limit) {
+        requireMember(userId, workspaceId);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = memberMapper.countByWorkspace(workspaceId);
+        if (total == 0 || off >= total) {
+            return PageResult.of(new ArrayList<WorkspaceMember>(), total, off, lim);
+        }
+        return PageResult.of(memberMapper.selectByWorkspacePage(workspaceId, off, lim), total, off, lim);
+    }
+
     /** 标注成员公司：空间级自由文本，只影响展示/筛选，不触碰任何权限字段。 */
     @Transactional
     public String updateMemberCompany(String operatorId, String workspaceId, String targetUserId,
@@ -626,6 +641,12 @@ public class WorkspaceService {
             result.add(row);
         }
         return result;
+    }
+
+    /** 项目角色汇总按可见性过滤后内存切片，total 为过滤后的总数。 */
+    public PageResult<ProjectMemberRole> memberProjectRolesPage(String userId, String workspaceId,
+                                                                Integer offset, Integer limit) {
+        return Paging.slicePage(memberProjectRoles(userId, workspaceId), offset, limit);
     }
 
     private static String normalizeDepartment(String department) {
@@ -781,13 +802,30 @@ public class WorkspaceService {
         CacheSync.evictAfterCommitOrNow(() -> memberCache.evict(workspaceId, u.getId()));
     }
 
-    /** 添加成员时的候选搜索：排除已在空间内的账号，关键词为空则取前 20 个 */
+    /** 添加成员时的候选搜索：排除已在空间内的账号；旧全量入口保留给内部调用 */
     public List<MemberCandidate> searchMemberCandidates(String operatorId, String workspaceId, String keyword) {
         Workspace ws = requireOwner(operatorId, workspaceId);
         if ("personal".equals(ws.getType())) {
             return Collections.emptyList();
         }
         return userMapper.searchCandidates(workspaceId, Texts.trimToNull(keyword), 20);
+    }
+
+    /** 添加成员候选分页：COUNT 与明细分离，无参数默认第一页 20 条。 */
+    public PageResult<MemberCandidate> searchMemberCandidatesPage(String operatorId, String workspaceId,
+                                                                  String keyword, Integer offset, Integer limit) {
+        Workspace ws = requireOwner(operatorId, workspaceId);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        if ("personal".equals(ws.getType())) {
+            return PageResult.of(new ArrayList<MemberCandidate>(), 0, off, lim);
+        }
+        String q = Texts.trimToNull(keyword);
+        int total = userMapper.countCandidates(workspaceId, q);
+        if (total == 0 || off >= total) {
+            return PageResult.of(new ArrayList<MemberCandidate>(), total, off, lim);
+        }
+        return PageResult.of(userMapper.searchCandidatesPage(workspaceId, q, off, lim), total, off, lim);
     }
 
     /** 通过邀请链接加入共享空间（不校验操作者，由 InviteService 校验邀请有效性后调用） */

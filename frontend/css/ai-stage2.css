@@ -1,0 +1,127 @@
+/* ==========================================================================
+   ai-stage2.css · Stage 2 洞察收件箱样式
+   我的工作：主动发现列表 / 依据与置信度 / 转任务 / 防打扰偏好
+   复用 ai-stage1.css 的卡片与小件令牌；只消费 tokens.css 变量。
+   ========================================================================== */
+
+.ai-inbox-body{padding:12px 16px 2px;}
+.ai-inbox-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}
+.ai-inbox-chip{
+  display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
+  font:inherit;font-size:11px;line-height:16px;color:var(--text-2);cursor:pointer;
+}
+.ai-inbox-chip b{font-weight:650;font-variant-numeric:tabular-nums;color:var(--text);}
+.ai-inbox-chip:hover{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);}
+.ai-inbox-chip.on{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-weight:600;}
+.ai-inbox-chip.on b{color:var(--plum-fg);}
+.ai-inbox-hidden{margin:0 0 8px;font-size:10.5px;line-height:15px;color:var(--text-3);}
+.ai-inbox-list{display:flex;flex-direction:column;gap:8px;}
+.ai-inbox-item{
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);
+  padding:10px 12px;min-width:0;
+}
+.ai-inbox-item:hover{border-color:var(--plum-border);}
+.ai-inbox-top{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;}
+.ai-inbox-conf{
+  display:inline-flex;align-items:center;gap:6px;font-size:10.5px;line-height:15px;
+  color:var(--text-3);font-variant-numeric:tabular-nums;
+}
+.ai-inbox-track{
+  display:inline-block;width:64px;height:5px;border-radius:var(--r-pill);
+  background:var(--surface-sunken);overflow:hidden;
+}
+.ai-inbox-fill{display:block;height:100%;border-radius:var(--r-pill);background:var(--plum-fg);}
+.ai-inbox-proj{margin-left:auto;font-size:10.5px;line-height:15px;color:var(--text-3);}
+.ai-inbox-title{
+  display:block;width:100%;margin:6px 0 0;padding:0;border:0;background:transparent;
+  text-align:left;font:inherit;font-size:12.5px;line-height:18px;font-weight:650;color:var(--text);
+  word-break:break-word;cursor:pointer;
+}
+.ai-inbox-title:hover{color:var(--primary-fg);}
+.ai-inbox-summary{margin:3px 0 0;font-size:11.5px;line-height:18px;color:var(--text-2);}
+.ai-inbox-ev{
+  display:flex;align-items:flex-start;gap:8px;margin-top:7px;padding:7px 9px;
+  border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface-sunken);
+  font-size:11px;line-height:17px;color:var(--text-2);
+}
+.ai-inbox-ev-label{flex:0 0 auto;margin-top:1px;font-size:10.5px;font-weight:600;color:var(--text-3);}
+.ai-inbox-ev ul{margin:0;padding-left:14px;min-width:0;}
+.ai-inbox-ev li{word-break:break-word;}
+.ai-inbox-script{
+  margin-top:7px;padding:7px 9px;border:1px solid var(--plum-border);
+  border-radius:var(--r-xs);background:var(--plum-soft);
+}
+.ai-inbox-script-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:10.5px;line-height:15px;font-weight:600;color:var(--plum-fg);
+}
+.ai-inbox-script p{margin:4px 0 0;font-size:11.5px;line-height:18px;color:var(--text-2);word-break:break-word;}
+.ai-inbox-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px;}
+
+/* 转任务确认面板 */
+.ai-inbox-cv{
+  margin-top:9px;padding:10px 11px;border:1px solid var(--plum-border);
+  border-radius:var(--r-sm);background:var(--surface-sunken);
+}
+.ai-inbox-cv-head{margin-bottom:8px;font-size:11.5px;line-height:17px;font-weight:600;color:var(--text-2);}
+.ai-inbox-cv-row{display:grid;grid-template-columns:140px 1fr;gap:8px;margin-top:8px;}
+.ai-inbox-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:10.5px;line-height:15px;color:var(--text-3);}
+.ai-inbox-field input,.ai-inbox-field select{
+  width:100%;height:30px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface);font:inherit;font-size:12px;line-height:18px;color:var(--text);
+}
+.ai-inbox-field input:focus,.ai-inbox-field select:focus{
+  outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);
+}
+
+/* 设置 / 防打扰偏好 */
+.ai-inbox-prefs{
+  margin:12px 16px 0;padding:11px 12px;border:1px solid var(--border);
+  border-radius:var(--r-sm);background:var(--surface);box-shadow:var(--shadow-xs);
+}
+.ai-inbox-prefs-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:7px;margin-bottom:8px;}
+.ai-inbox-prefs-head h4{margin:0;font-size:12px;line-height:17px;font-weight:650;color:var(--text);}
+.ai-inbox-prefs-head .muted{font-size:10.5px;line-height:15px;color:var(--text-3);}
+.ai-inbox-check{display:flex;align-items:flex-start;gap:6px;margin-bottom:8px;font-size:12px;line-height:18px;color:var(--text-2);}
+.ai-inbox-check input{margin-top:3px;}
+.ai-inbox-pref-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;}
+.ai-inbox-foot-row{
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;
+}
+.ai-inbox-foot-row .muted{margin:0;font-size:10.5px;line-height:15px;color:var(--text-3);}
+.ai-inbox-foot-row .sp{flex:1 1 auto;}
+
+/* 顶部横幅与空态 */
+.ai-inbox-banner{
+  display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:10px 16px 0;
+  padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface-sunken);font-size:11.5px;line-height:17px;color:var(--text-2);
+}
+.ai-inbox-banner.good{border-color:var(--success-border);background:var(--success-soft);}
+.ai-inbox-banner b{color:var(--text);font-weight:600;}
+.ai-inbox-banner .sp{flex:1 1 auto;}
+.ai-inbox-empty{
+  display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+  padding:12px 0 10px;font-size:11.5px;line-height:18px;color:var(--text-3);
+}
+.ai-inbox-empty b{font-size:12px;font-weight:600;color:var(--text-2);}
+.ai-inbox-more{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;}
+.ai-inbox-more .muted{font-size:10.5px;line-height:15px;color:var(--text-3);}
+.ai-inbox-foot{
+  margin:10px 16px 0;padding:9px 0 12px;border-top:1px solid var(--border);
+  font-size:11px;line-height:16px;color:var(--text-3);
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 900px){
+  .ai-inbox-pref-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
+}
+@media (max-width: 560px){
+  .ai-inbox-body{padding:10px 12px 2px;}
+  .ai-inbox-prefs,.ai-inbox-banner,.ai-inbox-foot{margin-left:12px;margin-right:12px;}
+  .ai-inbox-pref-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .ai-inbox-proj{margin-left:0;width:100%;}
+  .ai-inbox-cv-row{grid-template-columns:1fr 1fr;}
+  .ai-inbox-item{padding:10px;}
+}

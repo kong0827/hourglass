@@ -219,6 +219,7 @@ public class AiToolRegistry {
         m.put("manage_priorities", "管理优先级字典：priorityAction 取 update|reset。update 用 priorityCode 指定 P0-P3 之一，priorityName 为新的显示名（≤12 字），priorityColor 为 #RRGGBB（没给就沿用原色）；reset 恢复四档内置默认名与颜色。档位 code、统计与导入口径固定，只有显示名与颜色可配；仅空间主/管理员可执行。");
         m.put("manage_catchup", "管理周五补记：catchupAction 取 start（开始计时）|submit（提交）|undo（撤销，仅提交后 5 分钟内）|skip（本周不补）|no_other_risk（确认本周无其他风险，配 noOtherRiskValue）|decision（逐条确认）|time（项目工时归属）。week 写目标周任意一天 yyyy-MM-dd，提「这周/本周」就留空。decision 用 taskQuery 写补记对象对应的工作项标题关键词，由系统在本周补记草稿里检索，不要编造 draftKey；decision 取 accept|skip|merge|answer|edit|confirm（风险：仍在阻塞）|record（风险：记录下来）|ignore（风险：忽略）|unblock（风险：已解除阻塞）|clear（撤销该条决定），answer=answer|edit 时配 完成|进行中|阻塞|不是工作项，edit 可用 title/note 修订。time 用 timeCells 数组写 [{projectName 或 reqId, day, minutes}]，只归到你能看到的项目。只处理本人的补记，不替他人操作。");
         m.put("batch_update_tasks", "批量调整工作项：taskQueries 写用户点名的工作项标题关键词数组（最多 20 条），可带 ownerUserId/priority/dueDate；只改用户明确说出的公共字段，逐条按权限复核，单条失败不影响其它。");
+        m.put("create_demand_tasks", "为缺工作项的需求批量新建工作项：用 demandQueries（需求标题关键词数组）或 demandIds 定位需求，系统逐条复核可见、项目可写、需求未关闭/未完成且仍无工作项后，每条需求新建一个工作项（默认标题「实现：<需求标题>」，单次最多 20 条），可带 ownerUserId 统一负责人。只处理用户本次明确点名或上一轮缺口候选里的需求，不要自行扩大范围；如果用户只说「补齐」且系统没有给候选，就让用户先问「哪些需求还缺少工作项」。");
         m.put("add_comment", "评论并@：commentTargetType 取 demand|task，对应 demandQuery 或 taskQuery 写目标关键词；content 为评论正文，只能整理用户原话，不要替用户代写没说过的话；mentionUserIds 为用户明确要 @ 的成员姓名、登录名或账号 ID 数组，没有要求就不要填。");
         m.put("log_time", "补记工时：taskQuery 写工作项，timeDate 必须为用户明确给出的 yyyy-MM-dd，minutes 为 1–1440 的分钟数；没有明确日期就留空让系统追问，不要自行推算；forUserId 可为成员姓名、登录名或账号 ID，timeNote 为说明。");
         m.put("create_version", "新建版本：reqId 或 projectName 写所属项目，title 写版本名称，targetDate 写目标发布日期(yyyy-MM-dd)。用户没有明确给出版本名称时：优先参考系统给出的「现有版本」命名习惯提出建议，并在 answer/plan.summary 里注明是建议，不要把建议写成「名称格式为…」的规则；没有可参考的习惯时把 title 留空，由系统追问，不要按日期、序号或「V1」自行命名。多个项目要各建版本时，每个版本单独一步（同一个项目每个发布日期也各算一步）。");
@@ -242,8 +243,8 @@ public class AiToolRegistry {
         m.put("save_milestone", "新建或修改里程碑：reqId 写项目；新建时给 name/kind（version|tasks|manual），版本型用 versionQuery、工作项型用 taskQueries、可选 targetDate/ownerUserId/note；修改时用 milestoneQuery 定位已有里程碑，只改明确提到的字段。");
         m.put("save_category", "新建或修改分类：reqId 写项目，name 写分类名称；修改时用 categoryQuery 定位已有分类，parentQuery 写上级分类名称（留空保持/置顶）。");
         m.put("grant_project_access", "调整成员项目权限：reqId 写项目、memberUserId 写成员姓名/登录名/账号ID、access 取 write|read|test|none；人员与项目都由系统按空间可见范围解析。");
-        m.put("create_doc", "新建文档：reqId 写项目、title 写标题，可带 categoryQuery 分类、docType、visibility(team|members|personal)、templateQuery(按名称套用模板)；先建空白文档，正文再由人补充。");
-        m.put("update_doc_body", "更新文档正文：docQuery 写文档标题关键词；mode 取 replace|append|prepend（默认 replace），content 写用户要写入的正文，只能整理用户原话，不要替用户扩写；只能改 Markdown 或富文本文档，表格/多维表请拒绝并让用户在文档页编辑。正文里的 @、链接与格式尽量保留用户原样。");
+        m.put("create_doc", "新建文档：reqId 写项目、title 写标题，可带 categoryQuery 分类、docType、visibility(team|members|personal)、templateQuery(按名称套用模板)；没有上传文件时先建空白文档，正文再由人补充。用户上传文件并要求生成文档时仍走本工具：正文与来源文件由服务端从附件直接生成并记录，不要把文件全文抄进 title。");
+        m.put("update_doc_body", "更新文档正文：docQuery 写文档标题关键词；mode 取 replace|append|prepend（默认 replace），content 写用户要写入的正文，只能整理用户原话，不要替用户扩写；用户上传文件并要求写入/追加到文档时，正文与来源文件由服务端从附件直接生成，不需要在 content 里抄录文件内容。只能改 Markdown 或富文本文档，表格/多维表请拒绝并让用户在文档页编辑。正文里的 @、链接与格式尽量保留用户原样。");
         m.put("manage_doc", "管理文档状态与归属：docQuery 写标题关键词，docAction 取 publish|unpublish|status|favorite|unfavorite|duplicate|trash|restore|purge|move_project|restore_version|reorder。status 配 draft|active|done；duplicate 可带 copyTitle；move_project 配 targetReqId(目标项目)；restore_version 配 historyId（没给就由系统列出候选）；reorder 配 position(first|last|before|after) 与 anchorQuery(同级参照文档)；trash 是移入回收站，purge 不可恢复，不要用 purge 代替 trash。删除/恢复与换项目都按文档可见范围与写权限复核。");
         m.put("manage_doc_share", "管理文档分享与通知：docQuery 写标题，shareAction 取 create|revoke|notify。create 可带 days(1-365)/allowCopy/watermark/maxVisits；只有已发布且团队共享的文档能生成公开链接，访问密码不由助手设置，需要密码请让用户到文档页手工设置。notify 可带 notifyScope(project|workspace|members|users)、userIds 与 note；文档未发布时提醒无效，不要承诺已通知。");
         m.put("manage_doc_comments", "管理文档评论：docQuery 写文档标题，commentAction 取 create|edit|delete|resolve|unresolve|react|to_task。create 用 content 写评论正文、mentionUserIds 写要 @ 的成员（没有要求就不要填）；edit/delete/resolve/unresolve/react/to_task 先用 commentQuery 写评论内容关键词定位，由系统在文档内检索，不要编造 commentId；to_task 会按评论首句新建工作项。");
@@ -281,6 +282,7 @@ public class AiToolRegistry {
         m.put("project_digest", "项目周报摘要：项目健康 + 需求缺口 + 测试覆盖 + 风险合成一段，只读；args: project(项目名或ID，可选)");
         m.put("bug_triage", "缺陷分诊：未关闭缺陷按严重度/逾期/阻塞排序并给处理建议；args: project(项目名或ID，可选)");
         m.put("doc_search", "跨文档检索：在可见文档里按关键词找章节并带引用回答，只读；args: question(要检索的问题或关键词)");
+        m.put("demand_assign_suggest", "需求适配推荐：分析需求池里未完成需求适合由哪些成员承接，结合需求评审人/创建人、同模块与同项目历史工作项、相似需求与成员负载给出候选与依据，只读不自动指派；args: project(项目名或ID，可选)、demand(需求标题关键词或ID，可选)");
         return m;
     }
 
@@ -710,6 +712,16 @@ public class AiToolRegistry {
                 p("ownerUserId", false, "负责人姓名/登录名/账号 ID"),
                 p("priority", false, "P0|P1|P2|P3"),
                 p("dueDate", false, "截止日期 yyyy-MM-dd")));
+
+        /* 需求缺口补齐：每条缺工作项的需求新建一个工作项；需用户确认，逐条复核权限与状态 */
+        list.add(writeGuarded("create_demand_tasks", "demand", "为缺口需求新建工作项",
+                "为缺少工作项的需求逐条新建一个工作项（默认标题「实现：<需求标题>」，单次最多 20 条）；"
+                        + "确认时复核需求可见、项目可写、未关闭/完成且仍无工作项，失败逐条说明",
+                "task",
+                p("demandQueries", false, "需求标题关键词数组（由系统检索，不要编造 ID）"),
+                p("demandQuery", false, "单个需求标题关键词"),
+                p("demandIds", false, "需求 ID 数组（仅上一轮候选或用户明确给出时使用）"),
+                p("ownerUserId", false, "统一负责人：姓名/登录名/账号 ID")));
 
         list.add(write("add_comment", "task", "评论并@",
                 "commentTargetType 取 demand|task，对应 demandQuery 或 taskQuery；mentionUserIds 只填明确要@的成员",
@@ -1370,6 +1382,10 @@ public class AiToolRegistry {
         list.add(read("demand_gaps", "report", "需求缺口", "未排期/无工作项/无用例的需求清单；在版本页可只看本版本",
                 p("project", false, "项目名或 ID"),
                 p("version", false, "版本名或 ID（可选，带上看本版本口径）")));
+        list.add(read("demand_assign_suggest", "demand", "需求适配推荐",
+                "按评审人/创建人、同模块与同项目历史工作项、相似需求与成员负载推荐承接成员，只读",
+                p("project", false, "项目名或 ID"),
+                p("demand", false, "需求标题关键词或 ID（可选）")));
         list.add(read("change_log", "report", "最近变更", "近期需求/工作项变更流水",
                 p("project", false, "项目名或 ID")));
 

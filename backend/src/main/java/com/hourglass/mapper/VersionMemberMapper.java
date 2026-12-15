@@ -15,13 +15,34 @@ public interface VersionMemberMapper {
     List<VersionMemberView> selectManual(@Param("workspaceId") String workspaceId,
                                          @Param("versionId") String versionId);
 
+    int countManual(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+
+    List<VersionMemberView> selectManualPage(@Param("workspaceId") String workspaceId,
+                                             @Param("versionId") String versionId,
+                                             @Param("offset") int offset, @Param("limit") int limit);
+
     /** 版本工作项负责人：owner_user_id 为空时保留 owner 文本，仅展示不通知 */
     List<VersionMemberView> selectOwners(@Param("workspaceId") String workspaceId,
                                          @Param("versionId") String versionId);
 
+    int countOwners(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+
+    List<VersionMemberView> selectOwnersPage(@Param("workspaceId") String workspaceId,
+                                             @Param("versionId") String versionId,
+                                             @Param("offset") int offset, @Param("limit") int limit);
+
     /** 版本历轮提测收件人（去重后的当前空间成员） */
     List<VersionMemberView> selectTesters(@Param("workspaceId") String workspaceId,
                                           @Param("versionId") String versionId);
+
+    int countTesters(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+
+    List<VersionMemberView> selectTestersPage(@Param("workspaceId") String workspaceId,
+                                              @Param("versionId") String versionId,
+                                              @Param("offset") int offset, @Param("limit") int limit);
+
+    /** 仅文本负责人（无账号）去重数量，用于相关人总数与分页名单对齐 */
+    int countTextOwners(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 
     List<String> selectManualUserIds(@Param("workspaceId") String workspaceId,
                                      @Param("versionId") String versionId);

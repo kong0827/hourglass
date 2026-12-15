@@ -268,6 +268,16 @@ import { icon } from "./icons.js";
     m.addEventListener("pointerdown", function (e) { downOnBackdrop = (e.target === m); });
     m.addEventListener("click", function (e) { if (e.target === m && downOnBackdrop) onClose(); });
     m.addEventListener("keydown", function (e) {
+      /* Esc 在弹窗内（焦点位于弹窗）直接经关闭守卫收起：不依赖全局快捷键，
+         防止弹窗内编辑器/组合框等 stopPropagation 后 Esc 失效，也避免冒泡再关掉下一层 */
+      if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented && !e.__dsEscHandled) {
+        if (topOpenModal() !== m) return; /* 同层叠放时只关最上层 */
+        e.__dsEscHandled = true;
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
       if (e.key !== "Tab") return;
       var f = focusables(m.querySelector(".sheet") || m);
       if (!f.length) return;

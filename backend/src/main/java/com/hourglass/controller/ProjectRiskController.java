@@ -32,13 +32,19 @@ public class ProjectRiskController {
     public ApiResult<Map<String, Object>> list(@RequestParam(required = false) String reqId,
                                                @RequestParam(required = false) String status,
                                                @RequestParam(required = false) String ownerUserId,
+                                               @RequestParam(required = false) Integer offset,
+                                               @RequestParam(required = false) Integer limit,
                                                @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(riskService.list(ctx.getWsId(), ctx.getUserId(), reqId, status, ownerUserId));
+        return ApiResult.ok(riskService.list(ctx.getWsId(), ctx.getUserId(), reqId, status, ownerUserId,
+                offset, limit));
     }
 
     @GetMapping("/api/project-risks/options")
-    public ApiResult<Map<String, Object>> options(@RequestParam String reqId, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(riskService.options(ctx.getWsId(), ctx.getUserId(), reqId));
+    public ApiResult<Map<String, Object>> options(@RequestParam String reqId,
+                                                  @RequestParam(required = false) Integer offset,
+                                                  @RequestParam(required = false) Integer limit,
+                                                  @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(riskService.options(ctx.getWsId(), ctx.getUserId(), reqId, offset, limit));
     }
 
     @GetMapping("/api/project-risks/{id}")

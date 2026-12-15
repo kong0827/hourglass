@@ -3,6 +3,7 @@ package com.hourglass.controller;
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentWorkspace;
 import com.hourglass.config.WorkspaceCtx;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReminderCandidateView;
 import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderOptionView;
@@ -60,11 +61,14 @@ public class ReminderController {
     }
 
     @GetMapping("/api/reminders/object")
-    public ApiResult<List<ReminderView>> listByObject(@RequestParam String objectType,
+    public ApiResult<PageResult<ReminderView>> listByObject(@RequestParam String objectType,
                                                       @RequestParam String objectId,
                                                       @RequestParam(required = false) String status,
+                                                      @RequestParam(required = false) Integer offset,
+                                                      @RequestParam(required = false) Integer limit,
                                                       @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(reminderService.listObject(ctx.getUserId(), ctx.getWsId(), objectType, objectId, status));
+        return ApiResult.ok(reminderService.listObjectPage(ctx.getUserId(), ctx.getWsId(), objectType, objectId,
+                status, offset, limit));
     }
 
     /** 临期建议：打开对象时问一句要不要设提醒；只给建议，不落库。 */
@@ -77,10 +81,13 @@ public class ReminderController {
 
     /** AI 卡片按类型找对象：objectType 取 demand|task|doc，q 为标题关键词 */
     @GetMapping("/api/reminders/object-search")
-    public ApiResult<List<ReminderOptionView>> searchObjects(@RequestParam String objectType,
+    public ApiResult<PageResult<ReminderOptionView>> searchObjects(@RequestParam String objectType,
                                                              @RequestParam(required = false) String q,
+                                                             @RequestParam(required = false) Integer offset,
+                                                             @RequestParam(required = false) Integer limit,
                                                              @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(reminderService.searchObjects(ctx.getUserId(), ctx.getWsId(), objectType, q));
+        return ApiResult.ok(reminderService.searchObjectsPage(ctx.getUserId(), ctx.getWsId(), objectType, q,
+                offset, limit));
     }
 
     @PatchMapping("/api/reminders/{id}")
@@ -96,9 +103,12 @@ public class ReminderController {
     }
 
     @GetMapping("/api/reminders/candidates")
-    public ApiResult<List<ReminderCandidateView>> candidates(@RequestParam String objectType,
+    public ApiResult<PageResult<ReminderCandidateView>> candidates(@RequestParam String objectType,
                                                              @RequestParam String objectId,
+                                                             @RequestParam(required = false) Integer offset,
+                                                             @RequestParam(required = false) Integer limit,
                                                              @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(reminderService.candidates(ctx.getUserId(), ctx.getWsId(), objectType, objectId));
+        return ApiResult.ok(reminderService.candidatesPage(ctx.getUserId(), ctx.getWsId(), objectType, objectId,
+                offset, limit));
     }
 }

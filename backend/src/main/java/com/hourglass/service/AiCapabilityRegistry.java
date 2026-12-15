@@ -250,6 +250,13 @@ public class AiCapabilityRegistry {
                 AiIntents.REQDOC_COMMENT_SUMMARY, false, false, true, 40,
                 params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
 
+        list.add(spec("reqdoc.comment_conclusion", "提炼评论结论", "提炼单条划线讨论的一致结论，预览确认后写回文档正文；不改原句与评论状态",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "conclusion",
+                "/api/ai/reqdoc/{id}/comments/conclusion", "/api/ai/reqdoc/{id}/comments/conclusion/apply",
+                AiIntents.REQDOC_COMMENT_CONCLUSION, false, false, true, 40,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
+                        AiCapabilityParam.of("commentId", true, "线程里的评论 ID（根评论或回复）"))));
+
         list.add(spec("reqdoc.selection", "选区改写", "改写、缩写、扩写、续写、润色、补验收标准、解释、总结、翻译或校对选中的文字，只给建议不自动改文档",
                 "doc", Arrays.asList(CTX_REQDOC_EDITOR), "text",
                 "/api/ai/reqdoc/{id}/selection", null,
@@ -448,6 +455,19 @@ public class AiCapabilityRegistry {
                 "/api/ai/insights/doc-search", null,
                 AiIntents.DOC_SEARCH, false, false, false, 8,
                 params(AiCapabilityParam.of("question", true, "要检索的问题或关键词"))));
+
+        /* 语义检索 / 知识库问答：本地分块索引 + 关键词与向量无关的混合打分，权限按当前用户实时过滤 */
+        list.add(spec("knowledge.search", "语义检索", "在可见的文档、需求、工作项与用例里做本地语义检索，返回相关片段与出处，只读",
+                "doc", Arrays.asList(CTX_GLOBAL, CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "search",
+                "/api/ai/knowledge/search", null,
+                AiIntents.KNOWLEDGE_SEARCH, false, false, false, 8,
+                params(AiCapabilityParam.of("q", true, "检索问题或关键词"))));
+
+        list.add(spec("knowledge.ask", "知识库问答", "先按语义检索可见资料，再带引用回答；未配置模型时退回本地检索摘要，只读",
+                "doc", Arrays.asList(CTX_GLOBAL), "text",
+                "/api/ai/knowledge/ask", null,
+                AiIntents.KNOWLEDGE_ASK, false, false, false, 20,
+                params(AiCapabilityParam.of("q", true, "要回答的问题"))));
 
         list.add(spec("release.fix", "AI 修正发布表单", "校验拦住时按报错与候选清单给出可确认的字段修正，只回填表单不自动保存",
                 "release", Arrays.asList(CTX_RELEASE_DETAIL), "field_changes",

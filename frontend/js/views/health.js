@@ -164,7 +164,7 @@ function loadAll(){
 function loadVersions(force){
   if(!hs.reqId) return;
   var seq = ++hs.versionSeq;
-  API.get("/api/versions", { reqId: hs.reqId, includeCovering: 1 }).then(function(list){
+  API.getAllPages("/api/versions", { reqId: hs.reqId, includeCovering: 1 }).then(function(list){
     if(seq !== hs.versionSeq || activeView !== "health") return;
     hs.versions = (list || []).slice();
     if(hs.versionId && !hs.versions.some(function(v){ return v.id === hs.versionId; })){

@@ -4,6 +4,7 @@ import com.hourglass.common.AppException;
 import com.hourglass.dto.DocCategoryNode;
 import com.hourglass.dto.DocCategorySaveRequest;
 import com.hourglass.dto.DocCategoryVisibilityRequest;
+import com.hourglass.dto.PageResult;
 import com.hourglass.entity.DocCategory;
 import com.hourglass.mapper.DocCategoryMapper;
 import com.hourglass.mapper.RequirementMapper;
@@ -15,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -181,6 +183,63 @@ class DocCategoryServiceTest {
         assertEquals(400, ex.getCode());
         assertTrue(ex.getMessage().contains("看不到该范围"));
         verify(categoryMapper, never()).update(any(DocCategory.class));
+    }
+
+    @Test
+    void treePagePaginatesFlatNodesWithNodeTotal() {
+        DocCategory a = docCategory("DC1", "", "");
+        DocCategory a1 = docCategory("DC2", "DC1", "");
+        DocCategory b = docCategory("DC3", "", "");
+        when(categoryMapper.selectByScope(WS, "")).thenReturn(Arrays.asList(a, a1, b));
+
+        PageResult<DocCategoryNode> first = service.treePage(WS, ME, "", 0, 2);
+        assertEquals(3, first.getTotal(), "total 是节点总数，不是根分类数");
+        assertEquals(2, first.getItems().size());
+        assertEquals("DC1", first.getItems().get(0).getId());
+        assertEquals("DC2", first.getItems().get(1).getId(), "子节点按 DFS 紧跟父节点");
+        assertTrue(first.isHasMore(), "以节点计 offset+limit 仍小于节点总数");
+
+        PageResult<DocCategoryNode> second = service.treePage(WS, ME, "", 2, 2);
+        assertEquals(1, second.getItems().size());
+        assertEquals("DC3", second.getItems().get(0).getId());
+        assertFalse(second.isHasMore(), "最后一页 hasMore=false");
+
+        PageResult<DocCategoryNode> beyond = service.treePage(WS, ME, "", 9, 2);
+        assertTrue(beyond.getItems().isEmpty());
+        assertEquals(3, beyond.getTotal());
+    }
+
+    @Test
+    void listAllPagePaginatesAcrossScopesWithNodeTotal() {
+        DocCategory root = docCategory("DC1", "", "");
+        DocCategory child = docCategory("DC2", "DC1", "");
+        DocCategory projectRoot = docCategory("DC3", "", "R1");
+        when(categoryMapper.selectByWorkspace(WS)).thenReturn(Arrays.asList(root, child, projectRoot));
+        when(access.canView(WS, ME, null)).thenReturn(true);
+        when(access.canView(WS, ME, "R1")).thenReturn(true);
+
+        PageResult<DocCategoryNode> first = service.listAllPage(WS, ME, 0, 2);
+        assertEquals(3, first.getTotal());
+        assertEquals(2, first.getItems().size());
+        assertTrue(first.isHasMore());
+
+        PageResult<DocCategoryNode> second = service.listAllPage(WS, ME, 2, 2);
+        assertEquals(1, second.getItems().size());
+        assertEquals("DC3", second.getItems().get(0).getId());
+        assertFalse(second.isHasMore());
+    }
+
+    private DocCategory docCategory(String id, String parentId, String reqId) {
+        DocCategory c = new DocCategory();
+        c.setId(id);
+        c.setWorkspaceId(WS);
+        c.setReqId(reqId);
+        c.setParentId(parentId);
+        c.setName("分类" + id);
+        c.setVisibility("team");
+        c.setMemberIds("");
+        c.setSortOrder(0);
+        return c;
     }
 
     private DocCategory captureInsert() {

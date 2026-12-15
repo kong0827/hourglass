@@ -14,10 +14,28 @@ public interface VersionTaskMapper {
     List<Task> selectOptionsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                   @Param("userId") String userId, @Param("viewerId") String viewerId,
                                   @Param("seeAllDrafts") boolean seeAllDrafts);
+    int countOptionsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+    List<Task> selectOptionsByReqPage(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                                      @Param("userId") String userId, @Param("viewerId") String viewerId,
+                                      @Param("seeAllDrafts") boolean seeAllDrafts,
+                                      @Param("offset") int offset, @Param("limit") int limit);
+    int countOptionsByProjects(@Param("workspaceId") String workspaceId, @Param("reqIds") List<String> reqIds);
+    List<Task> selectOptionsByProjectsPage(@Param("workspaceId") String workspaceId,
+                                           @Param("reqIds") List<String> reqIds,
+                                           @Param("userId") String userId, @Param("viewerId") String viewerId,
+                                           @Param("seeAllDrafts") boolean seeAllDrafts,
+                                           @Param("offset") int offset, @Param("limit") int limit);
     /** 版本范围候选：按 version_task 绑定 + 覆盖项目校验取数，不再局限宿主项目 */
     List<Task> selectOptionsByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
                                       @Param("userId") String userId, @Param("viewerId") String viewerId,
                                       @Param("seeAllDrafts") boolean seeAllDrafts);
+    int countOptionsByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                              @Param("visibleReqIds") List<String> visibleReqIds);
+    List<Task> selectOptionsByVersionPage(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                                          @Param("userId") String userId, @Param("viewerId") String viewerId,
+                                          @Param("seeAllDrafts") boolean seeAllDrafts,
+                                          @Param("visibleReqIds") List<String> visibleReqIds,
+                                          @Param("offset") int offset, @Param("limit") int limit);
     List<com.hourglass.entity.VersionRelease> selectReleaseRecordsByReq(@Param("workspaceId") String workspaceId,
                                                                         @Param("reqId") String reqId);
     List<Task> selectStatsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);

@@ -3,15 +3,18 @@
 <mapper namespace="com.hourglass.mapper.RequirementDocHistoryMapper">
 
   <sql id="listCols">
-    id, doc_id, workspace_id, version_no, title, format, saved_by, saved_by_user_id, created_at
+    id, doc_id, workspace_id, version_no, title, format, saved_by, saved_by_user_id, created_at,
+    visibility, published, summary
   </sql>
 
   <insert id="insert">
     INSERT INTO requirement_doc_history
-      (id, doc_id, workspace_id, version_no, title, content, sheet_content, format, saved_by, saved_by_user_id, created_at)
+      (id, doc_id, workspace_id, version_no, title, content, sheet_content, format, saved_by, saved_by_user_id,
+       created_at, visibility, published, summary)
     VALUES
       (#{id}, #{docId}, #{workspaceId}, #{versionNo}, #{title}, #{content}, #{sheetContent}, #{format},
-       #{savedBy}, #{savedByUserId}, COALESCE(#{createdAt}, CURRENT_TIMESTAMP))
+       #{savedBy}, #{savedByUserId}, COALESCE(#{createdAt}, CURRENT_TIMESTAMP),
+       #{visibility}, #{published}, #{summary})
   </insert>
 
   <select id="selectByDoc" resultType="com.hourglass.entity.RequirementDocHistory">
@@ -40,6 +43,14 @@
   <select id="selectById" resultType="com.hourglass.entity.RequirementDocHistory">
     SELECT <include refid="listCols"/>, content, sheet_content
     FROM requirement_doc_history WHERE id = #{id}
+  </select>
+
+  <select id="selectLatest" resultType="com.hourglass.entity.RequirementDocHistory">
+    SELECT <include refid="listCols"/>, content, sheet_content
+    FROM requirement_doc_history
+    WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
+    ORDER BY version_no DESC, id DESC
+    LIMIT 1
   </select>
 
   <select id="maxVersionNo" resultType="int">

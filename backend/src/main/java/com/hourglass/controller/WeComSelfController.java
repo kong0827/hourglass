@@ -2,6 +2,7 @@ package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
+import com.hourglass.common.Paging;
 import com.hourglass.entity.WeComCorp;
 import com.hourglass.entity.WeComUserBind;
 import com.hourglass.service.AuditService;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpServletRequest;
@@ -47,10 +49,17 @@ public class WeComSelfController {
     }
 
     @GetMapping("/api/wecom/me")
-    public ApiResult<Map<String, Object>> me() {
+    public ApiResult<Map<String, Object>> me(@RequestParam(required = false) Integer offset,
+                                             @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int bindTotal = bindingService.countForUser(userId);
+        List<WeComUserBind> bindPage = bindTotal > 0 && off < bindTotal
+                ? bindingService.listForUserPage(userId, off, lim)
+                : new ArrayList<WeComUserBind>();
         List<Map<String, Object>> binds = new ArrayList<Map<String, Object>>();
-        for (WeComUserBind bind : bindingService.listForUser(userId)) {
+        for (WeComUserBind bind : bindPage) {
             WeComCorp corp = corpOf(bind.getCorpId());
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("id", bind.getId());
@@ -69,6 +78,10 @@ public class WeComSelfController {
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("bindings", binds);
+        data.put("bindingsTotal", Integer.valueOf(bindTotal));
+        data.put("bindingsOffset", Integer.valueOf(off));
+        data.put("bindingsLimit", Integer.valueOf(lim));
+        data.put("bindingsHasMore", Boolean.valueOf(off + binds.size() < bindTotal));
         data.put("availableCorps", available);
         return ApiResult.ok(data);
     }

@@ -24,6 +24,8 @@ import { initAiFields, runPageCapability } from "./ai-field.js";
 import { initAiTrust, syncContext, packetFor, decorateResultCard, afterConfirmLedger, saveServerSession, deleteServerSessions } from "./ai-trust.js";
 import { openReleaseSummary } from "./release-ai.js";
 import { openAttPreview } from "./att-preview.js";
+import { mountDraftBoard } from "./ai-draft-board.js";
+import { aiUsageText, aiApplyFailText } from "./ai-progress.js";
 import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 
 var MAX_HISTORY = 8;
@@ -32,11 +34,17 @@ var MAX_IMAGES = 3;
 var MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 var IMAGE_EDGE = 1400;
 var IMAGE_KEEP_BYTES = 900 * 1024;
+/* 文件附件：最多 3 个，与后端/nginx 体积口径一致（单文件 4MB、合计 6MB） */
+var MAX_FILES = 3;
+var MAX_FILE_BYTES = 4 * 1024 * 1024;
+var MAX_FILES_TOTAL_BYTES = 6 * 1024 * 1024;
+var FILE_EXT_RE = /\.(xlsx|xls|csv|docx|doc|txt|md)$/i;
 var ACTION_INTENTS = { create_task: 1, create_demand: 1, demand_action: 1, move_task: 1, update_task: 1,
   update_demand: 1, update_doc: 1, update_case: 1, update_version: 1,
   update_version_scope: 1, backfill_version_demands: 1,
   attach_version_demands: 1, attach_demand_tasks: 1, attach_version_cases: 1,
-  add_subtask: 1, add_dependency: 1, add_comment: 1, log_time: 1, clarify: 1 };
+  add_subtask: 1, add_dependency: 1, add_comment: 1, log_time: 1, clarify: 1,
+  create_demand_tasks: 1 };
 var TYPE_LABEL = { story: "故事", task: "任务", bug: "缺陷", epic: "史诗" };
 var PRIO_LABEL = { P0: "P0 紧急", P1: "P1 高", P2: "P2 中", P3: "P3 低" };
 var SEVERITIES = [["blocker", "致命"], ["critical", "严重"], ["major", "一般"], ["minor", "轻微"]];
@@ -66,6 +74,11 @@ var planEdits = {};
 var busy = false;
 /* 本轮待发送的图片：只随本次请求发送，不进本机会话记录 */
 var pendingImages = [];
+/* 本轮待发送的文件（办公文档/表格）：send 时才读成 base64，避免页面内存常驻大字符串 */
+var pendingFiles = [];
+var pendingSend = false;
+/* 文件转用例确认台状态：同一时刻只挂一块确认台 */
+var caseDraftState = null;
 var abortCtrl = null;
 /* 每次发送/重置递增：迟到的回答按序号丢弃，避免清空会话后又插回旧内容 */
 var chatSeq = 0;
@@ -299,7 +312,7 @@ function restoreHistory(){
   });
   els.welcome.hidden = true;
   stored.forEach(function(m){
-    if(m.role === "user") appendUser(m.content);
+    if(m.role === "user") appendUser(m.content, null, m.files);
     else appendBot(m.content, [], { skipDecorate: true });
   });
   if(latest) restorePlanSnapshot(latest.plan);
@@ -319,6 +332,7 @@ function resetChat(){
   history = [];
   transcript = [];
   clearDraft();
+  closeCaseDraftDialog();
   partialEl = null;
   lastBotActionsEl = null;
   clearAttachments();
@@ -379,10 +393,11 @@ function openSession(sid){
   /* 先把当前这段收起来，再换成选中的会话 */
   persistSession();
   clearDraft();
+  closeCaseDraftDialog();
   partialEl = null;
   sessionId = target.id;
   transcript = target.messages.slice(-MAX_HISTORY * 2).map(function(m){
-    return { role: m.role, content: m.content, localOnly: !!m.localOnly };
+    return { role: m.role, content: m.content, localOnly: !!m.localOnly, files: m.files || null };
   });
   history = transcript.filter(function(m){ return !m.localOnly; }).slice(-MAX_HISTORY).map(function(m){
     return { role: m.role, content: m.content };
@@ -390,7 +405,7 @@ function openSession(sid){
   els.msgs.innerHTML = "";
   els.welcome.hidden = transcript.length > 0;
   transcript.forEach(function(m){
-    if(m.role === "user") appendUser(m.content);
+    if(m.role === "user") appendUser(m.content, null, m.files);
     else appendBot(m.content, [], { skipDecorate: true });
   });
   restorePlanSnapshot(target.plan);
@@ -485,9 +500,9 @@ function buildDom(){
     '<form class="ai-compose" id="aiForm">' +
       '<div class="ai-attach-list" id="aiAttachList" hidden></div>' +
       '<div class="ai-compose-row">' +
-        '<button class="ai-attach-btn" id="aiAttachBtn" type="button" aria-label="添加图片" title="添加图片（也可直接粘贴或拖入，最多 3 张）">' + icon("image", 17) + '</button>' +
-        '<input class="ai-file" id="aiFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple />' +
-        '<textarea id="aiInput" rows="1" maxlength="2000" placeholder="问问题、发图片，或直接让我建工作项、提需求…"></textarea>' +
+        '<button class="ai-attach-btn" id="aiAttachBtn" type="button" aria-label="添加图片或文件" title="添加图片或文件（也可直接粘贴或拖入；最多 3 张图片 + 3 个文件）">' + icon("clip", 17) + '</button>' +
+        '<input class="ai-file" id="aiFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,.xlsx,.xls,.csv,.docx,.doc,.txt,.md" multiple />' +
+        '<textarea id="aiInput" rows="1" maxlength="2000" placeholder="问问题、发图片或表格文件，或直接让我建工作项、提需求…"></textarea>' +
         '<button class="ai-send" id="aiSend" type="submit" aria-label="发送">' + icon("up", 16) + '</button>' +
       '</div>' +
     '</form>' +
@@ -541,6 +556,12 @@ function bind(){
     if(fb){ sendFeedback(fb); return; }
     var link = e.target.closest("[data-ai-href]");
     if(link){ e.preventDefault(); goHref(link.getAttribute("data-ai-href")); return; }
+    var gapBtn = e.target.closest("[data-ai-gap-create], [data-ai-gap-all-create]");
+    if(gapBtn){
+      createDemandTasksFromPicker(gapBtn.closest("[data-ai-gap-picker]"),
+        gapBtn.hasAttribute("data-ai-gap-all-create"));
+      return;
+    }
     var capBtn = e.target.closest("[data-ai-capability]");
     if(capBtn){
       runCapability(capBtn.getAttribute("data-ai-capability"), {
@@ -583,6 +604,12 @@ function bind(){
       renderAttachments();
       return;
     }
+    var fileDel = e.target.closest("[data-ai-file-remove]");
+    if(fileDel){
+      pendingFiles.splice(Number(fileDel.getAttribute("data-ai-file-remove")), 1);
+      renderAttachments();
+      return;
+    }
     var attachPreview = e.target.closest("[data-ai-att-preview]");
     if(attachPreview){
       var image = pendingImages[Number(attachPreview.getAttribute("data-ai-att-preview"))];
@@ -598,6 +625,34 @@ function bind(){
     if(e.target.closest("[data-ai-preview]")){ previewDraft(); return; }
     if(e.target.closest("[data-ai-rebind]")){ rebindTask(); return; }
     if(e.target.closest("[data-ai-confirm]")){ confirmDraft(); }
+  });
+  els.msgs.addEventListener("change", function(e){
+    var gapAll = e.target.closest("[data-ai-gap-all]");
+    if(gapAll){
+      var wrap = gapAll.closest("[data-ai-gap-picker]");
+      if(!wrap) return;
+      Array.prototype.slice.call(wrap.querySelectorAll("[data-ai-gap-check]")).forEach(function(el){
+        if(!el.disabled) el.checked = gapAll.checked;
+      });
+      syncGapPicker(wrap);
+      return;
+    }
+    var gapChk = e.target.closest("[data-ai-gap-check]");
+    if(gapChk){
+      var wrap2 = gapChk.closest("[data-ai-gap-picker]");
+      if(!wrap2) return;
+      if(gapChk.checked){
+        var picked = 0;
+        Array.prototype.slice.call(wrap2.querySelectorAll("[data-ai-gap-check]")).forEach(function(el){
+          if(!el.disabled && el.checked) picked++;
+        });
+        if(picked > 20){
+          gapChk.checked = false;
+          toast("单次最多为 20 条需求新建工作项，请分批选择", "warn");
+        }
+      }
+      syncGapPicker(wrap2);
+    }
   });
   els.draftSlot.addEventListener("input", function(e){
     if(planState) onPlanEdit(e);
@@ -625,20 +680,20 @@ function bind(){
     send(els.input.value);
   });
   els.input.addEventListener("input", autoGrow);
-  /* 图片：选择、粘贴、拖入三种入口都汇到 addImages，缩略图在输入框上方预览 */
+  /* 图片/文件：选择、粘贴、拖入三种入口都汇到 addPickedFiles，缩略图与文件条在输入框上方预览 */
   els.attachBtn.addEventListener("click", pickImages);
-  els.file.addEventListener("change", function(){ addImages(els.file.files); });
+  els.file.addEventListener("change", function(){ addPickedFiles(els.file.files); els.file.value = ""; });
   els.input.addEventListener("paste", function(e){
     var items = (e.clipboardData && e.clipboardData.items) || [];
     var files = [];
     for(var i = 0; i < items.length; i++){
       if(items[i].kind !== "file") continue;
       var f = items[i].getAsFile();
-      if(f && /^image\//.test(f.type)) files.push(f);
+      if(f) files.push(f);
     }
     if(!files.length) return;
     e.preventDefault();
-    addImages(files);
+    addPickedFiles(files);
   });
   els.form.addEventListener("dragover", function(e){
     if(!hasDraggedFiles(e)) return;
@@ -652,7 +707,7 @@ function bind(){
     if(!hasDraggedFiles(e)) return;
     e.preventDefault();
     els.form.classList.remove("is-drop");
-    addImages(e.dataTransfer.files);
+    addPickedFiles(e.dataTransfer.files);
   });
   els.input.addEventListener("keydown", function(e){
     /* 手机软键盘的回车更适合换行；桌面回车直接发送 */
@@ -780,7 +835,7 @@ function autoGrow(){
   t.style.height = Math.min(140, t.scrollHeight || 42) + "px";
 }
 
-/* ==================== 图片附件 ==================== */
+/* ==================== 图片 / 文件附件 ==================== */
 
 function pickImages(){
   if(!els) return;
@@ -794,6 +849,19 @@ function hasDraggedFiles(e){
     if(types[i] === "Files") return true;
   }
   return false;
+}
+
+/* 选择 / 粘贴 / 拖入统一入口：图片进缩略图，办公文档与表格进文件条 */
+function addPickedFiles(files){
+  var all = Array.prototype.slice.call(files || []).filter(Boolean);
+  if(!all.length) return;
+  var images = [], docs = [];
+  all.forEach(function(f){
+    if(/^image\/(png|jpeg|webp|gif)$/i.test(f.type || "")) images.push(f);
+    else docs.push(f);
+  });
+  if(images.length) addImages(images);
+  if(docs.length) addFiles(docs);
 }
 
 function addImages(files){
@@ -815,6 +883,78 @@ function addImages(files){
       renderAttachments();
     }).catch(function(){ toast("图片读取失败：" + (file.name || "图片"), "warn"); });
   });
+}
+
+function addFiles(files){
+  var list = Array.prototype.slice.call(files || []).filter(Boolean);
+  var added = 0;
+  list.forEach(function(file){
+    var name = file.name || "未命名文件";
+    if(!FILE_EXT_RE.test(name)){
+      toast("不支持的文件类型：" + name + "（支持 xlsx / xls / csv / docx / doc / txt / md）", "warn");
+      return;
+    }
+    if(pendingFiles.length >= MAX_FILES){
+      toast("一次最多附 " + MAX_FILES + " 个文件", "warn");
+      return;
+    }
+    if(file.size > MAX_FILE_BYTES){
+      toast("单个文件不能超过 4MB：" + name, "warn");
+      return;
+    }
+    var total = file.size || 0;
+    pendingFiles.forEach(function(it){ total += it.size || 0; });
+    if(total > MAX_FILES_TOTAL_BYTES){
+      toast("附件总大小不能超过 6MB", "warn");
+      return;
+    }
+    pendingFiles.push({ name: name, size: file.size || 0, file: file });
+    added++;
+  });
+  if(added) renderAttachments();
+}
+
+function formatFileSize(n){
+  n = Number(n) || 0;
+  if(n < 1024) return n + " B";
+  if(n < 1024 * 1024) return (n / 1024).toFixed(n < 10 * 1024 ? 1 : 0) + " KB";
+  return (n / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+function readFileBase64(file){
+  return new Promise(function(resolve, reject){
+    var reader = new FileReader();
+    reader.onerror = function(){ reject(new Error("读取失败")); };
+    reader.onload = function(){
+      var raw = String(reader.result || "");
+      var i = raw.indexOf(",");
+      resolve(i >= 0 ? raw.slice(i + 1) : raw);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* 发送时才读取文件内容：避免未发送的大文件常驻页面内存 */
+function readPendingFiles(list){
+  var out = [];
+  return list.reduce(function(p, it){
+    return p.then(function(){
+      return readFileBase64(it.file).then(function(data){
+        out.push({ name: it.name, mimeType: it.file.type || "", data: data });
+      }, function(){
+        throw new Error("文件读取失败：" + it.name);
+      });
+    });
+  }, Promise.resolve()).then(function(){ return out; });
+}
+
+function summarizeFiles(files){
+  return (files || []).map(function(it){ return { name: it.name, size: it.size || 0 }; });
+}
+
+function defaultFilePrompt(files){
+  var names = (files || []).map(function(it){ return "「" + it.name + "」"; }).join("、");
+  return "请阅读上传的文件" + names + "，把里面的内容整理成测试用例草稿。";
 }
 
 /* 尺寸和体积都没超限就原样发送；超了才等比缩放并转 JPEG，白色兜底避免透明 PNG 变黑 */
@@ -855,18 +995,29 @@ function fitImage(file){
 
 function renderAttachments(){
   if(!els) return;
-  els.attachList.innerHTML = pendingImages.map(function(it, i){
+  var imgs = pendingImages.map(function(it, i){
     return '<div class="ai-attach-item">'
       + '<img src="' + esc(it.url) + '" alt="' + esc(it.name) + '" data-ai-att-preview="' + i + '" role="button" tabindex="0" title="点击查看大图" />'
       + '<button class="ai-attach-del" type="button" data-ai-attach-remove="' + i + '" aria-label="移除图片" title="移除">'
       + icon("close", 10) + '</button>'
       + '</div>';
   }).join("");
-  els.attachList.hidden = pendingImages.length === 0;
+  var docs = pendingFiles.map(function(it, i){
+    return '<div class="ai-attach-file" title="' + esc(it.name) + '">'
+      + '<span class="ai-attach-file-ic">' + icon("docW", 14) + '</span>'
+      + '<span class="ai-attach-file-name">' + esc(it.name) + '</span>'
+      + '<span class="ai-attach-file-size">' + esc(formatFileSize(it.size)) + '</span>'
+      + '<button class="ai-attach-file-del" type="button" data-ai-file-remove="' + i + '" aria-label="移除文件" title="移除">'
+      + icon("close", 10) + '</button>'
+      + '</div>';
+  }).join("");
+  els.attachList.innerHTML = imgs + docs;
+  els.attachList.hidden = pendingImages.length === 0 && pendingFiles.length === 0;
 }
 
 function clearAttachments(){
   pendingImages = [];
+  pendingFiles = [];
   if(els) renderAttachments();
 }
 
@@ -994,17 +1145,35 @@ function renderSuggestions(){
 
 function send(text){
   text = String(text == null ? "" : text).trim();
-  if(busy) return;
+  if(busy || pendingSend) return;
   var images = pendingImages.slice();
-  if(!text && !images.length) return;
-  /* 服务端要求本轮必须有一句用户文本；只发图片时补一句默认说明 */
-  if(!text) text = "请看这张图片，说明你看到了什么。";
+  var files = pendingFiles.slice();
+  if(!text && !images.length && !files.length) return;
+  /* 服务端要求本轮必须有一句用户文本；只发附件时补一句默认说明 */
+  if(!text) text = files.length ? defaultFilePrompt(files) : "请看这张图片，说明你看到了什么。";
   if(text.length > 2000) text = text.slice(0, 2000);
+  if(!files.length){
+    submitMessage(text, images, [], []);
+    return;
+  }
+  pendingSend = true;
+  readPendingFiles(files).then(function(attachments){
+    pendingSend = false;
+    submitMessage(text, images, files, attachments);
+  }).catch(function(ex){
+    pendingSend = false;
+    toast((ex && ex.message) || "读取文件失败", "bad");
+  });
+}
+
+function submitMessage(text, images, files, attachments){
+  if(!els) return;
   els.welcome.hidden = true;
-  appendUser(text, images);
-  transcript.push({ role: "user", content: text });
-  /* 图片只挂在内存里的 history 上，persistSession 只存 transcript，不落本机 */
-  history.push({ role: "user", content: text, images: images });
+  appendUser(text, images, files);
+  /* 本机会话只留文件名与大小，不落文件内容与 base64 */
+  transcript.push({ role: "user", content: text, files: summarizeFiles(files) });
+  /* 图片和文件内容只挂在内存里的 history 上，persistSession 只存 transcript */
+  history.push({ role: "user", content: text, images: images, attachments: attachments });
   trimHistory();
   els.input.value = "";
   clearAttachments();
@@ -1031,11 +1200,16 @@ function requestChat(){
       return ctx;
     })()
   };
-  /* 只带最新一轮的图片：更早的图片不重发，控制请求体积与图片 token 费用 */
+  /* 只带最新一轮的图片/文件：更早的附件不重发，控制请求体积与 token 费用 */
   var lastMsg = body.messages[body.messages.length - 1];
   var lastSrc = history[history.length - 1];
-  if(lastMsg && lastMsg.role === "user" && lastSrc && lastSrc.images && lastSrc.images.length){
-    lastMsg.images = lastSrc.images.map(function(it){ return it.url; });
+  if(lastMsg && lastMsg.role === "user" && lastSrc){
+    if(lastSrc.images && lastSrc.images.length){
+      lastMsg.images = lastSrc.images.map(function(it){ return it.url; });
+    }
+    if(lastSrc.attachments && lastSrc.attachments.length){
+      lastMsg.attachments = lastSrc.attachments;
+    }
   }
   if(draft) body.draft = copyDraft();
 
@@ -1253,6 +1427,8 @@ function handleResponse(res){
   if(res.intent === "query"){
     if(res.facts && res.facts.length) appendFacts(bot, res.facts);
     if(res.tasks && res.tasks.length) appendTaskList(bot, res.tasks);
+    if(res.demandGaps && res.demandGaps.length) appendDemandGapPicker(bot, res.demandGaps);
+    if(res.demandAssignSuggestions && res.demandAssignSuggestions.length) appendDemandAssignList(bot, res.demandAssignSuggestions);
   }
   if(res.uiAction) appendCapability(bot, res.uiAction);
   if(res.executed){
@@ -1280,6 +1456,9 @@ function handleResponse(res){
     planCancelRequested = false;
     applyPlanDefaults();
     renderPlan();
+  } else if(res.intent === "case_draft" && res.caseDraft && res.caseDraft.cases && res.caseDraft.cases.length){
+    /* 上传文件转用例：草稿不落库，确认台里逐条勾选后再走 /api/ai/testcases/apply */
+    appendCaseDraftEntry(bot, res.caseDraft);
   } else if(res.requestId && res.draft){
     planState = null;
     planRequestId = "";
@@ -1297,6 +1476,189 @@ function handleResponse(res){
     appendNote("请把要操作的对象（工作项或需求标题）和所属项目再说具体一点。");
   }
   if(transcript.length) persistSession();
+}
+
+/* ==================== 上传文件转用例确认台 ====================
+   草稿只在内存里；用户勾选并选定项目后才 POST /api/ai/testcases/apply。
+   字段编辑、一句话调整与勾选复用 mountDraftBoard，与文档生成用例同一块确认台。 */
+
+function appendCaseDraftEntry(bot, draft){
+  var cases = draft.cases || [];
+  var title = draft.sourceTitle || "上传文件";
+  var card = document.createElement("div");
+  card.className = "ai-case-card";
+  card.innerHTML =
+    '<div class="ai-case-card-head">' + icon("ai", 14)
+      + '<span>' + esc(title + " · " + cases.length + " 条测试用例草稿") + '</span></div>'
+    + '<div class="ai-case-card-hint">草稿还没有写入。打开确认台后可逐条修改、勾选，再创建到项目。</div>'
+    + '<div class="ai-case-card-foot"><button class="btn sm primary" type="button" data-ai-case-open>打开确认台</button></div>';
+  card.querySelector("[data-ai-case-open]").addEventListener("click", function(){
+    openCaseDraftDialog(draft);
+  });
+  bot.insertBefore(card, bot.querySelector(".ai-actions"));
+  scrollBottom();
+  openCaseDraftDialog(draft);
+}
+
+function ensureCaseDraftDialog(){
+  var m = document.getElementById("dlgAiCaseDraft");
+  if(m) return m;
+  m = document.createElement("div");
+  m.className = "modal-layer side";
+  m.id = "dlgAiCaseDraft";
+  m.setAttribute("role", "dialog");
+  m.setAttribute("aria-modal", "true");
+  m.setAttribute("aria-labelledby", "aiCaseDraftTitle");
+  m.innerHTML =
+    '<div class="sheet ai-dlg ai-case-dlg">'
+    + '<div class="panel-head">'
+      + '<h3 id="aiCaseDraftTitle">AI 生成测试用例</h3>'
+      + '<button class="icon-btn sm" type="button" data-ai-case-close aria-label="关闭">' + icon("close", 15) + '</button>'
+    + '</div>'
+    + '<p class="reqdoc-dlg-msg ai-case-msg" id="aiCaseDraftMsg"></p>'
+    + '<div class="ai-case-proj">'
+      + '<label for="aiCaseDraftProj">创建到项目</label>'
+      + '<select id="aiCaseDraftProj" data-ai-case-proj></select>'
+      + '<span class="ai-case-proj-hint">只列出当前账号可写的项目；没有可写项目时无法创建。</span>'
+    + '</div>'
+    + '<div class="ai-list" id="aiCaseDraftList"></div>'
+    + '<div class="ai-usage" id="aiCaseDraftUsage"></div>'
+    + '<div class="reqdoc-dlg-foot">'
+      + '<button class="btn ghost" type="button" data-ai-case-cancel>取消</button>'
+      + '<button class="btn primary" type="button" data-ai-case-apply>创建选中用例</button>'
+    + '</div>'
+    + '</div>';
+  document.body.appendChild(m);
+  m.addEventListener("click", function(e){
+    if(e.target.closest("[data-ai-case-close]") || e.target.closest("[data-ai-case-cancel]")){
+      closeCaseDraftDialog();
+      return;
+    }
+    if(e.target.closest("[data-ai-case-apply]")) applyCaseDraftDialog();
+  });
+  m.addEventListener("change", function(e){
+    if(!caseDraftState || !e.target.matches("[data-ai-case-proj]")) return;
+    caseDraftState.reqId = e.target.value;
+    syncCaseDraftFoot();
+  });
+  return m;
+}
+
+function openCaseDraftDialog(draft){
+  if(!draft || !draft.cases || !draft.cases.length) return;
+  closeCaseDraftDialog();
+  var m = ensureCaseDraftDialog();
+  var projects = projectRefsEnriched(writableProjects());
+  var pid = draft.reqId || "";
+  if(pid && !projects.some(function(p){ return p.id === pid; })) pid = "";
+  if(!pid && projects.length === 1) pid = projects[0].id;
+  var title = draft.sourceTitle || "上传文件";
+  var srcLabel = draft.source === "file" ? "上传文件" : (draft.sourceTitle || "来源");
+  var msg = "从「" + srcLabel + "」《" + title + "》整理出 " + draft.cases.length + " 条测试用例草稿，创建后归属所选项目。"
+    + "标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能用一句话让 AI 调整；没勾的不会创建。";
+  if(draft.truncated) msg += " 文件内容较长，只读取了前 12000 字。";
+  m.querySelector("#aiCaseDraftTitle").textContent = "AI 生成用例 · " + title;
+  m.querySelector("#aiCaseDraftMsg").textContent = msg;
+  m.querySelector("#aiCaseDraftUsage").textContent = aiUsageText(draft.usage);
+  m.querySelector("[data-ai-case-proj]").innerHTML =
+    '<option value="">请选择项目</option>' + projectOptionsHTML(projects, pid);
+  caseDraftState = { draft: draft, reqId: pid, applying: false, board: null };
+  var board = mountDraftBoard({
+    kind: "case",
+    root: m.querySelector("#aiCaseDraftList"),
+    drafts: draft.cases,
+    context: { sourceTitle: title, sourceLabel: srcLabel, showDemand: false },
+    options: {},
+    onSelectionChange: function(){ syncCaseDraftFoot(); }
+  });
+  caseDraftState.board = board;
+  syncCaseDraftFoot();
+  UI.openModal(m);
+}
+
+function syncCaseDraftFoot(){
+  if(!caseDraftState) return;
+  var m = document.getElementById("dlgAiCaseDraft");
+  if(!m) return;
+  var btn = m.querySelector("[data-ai-case-apply]");
+  if(!btn) return;
+  var count = caseDraftState.board ? caseDraftState.board.selectedCount() : 0;
+  if(caseDraftState.applying){
+    btn.disabled = true;
+    btn.textContent = "创建中…";
+    return;
+  }
+  btn.disabled = count === 0 || !caseDraftState.reqId;
+  btn.textContent = count ? "创建选中 " + count + " 条用例" : "创建选中用例";
+}
+
+function collectCaseDraftCases(){
+  if(!caseDraftState || !caseDraftState.board) return [];
+  var picked = [];
+  caseDraftState.board.getSelected().forEach(function(it){
+    var title = String(it.title || "").trim();
+    if(!title) return;
+    picked.push({
+      title: title,
+      precondition: it.precondition || "",
+      testData: it.testData || "",
+      module: String(it.module || "").trim(),
+      priority: it.priority || "P2",
+      caseType: it.caseType || "",
+      stage: it.stage || "",
+      steps: (it.steps || []).map(function(s){ return { action: s.action, expected: s.expected }; }),
+      reason: it.reason || "",
+      draftIndex: it.index
+    });
+  });
+  return picked;
+}
+
+function applyCaseDraftDialog(){
+  if(!caseDraftState || caseDraftState.applying) return;
+  var picked = collectCaseDraftCases();
+  if(!picked.length){ toast("至少选一条要创建的用例", "warn"); return; }
+  if(!caseDraftState.reqId){ toast("请选择要创建到的项目", "warn"); return; }
+  var reqId = caseDraftState.reqId;
+  caseDraftState.applying = true;
+  syncCaseDraftFoot();
+  API.post("/api/ai/testcases/apply", {
+    reqId: reqId,
+    demandId: null,
+    cases: picked
+  }).then(function(r){
+    if(!caseDraftState) return;
+    var msg = "已创建 " + r.created + " 条用例";
+    if(r.skipped) msg += "，跳过 " + r.skipped + " 条同名";
+    msg += aiApplyFailText(r.failed, "条");
+    closeCaseDraftDialog();
+    toast(msg, r.failed && r.failed.length ? "warn" : "fs");
+    appendNote(msg + "。");
+    refreshTestCasesAfterCaseDraft(reqId);
+  }).catch(function(ex){
+    if(!caseDraftState) return;
+    caseDraftState.applying = false;
+    syncCaseDraftFoot();
+    toast((ex && ex.message) || "新建失败", "bad");
+  });
+}
+
+function refreshTestCasesAfterCaseDraft(reqId){
+  if(activeView !== "testcases") return;
+  loadView("testcases").then(function(m){
+    if(m && m.reloadCurrentTestCases) m.reloadCurrentTestCases(reqId);
+  }).catch(function(){ /* 列表刷新失败不影响已创建结果 */ });
+}
+
+function closeCaseDraftDialog(){
+  if(caseDraftState && caseDraftState.board){
+    try{ caseDraftState.board.destroy(); }catch(e){ /* noop */ }
+  }
+  caseDraftState = null;
+  var m = document.getElementById("dlgAiCaseDraft");
+  if(!m) return;
+  if(m.classList.contains("open")) UI.closeModal(m);
+  else m.classList.remove("open");
 }
 
 /* ==================== 页面能力动作卡 ====================
@@ -1490,7 +1852,7 @@ function trimHistory(){
 
 /* ==================== 消息渲染 ==================== */
 
-function appendUser(text, images){
+function appendUser(text, images, files){
   var el = document.createElement("div");
   el.className = "ai-msg user";
   if(images && images.length){
@@ -1508,6 +1870,19 @@ function appendUser(text, images){
       box.appendChild(im);
     });
     el.appendChild(box);
+  }
+  if(files && files.length){
+    var fbox = document.createElement("div");
+    fbox.className = "ai-msg-files";
+    files.forEach(function(it){
+      var chip = document.createElement("div");
+      chip.className = "ai-msg-file";
+      chip.title = it.name || "文件";
+      chip.innerHTML = icon("docW", 13) + '<span>' + esc(it.name || "文件") + '</span>'
+        + (it.size ? '<em>' + esc(formatFileSize(it.size)) + '</em>' : "");
+      fbox.appendChild(chip);
+    });
+    el.appendChild(fbox);
   }
   var body = document.createElement("div");
   body.className = "ai-msg-text";
@@ -1676,6 +2051,145 @@ function appendTaskList(container, tasks){
     wrap.appendChild(b);
   });
   if(!wrap.childNodes.length) return;
+  var links = container.querySelector(".ai-links");
+  var actions = container.querySelector(".ai-actions");
+  container.insertBefore(wrap, links || actions || null);
+  scrollBottom();
+}
+
+/* 需求缺口候选：按回答里的服务端顺序编号，勾选后生成批量新建确认草稿 */
+function appendDemandGapPicker(container, gaps){
+  var rows = (gaps || []).filter(function(g){ return g && g.demandId; });
+  if(!rows.length) return;
+  var creatable = rows.filter(function(g){ return g.canCreateTask; }).length;
+  var wrap = document.createElement("div");
+  wrap.className = "ai-gap-picker";
+  wrap.setAttribute("data-ai-gap-picker", "1");
+  var list = rows.map(function(g, i){
+    var off = !g.canCreateTask;
+    var meta = [g.projectName || "未知项目", g.priority || "", g.statusName || STATUS_NAME[g.status] || "",
+      (g.gaps || []).join("、")].filter(Boolean).join(" · ");
+    return '<div class="ai-gap-row' + (off ? ' off' : '') + '">' +
+      '<label class="ai-check ai-gap-main">' +
+        '<input type="checkbox" data-ai-gap-check value="' + esc(g.demandId) + '"' + (off ? ' disabled' : '') + ' />' +
+        '<span class="ai-gap-idx">' + (i + 1) + '.</span>' +
+        '<span class="ai-gap-title">' + esc(g.title || g.demandId) + '</span>' +
+      '</label>' +
+      '<div class="ai-gap-meta">' + esc(meta) + '</div>' +
+      (off && g.disabledReason ? '<div class="ai-gap-reason">' + esc(g.disabledReason) + '</div>' : '') +
+    '</div>';
+  }).join("");
+  wrap.innerHTML = '<div class="ai-gap-head">可新建工作项的需求缺口 · 共 ' + rows.length + ' 条，其中 ' +
+      creatable + ' 条可新建</div>' +
+    '<div class="ai-gap-list">' + list + '</div>' +
+    '<div class="ai-gap-foot">' +
+      '<label class="ai-gap-all"><input type="checkbox" data-ai-gap-all' + (creatable ? '' : ' disabled') +
+        ' /> 全选可新建</label>' +
+      '<span class="ai-gap-count" data-ai-gap-count>已选 0 条</span>' +
+      '<div class="ai-gap-btns">' +
+        '<button class="btn sm" type="button" data-ai-gap-create disabled>为选中 0 个需求新建工作项</button>' +
+        '<button class="btn sm primary" type="button" data-ai-gap-all-create' + (creatable ? '' : ' disabled') + '>' +
+          (creatable > 20 ? '全部补齐（共 ' + creatable + ' 条，需分批）' : '全部补齐（' + creatable + '）') + '</button>' +
+      '</div>' +
+    '</div>';
+  var links = container.querySelector(".ai-links");
+  var actions = container.querySelector(".ai-actions");
+  container.insertBefore(wrap, links || actions || null);
+  scrollBottom();
+}
+
+function syncGapPicker(wrap){
+  if(!wrap) return;
+  var checks = Array.prototype.slice.call(wrap.querySelectorAll("[data-ai-gap-check]"))
+    .filter(function(el){ return !el.disabled; });
+  var picked = checks.filter(function(el){ return el.checked; }).length;
+  var all = wrap.querySelector("[data-ai-gap-all]");
+  if(all){
+    all.checked = checks.length > 0 && picked === checks.length;
+    all.indeterminate = picked > 0 && picked < checks.length;
+  }
+  var count = wrap.querySelector("[data-ai-gap-count]");
+  if(count) count.textContent = "已选 " + picked + " 条";
+  var createBtn = wrap.querySelector("[data-ai-gap-create]");
+  if(createBtn){
+    createBtn.disabled = picked === 0;
+    createBtn.textContent = "为选中 " + picked + " 个需求新建工作项";
+  }
+  var allBtn = wrap.querySelector("[data-ai-gap-all-create]");
+  if(allBtn) allBtn.disabled = checks.length === 0;
+}
+
+function createDemandTasksFromPicker(wrap, all){
+  if(!wrap || wrap.getAttribute("data-busy")) return;
+  var checks = Array.prototype.slice.call(wrap.querySelectorAll("[data-ai-gap-check]"))
+    .filter(function(el){ return !el.disabled; });
+  var ids = checks.filter(function(el){ return all || el.checked; })
+    .map(function(el){ return el.value; });
+  if(!ids.length){ toast("请先勾选至少一条可新建工作项的需求", "warn"); return; }
+  if(ids.length > 20){
+    toast("单次最多为 20 条需求新建工作项，请先勾选不超过 20 条，分两批新建", "warn");
+    return;
+  }
+  wrap.setAttribute("data-busy", "1");
+  Array.prototype.slice.call(wrap.querySelectorAll("button")).forEach(function(b){ b.disabled = true; });
+  API.post("/api/ai/assistant/demand-tasks/draft", { demandIds: ids }).then(function(res){
+    wrap.removeAttribute("data-busy");
+    syncGapPicker(wrap);
+    handleResponse(res || {});
+  }).catch(function(ex){
+    wrap.removeAttribute("data-busy");
+    syncGapPicker(wrap);
+    appendError((ex && ex.message) || "生成确认草稿失败，请稍后重试");
+  });
+}
+
+/* 需求适配推荐：只读展示候选成员与依据，不提供自动指派 */
+var ASSIGN_SOURCE_LABEL = {
+  demand_reviewer: "需求评审人",
+  demand_creator: "需求创建人",
+  category_history: "同模块历史",
+  project_history: "同项目历史",
+  similar_demand: "相似需求",
+  workload: "当前负载"
+};
+
+function appendDemandAssignList(container, rows){
+  var list = (rows || []).filter(function(r){ return r && r.demandId; });
+  if(!list.length) return;
+  var wrap = document.createElement("div");
+  wrap.className = "ai-assign-list";
+  wrap.setAttribute("data-ai-assign-list", "1");
+  var html = list.map(function(r){
+    var meta = [r.projectName || "未知项目", r.priority || "", r.statusName || STATUS_NAME[r.status] || ""]
+      .filter(Boolean).join(" · ");
+    var cands = (r.candidates || []).slice(0, 3).map(function(c){
+      var pct = Math.round((Number(c.confidence) || 0) * 100);
+      var tags = [ASSIGN_SOURCE_LABEL[c.source] || c.source || ""].filter(Boolean);
+      if(c.lowConfidence) tags.push("仅供参考");
+      var load = (typeof c.loadPct === "number" ? "负载 " + c.loadPct + "%" : "") +
+        (c.overloaded ? "（已超载）" : "");
+      var who = [c.department, c.jobTitle].filter(Boolean).join(" · ");
+      return '<div class="ai-assign-cand">' +
+        '<div class="ai-assign-cand-head">' +
+          '<span class="ai-assign-name">' + esc(c.name || c.userId || "未命名成员") + '</span>' +
+          '<span class="ai-assign-score">' + pct + '%</span>' +
+          tags.map(function(t){ return '<span class="ai-assign-tag">' + esc(t) + '</span>'; }).join("") +
+        '</div>' +
+        '<div class="ai-assign-sub">' + esc([who, load].filter(Boolean).join(" · ")) + '</div>' +
+        (c.reason ? '<div class="ai-assign-reason">' + esc(c.reason) + '</div>' : '') +
+      '</div>';
+    }).join("");
+    return '<div class="ai-assign-row">' +
+      '<div class="ai-assign-demand">' +
+        '<span class="ai-assign-title">' + esc(r.title || r.demandId) + '</span>' +
+        '<div class="ai-assign-meta">' + esc(meta) + '</div>' +
+      '</div>' +
+      '<div class="ai-assign-cands">' + (cands || '<div class="ai-assign-sub">暂无可推荐成员</div>') + '</div>' +
+    '</div>';
+  }).join("");
+  wrap.innerHTML = '<div class="ai-assign-head">需求适配推荐 · 共 ' + list.length +
+      ' 条（仅推荐，不会自动指派；需要时可继续让我为缺口需求新建工作项并预填推荐负责人）</div>' +
+    '<div class="ai-assign-rows">' + html + '</div>';
   var links = container.querySelector(".ai-links");
   var actions = container.querySelector(".ai-actions");
   container.insertBefore(wrap, links || actions || null);
@@ -1859,7 +2373,8 @@ var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确�
   manage_gantt_share: "待确认的甘特分享", manage_gantt_baseline: "待确认的甘特基线",
   branch_outcome: "待确认的分支人工判定", risk_from_task: "待确认的工作项转风险",
   manage_release_prep: "待确认的发布准备",
-  manage_priorities: "待确认的优先级设置", manage_catchup: "待确认的补记操作" };
+  manage_priorities: "待确认的优先级设置", manage_catchup: "待确认的补记操作",
+  create_demand_tasks: "待确认的批量新建工作项" };
 var DEP_TYPES = [{ value:"FS", label:"FS · 完成后开始" }, { value:"SS", label:"SS · 同时开始" },
   { value:"FF", label:"FF · 同时完成" }, { value:"SF", label:"SF · 完成后完成" }];
 var COMMENT_TARGETS = [{ value:"demand", label:"需求" }, { value:"task", label:"工作项" }];
@@ -2246,6 +2761,10 @@ function normalizeDraft(d){
     docMemberOptions: list(d.docMemberOptions),
     /* update_doc_body：写入方式；正文复用 content */
     docBodyMode: d.docBodyMode || "",
+    /* create_doc / update_doc_body：正文来自上传文件时的来源留痕 */
+    docSourceKind: d.docSourceKind || "",
+    docSourceFiles: d.docSourceFiles || "",
+    docSourceFileCount: typeof d.docSourceFileCount === "number" ? d.docSourceFileCount : 0,
     /* manage_doc：发布 / 状态 / 收藏 / 复制 / 回收站 / 换项目 / 历史版本 / 排序 */
     docAction: d.docAction || "",
     docStatus: d.docStatus || "",
@@ -2951,7 +3470,30 @@ function normalizeDraft(d){
     catchupTimeLabels: list(d.catchupTimeLabels),
     catchupNoOtherRiskValue: typeof d.catchupNoOtherRiskValue === "boolean" ? d.catchupNoOtherRiskValue : null,
     catchupPendingCount: typeof d.catchupPendingCount === "number" ? d.catchupPendingCount : 0,
-    catchupTotalCount: typeof d.catchupTotalCount === "number" ? d.catchupTotalCount : 0
+    catchupTotalCount: typeof d.catchupTotalCount === "number" ? d.catchupTotalCount : 0,
+    /* create_demand_tasks：为缺口需求逐条新建工作项 */
+    demandTaskItems: list(d.demandTaskItems).map(function(it){
+      return {
+        demandId: it.demandId || "",
+        demandTitle: it.demandTitle || "",
+        title: it.title || "",
+        selected: it.selected !== false,
+        reqId: it.reqId || "",
+        projectName: it.projectName || "",
+        priority: it.priority || "",
+        status: it.status || "",
+        statusName: it.statusName || "",
+        gaps: list(it.gaps),
+        plannedStart: it.plannedStart || "",
+        plannedEnd: it.plannedEnd || "",
+        expectDate: it.expectDate || "",
+        disabledReason: it.disabledReason || "",
+        ownerUserId: it.ownerUserId || "",
+        ownerName: it.ownerName || "",
+        ownerReason: it.ownerReason || ""
+      };
+    }),
+    demandTaskTotal: typeof d.demandTaskTotal === "number" ? d.demandTaskTotal : null
   };
 }
 
@@ -3030,7 +3572,7 @@ function copyDraft(){
     ownerUserId: draft.action === "update_task" || draft.action === "create_task"
       || draft.action === "create_test_plan" || draft.action === "manage_test_plan"
       || draft.action === "assign_test_plan_cases"
-      || draft.action === "batch_update_tasks"
+      || draft.action === "batch_update_tasks" || draft.action === "create_demand_tasks"
       || draft.action === "save_release_plan" || draft.action === "save_milestone"
       || draft.action === "grant_project_access" || draft.action === "manage_branch"
       ? (draft.ownerUserId || "") : "",
@@ -3039,6 +3581,9 @@ function copyDraft(){
     /* batch_update_tasks：一次调整多条工作项的公共字段 */
     taskIds: draft.action === "batch_update_tasks" ? list(draft.taskIds) : [],
     taskQueries: draft.action === "batch_update_tasks" ? list(draft.taskQueries) : [],
+    demandIds: draft.action === "create_demand_tasks"
+      ? (draft.demandTaskItems || []).filter(function(it){ return !it.disabledReason && it.selected !== false; })
+        .map(function(it){ return it.demandId; }) : [],
     planCaseIds: (draft.action === "remove_test_plan_cases" || draft.action === "manage_test_plan")
       ? list(draft.planCaseIds) : [],
     planId: draft.planId || "",
@@ -3893,6 +4438,54 @@ function batchRunBody(){
 }
 
 /* batch_update_tasks：先把匹配到的工作项与将改字段摊开，逐条权限由服务端复核 */
+/* create_demand_tasks：每条缺口需求默认新建 1 个工作项，标题可改、可取消勾选 */
+function createDemandTasksBody(){
+  var items = draft.demandTaskItems || [];
+  if(!items.length){
+    return '<div class="ai-target"><div class="ai-target-meta">没有可新建工作项的需求，请先问「哪些需求缺少工作项」再勾选。</div></div>';
+  }
+  var ready = 0;
+  var rows = items.map(function(it){
+    var off = !!it.disabledReason;
+    var checked = !off && it.selected !== false;
+    if(checked) ready++;
+    var meta = [it.projectName || "未知项目", it.priority || "",
+      it.statusName || STATUS_NAME[it.status] || "", (it.gaps || []).join("、")].filter(Boolean).join(" · ");
+    var dates = [];
+    if(it.plannedStart) dates.push("开始 " + it.plannedStart);
+    if(it.plannedEnd) dates.push("截止 " + it.plannedEnd);
+    else if(it.expectDate) dates.push("期望 " + it.expectDate);
+    return '<div class="ai-demand-row' + (off ? ' off' : '') + '">' +
+      '<label class="ai-check ai-demand-main">' +
+        '<input type="checkbox" data-ai-demand-task-select value="' + esc(it.demandId) + '"' +
+          (checked ? ' checked' : '') + (off ? ' disabled' : '') + ' />' +
+        '<span class="ai-demand-title">需求：' + esc(it.demandTitle || it.demandId) + '</span>' +
+      '</label>' +
+      (meta ? '<div class="ai-demand-meta">' + esc(meta) + '</div>' : "") +
+      (off
+        ? '<div class="ai-preview-warn">' + esc(it.disabledReason) + '</div>'
+        : '<input class="ai-demand-input" maxlength="60" data-ai-demand-task-title data-ai-demand-id="' +
+            esc(it.demandId) + '" value="' + esc(it.title || "") + '" placeholder="工作项标题" />' +
+          '<div class="ai-demand-owner-row">' +
+            '<select class="ai-demand-owner" data-ai-demand-task-owner data-ai-demand-id="' + esc(it.demandId) + '">' +
+              optionsHTML(draft.ownerOptions, it.ownerUserId || "", "暂不指定负责人").html + '</select>' +
+            (it.ownerReason ? '<span class="ai-demand-owner-reason">推荐依据：' + esc(it.ownerReason) + '</span>' : '') +
+          '</div>' +
+          (dates.length ? '<div class="ai-demand-meta">' + esc(dates.join(" · ")) + '</div>' : "") +
+        '</div>');
+  }).join("");
+  var html = '<div class="ai-target"><div class="ai-target-meta">已勾选 ' + ready + ' / ' + items.length +
+      ' 条需求；每条各新建 1 个工作项，单次最多 20 条</div>' +
+    '<div class="ai-target-title">默认标题「实现：需求标题」，可逐条修改；取消勾选即跳过</div></div>' +
+    '<div class="ai-demand-list">' + rows + '</div>' +
+    '<label class="ai-field"><span>统一指定负责人 <em>选填</em></span><select data-ai-demand-task-owner-all>' +
+      optionsHTML(draft.ownerOptions, "", "不改动，沿用每行选择").html + '</select></label>' +
+    '<div class="ai-chips">' + chip("负责人预填自推荐，可逐行改选或清空；确认后写入") +
+      chip("默认放入「待处理」列") +
+      chip("逐条按项目写权限与需求状态复核，单条失败不影响其他") + '</div>';
+  return html;
+}
+
 function batchUpdateBody(){
   var ids = list(draft.taskIds);
   var titles = list(draft.taskTitles);
@@ -4040,6 +4633,34 @@ function grantAccessBody(){
   return html;
 }
 
+/* 上传文件生成文档：来源文件清单与正文预览（只读，确认时由服务端按草稿正文原样写入并记录来源） */
+function draftDocSourceFiles(){
+  try{
+    var arr = JSON.parse(draft.docSourceFiles || "[]");
+    return Array.isArray(arr) ? arr.filter(function(x){ return x && x.name; }) : [];
+  }catch(e){ return []; }
+}
+function docFileSourceHTML(){
+  if(draft.docSourceKind !== "ai_file") return "";
+  var files = draftDocSourceFiles();
+  var names = files.length
+    ? files.map(function(f){
+        var meta = f.chars ? " · " + Number(f.chars).toLocaleString("zh-CN") + " 字"
+          + (f.truncated ? "（仅取前 12000 字）" : "") : "";
+        return esc(f.name) + meta;
+      }).join("、")
+    : ((draft.docSourceFileCount || 1) + " 个上传文件");
+  var body = String(draft.content || "");
+  var html = '<div class="ai-target"><div class="ai-target-meta">正文来源 · 上传文件（确认后记录在文档里）</div>' +
+    '<div class="ai-target-title">' + names + '</div></div>';
+  if(body){
+    var preview = body.length > 600 ? body.slice(0, 600) + "\n…" : body;
+    html += '<div class="ai-field"><span>正文预览 <em>共 ' + body.length + ' 字，确认后按原文写入</em></span>' +
+      '<pre class="ai-doc-src-preview">' + esc(preview) + '</pre></div>';
+  }
+  return html;
+}
+
 function createDocBody(){
   var html = "";
   var choices = tpMissingOptions("reqId");
@@ -4062,7 +4683,9 @@ function createDocBody(){
     html += '<label class="ai-field"><span>分类 <em>选填</em></span><select data-ai-doc-category>' +
       optionsHTML(draft.docCategoryOptions, draft.docCategoryId, "不指定分类").html + '</select></label>';
   }
-  if(draft.docTemplateName){
+  if(draft.docSourceKind === "ai_file"){
+    html += docFileSourceHTML();
+  } else if(draft.docTemplateName){
     html += '<div class="ai-target"><div class="ai-target-meta">套用模板</div>' +
       '<div class="ai-target-title">' + esc(draft.docTemplateName) + '</div></div>';
   }
@@ -4855,6 +5478,11 @@ function updateDocBodyBody(){
   if(!draft.docId) return html;
   html += '<label class="ai-field"><span>写入方式</span><select data-ai-doc-body-mode>' +
     optionsHTML(DOC_BODY_MODE_OPTIONS, draft.docBodyMode || "replace", "请选择写入方式").html + '</select></label>';
+  if(draft.docSourceKind === "ai_file"){
+    html += docFileSourceHTML();
+    html += tpWarn("只支持 Markdown / HTML 文档；正文由上传文件直接生成并记录来源文件，覆盖会替换整篇正文，服务端按乐观锁校验最新版本。");
+    return html;
+  }
   html += '<label class="ai-field"><span>正文 <em class="req">必填</em></span>' +
     '<textarea maxlength="20000" rows="8" data-ai-doc-body placeholder="Markdown 或 HTML 正文">' +
     esc(draft.content || "") + '</textarea></label>';
@@ -5778,7 +6406,7 @@ function searchWatchObjects(){
   draft.reminderSearchBusy = true;
   clearPreview();
   renderDraft();
-  API.get("/api/reminders/object-search", { objectType: type, q: q, _: Date.now() }).then(function(list){
+  API.getAllPages("/api/reminders/object-search", { objectType: type, q: q, _: Date.now() }).then(function(list){
     if(!draft || draft.action !== "watch_object" || draft.reminderObjectType !== type) return;
     draft.reminderSearchBusy = false;
     draft.reminderSearchOptions = (list || []).map(function(o){ return { value: o.id, label: o.title }; });
@@ -5802,7 +6430,7 @@ function searchReminderObjects(){
   draft.reminderSearchBusy = true;
   clearPreview();
   renderDraft();
-  API.get("/api/reminders/object-search", { objectType: type, q: q, _: Date.now() }).then(function(list){
+  API.getAllPages("/api/reminders/object-search", { objectType: type, q: q, _: Date.now() }).then(function(list){
     if(!draft || draft.action !== "set_reminder" || draft.reminderObjectType !== type) return;
     draft.reminderSearchBusy = false;
     draft.reminderSearchOptions = (list || []).map(function(o){ return { value: o.id, label: o.title }; });
@@ -7509,6 +8137,13 @@ function columnLabel(id){
 }
 
 function confirmLabel(){
+  if(draft.action === "create_demand_tasks"){
+    var dtReady = 0;
+    (draft.demandTaskItems || []).forEach(function(it){
+      if(!it.disabledReason && it.selected !== false) dtReady++;
+    });
+    return dtReady > 0 ? "确认新建 " + dtReady + " 个工作项" : "确认创建";
+  }
   if(draft.action === "create_demand") return "确认提交";
   if(draft.action === "demand_action") return draft.demandAction ? "确认" + (ACTION_NAME[draft.demandAction] || "") : "确认执行";
   if(draft.action === "move_task") return "确认移动";
@@ -7542,7 +8177,7 @@ function confirmLabel(){
   if(draft.action === "save_milestone") return draft.milestoneId ? "确认更新" : "确认新建里程碑";
   if(draft.action === "save_category") return draft.categoryTargetId ? "确认更新" : "确认新建分类";
   if(draft.action === "grant_project_access") return "确认授权";
-  if(draft.action === "create_doc") return "确认新建文档";
+  if(draft.action === "create_doc") return draft.docSourceKind === "ai_file" ? "确认生成文档" : "确认新建文档";
   if(draft.action === "save_risk") return draft.riskId ? "确认更新风险" : "确认登记风险";
   if(draft.action === "set_reminder") return "确认设置提醒";
   if(draft.action === "watch_object") return draft.watchAction === "unfollow" ? "确认取消关注" : "确认关注";
@@ -7823,6 +8458,7 @@ function renderDraft(){
     : draft.action === "file_case_defect" ? fileDefectBody()
     : draft.action === "batch_run_test_plan" ? batchRunBody()
     : draft.action === "batch_update_tasks" ? batchUpdateBody()
+    : draft.action === "create_demand_tasks" ? createDemandTasksBody()
     : draft.action === "review_test_cases" ? reviewCasesBody()
     : draft.action === "save_milestone" ? milestoneBody()
     : draft.action === "save_category" ? categoryBody()
@@ -8864,6 +9500,32 @@ function readDraftInputs(){
     draft.catchupNoOtherRiskValue = cuNoRiskEl.value === "true" ? true
       : (cuNoRiskEl.value === "false" ? false : null);
   }
+  /* 缺口补齐：逐条勾选状态、可编辑标题与逐行负责人 */
+  var dtSelects = els.draftSlot.querySelectorAll("[data-ai-demand-task-select]");
+  var dtTitles = els.draftSlot.querySelectorAll("[data-ai-demand-task-title]");
+  var dtOwners = els.draftSlot.querySelectorAll("[data-ai-demand-task-owner]");
+  if(dtSelects.length || dtTitles.length || dtOwners.length){
+    var dtChecks = {}, dtTitleMap = {}, dtOwnerMap = {};
+    Array.prototype.slice.call(dtSelects).forEach(function(el){ dtChecks[el.value] = !!el.checked; });
+    Array.prototype.slice.call(dtTitles).forEach(function(el){
+      dtTitleMap[el.getAttribute("data-ai-demand-id") || ""] = el.value;
+    });
+    Array.prototype.slice.call(dtOwners).forEach(function(el){
+      dtOwnerMap[el.getAttribute("data-ai-demand-id") || ""] = el.value;
+    });
+    (draft.demandTaskItems || []).forEach(function(it){
+      if(Object.prototype.hasOwnProperty.call(dtChecks, it.demandId)) it.selected = dtChecks[it.demandId];
+      if(Object.prototype.hasOwnProperty.call(dtTitleMap, it.demandId)) it.title = dtTitleMap[it.demandId];
+      if(Object.prototype.hasOwnProperty.call(dtOwnerMap, it.demandId)){
+        var nextOwner = dtOwnerMap[it.demandId] || "";
+        if(nextOwner !== (it.ownerUserId || "")){
+          it.ownerUserId = nextOwner;
+          it.ownerName = nextOwner ? ownerLabel(draft.ownerOptions, nextOwner) : "";
+          it.ownerReason = "";
+        }
+      }
+    });
+  }
   if(t) draft.title = t.value;
   if(r) draft.reqId = r.value;
   if(s) draft.severity = s.value;
@@ -8888,6 +9550,25 @@ function readDraftInputs(){
 /* 改选动作 / 目标列会改变卡片结构（原因必填、版本下拉、状态箭头），需要重绘 */
 function onDraftChange(e){
   if(!draft) return;
+  var demandTaskSel = e.target.closest("[data-ai-demand-task-select]");
+  if(demandTaskSel){ readDraftInputs(); renderDraft(); return; }
+  var demandTaskOwner = e.target.closest("[data-ai-demand-task-owner]");
+  if(demandTaskOwner){ readDraftInputs(); renderDraft(); return; }
+  var demandTaskOwnerAll = e.target.closest("[data-ai-demand-task-owner-all]");
+  if(demandTaskOwnerAll){
+    readDraftInputs();
+    var bulkOwner = demandTaskOwnerAll.value || "";
+    if(bulkOwner){
+      var bulkName = ownerLabel(draft.ownerOptions, bulkOwner);
+      (draft.demandTaskItems || []).forEach(function(it){
+        if(it.disabledReason) return;
+        it.ownerUserId = bulkOwner;
+        it.ownerName = bulkName;
+        it.ownerReason = "";
+      });
+    }
+    renderDraft(); return;
+  }
   var a = e.target.closest("[data-ai-action]");
   if(a){ readDraftInputs(); draft.demandAction = a.value; renderDraft(); return; }
   var c = e.target.closest("[data-ai-column]");
@@ -10369,7 +11050,7 @@ function pickDemand(id){
 
 /* 候选路径补取版本，口径与需求池排期弹窗一致：只列未发布版本；确认时服务端仍会复核 */
 function loadDemandVersions(d){
-  API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
+  API.getAllPages("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
     if(!draft || draft.demandId !== d.id) return;
     readDraftInputs();
     draft.versions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
@@ -10386,7 +11067,7 @@ function loadDemandVersions(d){
 
 /* 测试计划：改选项目后重取可排期版本；确认时服务端仍按项目范围复核 */
 function loadPlanVersions(reqId){
-  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
+  API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
     if(!draft || draft.action !== "create_test_plan" || draft.reqId !== reqId) return;
     readDraftInputs();
     draft.versions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
@@ -10398,11 +11079,10 @@ function loadPlanVersions(reqId){
 
 /* 测试计划：项目改选后按新项目重取计划候选；只为补展示，确认时服务端按最新状态复核 */
 function loadProjectPlans(reqId){
-  API.get("/api/test-plans", { reqId: reqId, limit: 100 }).then(function(res){
+  API.getAllPages("/api/test-plans", { reqId: reqId }).then(function(items){
     if(!draft || draft.action === "create_test_plan" || draft.reqId !== reqId) return;
     readDraftInputs();
-    var items = (res && res.items) || [];
-    draft.planCandidates = items.map(function(p){ return { value: p.id, label: p.name }; });
+    draft.planCandidates = list(items).map(function(p){ return { value: p.id, label: p.name }; });
     if(!draft.planCandidates.some(function(c){ return c.value === draft.planId; })) draft.planId = "";
     missing = (missing || []).filter(function(m){ return m.field !== "planId"; });
     renderDraft();
@@ -10411,7 +11091,7 @@ function loadProjectPlans(reqId){
 
 /* 批次5：改项目后按新项目重取目录 / 用例集 / 版本候选；只为补展示，确认时服务端仍复核 */
 function loadManageCaseModules(reqId){
-  API.get("/api/test-modules", { reqId: reqId }).then(function(nodes){
+  API.getAllPages("/api/test-modules", { reqId: reqId }, { parallel: true }).then(function(nodes){
     if(!draft || draft.reqId !== reqId
       || (draft.action !== "manage_test_case" && draft.action !== "manage_test_module")) return;
     readDraftInputs();
@@ -10423,7 +11103,7 @@ function loadManageCaseModules(reqId){
   }).catch(function(){ /* 取不到目录时仍可按已选值确认 */ });
 }
 function loadManageCaseSets(reqId){
-  API.get("/api/case-sets", { reqId: reqId }).then(function(list){
+  API.getAllPages("/api/case-sets", { reqId: reqId }).then(function(list){
     if(!draft || draft.reqId !== reqId || draft.action !== "manage_case_set") return;
     readDraftInputs();
     var opts = (list || []).map(function(s){ return { value: s.id, label: s.name }; });
@@ -10434,7 +11114,7 @@ function loadManageCaseSets(reqId){
   }).catch(function(){ /* 取不到用例集时仍可新建 */ });
 }
 function loadPlanBatchVersions(reqId){
-  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
+  API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
     if(!draft || draft.reqId !== reqId || draft.action !== "manage_test_plan") return;
     readDraftInputs();
     draft.planBatchVersionOptions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
@@ -10447,11 +11127,10 @@ function loadPlanBatchVersions(reqId){
   }).catch(function(){ /* 取不到版本时仍可先不关联 */ });
 }
 function loadCaseComments(caseId){
-  API.get("/api/test-cases/" + encodeURIComponent(caseId) + "/comments", { limit: 100 }).then(function(page){
+  API.getAllPages("/api/test-cases/" + encodeURIComponent(caseId) + "/comments").then(function(items){
     if(!draft || draft.action !== "manage_case_comment" || draft.caseId !== caseId) return;
     readDraftInputs();
-    var items = (page && page.items) || [];
-    draft.caseCommentCandidates = items.map(function(c){
+    draft.caseCommentCandidates = list(items).map(function(c){
       return { value: String(c.id), label: String(c.content || "").slice(0, 60) };
     });
     if(!draft.caseCommentCandidates.some(function(c){ return c.value === String(draft.caseCommentId); })){
@@ -10610,11 +11289,10 @@ function pickTask(id){
 
 /* 检查项动作：换工作项后按新工作项重取检查项候选；确认时服务端仍按最新状态复核 */
 function loadSubtasks(taskId){
-  API.get("/api/tasks/" + encodeURIComponent(taskId) + "/subtasks", { limit: 200 }).then(function(res){
+  API.getAllPages("/api/tasks/" + encodeURIComponent(taskId) + "/subtasks").then(function(items){
     if(!draft || draft.action !== "subtask_action" || draft.taskId !== taskId) return;
     readDraftInputs();
-    var items = (res && res.items) || [];
-    draft.subtaskCandidates = items.map(function(s){
+    draft.subtaskCandidates = list(items).map(function(s){
       return { value: String(s.id), label: (s.done ? "✓ " : "") + (s.title || s.id) };
     });
     if(!draft.subtaskCandidates.some(function(c){ return c.value === draft.subtaskId; })) draft.subtaskId = "";
@@ -10641,7 +11319,7 @@ function docCategoryChoices(nodes, out, depth){
   return out;
 }
 function fetchDocCategories(scope){
-  return API.get("/api/doc-categories").then(function(all){
+  return API.getAllPages("/api/doc-categories").then(function(all){
     var out = [];
     list(all).forEach(function(n){
       if(!n || (n.reqId || "") !== scope) return;
@@ -10662,9 +11340,9 @@ function loadDocCategoryOptions(reqId){
   });
 }
 function loadDocHistory(id){
-  return API.get("/api/req-docs/" + encodeURIComponent(id) + "/history", { offset: 0, limit: 20 })
-    .then(function(page){
-      return list(page && page.items).map(function(h){
+  return API.getAllPages("/api/req-docs/" + encodeURIComponent(id) + "/history")
+    .then(function(items){
+      return list(items).map(function(h){
         var parts = ["v" + (h.versionNo == null ? "?" : h.versionNo)];
         if(h.createdAt) parts.push(String(h.createdAt).replace("T", " ").slice(0, 16));
         if(h.savedBy) parts.push(h.savedBy);
@@ -10673,16 +11351,16 @@ function loadDocHistory(id){
     }).catch(function(){ return []; });
 }
 function loadDocSiblings(doc, id){
-  return API.get("/api/req-docs", { limit: 500 }).then(function(page){
-    return list(page && page.items).filter(function(x){
+  return API.getAllPages("/api/req-docs").then(function(items){
+    return list(items).filter(function(x){
       return x && x.id !== id && (x.reqId || "") === (doc.reqId || "")
         && (x.parentId || "") === (doc.parentId || "");
     }).map(function(x){ return { value: x.id, label: x.title || x.id }; });
   }).catch(function(){ return []; });
 }
 function loadDocComments(id){
-  return API.get("/api/req-docs/" + encodeURIComponent(id) + "/comments", { offset: 0, limit: 100 })
-    .then(function(page){
+  return API.getAllPages("/api/req-docs/" + encodeURIComponent(id) + "/comments")
+    .then(function(items){
       var out = [];
       function walk(items, depth){
         list(items).forEach(function(c){
@@ -10693,7 +11371,7 @@ function loadDocComments(id){
           walk(c.replies, depth + 1);
         });
       }
-      walk(page && page.items, 0);
+      walk(items, 0);
       return out;
     }).catch(function(){ return []; });
 }
@@ -10742,8 +11420,8 @@ function pickDoc(id){
     var jobs = [];
     if(action === "update_doc"){
       jobs.push(fetchDocCategories(scope).then(function(out){ if(live()) draft.docCategoryOptions = out; }));
-      jobs.push(API.get("/api/req-docs", { limit: 500 }).then(function(page){
-        return list(page && page.items).filter(function(x){
+      jobs.push(API.getAllPages("/api/req-docs").then(function(items){
+        return list(items).filter(function(x){
           return x && x.id !== id && (x.reqId || "") === scope;
         }).map(function(x){ return { value: x.id, label: x.title || x.id }; });
       }).catch(function(){ return []; }).then(function(out){ if(live()) draft.docParentCandidates = out; }));
@@ -10853,7 +11531,7 @@ function reloadVersionDependents(){
   function stale(){ return !draft || draft.action !== action || draft.versionId !== vid; }
   if(action === "manage_version_member"){
     if(draft.versionMemberAction === "remove" || draft.versionMemberAction === "remind"){
-      API.get(base + "/members").then(function(rs){
+      API.getAllPagedGroups(base + "/members", {}, ["manual"]).then(function(rs){
         if(stale()) return;
         rs = rs || {};
         draft.versionMemberCurrentCount = rs.totalCount || 0;
@@ -10873,10 +11551,9 @@ function reloadVersionDependents(){
   }
   if(action === "manage_version_comment"){
     if(!draft.versionCommentAction || draft.versionCommentAction === "create") return;
-    API.get(base + "/comments", { offset: 0, limit: 100 }).then(function(page){
+    API.getAllPages(base + "/comments").then(function(items){
       if(stale()) return;
-      var items = list(page && page.items);
-      draft.versionCommentCandidates = items.map(function(c){
+      draft.versionCommentCandidates = list(items).map(function(c){
         return { value: c.id, label: String(c.content || "").slice(0, 60) };
       });
       if(!draft.versionCommentId && draft.versionCommentQuery){
@@ -10889,7 +11566,7 @@ function reloadVersionDependents(){
   }
   if(action === "manage_version_docs"){
     if(draft.versionDocAction === "unlink"){
-      API.get(base + "/docs").then(function(rows){
+      API.getAllPages(base + "/docs").then(function(rows){
         if(stale()) return;
         draft.versionDocCandidates = list(rows).filter(function(d){ return d.source === "manual"; })
           .map(function(d){ return { value: d.id, label: d.title || d.id }; });
@@ -10902,9 +11579,9 @@ function reloadVersionDependents(){
         renderDraft();
       }).catch(function(){});
     } else if(draft.versionDocAction === "link" && draft.versionDocQuery){
-      API.get("/api/req-docs", { keyword: draft.versionDocQuery, limit: 100 }).then(function(page){
+      API.getAllPages("/api/req-docs", { keyword: draft.versionDocQuery }).then(function(items){
         if(stale()) return;
-        draft.versionDocCandidates = list(page && page.items).map(function(d){
+        draft.versionDocCandidates = list(items).map(function(d){
           return { value: d.id, label: d.title || d.id };
         });
         if(draft.versionDocCandidates.length === 1) draft.versionDocId = draft.versionDocCandidates[0].value;
@@ -10955,7 +11632,7 @@ function reloadVersionDependents(){
     return;
   }
   if(action === "manage_release_plan_share"){
-    API.get(base + "/release-plans").then(function(rows){
+    API.getAllPages(base + "/release-plans").then(function(rows){
       if(stale()) return;
       draft.releasePlanCandidates = list(rows).map(function(p){
         return { value: p.id, label: p.name || p.id };
@@ -11014,10 +11691,10 @@ function loadManageBranchOptions(){
   if((draft.branchCandidates || []).length) return;
   var reqId = draft.reqId || "";
   draft.branchOptionsReq = reqId || "__all__";
-  API.get("/api/branches/options", { project: reqId, limit: 100 }).then(function(page){
+  API.getAllPages("/api/branches/options", { project: reqId }).then(function(items){
     if(!draft || draft.action !== "manage_branch" || draft.branchAction === "create") return;
     if((draft.branchCandidates || []).length) return;
-    draft.branchCandidates = list(page && page.items).map(function(b){
+    draft.branchCandidates = list(items).map(function(b){
       return { value: b.id, label: b.name || b.id };
     });
     renderDraft();
@@ -11059,7 +11736,7 @@ function loadMilestoneOptions(){
   if(!draft || draft.action !== "milestone_action" || !draft.reqId || draft.milestoneId) return;
   var reqId = draft.reqId;
   draft.milestoneOptionsReq = reqId;
-  API.get("/api/milestones", { reqId: reqId }).then(function(rows){
+  API.getAllPages("/api/milestones", { reqId: reqId }).then(function(rows){
     if(!draft || draft.action !== "milestone_action" || draft.reqId !== reqId || draft.milestoneId) return;
     draft.milestoneCandidates = list(rows).map(function(m){
       return { value: m.id, label: m.name || m.id };
@@ -11068,14 +11745,28 @@ function loadMilestoneOptions(){
   }).catch(function(){ /* 拉不到选项时仍可让用户重新描述里程碑名 */ });
 }
 
-/* delete_risk：选好项目后按项目拉风险选项 */
+/* delete_risk：选好项目后按项目拉风险选项（分页接口，循环拉全） */
+function fetchRiskOptionsAll(reqId){
+  var all = [], off = 0, guard = 0, LIMIT = 100;
+  function next(){
+    return API.get("/api/project-risks", { reqId: reqId, offset: off, limit: LIMIT }).then(function(data){
+      data = data || {};
+      all = all.concat(data.items || []);
+      off += LIMIT;
+      guard++;
+      if(data.hasMore && guard < 200) return next();
+      return all;
+    });
+  }
+  return next();
+}
 function loadRiskOptions(){
   if(!draft || draft.action !== "delete_risk" || !draft.reqId || draft.riskId) return;
   var reqId = draft.reqId;
   draft.riskOptionsReq = reqId;
-  API.get("/api/project-risks", { reqId: reqId }).then(function(data){
+  fetchRiskOptionsAll(reqId).then(function(rows){
     if(!draft || draft.action !== "delete_risk" || draft.reqId !== reqId || draft.riskId) return;
-    draft.riskCandidates = list(data && data.items).map(function(r){
+    draft.riskCandidates = list(rows).map(function(r){
       return { value: r.id, label: r.title || r.id };
     });
     renderDraft();
@@ -11087,7 +11778,7 @@ function loadManageCategoryOptions(){
   if(!draft || draft.action !== "manage_category" || !draft.reqId) return;
   var reqId = draft.reqId, action = draft.action;
   draft.categoryOptionsReq = reqId;
-  API.get("/api/categories", { project: reqId }).then(function(rows){
+  API.getAllPages("/api/categories", { project: reqId }).then(function(rows){
     if(!draft || draft.action !== action || draft.reqId !== reqId) return;
     var cats = list(rows);
     draft.categoryTargetOptions = cats.map(function(c){ return { value: c.id, label: c.name }; });
@@ -11121,7 +11812,7 @@ function hydrateDemandUpdate(id){
     var p = writableProjects().filter(function(x){ return x.id === d.reqId; })[0];
     draft.projectName = p ? p.name : "";
     renderDraft();
-    API.get("/api/categories", { project: d.reqId }).then(function(cats){
+    API.getAllPages("/api/categories", { project: d.reqId }).then(function(cats){
       if(!draft || draft.action !== "update_demand" || draft.demandId !== id) return;
       draft.categoryOptions = list(cats).map(function(c){ return { value: c.id, label: c.name }; });
       renderDraft();
@@ -11283,6 +11974,12 @@ function draftNeeds(){
     if((draft.planCaseUnmatched || []).length) need.push("可唯一匹配的用例");
   } else if(draft.action === "copy_test_plan"){
     if(!draft.planId) need.push("要复制的测试计划");
+  } else if(draft.action === "create_demand_tasks"){
+    var dtItems = draft.demandTaskItems || [];
+    var dtReady = dtItems.filter(function(it){ return !it.disabledReason && it.selected !== false; }).length;
+    if(!dtItems.length) need.push("可新建工作项的需求");
+    else if(!dtReady) need.push("至少一条勾选的可新建需求");
+    else if(dtReady > 20) need.push("单次不超过 20 条的勾选需求");
   } else if(draft.action === "batch_update_tasks"){
     if(!(draft.taskIds || []).length) need.push("要调整的工作项");
     if(!draft.ownerUserId && !draft.priority && !draft.dueDate) need.push("至少一个要调整的字段");
@@ -11343,6 +12040,7 @@ function draftNeeds(){
   } else if(draft.action === "create_doc"){
     if(!draft.reqId) need.push("所属项目");
     if(!(draft.title || "").trim()) need.push("文档标题");
+    if(draft.docSourceKind === "ai_file" && !(draft.content || "").trim()) need.push("上传文件正文");
     if(draft.docVisibility === "members" && !(draft.docMemberIds || []).length) need.push("指定成员");
   } else if(draft.action === "save_risk"){
     if(!draft.reqId) need.push("所属项目");
@@ -11875,6 +12573,7 @@ function readyHint(){
   if(draft.action === "remove_test_plan_cases") return "确认后从计划中移出所选用例；计划已完成时需先改回执行中。";
   if(draft.action === "copy_test_plan") return "确认后复制计划本体、用例与分派，新计划从草稿开始，不带执行结果。";
   if(draft.action === "batch_update_tasks") return "确认后逐条按项目写权限调整所选工作项；未匹配到的工作项不会被修改。";
+  if(draft.action === "create_demand_tasks") return "确认后为每条勾选需求各新建 1 个工作项（默认放在待处理列，标题可改）；逐条复核可见范围、项目写权限与需求状态，单条失败不影响其他。";
   if(draft.action === "update_version_scope") return "确认后按最新版本范围增删工作项；只允许同一项目内可见的工作项。";
   if(draft.action === "backfill_version_demands") return "确认后为所选工作项各新建一条需求并绑定，已有关联的自动跳过。";
   if(draft.action === "save_release_plan") return "确认后保存发布计划；「已完成」只能由成功的生产发布自动产生。";
@@ -11885,7 +12584,12 @@ function readyHint(){
   if(draft.action === "save_milestone") return "确认后按所选项目保存里程碑，并写入操作记录。";
   if(draft.action === "save_category") return "确认后在所属项目新建或重命名分类；同名分类会被拒绝。";
   if(draft.action === "grant_project_access") return "确认后调整该成员对目标项目的可见与操作范围，由服务端复核管理权限。";
-  if(draft.action === "create_doc") return "确认后在所属项目新建草稿文档，分类与可见范围按所选保存。";
+  if(draft.action === "create_doc"){
+    if(draft.docSourceKind === "ai_file"){
+      return "确认后新建草稿文档，正文直接由上传文件生成并记录来源文件；分类与可见范围按所选保存。";
+    }
+    return "确认后在所属项目新建草稿文档，分类与可见范围按所选保存。";
+  }
   if(draft.action === "save_risk") return draft.riskId
     ? "确认后更新该风险；标题、概率、影响与状态由服务端复核，关闭需写明说明。"
     : "确认后在所属项目登记一条风险；关联合规与复盘日期按所选保存。";
@@ -11920,9 +12624,13 @@ function readyHint(){
   if(draft.action === "reorder_demand") return "确认后按当前状态列内的完整顺序重排；只影响同一状态列。";
   if(draft.action === "manage_comment") return "确认后按服务端权限复核评论归属与操作权限；删除后无法恢复。";
   if(draft.action === "update_doc_body"){
-    if(draft.docBodyMode === "append") return "确认后把正文追加到文档末尾；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。";
-    if(draft.docBodyMode === "prepend") return "确认后把正文插入到文档开头；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。";
-    return "确认后覆盖整篇正文；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。";
+    var docSubject = draft.docSourceKind === "ai_file" ? "上传文件生成的正文" : "正文";
+    var docSourceMemo = draft.docSourceKind === "ai_file" ? "来源文件会一并记录。" : "";
+    if(draft.docBodyMode === "append") return "确认后把" + docSubject
+      + "追加到文档末尾；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。" + docSourceMemo;
+    if(draft.docBodyMode === "prepend") return "确认后把" + docSubject
+      + "插入到文档开头；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。" + docSourceMemo;
+    return "确认后覆盖整篇正文；表格 / 快照文档与无写权限时会被拒绝，服务端按最新版本校验。" + docSourceMemo;
   }
   if(draft.action === "manage_doc"){
     if(draft.docAction === "trash") return "确认后把文档移入回收站，保留期内可在回收站恢复。";
@@ -12278,6 +12986,13 @@ function confirmPayload(){
       if(draft.plannedStart) p.plannedStart = draft.plannedStart;
       if(draft.plannedEnd) p.plannedEnd = draft.plannedEnd;
     }
+  } else if(draft.action === "create_demand_tasks"){
+    p.demandTasks = (draft.demandTaskItems || []).filter(function(it){
+      return !it.disabledReason && it.selected !== false;
+    }).map(function(it){
+      return { demandId: it.demandId, title: String(it.title || "").trim(), selected: true,
+        ownerUserId: it.ownerUserId || "" };
+    });
   } else if(draft.action === "batch_update_tasks"){
     p.taskIds = (draft.taskIds || []).slice();
     if(!p.taskIds.length && (draft.taskQueries || []).length) p.taskQueries = draft.taskQueries.slice();
@@ -13067,6 +13782,11 @@ function afterConfirm(action, res, policyAction){
   }
   appendBot((res.title ? "「" + res.title + "」" : "") + msg, links);
   var botEl = els && els.msgs && els.msgs.lastElementChild;
+  if(action === "create_demand_tasks" && res.items && res.items.length > 1){
+    appendTaskList(botEl, res.items.map(function(it){
+      return { title: it.title || "", projectName: "已新建", columnName: it.statusName || "", href: it.href || "" };
+    }));
+  }
   try{ afterConfirmLedger(botEl, res); }catch(e){ /* 台账条显示失败不影响写入结果提示 */ }
   var successText = {
     create_task: "已创建工作项", create_demand: "需求已提交", demand_action: "需求已更新",
@@ -13077,7 +13797,7 @@ function afterConfirm(action, res, policyAction){
     create_test_plan: "已新建测试计划", set_test_plan_status: "计划状态已更新",
     add_test_plan_cases: "用例已带入", assign_test_plan_cases: "用例已分派",
     remove_test_plan_cases: "用例已移出", copy_test_plan: "计划已复制",
-    batch_update_tasks: "工作项已批量调整",
+    batch_update_tasks: "工作项已批量调整", create_demand_tasks: "工作项已批量新建",
     update_version_scope: "版本范围已调整", backfill_version_demands: "需求已补齐",
     attach_version_demands: "需求已关联到版本", attach_demand_tasks: "工作项已补进版本",
     attach_version_cases: "用例已带入测试计划",
@@ -13115,8 +13835,8 @@ function afterConfirm(action, res, policyAction){
   };
   toast(successText[action] || "已完成", "fs");
   if(res.demandId) refreshDemands(res.demandId);
-  if(res.taskId || action === "create_task") loadBoard({ silent: true });
-  if(action === "create_task") loadReqs();
+  if(res.taskId || action === "create_task" || action === "create_demand_tasks") loadBoard({ silent: true });
+  if(action === "create_task" || action === "create_demand_tasks") loadReqs();
   if(action === "add_dependency") refreshGanttIfOpen();
   if(action === "manage_dependency") refreshGanttIfOpen();
   if(action === "manage_branch" || action === "branch_outcome"){
@@ -14030,7 +14750,7 @@ function planLoadDemand(step, id){
 }
 
 function planLoadVersions(step, d){
-  API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
+  API.getAllPages("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
     var cur = planState && planStepByIndex(step.index);
     if(!cur || cur.draft.demandId !== d.id) return;
     cur.draft.versions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
@@ -14524,12 +15244,12 @@ function currentContext(){
     var mctx = mineAiContext();
     if(mctx && mctx.filters) ctx.filters = mctx.filters;
   }
-  /* 消息中心：左侧「全部 / 未读 / 提及我 / 截止提醒」是页面内状态，
+  /* 通知中心：左侧「全部 / 未读 / 提及我 / 到期事项」是页面内状态，
      不带过去问「我漏了什么」就只能得到全空间口径 */
   if(activeView === "messages"){
-    var msgTab = rt.alertTab === "due" ? "截止提醒"
+    var msgTab = rt.alertTab === "due" ? "到期事项"
       : (rt.noticeFilter === "unread" ? "未读" : (rt.noticeFilter === "mention" ? "提及我" : "全部"));
-    ctx.filters = "消息中心 · " + msgTab;
+    ctx.filters = "通知中心 · " + msgTab;
   }
   if(!ctx.projectId && q.reqId){
     ctx.projectId = q.reqId;

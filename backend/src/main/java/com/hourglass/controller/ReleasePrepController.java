@@ -44,8 +44,11 @@ public class ReleasePrepController {
                                                      @RequestParam(required = false) String scope,
                                                      @RequestParam(required = false) String q,
                                                      @RequestParam(required = false) Boolean onlyUnconfirmed,
+                                                     @RequestParam(required = false) Integer offset,
+                                                     @RequestParam(required = false) Integer limit,
                                                      @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(prepService.recipients(ctx.getUserId(), ctx.getWsId(), id, scope, q, onlyUnconfirmed));
+        return ApiResult.ok(prepService.recipients(ctx.getUserId(), ctx.getWsId(), id, scope, q,
+                onlyUnconfirmed, offset, limit));
     }
 
     /** 发送发布准备提醒；重复点击 30 秒内复用同一批次。 */
@@ -59,16 +62,19 @@ public class ReleasePrepController {
     /** 推送记录：最近的推送批次与渠道 / 回执汇总。 */
     @GetMapping("/api/release-plans/{id}/prep/pushes")
     public ApiResult<Map<String, Object>> pushHistory(@PathVariable String id,
+                                                      @RequestParam(required = false) Integer offset,
                                                       @RequestParam(required = false) Integer limit,
                                                       @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(prepService.pushHistory(ctx.getUserId(), ctx.getWsId(), id, limit));
+        return ApiResult.ok(prepService.pushHistory(ctx.getUserId(), ctx.getWsId(), id, offset, limit));
     }
 
     /** 某一批推送的收件人明细，用于查看未回执名单。 */
     @GetMapping("/api/release-plans/{id}/prep/pushes/{pushId}/recipients")
     public ApiResult<Map<String, Object>> pushRecipients(@PathVariable String id, @PathVariable String pushId,
+                                                         @RequestParam(required = false) Integer offset,
+                                                         @RequestParam(required = false) Integer limit,
                                                          @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(prepService.pushRecipients(ctx.getUserId(), ctx.getWsId(), id, pushId));
+        return ApiResult.ok(prepService.pushRecipients(ctx.getUserId(), ctx.getWsId(), id, pushId, offset, limit));
     }
 
     /** 我的发布准备：只返回我负责的工作项、我的确认与回执。 */

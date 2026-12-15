@@ -16,7 +16,26 @@ import { cardHTML, loadBoard } from "./board.js";
 import { loadView } from "../core/view-loader.js";
 
 var calGrid = $("calGrid"), calLabel = $("calLabel"), calDayList = $("calDayList");
-var calLayout = null;
+var calLayout = null, calTruncNote = null;
+/* 服务端对单月查询设有条数上限：被截断时明确提示，避免用户误以为当月只有这些工作项 */
+function syncCalTruncNote(truncated, limit){
+  if(!calTruncNote || !calTruncNote.isConnected){
+    var grid = $("calGrid");
+    if(!grid || !grid.parentNode) return;
+    calTruncNote = document.createElement("div");
+    calTruncNote.className = "cal-trunc-note";
+    calTruncNote.setAttribute("role", "status");
+    calTruncNote.style.cssText = "padding:8px 12px;border-bottom:1px solid var(--border);background:var(--surface-sunken);color:var(--text-2);font-size:12px;line-height:1.5;";
+    grid.parentNode.insertBefore(calTruncNote, grid);
+  }
+  if(!truncated){
+    calTruncNote.hidden = true;
+    calTruncNote.textContent = "";
+    return;
+  }
+  calTruncNote.hidden = false;
+  calTruncNote.textContent = "当前筛选下工作项较多，日历仅显示前 " + (Number(limit) || 500) + " 项；请用筛选收窄范围后再查看完整内容。";
+}
 /* 日历里用 -fg 档位而不是原始品牌色：小字号下后者在浅色底上对比度不足 */
 function priFg(p){
   var code = String(p || "P2").toUpperCase();
@@ -83,8 +102,10 @@ function loadCalendar(opts){
     var first = pages[0] || {};
     if(first.year) calState.year = first.year;
     if(first.month) calState.month = first.month;
-    var seen = {}, tasks = [];
+    var seen = {}, tasks = [], truncated = false, limit = 0;
     pages.forEach(function(d){
+      if(d && d.truncated) truncated = true;
+      if(d && Number(d.limit) > limit) limit = Number(d.limit);
       (d && d.tasks ? d.tasks : []).forEach(function(t){
         if(!t || seen[t.id]) return;
         seen[t.id] = true;
@@ -92,9 +113,13 @@ function loadCalendar(opts){
       });
     });
     calState.tasks = tasks;
+    calState.truncated = truncated;
+    syncCalTruncNote(truncated, limit);
     renderCalendar();
   }).catch(function(ex){
     if(seq !== calState.seq) return;
+    calState.truncated = false;
+    syncCalTruncNote(false, 0);
     calLabel.textContent = "";
     calGrid.innerHTML = '<div style="grid-column:1/-1;padding:20px">' + UI.errorState(ex.message) + '</div>';
     bindRetry(calGrid, function(){ loadCalendar(); });

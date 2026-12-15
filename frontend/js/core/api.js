@@ -224,6 +224,48 @@
       }
       return next();
     },
+    /* 组合型接口（{tokens,total,hasMore} / {bindings,bindingsTotal,bindingsHasMore} 等）逐页拉全 */
+    getAllPagesOf: function (path, params, key) {
+      var keyName = key || "items";
+      var items = [];
+      function next() {
+        var query = Object.assign({}, params, { offset: items.length, limit: 100 });
+        return API.get(path, query).then(function (page) {
+          var rows = (page && page[keyName]) || [];
+          items = items.concat(rows);
+          var hasMore = page ? (page.hasMore !== undefined ? page.hasMore : page[keyName + "HasMore"]) : false;
+          if (!rows.length || !hasMore) return items;
+          return next();
+        });
+      }
+      return next();
+    },
+    /* 多数组同步分页的组合接口（如版本相关人员 {manual,owners,testers,*HasMore}）逐页拉全并合并 */
+    getAllPagedGroups: function (path, params, keys) {
+      var out = {};
+      keys.forEach(function (k) { out[k] = []; });
+      var offset = 0;
+      var limit = 100;
+      function next() {
+        return API.get(path, Object.assign({}, params, { offset: offset, limit: limit })).then(function (page) {
+          page = page || {};
+          var more = false;
+          keys.forEach(function (k) {
+            out[k] = out[k].concat(page[k] || []);
+            if (page[k + "HasMore"]) more = true;
+            if (page[k + "Total"] !== undefined && page[k + "Total"] !== null) out[k + "Total"] = page[k + "Total"];
+          });
+          ["totalCount", "canManage"].forEach(function (k) {
+            if (page[k] !== undefined && page[k] !== null) out[k] = page[k];
+          });
+          offset = (typeof page.offset === "number" ? page.offset : offset)
+            + (typeof page.limit === "number" && page.limit > 0 ? page.limit : limit);
+          if (!more) return out;
+          return next();
+        });
+      }
+      return next();
+    },
     getGlobal: function (path, params) {
       return withoutWorkspace(function () { return request("GET", path + buildQuery(params)); });
     },

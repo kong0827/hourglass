@@ -12,13 +12,11 @@
     ORDER BY created_at, id
   </select>
 
-  <select id="selectVisibleByWorkspace" resultType="TaskDependency">
-    SELECT <include refid="cols"/> FROM task_dependency d
-    WHERE d.workspace_id = #{workspaceId}
-      AND EXISTS (SELECT 1 FROM task t WHERE t.id = d.from_task_id
-                  AND t.workspace_id = d.workspace_id AND t.deleted_at IS NULL)
-      AND EXISTS (SELECT 1 FROM task t WHERE t.id = d.to_task_id
-                  AND t.workspace_id = d.workspace_id AND t.deleted_at IS NULL)
+  <sql id="visibleFilter">
+    AND EXISTS (SELECT 1 FROM task t WHERE t.id = d.from_task_id
+                AND t.workspace_id = d.workspace_id AND t.deleted_at IS NULL)
+    AND EXISTS (SELECT 1 FROM task t WHERE t.id = d.to_task_id
+                AND t.workspace_id = d.workspace_id AND t.deleted_at IS NULL)
     <if test="viewerId != null">
       AND NOT EXISTS (
         SELECT 1 FROM task t
@@ -33,7 +31,38 @@
                               AND pm.user_id = #{viewerId}
         WHERE t.id = d.to_task_id AND t.workspace_id = d.workspace_id AND pm.access = 'none')
     </if>
+  </sql>
+
+  <select id="selectVisibleByWorkspace" resultType="TaskDependency">
+    SELECT <include refid="cols"/> FROM task_dependency d
+    WHERE d.workspace_id = #{workspaceId}
+    <include refid="visibleFilter"/>
     ORDER BY d.created_at, d.id
+  </select>
+
+  <select id="selectVisibleByWorkspaceForTasks" resultType="TaskDependency">
+    SELECT <include refid="cols"/> FROM task_dependency d
+    WHERE d.workspace_id = #{workspaceId}
+      AND (d.from_task_id IN
+        <foreach collection="taskIds" item="taskId" open="(" separator="," close=")">#{taskId}</foreach>
+        OR d.to_task_id IN
+        <foreach collection="taskIds" item="taskId" open="(" separator="," close=")">#{taskId}</foreach>)
+    <include refid="visibleFilter"/>
+    ORDER BY d.created_at, d.id
+  </select>
+
+  <select id="countVisibleByWorkspace" resultType="int">
+    SELECT COUNT(*) FROM task_dependency d
+    WHERE d.workspace_id = #{workspaceId}
+    <include refid="visibleFilter"/>
+  </select>
+
+  <select id="selectVisibleByWorkspacePage" resultType="TaskDependency">
+    SELECT <include refid="cols"/> FROM task_dependency d
+    WHERE d.workspace_id = #{workspaceId}
+    <include refid="visibleFilter"/>
+    ORDER BY d.created_at, d.id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectVisibleByTask" resultType="TaskDependency">

@@ -36,7 +36,7 @@ var branchOutcomeFilter = "open";   /* 兼容后方：接口缺省不限，前�
 var branchRepoFilter = "";
 var branchRepoCache = [];
 var branchPendingGroups = [];
-var branchPendingSeq = 0;
+var branchPendingSeq = 0, branchPendingTotal = 0, branchPendingHasMore = false, branchPendingLoaded = 0;
 var branchMoreSeq = 0;
 var branchMoreBusy = {};
 var branchSelected = {};            /* 列表批量判定：id → true */
@@ -304,7 +304,8 @@ function loadBranches(force){
     if(state.board && activeView === "board") render({animate:false});
   }).catch(function(){ /* 分支模块不可用时静默降级，不影响主流程 */ });
 }
-function loadPendingGroups(){
+function loadPendingGroups(opts){
+  opts = opts || {};
   var seq = ++branchPendingSeq;
   var p = branchQueryParams({});
   if(branchRepoFilter) p.repo = branchRepoFilter;
@@ -312,11 +313,16 @@ function loadPendingGroups(){
   if(branchVersionFilter) p.version = branchVersionFilter;
   var kw = (($("branchSearch") || {}).value || "").trim();
   if(kw) p.q = kw;
-  return API.get("/api/branches/pending", p).then(function(groups){
+  var append = !!opts.append && branchPendingHasMore;
+  p.offset = append ? branchPendingLoaded : 0;
+  p.limit = 20;
+  return API.get("/api/branches/pending", p).then(function(page){
     if(seq !== branchPendingSeq) return;
+    page = page || {};
+    var rawGroups = page.items || [];
     /* 项目集已由服务端按 projects 过滤；仅无服务端项目参数时才回退到客户端 reqId 过滤 */
     var serverScoped = !!(p.project || p.projects);
-    branchPendingGroups = (groups || []).map(function(g){
+    var mapped = rawGroups.map(function(g){
       var items = serverScoped ? (g.items || []) : (g.items || []).filter(branchInProjectScope);
       if(!items.length) return null;
       var reqIds = [];
@@ -328,6 +334,19 @@ function loadPendingGroups(){
         reqName:reqIds.length === 1 ? g.reqName : ""
       });
     }).filter(Boolean);
+    if(append){
+      var known = {};
+      branchPendingGroups.forEach(function(g){ known[g.repoId || "__unbound__"] = true; });
+      mapped.forEach(function(g){
+        var key = g.repoId || "__unbound__";
+        if(!known[key]){ known[key] = true; branchPendingGroups.push(g); }
+      });
+    }else{
+      branchPendingGroups = mapped;
+    }
+    branchPendingLoaded = (Number(page.offset || 0) || 0) + rawGroups.length;
+    branchPendingTotal = Number(page.total || 0) || branchPendingGroups.length;
+    branchPendingHasMore = !!page.hasMore;
     renderPendingBar();
   }).catch(function(){ /* 待确认队列拉取失败不影响看板主流程 */ });
 }
@@ -696,8 +715,15 @@ function renderPendingBar(){
     '</div>';
   }).join("");
   host.hidden = false;
-  host.innerHTML = '<div class="br-pending-head">待确认队列 · 共 ' + total + ' 条' +
-    '<button class="btn sm" type="button" data-br-outcome="pending">只看待确认</button></div>' + groups;
+  var pendingHead = branchPendingHasMore
+    ? ("待确认队列 · 已显示 " + total + " 条")
+    : ("待确认队列 · 共 " + total + " 条");
+  host.innerHTML = '<div class="br-pending-head">' + pendingHead +
+    '<button class="btn sm" type="button" data-br-outcome="pending">只看待确认</button></div>' + groups
+    + (branchPendingHasMore
+        ? '<div class="br-pending-more"><button class="btn sm ghost" type="button" data-br-pending-more>加载更多仓库分组（已显示 '
+          + branchPendingGroups.length + ' / 共 ' + branchPendingTotal + ' 组）</button></div>'
+        : "");
 }
 function branchRepoName(id){
   for(var i = 0; i < branchRepoCache.length; i++){
@@ -2012,7 +2038,7 @@ function populateVersionFilter(){
       p.project = branchProjectFilter;
     }
   }
-  API.get("/api/branches/versions", p).then(function(list){
+  API.getAllPages("/api/branches/versions", p).then(function(list){
     if(seq !== branchVersionSeq) return;
     /* 项目集由服务端 projects 过滤；只有无项目范围时才按 reqId 兜底筛 */
     branchVersionCache = (p.project || p.projects)
@@ -2886,7 +2912,9 @@ function clearGroupOver(){
         dropBranchSource();
         syncBranchFilterControls();
         if(branchViewMode === "list") loadBranchRows(); else loadBranches(true);
+        return;
       }
+      if(e.target.closest("[data-br-pending-more]")){ loadPendingGroups({ append: true }); }
     });
   }
   if($("branchRepoFilter")){

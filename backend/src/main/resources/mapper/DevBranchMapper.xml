@@ -337,6 +337,36 @@
     ORDER BY r.name, pv.name
   </select>
 
+  <select id="countVersionFacets" resultType="int">
+    SELECT COUNT(*) FROM (
+      SELECT 1
+      FROM dev_branch b
+      INNER JOIN task t ON t.branch_id = b.id AND t.workspace_id = b.workspace_id AND t.deleted_at IS NULL
+      INNER JOIN version_task vt ON vt.task_id = t.id AND vt.workspace_id = t.workspace_id
+      INNER JOIN project_version pv ON pv.id = vt.version_id AND pv.workspace_id = t.workspace_id
+      LEFT JOIN requirement r ON r.id = pv.req_id AND r.workspace_id = pv.workspace_id
+      WHERE <include refid="pageWhere"/>
+        <include refid="searchTaskVisible"><property name="alias" value="t"/></include>
+      GROUP BY pv.id, pv.name, pv.status, pv.req_id, r.name
+    ) x
+  </select>
+
+  <select id="selectVersionFacetsPage" resultType="com.hourglass.dto.BranchVersionTag">
+    SELECT pv.id AS versionId, pv.name AS name, pv.status AS status,
+           pv.req_id AS reqId, r.name AS reqName,
+           COUNT(DISTINCT b.id) AS count
+    FROM dev_branch b
+    INNER JOIN task t ON t.branch_id = b.id AND t.workspace_id = b.workspace_id AND t.deleted_at IS NULL
+    INNER JOIN version_task vt ON vt.task_id = t.id AND vt.workspace_id = t.workspace_id
+    INNER JOIN project_version pv ON pv.id = vt.version_id AND pv.workspace_id = t.workspace_id
+    LEFT JOIN requirement r ON r.id = pv.req_id AND r.workspace_id = pv.workspace_id
+    WHERE <include refid="pageWhere"/>
+      <include refid="searchTaskVisible"><property name="alias" value="t"/></include>
+    GROUP BY pv.id, pv.name, pv.status, pv.req_id, r.name
+    ORDER BY r.name, pv.name
+    LIMIT #{q.limit} OFFSET #{q.offset}
+  </select>
+
   <!-- 归属项目标签：分支 → 任务 → 项目推导（方案A，无独立绑定） -->
   <select id="selectProjectTags" resultType="com.hourglass.dto.BranchProjectTag">
     SELECT t.branch_id AS branchId, r.id AS projectId, r.name AS projectName
@@ -435,6 +465,68 @@
     ) tc ON tc.branch_id = b.id
     WHERE <include refid="pageWhereBase"/>
       AND b.outcome = 'pending'
+    ORDER BY b.repo_id, b.updated_at DESC, b.id DESC
+  </select>
+
+  <select id="countPendingGroupKeys" resultType="int">
+    SELECT COUNT(*) FROM (
+      SELECT 1 FROM dev_branch b
+      WHERE <include refid="pageWhereBase"/>
+        AND b.outcome = 'pending'
+      GROUP BY b.repo_id
+    ) x
+  </select>
+
+  <select id="selectPendingGroupKeys" resultType="java.lang.String">
+    SELECT b.repo_id
+    FROM dev_branch b
+    WHERE <include refid="pageWhereBase"/>
+      AND b.outcome = 'pending'
+    GROUP BY b.repo_id
+    ORDER BY b.repo_id
+    LIMIT #{q.limit} OFFSET #{q.offset}
+  </select>
+
+  <select id="selectPendingByRepoKeys" resultType="DevBranch">
+    SELECT <include refid="branchCols"/>,
+           <include refid="repoCols"/>,
+           COALESCE(tc.task_count, 0) AS task_count,
+           COALESCE(tc.done_count, 0) AS done_count
+    FROM dev_branch b
+    LEFT JOIN project_repo pr ON pr.id = b.repo_id
+    LEFT JOIN (
+      SELECT t.branch_id,
+             COUNT(*) AS task_count,
+             SUM(CASE WHEN t.board_column = 'done' THEN 1 ELSE 0 END) AS done_count
+      FROM task t
+      WHERE t.workspace_id = #{q.workspaceId} AND t.deleted_at IS NULL AND t.branch_id IS NOT NULL
+      <if test="q.viewerId != null and q.viewerId != ''">
+        AND NOT EXISTS (SELECT 1 FROM project_member pm
+                        WHERE pm.workspace_id = t.workspace_id
+                          AND pm.project_id = t.req_id
+                          AND pm.user_id = #{q.viewerId}
+                          AND pm.access = 'none')
+      </if>
+      GROUP BY t.branch_id
+    ) tc ON tc.branch_id = b.id
+    WHERE <include refid="pageWhereBase"/>
+      AND b.outcome = 'pending'
+    <choose>
+      <when test="includeUnbound and repoIds != null and repoIds.size() > 0">
+        AND (b.repo_id IS NULL OR b.repo_id IN
+          <foreach collection="repoIds" item="rid" open="(" separator="," close=")">#{rid}</foreach>)
+      </when>
+      <when test="includeUnbound">
+        AND b.repo_id IS NULL
+      </when>
+      <when test="repoIds != null and repoIds.size() > 0">
+        AND b.repo_id IN
+          <foreach collection="repoIds" item="rid" open="(" separator="," close=")">#{rid}</foreach>
+      </when>
+      <otherwise>
+        AND 1 = 0
+      </otherwise>
+    </choose>
     ORDER BY b.repo_id, b.updated_at DESC, b.id DESC
   </select>
 

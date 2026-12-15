@@ -2,6 +2,14 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.hourglass.mapper.VersionMemberMapper">
 
+  <sql id="manualFromWhere">
+    FROM version_member vm
+    JOIN workspace_member m ON m.workspace_id = vm.workspace_id AND m.user_id = vm.user_id
+    LEFT JOIN app_user u ON u.id = vm.user_id
+    LEFT JOIN app_user a ON a.id = vm.added_by
+    WHERE vm.workspace_id = #{workspaceId} AND vm.version_id = #{versionId}
+  </sql>
+
   <select id="selectManual" resultType="com.hourglass.dto.VersionMemberView">
     SELECT vm.user_id AS userId,
            u.display_name AS userName,
@@ -11,20 +19,31 @@
            vm.added_by AS addedBy,
            a.display_name AS addedByName,
            vm.created_at AS createdAt
-    FROM version_member vm
-    JOIN workspace_member m ON m.workspace_id = vm.workspace_id AND m.user_id = vm.user_id
-    LEFT JOIN app_user u ON u.id = vm.user_id
-    LEFT JOIN app_user a ON a.id = vm.added_by
-    WHERE vm.workspace_id = #{workspaceId} AND vm.version_id = #{versionId}
+    <include refid="manualFromWhere"/>
     ORDER BY vm.created_at ASC, vm.user_id ASC
   </select>
 
-  <select id="selectOwners" resultType="com.hourglass.dto.VersionMemberView">
-    SELECT DISTINCT t.owner_user_id AS userId,
-           COALESCE(NULLIF(u.display_name, ''), t.owner) AS userName,
+  <select id="countManual" resultType="int">
+    SELECT COUNT(*)
+    <include refid="manualFromWhere"/>
+  </select>
+
+  <select id="selectManualPage" resultType="com.hourglass.dto.VersionMemberView">
+    SELECT vm.user_id AS userId,
+           u.display_name AS userName,
            m.company_name AS companyName,
            m.department AS department,
-           m.job_title AS jobTitle
+           m.job_title AS jobTitle,
+           vm.added_by AS addedBy,
+           a.display_name AS addedByName,
+           vm.created_at AS createdAt
+    <include refid="manualFromWhere"/>
+    ORDER BY vm.created_at ASC, vm.user_id ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <!-- 手动名单是明确添加的人，自动派生分组不再重复展示同一账号 -->
+  <sql id="ownersFromWhere">
     FROM version_task vt
     JOIN task t ON t.id = vt.task_id AND t.workspace_id = vt.workspace_id
     LEFT JOIN app_user u ON u.id = t.owner_user_id
@@ -37,8 +56,53 @@
           WHERE m.workspace_id = vt.workspace_id AND m.user_id = t.owner_user_id))
         OR (t.owner_user_id IS NULL AND t.owner IS NOT NULL AND TRIM(t.owner) &lt;&gt; '')
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM version_member vm
+        WHERE vm.workspace_id = vt.workspace_id AND vm.version_id = vt.version_id
+          AND vm.user_id = t.owner_user_id
+      )
+  </sql>
+
+  <select id="selectOwners" resultType="com.hourglass.dto.VersionMemberView">
+    SELECT DISTINCT t.owner_user_id AS userId,
+           COALESCE(NULLIF(u.display_name, ''), t.owner) AS userName,
+           m.company_name AS companyName,
+           m.department AS department,
+           m.job_title AS jobTitle
+    <include refid="ownersFromWhere"/>
     ORDER BY userName ASC
   </select>
+
+  <select id="countOwners" resultType="int">
+    SELECT COUNT(*) FROM (
+      SELECT DISTINCT t.owner_user_id AS userId,
+             COALESCE(NULLIF(u.display_name, ''), t.owner) AS userName
+      <include refid="ownersFromWhere"/>
+    ) x
+  </select>
+
+  <select id="selectOwnersPage" resultType="com.hourglass.dto.VersionMemberView">
+    SELECT DISTINCT t.owner_user_id AS userId,
+           COALESCE(NULLIF(u.display_name, ''), t.owner) AS userName,
+           m.company_name AS companyName,
+           m.department AS department,
+           m.job_title AS jobTitle
+    <include refid="ownersFromWhere"/>
+    ORDER BY userName ASC, userId ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <sql id="testersFromWhere">
+    FROM version_test_submission_recipient r
+    JOIN version_test_submission s ON s.id = r.submission_id AND s.workspace_id = r.workspace_id
+    JOIN workspace_member m ON m.workspace_id = s.workspace_id AND m.user_id = r.user_id
+    LEFT JOIN app_user u ON u.id = r.user_id
+    WHERE s.workspace_id = #{workspaceId} AND s.version_id = #{versionId}
+      AND NOT EXISTS (
+        SELECT 1 FROM version_member vm
+        WHERE vm.workspace_id = s.workspace_id AND vm.version_id = s.version_id AND vm.user_id = r.user_id
+      )
+  </sql>
 
   <select id="selectTesters" resultType="com.hourglass.dto.VersionMemberView">
     SELECT DISTINCT r.user_id AS userId,
@@ -46,12 +110,36 @@
            m.company_name AS companyName,
            m.department AS department,
            m.job_title AS jobTitle
-    FROM version_test_submission_recipient r
-    JOIN version_test_submission s ON s.id = r.submission_id AND s.workspace_id = r.workspace_id
-    JOIN workspace_member m ON m.workspace_id = s.workspace_id AND m.user_id = r.user_id
-    LEFT JOIN app_user u ON u.id = r.user_id
-    WHERE s.workspace_id = #{workspaceId} AND s.version_id = #{versionId}
+    <include refid="testersFromWhere"/>
     ORDER BY userName ASC
+  </select>
+
+  <select id="countTesters" resultType="int">
+    SELECT COUNT(*) FROM (
+      SELECT DISTINCT r.user_id AS userId,
+             COALESCE(NULLIF(u.display_name, ''), r.user_name) AS userName
+      <include refid="testersFromWhere"/>
+    ) x
+  </select>
+
+  <select id="selectTestersPage" resultType="com.hourglass.dto.VersionMemberView">
+    SELECT DISTINCT r.user_id AS userId,
+           COALESCE(NULLIF(u.display_name, ''), r.user_name) AS userName,
+           m.company_name AS companyName,
+           m.department AS department,
+           m.job_title AS jobTitle
+    <include refid="testersFromWhere"/>
+    ORDER BY userName ASC, userId ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countTextOwners" resultType="int">
+    SELECT COUNT(DISTINCT t.owner)
+    FROM version_task vt
+    JOIN task t ON t.id = vt.task_id AND t.workspace_id = vt.workspace_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.deleted_at IS NULL
+      AND t.owner_user_id IS NULL AND t.owner IS NOT NULL AND TRIM(t.owner) &lt;&gt; ''
   </select>
 
   <select id="selectManualUserIds" resultType="string">

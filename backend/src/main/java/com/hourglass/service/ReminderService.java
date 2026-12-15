@@ -1,8 +1,10 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.NotificationPreferenceItem;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReminderCandidateView;
 import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderOptionView;
@@ -253,6 +255,32 @@ public class ReminderService {
         return toViews(userId, workspaceId, rows);
     }
 
+    /** 对象上的提醒（分页）：按可见性校验后 COUNT 与当前页分离。 */
+    public PageResult<ReminderView> listObjectPage(String userId, String workspaceId,
+                                                   String objectType, String objectId, String status,
+                                                   Integer offset, Integer limit) {
+        String type = normalizeType(objectType);
+        String id = Texts.trimToNull(objectId);
+        if (id == null) {
+            throw AppException.badRequest("缺少对象ID");
+        }
+        ReminderTargetProvider provider = TYPE_PERSONAL.equals(type) ? null : providers.get(type);
+        if (!TYPE_PERSONAL.equals(type) && provider == null) {
+            throw AppException.badRequest("暂不支持该提醒类型：" + type);
+        }
+        if (provider != null) {
+            requireVisible(provider, workspaceId, userId, requireTarget(provider, workspaceId, id));
+        }
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        String normalizedStatus = normalizeStatus(status);
+        int total = mapper.countByObject(workspaceId, type, id, userId, normalizedStatus);
+        List<Reminder> rows = total == 0 || off >= total
+                ? new ArrayList<Reminder>()
+                : mapper.selectByObjectPage(workspaceId, type, id, userId, normalizedStatus, off, lim);
+        return PageResult.of(toViews(userId, workspaceId, rows), total, off, lim);
+    }
+
     /**
      * AI 卡片只选到对象类型时，按标题关键词找回候选对象。
      * 搜索由类型 Provider 实现；没实现搜索的类型返回空列表，不直接扫表。
@@ -269,6 +297,24 @@ public class ReminderService {
             return new ArrayList<ReminderOptionView>();
         }
         return provider.search(workspaceId, userId, query);
+    }
+
+    /** AI 卡片按标题关键词找回候选对象（分页）；没实现搜索的类型返回空页。 */
+    public PageResult<ReminderOptionView> searchObjectsPage(String userId, String workspaceId,
+                                                            String objectType, String keyword,
+                                                            Integer offset, Integer limit) {
+        String type = normalizeType(objectType);
+        ReminderTargetProvider provider = providers.get(type);
+        if (provider == null) {
+            throw AppException.badRequest("暂不支持该提醒类型：" + type);
+        }
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        String query = Texts.trimToNull(keyword);
+        if (query == null) {
+            return PageResult.of(new ArrayList<ReminderOptionView>(), 0, off, lim);
+        }
+        return provider.searchPage(workspaceId, userId, query, off, lim);
     }
 
     @Transactional
@@ -391,6 +437,13 @@ public class ReminderService {
             }
         });
         return out;
+    }
+
+    /** 可选收件人（分页）：成员可见性过滤并按「我优先、姓名」排序后切片。 */
+    public PageResult<ReminderCandidateView> candidatesPage(String userId, String workspaceId,
+                                                            String objectType, String objectId,
+                                                            Integer offset, Integer limit) {
+        return Paging.slicePage(candidates(userId, workspaceId, objectType, objectId), offset, limit);
     }
 
     /** 类型列表：个人 + 已注册类型，顺序固定；前端据此渲染页签，新增类型不用改前端。 */

@@ -14,6 +14,21 @@ public interface CaseSetMapper {
                                                                 @Param("reqId") String reqId,
                                                                 @Param("viewerId") String viewerId);
 
+    int countVisibleWithCounts(@Param("workspaceId") String workspaceId,
+                               @Param("reqId") String reqId,
+                               @Param("viewerId") String viewerId);
+
+    List<com.hourglass.dto.CaseSetView> selectVisibleWithCountsPage(@Param("workspaceId") String workspaceId,
+                                                                    @Param("reqId") String reqId,
+                                                                    @Param("viewerId") String viewerId,
+                                                                    @Param("offset") int offset,
+                                                                    @Param("limit") int limit);
+
+    /** 可见分组的 id/parent_id（算层级用；分页只取当前页，父链仍可能落在页外） */
+    List<com.hourglass.dto.CaseSetView> selectVisibleParents(@Param("workspaceId") String workspaceId,
+                                                             @Param("reqId") String reqId,
+                                                             @Param("viewerId") String viewerId);
+
     CaseSet selectById(@Param("id") String id);
 
     /** 项目下全部分组（不筛可见性）：重挂父级 / 级联可见范围 / 子树计算用 */

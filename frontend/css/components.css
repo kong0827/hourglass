@@ -1948,7 +1948,7 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
   .dem-filter-pop .demf-search .input{height:38px;}
 }
 
-/* 通知中心 / 截止提醒面板（R-1）
+/* 通知中心 / 到期事项面板（R-1）
    面板自身不滚动：页签与底部操作常驻，只有中间列表滚动，避免「查看全部」被长列表挤到最下面 */
 .alert-panel{width:352px;padding:0;display:flex;flex-direction:column;max-height:min(520px,calc(100vh - 96px));overflow:hidden;}
 .alert-panel .ap-tabs{display:flex;gap:2px;padding:var(--space-2) 10px 0;border-bottom:1px solid var(--border);}
@@ -3517,7 +3517,7 @@ a.att-chip-main:hover{color:var(--primary-fg);}
 /* 任意挂 bindFileDrop 的容器：拖入时统一高亮 */
 .is-dragover{outline:2px dashed var(--primary);outline-offset:-2px;border-radius:var(--r-sm);}
 
-/* 消息中心页：左范围/类型 + 右侧时间流（与原型 p-messages 两栏一致） */
+/* 通知中心页：左范围/类型 + 右侧时间流（与原型 p-messages 两栏一致） */
 #messagesBody{padding-top:16px;}
 .msg-page-head{align-items:flex-start;justify-content:space-between;}
 .msg-page-txt{display:flex;flex-direction:column;gap:3px;min-width:0;}

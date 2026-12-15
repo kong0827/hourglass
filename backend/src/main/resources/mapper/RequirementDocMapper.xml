@@ -4,7 +4,7 @@
 
   <sql id="cols">
     id, workspace_id, req_id, parent_id, category_id, title, doc_type, content, sheet_content, format, content_brief, status, published_at,
-    visibility, sort_order, owner, owner_user_id, created_at, updated_at, deleted_at, deleted_by
+    visibility, sort_order, owner, owner_user_id, source_kind, source_files, created_at, updated_at, deleted_at, deleted_by
   </sql>
 
   <!-- 文档级可见范围：仅约束已发布文档；草稿仍由 !seeAllDrafts 那条规则单独判定。
@@ -224,9 +224,9 @@
 
   <insert id="insert">
     INSERT INTO requirement_doc (id, workspace_id, req_id, parent_id, category_id, title, doc_type, content, sheet_content, format, content_brief,
-                                 status, published_at, visibility, sort_order, owner, owner_user_id, created_at, updated_at)
+                                 status, published_at, visibility, sort_order, owner, owner_user_id, source_kind, source_files, created_at, updated_at)
     VALUES (#{id}, #{workspaceId}, #{reqId}, #{parentId}, #{categoryId}, #{title}, #{docType}, #{content}, #{sheetContent}, #{format}, #{contentBrief},
-            #{status}, #{publishedAt}, #{visibility}, COALESCE(#{sortOrder}, 0), #{owner}, #{ownerUserId},
+            #{status}, #{publishedAt}, #{visibility}, COALESCE(#{sortOrder}, 0), #{owner}, #{ownerUserId}, #{sourceKind}, #{sourceFiles},
             COALESCE(#{createdAt}, CURRENT_TIMESTAMP), COALESCE(#{updatedAt}, CURRENT_TIMESTAMP))
   </insert>
 
@@ -247,6 +247,8 @@
       sort_order    = COALESCE(#{doc.sortOrder}, 0),
       owner         = #{doc.owner},
       owner_user_id = #{doc.ownerUserId},
+      source_kind   = #{doc.sourceKind},
+      source_files  = #{doc.sourceFiles},
       updated_at    = NOW()
     WHERE id = #{doc.id}
     <if test="oldUpdatedAt != null">
@@ -448,22 +450,7 @@
   <!-- 版本关联文档：三条来源取并集——需求的目标版本指向本版本（集级版本再按覆盖项目算）、
        本版本的工作项引用了该文档，或版本级显式挂载（技术方案 / 上线清单等派生不出来的文档）。
        显式挂载只存引用，文档本身仍归所属项目；source 供前端区分是否可取消挂载。 -->
-  <select id="selectByVersion" resultType="com.hourglass.dto.ReqDocView">
-    SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
-           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
-           r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
-           (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
-           CASE
-             WHEN EXISTS (SELECT 1 FROM version_doc_link vdl
-                          WHERE vdl.workspace_id = d.workspace_id AND vdl.version_id = #{versionId}
-                            AND vdl.doc_id = d.id) THEN 'manual'
-             WHEN EXISTS (SELECT 1 FROM task t
-                          INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
-                          WHERE t.workspace_id = d.workspace_id AND t.req_doc_id = d.id
-                            AND vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
-                            AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled') THEN 'task'
-             ELSE 'demand'
-           END AS source
+  <sql id="versionDocFromWhere">
     FROM requirement_doc d
     LEFT JOIN requirement r ON r.id = d.req_id AND r.workspace_id = d.workspace_id
     WHERE d.workspace_id = #{workspaceId} AND d.deleted_at IS NULL
@@ -496,8 +483,62 @@
         AND (d.published_at IS NOT NULL OR d.owner_user_id = #{userId})
       </if>
       <include refid="visibilityWhere"/>
+      <if test="_parameter.containsKey('visibleReqIds') and visibleReqIds != null">
+        AND (d.req_id IS NULL OR d.req_id IN
+          <foreach collection="visibleReqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>)
+      </if>
+  </sql>
+
+  <select id="selectByVersion" resultType="com.hourglass.dto.ReqDocView">
+    SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
+           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
+           r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
+           (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM version_doc_link vdl
+                          WHERE vdl.workspace_id = d.workspace_id AND vdl.version_id = #{versionId}
+                            AND vdl.doc_id = d.id) THEN 'manual'
+             WHEN EXISTS (SELECT 1 FROM task t
+                          INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+                          WHERE t.workspace_id = d.workspace_id AND t.req_doc_id = d.id
+                            AND vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+                            AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled') THEN 'task'
+             ELSE 'demand'
+           END AS source
+    <include refid="versionDocFromWhere"/>
     ORDER BY d.updated_at DESC, d.id DESC
     LIMIT 200
+  </select>
+
+  <select id="selectByVersionPage" resultType="com.hourglass.dto.ReqDocView">
+    SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
+           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
+           r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
+           (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM version_doc_link vdl
+                          WHERE vdl.workspace_id = d.workspace_id AND vdl.version_id = #{versionId}
+                            AND vdl.doc_id = d.id) THEN 'manual'
+             WHEN EXISTS (SELECT 1 FROM task t
+                          INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+                          WHERE t.workspace_id = d.workspace_id AND t.req_doc_id = d.id
+                            AND vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+                            AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled') THEN 'task'
+             ELSE 'demand'
+           END AS source
+    <include refid="versionDocFromWhere"/>
+    ORDER BY d.updated_at DESC, d.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countByVersion" resultType="int">
+    SELECT COUNT(*)
+    <include refid="versionDocFromWhere"/>
+  </select>
+
+  <select id="selectByVersionDocProjectIds" resultType="string">
+    SELECT DISTINCT d.req_id
+    <include refid="versionDocFromWhere"/>
   </select>
 
   <insert id="linkVersion">
@@ -746,6 +787,64 @@
     DELETE FROM req_doc_watch WHERE workspace_id = #{workspaceId}
   </delete>
 
+  <!-- 文档关注提示状态：每人每篇一条；暂停期与次数在库内比较，不受应用时钟影响 -->
+  <select id="selectWatchPrompt" resultType="com.hourglass.entity.RequirementDocWatchPrompt">
+    SELECT doc_id AS docId, user_id AS userId, workspace_id AS workspaceId,
+           never_prompt AS neverPrompt, snooze_until AS snoozeUntil,
+           (snooze_until IS NOT NULL AND snooze_until &gt; NOW()) AS snoozeActive,
+           prompt_count AS promptCount
+    FROM req_doc_watch_prompt
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND doc_id = #{docId}
+  </select>
+
+  <insert id="insertWatchPromptClaim">
+    INSERT IGNORE INTO req_doc_watch_prompt
+      (doc_id, user_id, workspace_id, never_prompt, snooze_until, prompt_count)
+    VALUES (#{docId}, #{userId}, #{workspaceId}, 0, DATE_ADD(NOW(), INTERVAL 2 DAY), 1)
+  </insert>
+
+  <update id="bumpWatchPromptClaim">
+    UPDATE req_doc_watch_prompt
+    SET prompt_count = prompt_count + 1, snooze_until = DATE_ADD(NOW(), INTERVAL 2 DAY)
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND doc_id = #{docId}
+      AND never_prompt = 0 AND prompt_count &lt; #{maxCount}
+      AND (snooze_until IS NULL OR snooze_until &lt;= NOW())
+  </update>
+
+  <insert id="snoozeWatchPrompt">
+    INSERT INTO req_doc_watch_prompt
+      (doc_id, user_id, workspace_id, never_prompt, snooze_until, prompt_count)
+    VALUES (#{docId}, #{userId}, #{workspaceId}, 0, DATE_ADD(NOW(), INTERVAL 2 DAY), 0)
+    ON DUPLICATE KEY UPDATE
+      snooze_until = IF(never_prompt = 1, snooze_until, DATE_ADD(NOW(), INTERVAL 2 DAY))
+  </insert>
+
+  <insert id="neverPromptWatch">
+    INSERT INTO req_doc_watch_prompt
+      (doc_id, user_id, workspace_id, never_prompt, snooze_until, prompt_count)
+    VALUES (#{docId}, #{userId}, #{workspaceId}, 1, NULL, 0)
+    ON DUPLICATE KEY UPDATE never_prompt = 1, snooze_until = NULL
+  </insert>
+
+  <delete id="deleteWatchPrompt">
+    DELETE FROM req_doc_watch_prompt
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND doc_id = #{docId}
+  </delete>
+
+  <delete id="deleteWatchPromptsByDoc">
+    DELETE FROM req_doc_watch_prompt WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
+  </delete>
+
+  <delete id="deleteWatchPromptsByReq">
+    DELETE FROM req_doc_watch_prompt WHERE workspace_id = #{workspaceId}
+      AND doc_id IN (SELECT id FROM (SELECT id FROM requirement_doc
+                     WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}) t)
+  </delete>
+
+  <delete id="deleteWatchPromptsByWorkspace">
+    DELETE FROM req_doc_watch_prompt WHERE workspace_id = #{workspaceId}
+  </delete>
+
   <!-- 文档间引用：保存正文时按 hgdoc:// 解析重建；查询复用 visibilityWhere，不可见目标不进 visible 列表 -->
   <delete id="deleteDocLinksByFromDoc">
     DELETE FROM doc_link WHERE workspace_id = #{workspaceId} AND from_doc_id = #{fromDocId}
@@ -790,5 +889,45 @@
     <include refid="docProjectVisibleWhere"/>
     ORDER BY d.updated_at DESC, d.id DESC
     LIMIT 100
+  </select>
+
+  <select id="countDocLinksOutVisible" resultType="int">
+    SELECT COUNT(*)
+    FROM doc_link l
+    INNER JOIN requirement_doc d ON d.id = l.to_doc_id AND d.workspace_id = l.workspace_id
+    WHERE l.workspace_id = #{workspaceId} AND l.from_doc_id = #{docId} AND d.deleted_at IS NULL
+    <include refid="visibilityWhere"/>
+    <include refid="docProjectVisibleWhere"/>
+  </select>
+
+  <select id="countDocLinksBackVisible" resultType="int">
+    SELECT COUNT(*)
+    FROM doc_link l
+    INNER JOIN requirement_doc d ON d.id = l.from_doc_id AND d.workspace_id = l.workspace_id
+    WHERE l.workspace_id = #{workspaceId} AND l.to_doc_id = #{docId} AND d.deleted_at IS NULL
+    <include refid="visibilityWhere"/>
+    <include refid="docProjectVisibleWhere"/>
+  </select>
+
+  <select id="selectDocLinksOutPage" resultType="com.hourglass.dto.DocLinkView">
+    SELECT d.id AS doc_id, d.title AS title, d.status AS status, d.format AS format, d.updated_at AS updated_at
+    FROM doc_link l
+    INNER JOIN requirement_doc d ON d.id = l.to_doc_id AND d.workspace_id = l.workspace_id
+    WHERE l.workspace_id = #{workspaceId} AND l.from_doc_id = #{docId} AND d.deleted_at IS NULL
+    <include refid="visibilityWhere"/>
+    <include refid="docProjectVisibleWhere"/>
+    ORDER BY d.updated_at DESC, d.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="selectDocLinksBackPage" resultType="com.hourglass.dto.DocLinkView">
+    SELECT d.id AS doc_id, d.title AS title, d.status AS status, d.format AS format, d.updated_at AS updated_at
+    FROM doc_link l
+    INNER JOIN requirement_doc d ON d.id = l.from_doc_id AND d.workspace_id = l.workspace_id
+    WHERE l.workspace_id = #{workspaceId} AND l.to_doc_id = #{docId} AND d.deleted_at IS NULL
+    <include refid="visibilityWhere"/>
+    <include refid="docProjectVisibleWhere"/>
+    ORDER BY d.updated_at DESC, d.id DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 </mapper>

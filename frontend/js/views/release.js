@@ -12,6 +12,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { planStatusName, planStatusTone, releaseEnvironmentName, releasePlanNoText } from "../lib/format.js";
 import { mountReleaseWorkspace, takeReleaseIntent } from "./phase.js";
 
+function num(v){ return Number(v) || 0; }
 var TAB_KEYS = ["plan", "actual", "history", "content"];
 var host = null, handle = null;
 
@@ -107,6 +108,7 @@ function emptyState(msg){
 /* #/release 无参数：跨项目发布计划列表（独立菜单入口）。
    计划存意图——什么时候发哪些版本；实际结果以发布记录为准。 */
 var planListCache = null, planListSeq = 0;
+var planListPage = { total:0, limit:20, hasMore:false, loadingMore:false };
 /* 默认全部时间：与版本总览、交付报告的计划清单同一口径，历史计划不被窗口藏掉。
    排序默认创建时间倒序：编辑计划不会改变位置，顺序稳定；计划日排序可在工具条切。 */
 var planListState = { scope:"all", status:"all", env:"", time:"all", q:"", sort:"created_desc", versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"", watching:false };
@@ -117,9 +119,11 @@ function enterNoParamView(){
   destroy();
   host.innerHTML = '<div class="release-page">' + UI.skeletonRows(4) + '</div>';
   var current = ++planListSeq;
-  API.get("/api/release-plans", { status:"all" }).then(function(rows){
+  API.get("/api/release-plans", { status:"all", offset:0, limit:20 }).then(function(page){
     if(current !== planListSeq || document.body.dataset.view !== "release") return;
-    planListCache = rows || [];
+    page = page || {};
+    planListCache = Array.isArray(page) ? page : (page.items || []);
+    planListPage = { total:num(page.total) || planListCache.length, limit:num(page.limit) || 20, hasMore:!!page.hasMore, loadingMore:false };
     renderPlanList();
   }).catch(function(ex){
     if(current !== planListSeq || document.body.dataset.view !== "release") return;
@@ -323,8 +327,43 @@ function csvCell(v){
   var s = v == null ? "" : String(v);
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
+function loadMorePlans(){
+  if(planListPage.loadingMore || !planListPage.hasMore || !planListCache) return;
+  var current = planListSeq;
+  planListPage.loadingMore = true;
+  renderPlanList();
+  API.get("/api/release-plans", { status:"all", offset: planListCache.length, limit: planListPage.limit || 20 }).then(function(page){
+    if(current !== planListSeq) return;
+    planListPage.loadingMore = false;
+    page = page || {};
+    var items = Array.isArray(page) ? page : (page.items || []);
+    var seen = {};
+    planListCache.forEach(function(r){ seen[r.id] = 1; });
+    items.forEach(function(r){ if(r && !seen[r.id]){ seen[r.id] = 1; planListCache.push(r); } });
+    planListPage.total = num(page.total) || planListPage.total;
+    planListPage.hasMore = !!page.hasMore && items.length > 0;
+    planListPage.limit = num(page.limit) || planListPage.limit;
+    renderPlanList();
+  }).catch(function(ex){
+    if(current !== planListSeq) return;
+    planListPage.loadingMore = false;
+    toast((ex && ex.message) || "加载更多发布计划失败", "bad");
+    renderPlanList();
+  });
+}
 /* 导出当前筛选下的计划排期：与列表同一份行，编号保留供对账 */
 function exportPlanSchedule(){
+  if(planListPage.hasMore && planListCache){
+    toast("正在汇总全部计划用于导出…", "fs");
+    API.getAllPages("/api/release-plans", { status:"all" }).then(function(rows){
+      planListCache = rows || [];
+      planListPage.total = planListCache.length;
+      planListPage.hasMore = false;
+      renderPlanList();
+      exportPlanSchedule();
+    }).catch(function(ex){ toast((ex && ex.message) || "导出失败：计划清单加载失败", "bad"); });
+    return;
+  }
   var rows = visiblePlanRows();
   if(!rows.length){ toast("当前筛选没有可导出的计划", "warn"); return; }
   var lines = [["计划", "计划编号", "覆盖版本", "项目", "环境", "计划窗口", "就绪检查", "执行人", "状态", "收口时间", "更新时间"]];
@@ -573,7 +612,7 @@ function renderPlanList(){
     + sortOpt("created_desc", "创建时间（新→旧）") + sortOpt("created_asc", "创建时间（旧→新）")
     + sortOpt("planned_asc", "计划日（近→远）") + sortOpt("planned_desc", "计划日（远→近）") + '</select></label>'
     + '<input class="phase-filter-input" type="search" data-rel-list-q value="' + esc(planListState.q) + '" placeholder="搜索编号、计划、项目或版本" aria-label="搜索发布计划">'
-    + '<span class="phase-tbl-count">' + filtered.length + ' / ' + scoped.length + ' 份计划</span>'
+    + '<span class="phase-tbl-count">' + filtered.length + ' / ' + (planListPage.total || scoped.length) + ' 份计划</span>'
     + '</div>'
     + (filtered.length
       ? '<div class="tbl-wrap phase-tbl-wrap pl-table-wrap"><table class="phase-tbl pl-table"><thead><tr>'
@@ -585,6 +624,12 @@ function renderPlanList(){
           + '<button class="btn sm" type="button" data-rel-list-ver-clear>查看全部计划</button></div>'
         : '<div class="allv-empty">没有匹配的发布计划，试试清空筛选。</div>'
           + '<div class="rel-empty-acts" style="padding:0 12px 12px"><button class="btn sm" type="button" data-rel-list-reset>清空筛选</button></div>'))
+    + (planListPage.hasMore
+      ? '<div class="rel-plan-more" style="padding:10px;text-align:center"><button class="btn" type="button" data-rel-list-more'
+        + (planListPage.loadingMore ? " disabled" : "") + '>'
+        + (planListPage.loadingMore ? "加载中…" : "加载更多计划（已加载 " + rows.length + " / 共 " + planListPage.total + " 份）")
+        + '</button></div>'
+      : "")
     + '<div class="rel-plan-foot"><p class="hint">就绪后内容与环境锁定，变更需新建计划或紧急记录；计划内每个版本的全部需交付项目（有工作项的覆盖项目）都有生产成功记录后，计划自动收口为「已完成」。'
     + '历史遗留的就绪计划（发布事实已成立但未收口）可用行内「按事实收口」复核。</p></div>'
     + '</div></div>';
@@ -660,6 +705,8 @@ function wirePlanList(){
   if(fresh) fresh.addEventListener("click", function(){ goPlanWizard({ from:"plans" }); });
   var exp = document.querySelector("#pageActions [data-rel-list-export]");
   if(exp) exp.addEventListener("click", exportPlanSchedule);
+  var morePlans = host.querySelector("[data-rel-list-more]");
+  if(morePlans) morePlans.addEventListener("click", loadMorePlans);
   host.querySelectorAll("[data-rel-open-plan]").forEach(function(b){
     b.addEventListener("click", function(){
       openReleasePage({ id:b.dataset.relVer, reqId:b.dataset.relReq, planId:b.dataset.relOpenPlan });
@@ -730,7 +777,7 @@ function wirePlanList(){
       }).then(function(reason){
         if(reason == null) return;
         /* 列表行只有摘要，先取完整计划再按 revision 原样提交，避免用摘要覆盖掉范围字段 */
-        API.get("/api/versions/" + encodeURIComponent(ver) + "/release-plans").then(function(rows){
+        API.getAllPages("/api/versions/" + encodeURIComponent(ver) + "/release-plans").then(function(rows){
           var p = (rows || []).filter(function(x){ return x && x.id === planId; })[0];
           if(!p) throw new Error("发布计划已不存在，请刷新后重试");
           return API.put("/api/versions/" + encodeURIComponent(ver) + "/release-plan", {
@@ -824,7 +871,7 @@ export function enterReleaseView(){
   var reqId = (intent && intent.reqId) || route.reqId;
   host.innerHTML = '<div class="release-page">' + UI.skeletonRows(4) + '</div>';
   /* 带覆盖项目：集级版本的发布计划页对覆盖项目成员同样可读 */
-  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
+  API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
     if(document.body.dataset.view !== "release") return;
     var v = (vs || []).filter(function(item){ return item.id === route.id; })[0];
     if(!v){ emptyState("版本已变化或不可见"); return; }

@@ -30,4 +30,6 @@ public class AiAssistantConfirmResponse {
     private String verifyNote;
     /** 本次写入的 AI 操作台账 id，界面用它展示「查看 diff / 撤销」 */
     private String ledgerId;
+    /** 批量新建工作项：逐条回执（成功与失败原因） */
+    private java.util.List<AiAssistantConfirmResponse> items = new java.util.ArrayList<AiAssistantConfirmResponse>();
 }

@@ -2,6 +2,8 @@ package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
+import com.hourglass.common.Paging;
+import com.hourglass.dto.PageResult;
 import com.hourglass.entity.WeComCorp;
 import com.hourglass.entity.WeComMsgLog;
 import com.hourglass.entity.Workspace;
@@ -55,11 +57,15 @@ public class WeComWorkspaceController {
     }
 
     @GetMapping("/api/wecom/workspace")
-    public ApiResult<Map<String, Object>> view(@RequestParam(required = false) String workspace) {
+    public ApiResult<Map<String, Object>> view(@RequestParam(required = false) String workspace,
+                                               @RequestParam(required = false) Integer offset,
+                                               @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         workspaceService.requireMember(userId, ws.getId());
         boolean canManage = "owner".equals(ws.getMyRole()) || "admin".equals(ws.getMyRole());
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
 
         List<Map<String, Object>> enabled = new ArrayList<Map<String, Object>>();
         for (WeComCorp corp : corpService.listForWorkspace(ws.getId())) {
@@ -84,10 +90,35 @@ public class WeComWorkspaceController {
                 all.add(item);
             }
             data.put("allCorps", all);
-            data.put("messages", msgMapper.selectRecent(ws.getId(), null, 50));
+            int msgTotal = msgMapper.countRecent(ws.getId(), null);
+            List<WeComMsgLog> msgPage = msgTotal > 0 && off < msgTotal
+                    ? msgMapper.selectRecentPage(ws.getId(), null, off, lim)
+                    : new ArrayList<WeComMsgLog>();
+            data.put("messages", msgPage);
+            data.put("messagesTotal", Integer.valueOf(msgTotal));
+            data.put("messagesOffset", Integer.valueOf(off));
+            data.put("messagesLimit", Integer.valueOf(lim));
+            data.put("messagesHasMore", Boolean.valueOf(off + msgPage.size() < msgTotal));
             data.put("groupRobots", groupRobotService.list(ws.getId()));
         }
         return ApiResult.ok(data);
+    }
+
+    /** 空间主/管理员：发送记录分页（供「加载更多」） */
+    @GetMapping("/api/wecom/workspace/messages")
+    public ApiResult<PageResult<WeComMsgLog>> messages(@RequestParam(required = false) String workspace,
+                                                       @RequestParam(required = false) Integer offset,
+                                                       @RequestParam(required = false) Integer limit) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        workspaceService.requireManager(userId, ws.getId());
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = msgMapper.countRecent(ws.getId(), null);
+        List<WeComMsgLog> rows = total > 0 && off < total
+                ? msgMapper.selectRecentPage(ws.getId(), null, off, lim)
+                : new ArrayList<WeComMsgLog>();
+        return ApiResult.ok(PageResult.of(rows, total, off, lim));
     }
 
     /** 全量设置本空间启用的企业（按配置 ID 提交；落库为真实 CorpID） */
@@ -108,7 +139,7 @@ public class WeComWorkspaceController {
         corpService.setWorkspaceCorps(ws.getId(), userId, ids);
         audit.recordCurrent(ws.getId(), "wecom.space.corps", "workspace", ws.getId(), ws.getName(),
                 true, "启用企业微信企业数=" + ids.size(), request);
-        return view(workspace);
+        return view(workspace, null, null);
     }
 
     @PostMapping("/api/wecom/workspace/messages/{id}/retry")

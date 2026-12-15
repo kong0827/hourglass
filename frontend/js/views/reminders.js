@@ -1,4 +1,4 @@
-/* views/reminders · 我的提醒：我设置的 / 提醒我的 */
+/* views/reminders · 定时提醒：我设置的 / 提醒我的 */
 
 import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
@@ -446,7 +446,7 @@ function enterRemindersView() {
   return loadTypes().then(function () { return loadReminders(); });
 }
 
-/* 其他页面取消/新增提醒后，若「我的提醒」正开着就自助刷新 */
+/* 其他页面取消/新增提醒后，若「定时提醒」正开着就自助刷新 */
 window.addEventListener("ds:reminder-changed", function () {
   if (document.body.dataset.view === "reminders") loadReminders();
 });

@@ -2,11 +2,13 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.common.Ids;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.ApiTokenAuth;
 import com.hourglass.dto.ApiTokenCreateRequest;
 import com.hourglass.dto.ApiTokenCreated;
 import com.hourglass.dto.ApiTokenView;
+import com.hourglass.dto.PageResult;
 import com.hourglass.entity.ApiToken;
 import com.hourglass.entity.AppUser;
 import com.hourglass.mapper.ApiTokenMapper;
@@ -131,6 +133,20 @@ public class ApiTokenService {
         return out;
     }
 
+    /** 本人令牌分页：COUNT 与明细分离，无参数默认首页。 */
+    public PageResult<ApiTokenView> listPage(String userId, Integer offset, Integer limit) {
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = tokenMapper.countByUser(userId);
+        List<ApiTokenView> out = new ArrayList<ApiTokenView>();
+        if (total > 0 && off < total) {
+            for (ApiToken token : tokenMapper.selectByUserPage(userId, off, lim)) {
+                out.add(view(token));
+            }
+        }
+        return PageResult.of(out, total, off, lim);
+    }
+
     /** 管理员排查：全部令牌（可按账号过滤），不返回令牌本身 */
     public List<ApiTokenView> adminList(String userId) {
         List<ApiTokenView> out = new ArrayList<ApiTokenView>();
@@ -138,6 +154,21 @@ public class ApiTokenService {
             out.add(view(token));
         }
         return out;
+    }
+
+    /** 管理员令牌排查询分页：可按账号过滤，COUNT 与明细分离。 */
+    public PageResult<ApiTokenView> adminListPage(String userId, Integer offset, Integer limit) {
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        String uid = Texts.trimToNull(userId);
+        int total = tokenMapper.countAll(uid);
+        List<ApiTokenView> out = new ArrayList<ApiTokenView>();
+        if (total > 0 && off < total) {
+            for (ApiToken token : tokenMapper.selectAllPage(uid, off, lim)) {
+                out.add(view(token));
+            }
+        }
+        return PageResult.of(out, total, off, lim);
     }
 
     /** 撤销本人令牌；重复撤销按幂等返回，不报错 */

@@ -201,7 +201,8 @@ function briefPrefsBlock(data){
   var ch = prefs.channels || {};
   var draft = briefState.prefDraft || {
     channels: { inApp: ch.inApp !== false, email: !!ch.email, wecom: !!ch.wecom },
-    frequency: prefs.frequency || "daily"
+    frequency: prefs.frequency || "daily",
+    subscribed: !!prefs.subscribed
   };
   briefState.prefDraft = draft;
   function chan(key, label){
@@ -209,8 +210,12 @@ function briefPrefsBlock(data){
   }
   return '<div class="ai-brief-subpop">'
     + '<h4>简报订阅设置</h4>'
+    + '<div class="ai-brief-subrow">'
+      + '<label><input type="checkbox" data-brief-subscribed' + (draft.subscribed ? " checked" : "") + ' /> 开启定时推送</label>'
+      + '<span class="muted">按频率把简报发到所选渠道；默认关闭，只影响推送不影响本页卡片</span>'
+    + '</div>'
     + '<div class="ai-brief-channels">'
-      + chan("inApp", "站内简报")
+      + chan("inApp", "站内通知")
       + chan("email", "邮件提醒")
       + chan("wecom", "企业微信")
     + '</div>'
@@ -222,6 +227,7 @@ function briefPrefsBlock(data){
       + '</select></label>'
       + '<span class="sp"></span>'
       + '<button class="ai-mini-btn" type="button" data-brief-mute-today>今日暂停</button>'
+      + (prefs.subscribed ? '<button class="ai-mini-btn" type="button" data-brief-unsubscribe>一键退订</button>' : '')
       + '<button class="ai-mini-btn" type="button" data-brief-subclose>取消</button>'
       + '<button class="ai-mini-btn primary" type="button" data-brief-save>保存设置</button>'
     + '</div>'
@@ -378,7 +384,8 @@ function onBriefClick(e){
       var p = briefState.data.prefs, ch = p.channels || {};
       briefState.prefDraft = {
         channels: { inApp: ch.inApp !== false, email: !!ch.email, wecom: !!ch.wecom },
-        frequency: p.frequency || "daily"
+        frequency: p.frequency || "daily",
+        subscribed: !!p.subscribed
       };
     } else {
       briefState.prefDraft = null;
@@ -393,8 +400,24 @@ function onBriefClick(e){
     return;
   }
   if(e.target.closest("[data-brief-save]")){
-    var d = briefState.prefDraft || { channels: { inApp: true, email: false, wecom: false }, frequency: "daily" };
-    saveBriefPrefs({ channels: d.channels, frequency: d.frequency }, "简报订阅已保存");
+    var d = briefState.prefDraft || { channels: { inApp: true, email: false, wecom: false }, frequency: "daily", subscribed: false };
+    if(d.subscribed && !d.channels.inApp && !d.channels.email && !d.channels.wecom){
+      toast("请至少选择一个推送渠道", "warn");
+      return;
+    }
+    saveBriefPrefs({ channels: d.channels, frequency: d.frequency, subscribed: !!d.subscribed }, d.subscribed ? "简报订阅已开启" : "简报订阅已保存");
+    return;
+  }
+  if(e.target.closest("[data-brief-unsubscribe]")){
+    API.post("/api/ai/brief/unsubscribe", {}).then(function(){
+      toast("已退订定时推送", "fs");
+      briefState.data = null;
+      briefState.subOpen = false;
+      briefState.prefDraft = null;
+      fetchBrief(true);
+    }).catch(function(err){
+      toast(err && err.message || "退订失败，请稍后重试", "warn");
+    });
     return;
   }
   if(e.target.closest("[data-brief-mute-today]")){
@@ -427,16 +450,22 @@ function onBriefClick(e){
   }
 }
 function onBriefChange(e){
+  var sub = e.target.closest("[data-brief-subscribed]");
+  if(sub){
+    if(!briefState.prefDraft) briefState.prefDraft = { channels: { inApp: true, email: false, wecom: false }, frequency: "daily", subscribed: false };
+    briefState.prefDraft.subscribed = !!sub.checked;
+    return;
+  }
   var ch = e.target.closest("[data-brief-channel]");
   if(ch){
     var key = ch.getAttribute("data-brief-channel");
-    if(!briefState.prefDraft) briefState.prefDraft = { channels: { inApp: true, email: false, wecom: false }, frequency: "daily" };
+    if(!briefState.prefDraft) briefState.prefDraft = { channels: { inApp: true, email: false, wecom: false }, frequency: "daily", subscribed: false };
     briefState.prefDraft.channels[key] = !!ch.checked;
     return;
   }
   var freq = e.target.closest("[data-brief-freq]");
   if(freq){
-    if(!briefState.prefDraft) briefState.prefDraft = { channels: { inApp: true, email: false, wecom: false }, frequency: "daily" };
+    if(!briefState.prefDraft) briefState.prefDraft = { channels: { inApp: true, email: false, wecom: false }, frequency: "daily", subscribed: false };
     briefState.prefDraft.frequency = freq.value;
   }
 }
@@ -1164,7 +1193,7 @@ function mountTestRequestDraft(opts){
   trtLoad(host, true, false);
 }
 
-/* ==================== 5. 消息中心未读 AI 摘要 ==================== */
+/* ==================== 5. 通知中心未读 AI 摘要 ==================== */
 
 var digestState = { seq: 0, timer: null, host: null, opts: null, data: null };
 

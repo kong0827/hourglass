@@ -206,6 +206,26 @@ class AiAgentTriggerServiceTest {
                 org.mockito.ArgumentMatchers.startsWith("失败："));
     }
 
+    @Test
+    void derivedSignalEventsAreAcceptedOnlyWithProjectScope() {
+        when(access.canView(WS, USER, "P1")).thenReturn(true);
+        String[] derived = new String[]{"task.overdue", "task.blocked", "demand.review_stale",
+                "defect.density_up", "version.readiness_changed"};
+        for (String eventType : derived) {
+            AiAgentTrigger withProject = trigger("event");
+            withProject.setEventType(eventType);
+            withProject.setProjectId("P1");
+            assertEquals(eventType, service.save(USER, WS, withProject).getEventType());
+
+            AiAgentTrigger noProject = trigger("event");
+            noProject.setEventType(eventType);
+            assertEquals(400, assertThrows(AppException.class, () -> service.save(USER, WS, noProject)).getCode());
+        }
+        AiAgentTrigger businessEvent = trigger("event");
+        businessEvent.setEventType("task.changed");
+        assertEquals("task.changed", service.save(USER, WS, businessEvent).getEventType());
+    }
+
     private static void active(AiAgentTrigger trigger, String owner) {
         trigger.setConfigVersion(1);
         trigger.setLockedBy(owner);

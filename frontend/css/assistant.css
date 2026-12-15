@@ -206,6 +206,53 @@
 .ai-link:hover{background:var(--primary-border);}
 .ai-link svg{flex:0 0 auto;opacity:.8;}
 
+/* ---------- 需求缺口候选 ---------- */
+.ai-gap-picker{margin-top:10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:8px 10px 9px;}
+.ai-gap-head{font-size:12.5px;font-weight:600;color:var(--text-2);}
+.ai-gap-list{display:flex;flex-direction:column;gap:5px;margin-top:7px;max-height:220px;overflow:auto;}
+.ai-gap-row{padding:5px 6px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);}
+.ai-gap-row.off{background:var(--surface-sunken);opacity:.72;}
+.ai-gap-main{display:flex;align-items:flex-start;gap:6px;padding:0;font-size:13px;line-height:18px;color:var(--text);cursor:pointer;}
+.ai-gap-main input{margin:2px 0 0;flex:0 0 auto;}
+.ai-gap-idx{flex:0 0 auto;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.ai-gap-title{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere;}
+.ai-gap-meta{margin:1px 0 0 22px;font-size:12px;line-height:17px;color:var(--text-3);}
+.ai-gap-reason{margin:1px 0 0 22px;font-size:12px;line-height:17px;color:var(--danger-fg);}
+.ai-gap-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px;}
+.ai-gap-all{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-2);cursor:pointer;}
+.ai-gap-all input{margin:0;flex:0 0 auto;}
+.ai-gap-count{margin-left:auto;font-size:12px;color:var(--text-3);}
+.ai-gap-btns{display:flex;flex-wrap:wrap;gap:6px;width:100%;justify-content:flex-end;}
+.ai-gap-btns .btn[disabled]{opacity:.55;cursor:not-allowed;}
+/* ---------- 批量新建工作项确认卡 ---------- */
+.ai-demand-list{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:240px;overflow:auto;}
+.ai-demand-row{padding:6px 8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);}
+.ai-demand-row.off{background:var(--surface-sunken);opacity:.78;}
+.ai-demand-main{display:flex;align-items:flex-start;gap:6px;padding:0;font-size:13px;line-height:18px;color:var(--text);cursor:pointer;}
+.ai-demand-title{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere;}
+.ai-demand-meta{margin:2px 0 0 22px;font-size:12px;line-height:17px;color:var(--text-3);}
+.ai-demand-input{width:100%;height:34px;margin:5px 0 0;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:13px;}
+.ai-demand-input:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.ai-demand-owner-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:5px 0 0;}
+.ai-demand-owner{height:32px;max-width:220px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:12.5px;}
+.ai-demand-owner:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.ai-demand-owner-reason{flex:1 1 160px;min-width:0;font-size:12px;line-height:17px;color:var(--text-3);overflow-wrap:anywhere;}
+/* ---------- 需求适配推荐（只读） ---------- */
+.ai-assign-list{margin-top:10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:8px 10px 9px;}
+.ai-assign-head{font-size:12.5px;font-weight:600;color:var(--text-2);}
+.ai-assign-rows{display:flex;flex-direction:column;gap:6px;margin-top:7px;max-height:320px;overflow:auto;}
+.ai-assign-row{padding:7px 8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);}
+.ai-assign-title{font-size:13.5px;line-height:19px;font-weight:600;color:var(--text);overflow-wrap:anywhere;}
+.ai-assign-meta{margin-top:1px;font-size:12px;line-height:17px;color:var(--text-3);}
+.ai-assign-cands{display:flex;flex-direction:column;gap:5px;margin-top:6px;}
+.ai-assign-cand{padding:5px 7px;border-radius:var(--r-xs);background:var(--surface-sunken);}
+.ai-assign-cand-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;}
+.ai-assign-name{font-size:13px;font-weight:600;color:var(--text);}
+.ai-assign-score{font-size:12px;font-weight:600;color:var(--primary);font-variant-numeric:tabular-nums;}
+.ai-assign-tag{padding:0 5px;border-radius:var(--r-pill);background:var(--surface);border:1px solid var(--border);font-size:11px;line-height:17px;color:var(--text-2);}
+.ai-assign-sub{margin-top:1px;font-size:12px;line-height:17px;color:var(--text-3);overflow-wrap:anywhere;}
+.ai-assign-reason{margin-top:2px;font-size:12px;line-height:17px;color:var(--text-2);overflow-wrap:anywhere;}
+
 /* ---------- 查询结果 ---------- */
 .ai-results{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
 .ai-result{
@@ -248,6 +295,12 @@
   font-size:13.5px;
 }
 .ai-field textarea{height:auto;min-height:64px;padding:8px 10px;line-height:20px;resize:vertical;font-family:inherit;}
+.ai-doc-src-preview{
+  margin:0;max-height:180px;overflow:auto;padding:8px 10px;border:1px solid var(--border);
+  border-radius:var(--r-sm);background:var(--surface-sunken);color:var(--text-2);
+  font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
 .ai-field select[multiple]{height:auto;min-height:76px;padding:4px 0;}
 .ai-field select[multiple] option{padding:5px 10px;}
 .ai-field select:disabled{background:var(--surface-sunken);color:var(--text-3);cursor:not-allowed;}
@@ -830,3 +883,55 @@ body.ai-release-open{overflow:hidden;}
   .ai-release-panel{max-height:calc(100vh - 16px);}
   .ai-release-foot{flex-wrap:wrap;}
 }
+
+/* ---------- 文件附件：输入区文件条 + 用户气泡文件条 ---------- */
+.ai-attach-file{
+  display:inline-flex;align-items:center;gap:6px;max-width:240px;height:36px;padding:0 6px 0 9px;
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);
+  font-size:12.5px;line-height:17px;color:var(--text-2);
+}
+.ai-attach-file-ic{display:inline-flex;flex:none;color:var(--text-3);}
+.ai-attach-file-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);}
+.ai-attach-file-size{flex:none;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.ai-attach-file-del{
+  display:grid;place-items:center;flex:none;width:18px;height:18px;padding:0;border:0;border-radius:50%;
+  background:transparent;color:var(--text-3);
+}
+.ai-attach-file-del:hover{background:var(--surface-active);color:var(--text);}
+.ai-attach-file-del:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+
+.ai-msg-files{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;}
+.ai-msg-files:last-child{margin-bottom:0;}
+.ai-msg-file{
+  display:inline-flex;align-items:center;gap:5px;max-width:240px;padding:3px 8px;
+  border-radius:var(--r-sm);background:rgba(255,255,255,.16);
+  font-size:12px;line-height:17px;color:#fff;
+}
+.ai-msg-file svg{flex:none;opacity:.85;}
+.ai-msg-file span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ai-msg-file em{font-style:normal;opacity:.75;flex:none;font-variant-numeric:tabular-nums;}
+
+/* ---------- 上传文件转用例：回答内入口卡 + 确认台 ---------- */
+.ai-case-card{
+  margin-top:8px;border:1px solid var(--primary-border);border-radius:var(--r-md);
+  background:var(--surface);padding:9px 11px;box-shadow:var(--shadow-sm);
+}
+.ai-case-card-head{display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:18px;font-weight:650;color:var(--primary-fg);}
+.ai-case-card-hint{margin-top:4px;color:var(--text-3);font-size:12px;line-height:17px;}
+.ai-case-card-foot{display:flex;justify-content:flex-end;margin-top:8px;}
+
+.ai-case-dlg{max-height:min(88vh,760px);}
+.ai-case-dlg .ai-case-msg{margin-top:10px;font-size:12.5px;line-height:18px;color:var(--text-2);}
+.ai-case-proj{
+  flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;
+  margin:10px 18px 0;font-size:12.5px;line-height:18px;color:var(--text-2);
+}
+.ai-case-proj label{flex:none;font-weight:600;color:var(--text);}
+.ai-case-proj select{
+  flex:1 1 200px;min-width:0;max-width:320px;height:32px;padding:0 8px;
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);
+  font-size:13px;color:var(--text);
+}
+.ai-case-proj select:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.ai-case-proj-hint{flex:1 1 100%;font-size:11.5px;line-height:16px;color:var(--text-3);}
+.ai-case-dlg .reqdoc-dlg-foot{align-items:center;}

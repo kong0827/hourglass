@@ -2304,12 +2304,12 @@ function loadTaskReleaseRecords(task){
   Promise.all([
     API.get("/api/task/" + encodeURIComponent(task.id)),
     API.get("/api/tasks/" + encodeURIComponent(task.id) + "/release-records"),
-    API.get("/api/tasks/" + encodeURIComponent(task.id) + "/publication-judgements", { offset:0, limit:100 })
-      .catch(function(){ return { items:[] }; })
+    API.getAllPages("/api/tasks/" + encodeURIComponent(task.id) + "/publication-judgements")
+      .catch(function(){ return []; })
   ]).then(function(results){
     if(!assocStillCurrent(seq, task.id, reqId)) return;
     var fresh = results[0], records = results[1] || [];
-    var judgements = (results[2] && results[2].items) || [];
+    var judgements = results[2] || [];
     releaseRecordGuard = { taskId: task.id, count: records.length };
     if(!fresh || (fresh.reqId || "") !== (task.reqId || "")){
       box.textContent = "工作项已变化或不可见，请刷新详情后查看交付记录。";
@@ -5274,7 +5274,7 @@ var commentMentionPicker = iComment ? createMentionPicker(iComment, {
   loadMembers: function(){
     var taskId = rt.editingId;
     if(!taskId) return Promise.reject(new Error("未选择工作项"));
-    return API.get("/api/tasks/" + encodeURIComponent(taskId) + "/mention-candidates");
+    return API.getAllPages("/api/tasks/" + encodeURIComponent(taskId) + "/mention-candidates");
   }
 }) : null;
 if(iComment){

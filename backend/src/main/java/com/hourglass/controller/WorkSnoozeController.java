@@ -3,6 +3,7 @@ package com.hourglass.controller;
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentWorkspace;
 import com.hourglass.config.WorkspaceCtx;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.WorkSnoozeCreateRequest;
 import com.hourglass.service.WorkSnoozeService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -31,10 +32,11 @@ public class WorkSnoozeController {
     }
 
     @GetMapping("/api/work-snooze")
-    public ApiResult<Map<String, Object>> list(@CurrentWorkspace WorkspaceCtx ctx) {
-        Map<String, Object> res = new LinkedHashMap<String, Object>();
-        res.put("items", service.active(ctx.getWsId(), ctx.getUserId()));
-        return ApiResult.ok(res);
+    public ApiResult<PageResult<com.hourglass.dto.WorkSnoozeRow>> list(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Integer offset,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(service.activePage(ctx.getWsId(), ctx.getUserId(), offset, limit));
     }
 
     @PostMapping("/api/work-snooze")

@@ -18,29 +18,52 @@
   </select>
 
   <!-- 来源用例 = 执行流水里失败转出的 + 导入缺陷时显式勾选的关联用例（test_bug_link） -->
+  <sql id="bugCaseLinkSub">
+    SELECT r.bug_task_id AS bugTaskId, c.id AS caseId, c.title AS caseTitle,
+           c.req_id AS reqId, c.case_no AS caseNo, c.latest_status AS latestStatus,
+           r.created_at AS linkedAt, r.id AS linkId
+    FROM test_case_run r
+    JOIN test_case c ON c.id = r.case_id AND c.workspace_id = r.workspace_id
+    WHERE r.workspace_id = #{workspaceId}
+      AND c.req_id = #{reqId}
+      AND r.bug_task_id IS NOT NULL
+    UNION ALL
+    SELECT l.bug_task_id, c.id, c.title, c.req_id, c.case_no, c.latest_status,
+           l.created_at, l.id
+    FROM test_bug_link l
+    JOIN test_case c ON c.id = l.case_id AND c.workspace_id = l.workspace_id
+    JOIN task bt ON bt.id = l.bug_task_id AND bt.workspace_id = l.workspace_id AND bt.deleted_at IS NULL
+    WHERE l.workspace_id = #{workspaceId}
+      AND c.req_id = #{reqId}
+      AND l.case_id IS NOT NULL
+  </sql>
+
   <select id="selectBugCaseLinks" resultType="com.hourglass.dto.CaseBugLink">
     SELECT bugTaskId, caseId, caseTitle, reqId, caseNo, latestStatus
     FROM (
-      SELECT r.bug_task_id AS bugTaskId, c.id AS caseId, c.title AS caseTitle,
-             c.req_id AS reqId, c.case_no AS caseNo, c.latest_status AS latestStatus,
-             r.created_at AS linkedAt, r.id AS linkId
-      FROM test_case_run r
-      JOIN test_case c ON c.id = r.case_id AND c.workspace_id = r.workspace_id
-      WHERE r.workspace_id = #{workspaceId}
-        AND c.req_id = #{reqId}
-        AND r.bug_task_id IS NOT NULL
-      UNION ALL
-      SELECT l.bug_task_id, c.id, c.title, c.req_id, c.case_no, c.latest_status,
-             l.created_at, l.id
-      FROM test_bug_link l
-      JOIN test_case c ON c.id = l.case_id AND c.workspace_id = l.workspace_id
-      JOIN task bt ON bt.id = l.bug_task_id AND bt.workspace_id = l.workspace_id AND bt.deleted_at IS NULL
-      WHERE l.workspace_id = #{workspaceId}
-        AND c.req_id = #{reqId}
-        AND l.case_id IS NOT NULL
+      <include refid="bugCaseLinkSub"/>
     ) x
     GROUP BY bugTaskId, caseId, caseTitle, reqId, caseNo, latestStatus
     ORDER BY MAX(linkedAt) DESC, MAX(linkId) DESC
+  </select>
+
+  <select id="countBugCaseLinks" resultType="int">
+    SELECT COUNT(*) FROM (
+      SELECT 1 FROM (
+        <include refid="bugCaseLinkSub"/>
+      ) x
+      GROUP BY bugTaskId, caseId
+    ) y
+  </select>
+
+  <select id="selectBugCaseLinksPage" resultType="com.hourglass.dto.CaseBugLink">
+    SELECT bugTaskId, caseId, caseTitle, reqId, caseNo, latestStatus
+    FROM (
+      <include refid="bugCaseLinkSub"/>
+    ) x
+    GROUP BY bugTaskId, caseId, caseTitle, reqId, caseNo, latestStatus
+    ORDER BY MAX(linkedAt) DESC, MAX(linkId) DESC
+    LIMIT #{offset}, #{limit}
   </select>
 
   <!-- 缺陷详情反查来源用例：不限项目，按用例聚合取最近一次关联 -->
@@ -151,7 +174,7 @@
 
   <!-- 执行统计下钻：复用 ranked 的轮次序号，按 dim+key 取该桶内流水明细。
        executor 键=executed_by_user_id（空串=未记录），environment 键=环境文本，round 键=1/2/3+。 -->
-  <select id="selectRunsByDimension" resultType="com.hourglass.dto.CaseRunDrillRow">
+  <sql id="drillRanked">
     WITH ranked AS (
       SELECT r.id AS id, r.case_id AS caseId, r.status AS status, r.note AS note,
              r.executed_by AS executedBy, r.executed_by_user_id AS executedByUserId,
@@ -163,15 +186,40 @@
       LEFT JOIN task bt ON bt.id = r.bug_task_id AND bt.workspace_id = r.workspace_id
       WHERE r.workspace_id = #{workspaceId} AND c.req_id = #{reqId}
     )
+  </sql>
+
+  <sql id="drillWhere">
+    WHERE (#{dim} = 'executor' AND COALESCE(executedByUserId, '') = #{key})
+       OR (#{dim} = 'environment' AND COALESCE(environment, '') = #{key})
+       OR (#{dim} = 'round' AND (CASE WHEN rn = 1 THEN '1' WHEN rn = 2 THEN '2' ELSE '3+' END) = #{key})
+  </sql>
+
+  <select id="selectRunsByDimension" resultType="com.hourglass.dto.CaseRunDrillRow">
+    <include refid="drillRanked"/>
     SELECT id, caseId, caseTitle, caseNo, status, note, executedBy, environment,
            bugTaskId, bugTaskTitle, createdAt, rn AS round,
            CASE WHEN rn = 1 THEN '1' WHEN rn = 2 THEN '2' ELSE '3+' END AS roundKey
     FROM ranked
-    WHERE (#{dim} = 'executor' AND COALESCE(executedByUserId, '') = #{key})
-       OR (#{dim} = 'environment' AND COALESCE(environment, '') = #{key})
-       OR (#{dim} = 'round' AND (CASE WHEN rn = 1 THEN '1' WHEN rn = 2 THEN '2' ELSE '3+' END) = #{key})
+    <include refid="drillWhere"/>
     ORDER BY createdAt DESC, id DESC
     LIMIT #{limit}
+  </select>
+
+  <select id="countRunsByDimension" resultType="int">
+    <include refid="drillRanked"/>
+    SELECT COUNT(*) FROM ranked
+    <include refid="drillWhere"/>
+  </select>
+
+  <select id="selectRunsByDimensionPage" resultType="com.hourglass.dto.CaseRunDrillRow">
+    <include refid="drillRanked"/>
+    SELECT id, caseId, caseTitle, caseNo, status, note, executedBy, environment,
+           bugTaskId, bugTaskTitle, createdAt, rn AS round,
+           CASE WHEN rn = 1 THEN '1' WHEN rn = 2 THEN '2' ELSE '3+' END AS roundKey
+    FROM ranked
+    <include refid="drillWhere"/>
+    ORDER BY createdAt DESC, id DESC
+    LIMIT #{offset}, #{limit}
   </select>
 
 </mapper>

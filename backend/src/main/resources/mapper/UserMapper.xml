@@ -27,13 +27,7 @@
 
   <!-- 添加成员时的候选搜索：空关键词只列可加入账号；输入关键词时也保留已在空间内的账号，
        这样搜索自己（如 admin）能查到账号信息，并由 inWorkspace 阻止重复添加 -->
-  <select id="searchCandidates" resultType="com.hourglass.dto.MemberCandidate">
-    SELECT u.id, u.username, u.display_name,
-           EXISTS (
-             SELECT 1 FROM workspace_member m
-             WHERE m.workspace_id = #{workspaceId} AND m.user_id = u.id
-           ) AS in_workspace
-    FROM app_user u
+  <sql id="candidateWhere">
     <where>
       <choose>
         <when test="q != null">
@@ -48,8 +42,36 @@
         </otherwise>
       </choose>
     </where>
-    ORDER BY u.username
+  </sql>
+
+  <select id="searchCandidates" resultType="com.hourglass.dto.MemberCandidate">
+    SELECT u.id, u.username, u.display_name,
+           EXISTS (
+             SELECT 1 FROM workspace_member m
+             WHERE m.workspace_id = #{workspaceId} AND m.user_id = u.id
+           ) AS in_workspace
+    FROM app_user u
+    <include refid="candidateWhere"/>
+    ORDER BY u.username, u.id
     LIMIT #{limit}
+  </select>
+
+  <select id="countCandidates" resultType="int">
+    SELECT COUNT(*)
+    FROM app_user u
+    <include refid="candidateWhere"/>
+  </select>
+
+  <select id="searchCandidatesPage" resultType="com.hourglass.dto.MemberCandidate">
+    SELECT u.id, u.username, u.display_name,
+           EXISTS (
+             SELECT 1 FROM workspace_member m
+             WHERE m.workspace_id = #{workspaceId} AND m.user_id = u.id
+           ) AS in_workspace
+    FROM app_user u
+    <include refid="candidateWhere"/>
+    ORDER BY u.username, u.id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <sql id="assignableCols">

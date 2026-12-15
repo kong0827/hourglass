@@ -29,12 +29,38 @@
     ORDER BY created_at DESC, id DESC
   </select>
 
+  <select id="countByUser" resultType="int">
+    SELECT COUNT(*) FROM api_token WHERE user_id = #{userId}
+  </select>
+
+  <select id="selectByUserPage" resultType="ApiToken">
+    SELECT <include refid="cols"/> FROM api_token WHERE user_id = #{userId}
+    ORDER BY created_at DESC, id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
   <select id="selectAll" resultType="ApiToken">
     SELECT <include refid="cols"/> FROM api_token
     <where>
       <if test="userId != null and userId != ''">user_id = #{userId}</if>
     </where>
     ORDER BY created_at DESC, id DESC
+  </select>
+
+  <select id="countAll" resultType="int">
+    SELECT COUNT(*) FROM api_token
+    <where>
+      <if test="userId != null and userId != ''">user_id = #{userId}</if>
+    </where>
+  </select>
+
+  <select id="selectAllPage" resultType="ApiToken">
+    SELECT <include refid="cols"/> FROM api_token
+    <where>
+      <if test="userId != null and userId != ''">user_id = #{userId}</if>
+    </where>
+    ORDER BY created_at DESC, id DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <update id="touchLastUsed">

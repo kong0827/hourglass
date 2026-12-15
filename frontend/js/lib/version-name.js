@@ -40,7 +40,7 @@ export function suggestVersionName(names, targetDate){
 
 export function loadVersionNames(reqId){
   if(!reqId) return Promise.resolve([]);
-  return API.get("/api/versions", { reqId: reqId, includeCovering: 1 })
+  return API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 })
     .then(function(list){ return versionNamesOf(list); })
     .catch(function(){ return []; });
 }

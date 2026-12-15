@@ -419,6 +419,9 @@ public class AiStage1Service {
         requireMember(workspaceId, userId);
         Map<String, Object> prefs = briefPrefs(userId, workspaceId);
         if (body != null) {
+            if (body.containsKey("subscribed")) {
+                prefs.put("subscribed", truthy(body.get("subscribed")));
+            }
             if (body.containsKey("muted")) {
                 prefs.put("muted", Boolean.TRUE.equals(body.get("muted"))
                         || "1".equals(String.valueOf(body.get("muted"))) || "true".equals(String.valueOf(body.get("muted"))));
@@ -446,8 +449,23 @@ public class AiStage1Service {
         return briefPrefs(userId, workspaceId);
     }
 
+    /** 一键退订定时推送：只关闭订阅投递，不影响「我的工作」里的简报卡片。 */
+    public Map<String, Object> briefUnsubscribe(String userId, String workspaceId) {
+        requireMember(workspaceId, userId);
+        Map<String, Object> prefs = briefPrefs(userId, workspaceId);
+        prefs.put("subscribed", Boolean.FALSE);
+        prefs.put("muted", Boolean.FALSE);
+        prefs.put("mutedUntil", null);
+        if ("off".equals(str(prefs.get("frequency")))) {
+            prefs.put("frequency", "daily");
+        }
+        setPref(userId, workspaceId, PREF_BRIEF, jsonText(prefs));
+        return briefPrefs(userId, workspaceId);
+    }
+
     private Map<String, Object> briefPrefs(String userId, String workspaceId) {
         Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("subscribed", Boolean.FALSE);
         out.put("muted", Boolean.FALSE);
         out.put("mutedUntil", null);
         out.put("frequency", "daily");
@@ -458,6 +476,9 @@ public class AiStage1Service {
         out.put("channels", channels);
         Map<String, Object> saved = parseJsonMap(getPref(userId, workspaceId, PREF_BRIEF));
         if (saved != null) {
+            if (saved.containsKey("subscribed")) {
+                out.put("subscribed", truthy(saved.get("subscribed")));
+            }
             if (saved.containsKey("muted")) {
                 out.put("muted", truthy(saved.get("muted")));
             }

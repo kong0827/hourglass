@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Mentions;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.DemandCommentRequest;
 import com.hourglass.dto.DemandCommentView;
 import com.hourglass.dto.TaskSaveRequest;
@@ -244,6 +246,12 @@ public class DemandCommentService {
         Demand demand = requireVisibleDemand(workspaceId, userId, demandId);
         return projectAccess.filterVisibleMembers(workspaceId,
                 memberMapper.selectByWorkspace(workspaceId), demand.getReqId());
+    }
+
+    /** @提及候选分页：可见成员过滤后内存切片，无参数默认首页。 */
+    public PageResult<WorkspaceMember> mentionCandidatesPage(String userId, String workspaceId, String demandId,
+                                                             Integer offset, Integer limit) {
+        return Paging.slicePage(mentionCandidates(userId, workspaceId, demandId), offset, limit);
     }
 
     private void notifyComment(Demand demand, DemandComment c, DemandComment parent,

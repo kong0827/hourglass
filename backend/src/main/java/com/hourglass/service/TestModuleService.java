@@ -33,6 +33,12 @@ public class TestModuleService {
         return categoryService.tree(workspaceId, userId, reqId);
     }
 
+    /** 目录树分页：按根目录分页，每页含完整子树（total 为根目录数）。 */
+    public com.hourglass.dto.PageResult<CaseModuleNode> treePage(String workspaceId, String userId, String reqId,
+                                                                 Integer offset, Integer limit) {
+        return categoryService.treePage(workspaceId, userId, reqId, offset, limit);
+    }
+
     public Category requireNode(String workspaceId, String reqId, String moduleId) {
         return categoryService.requireNode(workspaceId, reqId, moduleId);
     }

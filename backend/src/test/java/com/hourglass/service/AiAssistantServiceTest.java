@@ -1,10 +1,15 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AiClient;
+import com.hourglass.common.AiIntents;
 import com.hourglass.common.AppException;
+import com.hourglass.dto.AiAssistantAttachment;
 import com.hourglass.dto.AiAssistantBootstrapView;
 import com.hourglass.dto.AiAssistantConfirmRequest;
 import com.hourglass.dto.AiAssistantConfirmResponse;
+import com.hourglass.dto.AiAssistantDemandAssignCandidate;
+import com.hourglass.dto.AiAssistantDemandGap;
+import com.hourglass.dto.AiAssistantDemandTaskItem;
 import com.hourglass.dto.AiAssistantDraft;
 import com.hourglass.dto.AiAssistantMessage;
 import com.hourglass.dto.AiAssistantMissing;
@@ -19,6 +24,8 @@ import com.hourglass.dto.AiAssistantPlanStepResult;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.AiCapability;
+import com.hourglass.dto.AiCaseDraft;
+import com.hourglass.dto.AiTestCaseResponse;
 import com.hourglass.dto.AiTaskBatchConfirmRequest;
 import com.hourglass.dto.AiTaskBatchConfirmResponse;
 import com.hourglass.dto.AiTaskBatchPreviewRequest;
@@ -158,11 +165,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -173,6 +182,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 /** 助手权限边界：隐藏项目、只读项目、他人草稿凭据都不能穿过服务端校验 */
@@ -5159,6 +5169,702 @@ class AiAssistantServiceTest {
         v.setStatus(status);
         v.setCaseCount(caseCount);
         return v;
+    }
+
+    // ==================== 对话上传文件转测试用例 ====================
+
+    @Test
+    void fileCaseIntentOnlyMatchesExplicitCreateRequests() {
+        assertTrue(AiAssistantService.looksLikeFileCaseIntent("把表格里的内容生成为用例"));
+        assertTrue(AiAssistantService.looksLikeFileCaseIntent("批量创建测试用例"));
+        assertTrue(AiAssistantService.looksLikeFileCaseIntent("把这个excel转成用例"));
+        assertTrue(AiAssistantService.looksLikeFileCaseIntent("给这份清单建几条用例"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent("怎么生成用例？"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent("支持导入用例吗"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent("这个表格里写了什么"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent("用例评审进度怎么样"));
+        assertFalse(AiAssistantService.looksLikeFileCaseIntent(null));
+    }
+
+    @Test
+    void uploadedFileWithCaseIntentReturnsDraftWithoutCallingChatModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        AiTestCaseService cases = mock(AiTestCaseService.class);
+        AiUsageService usage = mock(AiUsageService.class);
+        service.setAttachmentService(attach);
+        service.setAiTestCaseService(cases);
+        service.setUsageService(usage);
+        AiAssistantAttachmentService.Parsed parsed = parsedFile("用例表.xlsx", "标题\t步骤\n登录\t成功");
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsed));
+        when(attach.combinedText(anyList())).thenReturn("【用例表.xlsx】\n标题\t步骤\n登录\t成功");
+        AiCaseDraft draft = new AiCaseDraft();
+        draft.setTitle("导入表格生成用例");
+        AiTestCaseResponse gen = new AiTestCaseResponse();
+        gen.setSource("file");
+        gen.setSourceTitle("用例表.xlsx");
+        gen.setCases(Arrays.asList(draft));
+        when(cases.generateFromFile(USER, WS, "P1", "用例表.xlsx",
+                "【用例表.xlsx】\n标题\t步骤\n登录\t成功")).thenReturn(gen);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("把用例表里的内容生成为测试用例", "用例表.xlsx"));
+
+        assertEquals("case_draft", res.getIntent());
+        assertSame(gen, res.getCaseDraft());
+        assertEquals("P1", gen.getReqId(), "未点名项目时取唯一可写项目");
+        assertTrue(res.getAnswer().contains("项目甲"));
+        assertTrue(res.getAnswer().contains("1 条测试用例草稿"));
+        verify(cases).generateFromFile(USER, WS, "P1", "用例表.xlsx",
+                "【用例表.xlsx】\n标题\t步骤\n登录\t成功");
+        verify(usage).record(eq(WS), eq(AiIntents.REQDOC_TESTCASES), any(), eq(true), anyLong());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void uploadedFileCaseRouteAsksProjectWhenAmbiguous() {
+        member(USER);
+        when(requirementService.list(WS, USER))
+                .thenReturn(Arrays.asList(project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        AiTestCaseService cases = mock(AiTestCaseService.class);
+        service.setAttachmentService(attach);
+        service.setAiTestCaseService(cases);
+        when(attach.parse(anyList()))
+                .thenReturn(Arrays.asList(parsedFile("用例表.xlsx", "标题\t步骤\n登录\t成功")));
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("把这张表生成用例", "用例表.xlsx"));
+
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.isDegraded());
+        assertNull(res.getCaseDraft());
+        assertTrue(res.getAnswer().contains("项目甲"));
+        assertTrue(res.getAnswer().contains("项目乙"));
+        verify(cases, never()).generateFromFile(anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void uploadedFileWithoutCaseIntentIsSentToModelAsData() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        AiTestCaseService cases = mock(AiTestCaseService.class);
+        service.setAttachmentService(attach);
+        service.setAiTestCaseService(cases);
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsedFile("用例表.xlsx", "标题\t步骤\n登录\t成功")));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        modelSays("{\"intent\":\"answer\",\"answer\":\"表里有两行登录场景\"}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("这张表里写了什么", "用例表.xlsx"));
+
+        assertEquals("answer", res.getIntent());
+        assertEquals("表里有两行登录场景", res.getAnswer());
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), userPrompt.capture(), anyBoolean(), any());
+        assertTrue(userPrompt.getValue().contains("FILES_BLOCK"));
+        verify(cases, never()).generateFromFile(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void uploadedFileWithCreateDemandIntentBuildsDemandDraftFromModelText() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsedFile("需求清单.docx", "1. 支持批量导入\n2. 支持导出")));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        modelSays("{\"intent\":\"create_demand\",\"answer\":\"已根据文件整理需求草稿\",\"draft\":{"
+                + "\"title\":\"支持批量导入与导出\",\"description\":\"来源文件：需求清单.docx\",\"reqId\":\"P1\","
+                + "\"itemKind\":\"功能\",\"priority\":\"P1\",\"acceptText\":\"可批量导入并导出\"}}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("根据上传的文件生成一条需求", "需求清单.docx"));
+
+        assertEquals("create_demand", res.getIntent());
+        assertNotNull(res.getDraft());
+        assertEquals("create_demand", res.getDraft().getAction());
+        assertEquals("支持批量导入与导出", res.getDraft().getTitle());
+        assertEquals("P1", res.getDraft().getReqId());
+        assertEquals("P1", res.getDraft().getPriority());
+        assertEquals("可批量导入并导出", res.getDraft().getAcceptText());
+        assertNotNull(res.getRequestId(), "草稿应可确认");
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), userPrompt.capture(), anyBoolean(), any());
+        assertTrue(userPrompt.getValue().contains("FILES_BLOCK"));
+    }
+
+    @Test
+    void uploadedFileWithCreateDocIntentFillsDocBodyAndSourceFromFile() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        AiAssistantAttachmentService.Parsed file = parsedFile("支付说明.md", "# 支付回调\n步骤一");
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(file));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        when(attach.docBody(anyList())).thenReturn("# 支付回调\n步骤一");
+        when(attach.sourceFilesJson(anyList()))
+                .thenReturn("[{\"name\":\"支付说明.md\",\"ext\":\"md\",\"chars\":10,\"truncated\":false}]");
+        when(attach.docTitleHint(anyList())).thenReturn("支付说明");
+        modelSays("{\"intent\":\"create_doc\",\"answer\":\"已整理文档草稿\",\"draft\":{"
+                + "\"title\":\"支付回调说明\",\"reqId\":\"P1\",\"docType\":\"technical\",\"visibility\":\"team\"}}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("把上传的文件整理成一篇文档", "支付说明.md"));
+
+        assertEquals("create_doc", res.getIntent());
+        assertNotNull(res.getDraft());
+        assertEquals("create_doc", res.getDraft().getAction());
+        assertEquals("支付回调说明", res.getDraft().getTitle());
+        assertEquals("P1", res.getDraft().getReqId());
+        assertEquals("team", res.getDraft().getDocVisibility());
+        assertEquals("technical", res.getDraft().getDocType());
+        assertEquals("# 支付回调\n步骤一", res.getDraft().getContent(), "正文直接来自文件，不依赖模型转写");
+        assertEquals("markdown", res.getDraft().getDocFormat());
+        assertEquals(AiAssistantAttachmentService.SOURCE_AI_FILE, res.getDraft().getDocSourceKind());
+        assertTrue(res.getDraft().getDocSourceFiles().contains("支付说明.md"));
+        assertEquals(Integer.valueOf(1), res.getDraft().getDocSourceFileCount());
+        ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), userPrompt.capture(), anyBoolean(), any());
+        assertTrue(userPrompt.getValue().contains("FILES_BLOCK"));
+
+        when(docService.create(eq(USER), eq(WS), any(ReqDocSaveRequest.class))).thenAnswer(inv -> {
+            ReqDocSaveRequest save = inv.getArgument(2);
+            RequirementDoc created = doc("D9", save.getReqId(), save.getTitle(), null, 0);
+            created.setContent(save.getContent());
+            created.setFormat(save.getFormat());
+            created.setSourceKind(save.getSourceKind());
+            created.setSourceFiles(save.getSourceFiles());
+            return created;
+        });
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(res.getRequestId()));
+        ArgumentCaptor<ReqDocSaveRequest> save = ArgumentCaptor.forClass(ReqDocSaveRequest.class);
+        verify(docService).create(eq(USER), eq(WS), save.capture());
+        assertEquals("# 支付回调\n步骤一", save.getValue().getContent());
+        assertEquals("markdown", save.getValue().getFormat());
+        assertEquals(AiAssistantAttachmentService.SOURCE_AI_FILE, save.getValue().getSourceKind());
+        assertTrue(save.getValue().getSourceFiles().contains("支付说明.md"));
+        assertEquals("D9", out.getDocId());
+        assertTrue(out.getMessage().contains("生成文档"));
+        assertTrue(out.getMessage().contains("来源"));
+    }
+
+    @Test
+    void uploadedFileWithUpdateDocBodyIntentWritesFileBodyAndSource() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc target = doc("D1", "P1", "支付回调", null, 10);
+        target.setFormat("markdown");
+        target.setContent("旧正文");
+        when(docService.getVisible(WS, USER, "D1")).thenReturn(target);
+        when(docService.update(eq(USER), eq(WS), eq("D1"), any(ReqDocSaveRequest.class))).thenReturn(target);
+        searchReturnsDoc("D1", "支付回调");
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsedFile("新说明.md", "新增内容")));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        when(attach.docBody(anyList())).thenReturn("新增内容");
+        when(attach.sourceFilesJson(anyList()))
+                .thenReturn("[{\"name\":\"新说明.md\",\"ext\":\"md\",\"chars\":4,\"truncated\":false}]");
+        modelSays("{\"intent\":\"update_doc_body\",\"draft\":{\"docQuery\":\"支付回调\",\"mode\":\"append\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                fileRequest("把上传的文件追加到支付回调文档", "新说明.md"));
+        assertEquals("update_doc_body", chat.getIntent(), missingText(chat));
+        assertEquals("D1", chat.getDraft().getDocId());
+        assertEquals("新增内容", chat.getDraft().getContent());
+        assertEquals(AiAssistantAttachmentService.SOURCE_AI_FILE, chat.getDraft().getDocSourceKind());
+        assertTrue(chat.getMissing().isEmpty());
+
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setContent("别的内容");
+        service.confirm(USER, WS, confirm);
+        ArgumentCaptor<ReqDocSaveRequest> save = ArgumentCaptor.forClass(ReqDocSaveRequest.class);
+        verify(docService).update(eq(USER), eq(WS), eq("D1"), save.capture());
+        assertEquals("旧正文\n\n新增内容", save.getValue().getContent(), "文件来源正文优先于请求里另填的内容");
+        assertEquals(AiAssistantAttachmentService.SOURCE_AI_FILE, save.getValue().getSourceKind());
+        assertTrue(save.getValue().getSourceFiles().contains("新说明.md"));
+    }
+
+    // ==================== create_demand_tasks：需求缺口候选补齐工作项 ====================
+
+    @Test
+    void createDemandTasksDraftBuildsPerRowItemsWithDisabledReasons() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P2", "只读项目")));
+        allow("P1", true, true);
+        allow("P2", true, false);
+        Demand d1 = demand("D1", "P1", "plan", 0L);
+        d1.setTitle("登录埋点");
+        d1.setPriority("P0");
+        d1.setTaskCount(0);
+        d1.setCaseCount(0);
+        d1.setDeliveryStage("无工作项、无用例");
+        d1.setPlannedStart(LocalDate.of(2026, 12, 10));
+        d1.setPlannedEnd(LocalDate.of(2026, 12, 20));
+        Demand d2 = demand("D2", "P1", "pass", 1L);
+        d2.setTitle("导出报表");
+        d2.setTaskCount(1);
+        Demand d3 = demand("D3", "P1", "done", 2L);
+        d3.setTitle("已完成需求");
+        d3.setTaskCount(0);
+        Demand d4 = demand("D4", "P2", "review", 3L);
+        d4.setTitle("只读项目需求");
+        d4.setTaskCount(0);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d1);
+        when(demandService.getVisible(WS, USER, "D2")).thenReturn(d2);
+        when(demandService.getVisible(WS, USER, "D3")).thenReturn(d3);
+        when(demandService.getVisible(WS, USER, "D4")).thenReturn(d4);
+
+        AiAssistantResponse res = service.demandTasksDraft(USER, WS,
+                Arrays.asList("D1", "D2", "D3", "D4", "D1"), null);
+
+        assertEquals("create_demand_tasks", res.getIntent());
+        assertTrue(res.isDegraded());
+        assertNotNull(res.getRequestId());
+        AiAssistantDraft draft = res.getDraft();
+        assertNotNull(draft);
+        assertEquals("create_demand_tasks", draft.getAction());
+        assertEquals("为缺口需求新建工作项", draft.getActionName());
+        assertEquals(4, draft.getDemandTaskTotal());
+        List<AiAssistantDemandTaskItem> items = draft.getDemandTaskItems();
+        assertEquals(4, items.size(), "重复 demandId 去重");
+
+        AiAssistantDemandTaskItem first = items.get(0);
+        assertEquals("D1", first.getDemandId());
+        assertEquals("登录埋点", first.getDemandTitle());
+        assertEquals("实现：登录埋点", first.getTitle());
+        assertEquals("P1", first.getReqId());
+        assertEquals("项目甲", first.getProjectName());
+        assertEquals("已排期", first.getStatusName());
+        assertEquals(Boolean.TRUE, first.getSelected());
+        assertNull(first.getDisabledReason());
+        assertTrue(first.getGaps().contains("无工作项"));
+        assertEquals("2026-12-10", first.getPlannedStart());
+        assertEquals("2026-12-20", first.getPlannedEnd());
+
+        assertEquals("已有工作项", items.get(1).getDisabledReason());
+        assertEquals(Boolean.FALSE, items.get(1).getSelected());
+        assertEquals("需求已完成，不能新建工作项", items.get(2).getDisabledReason());
+        assertEquals("所在项目只读或不可写", items.get(3).getDisabledReason());
+        assertEquals(Boolean.FALSE, items.get(3).getSelected());
+    }
+
+    @Test
+    void createDemandTasksDraftRejectsInvalidSelectionsAndAllDisabled() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+
+        AppException empty = assertThrows(AppException.class,
+                () -> service.demandTasksDraft(USER, WS, new ArrayList<String>(), null));
+        assertEquals(400, empty.getCode());
+        assertTrue(empty.getMessage().contains("请先选择"));
+
+        List<String> tooMany = new ArrayList<String>();
+        for (int i = 1; i <= 21; i++) {
+            tooMany.add("D" + i);
+        }
+        AppException over = assertThrows(AppException.class,
+                () -> service.demandTasksDraft(USER, WS, tooMany, null));
+        assertEquals(400, over.getCode());
+        assertTrue(over.getMessage().contains("20"));
+
+        Demand closed = demand("D1", "P1", "closed", 0L);
+        closed.setTitle("已关闭需求");
+        closed.setTaskCount(0);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(closed);
+        AiAssistantResponse res = service.demandTasksDraft(USER, WS, Arrays.asList("D1"), null);
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.getAnswer().contains("选中的需求当前都不能新建工作项"));
+        assertTrue(res.getLinks().stream().anyMatch(l -> "#/demands".equals(l.getHref())));
+        assertNull(res.getRequestId());
+
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P2", "只读项目")));
+        allow("P2", true, false);
+        AiAssistantResponse noWritable = service.demandTasksDraft(USER, WS, Arrays.asList("D1"), null);
+        assertEquals("answer", noWritable.getIntent());
+        assertTrue(noWritable.getAnswer().contains("没有可写的项目"));
+        assertNull(noWritable.getRequestId());
+    }
+
+    @Test
+    void demandTasksFollowUpUsesGapSnapshotIndexesWithoutModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(insightService.lastDemandGaps(USER, WS)).thenReturn(Arrays.asList(
+                gap("D1", "登录埋点", true, null),
+                gap("D2", "导出报表", false, "已有工作项"),
+                gap("D3", "权限改造", true, null)));
+        Demand d1 = demand("D1", "P1", "plan", 0L);
+        d1.setTitle("登录埋点");
+        d1.setTaskCount(0);
+        Demand d3 = demand("D3", "P1", "plan", 1L);
+        d3.setTitle("权限改造");
+        d3.setTaskCount(0);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d1);
+        when(demandService.getVisible(WS, USER, "D3")).thenReturn(d3);
+
+        AiAssistantResponse indexed = service.chat(USER, WS, WS_NAME, request("给第 1、3 条建工作项"));
+
+        assertEquals("create_demand_tasks", indexed.getIntent());
+        assertTrue(indexed.isDegraded());
+        assertNotNull(indexed.getRequestId());
+        assertEquals(2, indexed.getDraft().getDemandTaskItems().size());
+        assertEquals("D1", indexed.getDraft().getDemandTaskItems().get(0).getDemandId());
+        assertEquals("实现：登录埋点", indexed.getDraft().getDemandTaskItems().get(0).getTitle());
+        assertEquals("D3", indexed.getDraft().getDemandTaskItems().get(1).getDemandId());
+        verifyNoInteractions(client);
+
+        AiAssistantResponse all = service.chat(USER, WS, WS_NAME, request("全部补齐"));
+
+        assertEquals("create_demand_tasks", all.getIntent());
+        assertEquals(2, all.getDraft().getDemandTaskItems().size(), "已有工作项的候选不参与全部补齐");
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void demandTasksFollowUpOverLimitAsksToNarrow() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        List<AiAssistantDemandGap> rows = new ArrayList<AiAssistantDemandGap>();
+        for (int i = 1; i <= 21; i++) {
+            rows.add(gap("D" + i, "需求" + i, true, null));
+        }
+        when(insightService.lastDemandGaps(USER, WS)).thenReturn(rows);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, request("全部补齐"));
+
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.isDegraded());
+        assertTrue(res.getAnswer().contains("21 条"));
+        assertTrue(res.getAnswer().contains("单次最多为 20 条"));
+        assertNull(res.getRequestId());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void demandGapReadQuestionIsNotHijackedByFollowUp() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(insightService.lastDemandGaps(USER, WS)).thenReturn(Arrays.asList(gap("D1", "登录埋点", true, null)));
+        when(insightService.detect(eq("哪些需求还缺少工作项"), isNull())).thenReturn("demand_gaps");
+        AiAssistantResponse read = new AiAssistantResponse();
+        read.setIntent("query");
+        read.setQueryType("demand_gaps");
+        when(insightService.run(eq("demand_gaps"), eq(USER), eq(WS), isNull(),
+                eq("哪些需求还缺少工作项"), isNull())).thenReturn(read);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, request("哪些需求还缺少工作项"));
+
+        assertEquals("query", res.getIntent());
+        verify(insightService).run(eq("demand_gaps"), eq(USER), eq(WS), isNull(),
+                eq("哪些需求还缺少工作项"), isNull());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void modelCreateDemandTasksIntentBuildsDraftByDemandIds() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand d1 = demand("D1", "P1", "plan", 0L);
+        d1.setTitle("登录埋点");
+        d1.setTaskCount(0);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d1);
+        modelSays("{\"intent\":\"create_demand_tasks\",\"draft\":{\"demandIds\":[\"D1\"]}}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, request("把这两条缺工作项的需求各建一个工作项"));
+
+        assertEquals("create_demand_tasks", res.getIntent());
+        assertNotNull(res.getRequestId());
+        assertEquals("实现：登录埋点", res.getDraft().getDemandTaskItems().get(0).getTitle());
+        ArgumentCaptor<String> sys = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), sys.capture(), anyString(), anyBoolean(), any());
+        assertTrue(sys.getValue().contains("create_demand_tasks"));
+    }
+
+    @Test
+    void confirmCreateDemandTasksRevalidatesPerRowAndReportsPartialFailure() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        when(projectAccess.canView(WS, "U3", "P1")).thenReturn(true);
+        Demand d1 = demand("D1", "P1", "plan", 0L);
+        d1.setTitle("登录埋点");
+        d1.setPriority("P0");
+        d1.setTaskCount(0);
+        d1.setPlannedStart(LocalDate.of(2026, 12, 10));
+        d1.setPlannedEnd(LocalDate.of(2026, 12, 20));
+        Demand d2 = demand("D2", "P1", "pass", 1L);
+        d2.setTitle("导出报表");
+        d2.setTaskCount(0);
+        Demand d3 = demand("D3", "P1", "review", 2L);
+        d3.setTitle("权限改造");
+        d3.setPriority("P1");
+        d3.setTaskCount(0);
+        d3.setExpectDate(LocalDate.of(2026, 12, 25));
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d1);
+        when(demandService.getVisible(WS, USER, "D2")).thenReturn(d2);
+        when(demandService.getVisible(WS, USER, "D3")).thenReturn(d3);
+
+        AiAssistantResponse draft = service.demandTasksDraft(USER, WS,
+                Arrays.asList("D1", "D2", "D3"), "张三");
+        assertEquals("create_demand_tasks", draft.getIntent());
+        assertEquals("U2", draft.getDraft().getOwnerUserId());
+        AiAssistantConfirmRequest confirm = confirmOf(draft.getRequestId());
+        confirm.setOwnerUserId("U3");
+        AiAssistantDemandTaskItem i1 = new AiAssistantDemandTaskItem();
+        i1.setDemandId("D1");
+        i1.setTitle("");
+        i1.setSelected(true);
+        AiAssistantDemandTaskItem i2 = new AiAssistantDemandTaskItem();
+        i2.setDemandId("D2");
+        i2.setTitle("导出报表工作项");
+        i2.setSelected(true);
+        AiAssistantDemandTaskItem i3 = new AiAssistantDemandTaskItem();
+        i3.setDemandId("D3");
+        i3.setTitle("自定义权限改造");
+        i3.setSelected(true);
+        confirm.setDemandTasks(Arrays.asList(i1, i2, i3));
+
+        /* 草稿生成后 D2 被补了工作项：确认时必须逐条复核并只跳过这一条 */
+        d2.setTaskCount(1);
+        AiAssistantPreview preview = service.preview(USER, WS, confirm);
+        assertEquals(2, preview.getChanges().size());
+        assertTrue(preview.getWarnings().stream().anyMatch(w -> w.contains("已有工作项")));
+
+        final int[] seq = new int[] { 1 };
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            TaskSaveRequest save = invocation.getArgument(2);
+            Task created = task("K" + seq[0]++, WS, "backlog");
+            created.setTitle(save.getTitle());
+            created.setReqId(save.getReqId());
+            return created;
+        });
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "backlog"));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirm);
+
+        assertEquals("task", out.getKind());
+        assertEquals(2, out.getItems().size());
+        assertEquals("K1", out.getTaskId());
+        assertEquals("#/board?task=K1", out.getHref());
+        assertEquals("共新建 2 个工作项", out.getTitle());
+        assertTrue(out.getMessage().contains("已为 2 条需求新建工作项"), out.getMessage());
+        assertTrue(out.getMessage().contains("1 条未新建"), out.getMessage());
+        assertTrue(out.getMessage().contains("已有工作项"), out.getMessage());
+        assertEquals("D1", out.getItems().get(0).getDemandId());
+        assertEquals("K1", out.getItems().get(0).getTaskId());
+        assertEquals("D3", out.getItems().get(1).getDemandId());
+        assertEquals("K2", out.getItems().get(1).getTaskId());
+        assertEquals(Boolean.TRUE, out.getVerified());
+
+        ArgumentCaptor<TaskSaveRequest> saves = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService, times(2)).create(eq(USER), eq(WS), saves.capture());
+        TaskSaveRequest s1 = saves.getAllValues().get(0);
+        assertEquals("实现：登录埋点", s1.getTitle());
+        assertEquals("task", s1.getItemType());
+        assertEquals("P1", s1.getReqId());
+        assertEquals("D1", s1.getDemandId());
+        assertEquals("P0", s1.getPriority());
+        assertEquals("backlog", s1.getBoardColumn());
+        assertEquals("U3", s1.getOwnerUserId());
+        assertEquals("李四", s1.getOwner());
+        assertEquals(LocalDate.of(2026, 12, 10), s1.getStartDate());
+        assertEquals(LocalDate.of(2026, 12, 20), s1.getDueDate());
+        TaskSaveRequest s3 = saves.getAllValues().get(1);
+        assertEquals("自定义权限改造", s3.getTitle());
+        assertEquals("D3", s3.getDemandId());
+        assertEquals("P1", s3.getPriority());
+        assertEquals(LocalDate.of(2026, 12, 25), s3.getDueDate());
+
+        /* 重复确认只返回首次结果，不重复写库 */
+        AiAssistantConfirmResponse again = service.confirm(USER, WS, confirm);
+        assertEquals("K1", again.getTaskId());
+        verify(taskService, times(2)).create(eq(USER), eq(WS), any(TaskSaveRequest.class));
+    }
+
+    @Test
+    void createDemandTasksDraftPrefillsRecommendedOwners() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        Demand d1 = demand("D1", "P1", "plan", 0L);
+        d1.setTitle("登录埋点");
+        d1.setTaskCount(0);
+        Demand d2 = demand("D2", "P1", "plan", 1L);
+        d2.setTitle("导出报表");
+        d2.setTaskCount(0);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d1);
+        when(demandService.getVisible(WS, USER, "D2")).thenReturn(d2);
+        Map<String, AiAssistantDemandAssignCandidate> recs = new HashMap<String, AiAssistantDemandAssignCandidate>();
+        AiAssistantDemandAssignCandidate rec = new AiAssistantDemandAssignCandidate();
+        rec.setUserId("U2");
+        rec.setName("张三");
+        rec.setSource("demand_reviewer");
+        rec.setConfidence(0.85);
+        rec.setReason("当前需求的评审人");
+        recs.put("D1", rec);
+        when(insightService.recommendDemandOwners(eq(WS), eq(USER), anyList())).thenReturn(recs);
+
+        AiAssistantResponse res = service.demandTasksDraft(USER, WS, Arrays.asList("D1", "D2"), null);
+
+        assertEquals("create_demand_tasks", res.getIntent());
+        AiAssistantDemandTaskItem first = res.getDraft().getDemandTaskItems().get(0);
+        assertEquals("U2", first.getOwnerUserId(), "推荐负责人预填到对应行");
+        assertEquals("张三", first.getOwnerName());
+        assertEquals("当前需求的评审人", first.getOwnerReason());
+        AiAssistantDemandTaskItem second = res.getDraft().getDemandTaskItems().get(1);
+        assertNull(second.getOwnerUserId(), "无推荐的行保持未指定");
+        assertNull(second.getOwnerReason());
+
+        /* 显式指定统一负责人时，每行都预填该负责人且不显示推荐依据 */
+        AiAssistantResponse explicit = service.demandTasksDraft(USER, WS, Arrays.asList("D1", "D2"), "张三");
+        assertEquals("U2", explicit.getDraft().getOwnerUserId());
+        for (AiAssistantDemandTaskItem it : explicit.getDraft().getDemandTaskItems()) {
+            assertEquals("U2", it.getOwnerUserId());
+            assertEquals("张三", it.getOwnerName());
+            assertNull(it.getOwnerReason());
+        }
+    }
+
+    @Test
+    void confirmCreateDemandTasksUsesPerRowOwnersAndValidatesEachRow() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                user("U2", "zhangsan", "张三"), user("U3", "lisi", "李四"), user("U4", "wangwu", "王五")));
+        when(projectAccess.canView(WS, "U2", "P1")).thenReturn(true);
+        when(projectAccess.canView(WS, "U3", "P1")).thenReturn(true);
+        when(projectAccess.canView(WS, "U4", "P1")).thenReturn(false);
+        Demand d1 = demand("D1", "P1", "plan", 0L);
+        d1.setTitle("登录埋点");
+        d1.setTaskCount(0);
+        Demand d2 = demand("D2", "P1", "plan", 1L);
+        d2.setTitle("导出报表");
+        d2.setTaskCount(0);
+        Demand d3 = demand("D3", "P1", "plan", 2L);
+        d3.setTitle("权限改造");
+        d3.setTaskCount(0);
+        Demand d4 = demand("D4", "P1", "plan", 3L);
+        d4.setTitle("通知中心");
+        d4.setTaskCount(0);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d1);
+        when(demandService.getVisible(WS, USER, "D2")).thenReturn(d2);
+        when(demandService.getVisible(WS, USER, "D3")).thenReturn(d3);
+        when(demandService.getVisible(WS, USER, "D4")).thenReturn(d4);
+        when(insightService.recommendDemandOwners(eq(WS), eq(USER), anyList()))
+                .thenReturn(new HashMap<String, AiAssistantDemandAssignCandidate>());
+
+        AiAssistantResponse draft = service.demandTasksDraft(USER, WS,
+                Arrays.asList("D1", "D2", "D3", "D4"), null);
+
+        AiAssistantConfirmRequest confirm = confirmOf(draft.getRequestId());
+        AiAssistantDemandTaskItem i1 = new AiAssistantDemandTaskItem();
+        i1.setDemandId("D1");
+        i1.setTitle("实现：登录埋点");
+        i1.setSelected(true);
+        i1.setOwnerUserId("U2");
+        AiAssistantDemandTaskItem i2 = new AiAssistantDemandTaskItem();
+        i2.setDemandId("D2");
+        i2.setTitle("实现：导出报表");
+        i2.setSelected(true);
+        i2.setOwnerUserId("UX");
+        AiAssistantDemandTaskItem i3 = new AiAssistantDemandTaskItem();
+        i3.setDemandId("D3");
+        i3.setTitle("实现：权限改造");
+        i3.setSelected(true);
+        i3.setOwnerUserId("U4");
+        AiAssistantDemandTaskItem i4 = new AiAssistantDemandTaskItem();
+        i4.setDemandId("D4");
+        i4.setTitle("不建也不报错");
+        i4.setSelected(true);
+        i4.setOwnerUserId("");
+        confirm.setDemandTasks(Arrays.asList(i1, i2, i3, i4));
+
+        AiAssistantPreview preview = service.preview(USER, WS, confirm);
+        assertEquals(2, preview.getChanges().size());
+        assertTrue(preview.getChanges().stream().anyMatch(c -> c.getAfter() != null
+                && c.getAfter().contains("负责人：张三")));
+
+        final int[] seq = new int[] { 1 };
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            TaskSaveRequest save = invocation.getArgument(2);
+            Task created = task("K" + seq[0]++, WS, "backlog");
+            created.setTitle(save.getTitle());
+            created.setReqId(save.getReqId());
+            return created;
+        });
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "backlog"));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirm);
+
+        assertEquals(2, out.getItems().size());
+        assertTrue(out.getMessage().contains("2 条未新建"), out.getMessage());
+        assertTrue(out.getMessage().contains("负责人不属于当前空间或已停用"), out.getMessage());
+        assertTrue(out.getMessage().contains("负责人对项目没有访问权限"), out.getMessage());
+        ArgumentCaptor<TaskSaveRequest> saves = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService, times(2)).create(eq(USER), eq(WS), saves.capture());
+        TaskSaveRequest s1 = saves.getAllValues().get(0);
+        assertEquals("D1", s1.getDemandId());
+        assertEquals("U2", s1.getOwnerUserId());
+        assertEquals("张三", s1.getOwner());
+        TaskSaveRequest s4 = saves.getAllValues().get(1);
+        assertEquals("D4", s4.getDemandId());
+        assertNull(s4.getOwnerUserId());
+        assertNull(s4.getOwner());
+    }
+
+    private static AiAssistantDemandGap gap(String id, String title, boolean canCreate, String disabledReason) {
+        AiAssistantDemandGap g = new AiAssistantDemandGap();
+        g.setDemandId(id);
+        g.setTitle(title);
+        g.setCanCreateTask(canCreate);
+        g.setDisabledReason(disabledReason);
+        return g;
+    }
+
+    private static AiAssistantRequest fileRequest(String message, String fileName) {
+        AiAssistantRequest req = request(message);
+        AiAssistantAttachment att = new AiAssistantAttachment();
+        att.setName(fileName);
+        att.setData("ZGF0YQ==");
+        req.getMessages().get(0).setAttachments(Arrays.asList(att));
+        return req;
+    }
+
+    private static AiAssistantAttachmentService.Parsed parsedFile(String name, String text) {
+        AiAssistantAttachmentService.Parsed p = new AiAssistantAttachmentService.Parsed();
+        p.name = name;
+        p.ext = "xlsx";
+        p.chars = text.length();
+        p.text = text;
+        return p;
     }
 
     private void modelSays(String json) {

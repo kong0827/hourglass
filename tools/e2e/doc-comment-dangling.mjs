@@ -304,10 +304,10 @@ try{
   assert(/is-stale/.test(e.cls) && /引用已失效/.test(e.badge), "第 2 版里被删原句的引用标失效");
   assert(!e.hasMark, "失效引用不在快照正文里乱标");
   await click("#reqDocHistoryCommentsBtn");
-  assert(await evaluate(`document.getElementById('reqDocHistoryComments').hidden === true`), "评论面板可收起");
-  await click("#reqDocHistoryCommentsBtn");
-  assert(await evaluate(`document.getElementById('reqDocHistoryComments').hidden === false`), "评论面板可再次展开");
+  assert(await evaluate(`document.getElementById('reqDocHistoryComments').hidden === false`), "评论面板可展开");
   await shot("history-v2-stale");
+  await click("#reqDocHistoryCommentsBtn");
+  assert(await evaluate(`document.getElementById('reqDocHistoryComments').hidden === true`), "评论面板可再次收起");
 
   console.log("\n[F] 390 窄屏：历史阅读态评论面板堆叠，不横向溢出");
   await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

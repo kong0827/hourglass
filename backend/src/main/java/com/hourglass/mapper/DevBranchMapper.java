@@ -58,6 +58,13 @@ public interface DevBranchMapper {
     List<com.hourglass.dto.BranchVersionTag> selectVersionFacets(
             @Param("q") com.hourglass.dto.BranchQuery q);
 
+    /** 版本筛选候选总数（与 selectVersionFacets 同口径，COUNT 与明细分离） */
+    int countVersionFacets(@Param("q") com.hourglass.dto.BranchQuery q);
+
+    /** 版本筛选候选分页（ORDER BY 同 selectVersionFacets，LIMIT 由 q.offset/q.limit 控制） */
+    List<com.hourglass.dto.BranchVersionTag> selectVersionFacetsPage(
+            @Param("q") com.hourglass.dto.BranchQuery q);
+
     /**
      * 分支「归属项目」标签：task.branch_id × task.req_id 推导（无独立绑定）。
      * viewerId 非空时按项目可见性过滤（与 selectVisibleByWorkspace 同口径）。
@@ -111,6 +118,17 @@ public interface DevBranchMapper {
 
     /** 待确认队列：筛选口径与看板 chips 一致（不含状态/outcome），按仓库分组由服务层完成 */
     List<DevBranch> selectPending(@Param("q") com.hourglass.dto.BranchQuery q);
+
+    /** 待确认队列按仓库分组的组数（未绑定仓库归为 NULL 一组） */
+    int countPendingGroupKeys(@Param("q") com.hourglass.dto.BranchQuery q);
+
+    /** 待确认队列按仓库分组的当前页仓库键（LIMIT 由 q.offset/q.limit 控制，NULL 排在前面） */
+    List<String> selectPendingGroupKeys(@Param("q") com.hourglass.dto.BranchQuery q);
+
+    /** 按当前页仓库键拉取待确认分支（与 selectPending 同筛选/排序，避免全量拉取再切片） */
+    List<DevBranch> selectPendingByRepoKeys(@Param("q") com.hourglass.dto.BranchQuery q,
+                                            @Param("repoIds") List<String> repoIds,
+                                            @Param("includeUnbound") boolean includeUnbound);
 
     int updateRemoteFacts(@Param("workspaceId") String workspaceId, @Param("id") String id,
                           @Param("remoteState") String remoteState, @Param("headSha") String headSha,

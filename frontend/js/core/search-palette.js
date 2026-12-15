@@ -47,6 +47,8 @@ var capBusy = false;
 var timer = null;
 var seq = 0;
 var hits = [];
+var ragSeq = 0;
+var ragState = null;
 var hitsMore = false;
 var loadingMore = false;
 var active = -1;
@@ -150,7 +152,7 @@ function loadMembers(){
     paintMembers();
     return Promise.resolve();
   }
-  return API.get("/api/workspaces/" + encodeURIComponent(ws.id) + "/members").then(function(list){
+  return API.getAllPages("/api/workspaces/" + encodeURIComponent(ws.id) + "/members").then(function(list){
     members = list || [];
     paintMembers();
   }).catch(function(){ paintMembers(); });
@@ -168,7 +170,7 @@ function loadVersions(reqId, keep){
   fillSelect(versionEl, [], "全部版本");
   if(!reqId) return Promise.resolve();
   /* 覆盖该项目的集级版本也可以作为搜索过滤条件 */
-  return API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
+  return API.getAllPages("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
     if(my !== versionSeq) return;
     versions = (list || []).filter(function(v){ return v && v.id; }).map(function(v){
       return { value: v.id, label: v.name || v.id };
@@ -428,6 +430,8 @@ function idleHTML(){
     });
   }
   html += '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 问问沙漏</button>';
+  html += '<button class="palette-ask-ai palette-ask-rag" type="button" data-rag-ask>✦ AI 语义检索并回答</button>';
+  html += renderRag();
   html += '<div class="palette-scope-note">' + esc(scopeMessage()) + '</div>';
   return html;
 }
@@ -439,9 +443,14 @@ function renderIdle(){
 
 function render(){
   if(!hits.length){
-    var kw = inputEl ? String(inputEl.value || "").trim() : "";
-    resultsEl.innerHTML = '<div class="palette-empty">没有找到匹配内容，换个关键词试试</div>'
-      + '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 问问沙漏</button>';
+    if(ragState){
+      resultsEl.innerHTML = renderRag()
+        + '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 问问沙漏</button>';
+    } else {
+      resultsEl.innerHTML = '<div class="palette-empty">没有找到匹配内容，换个关键词试试</div>'
+        + '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 问问沙漏</button>'
+        + '<button class="palette-ask-ai palette-ask-rag" type="button" data-rag-ask>✦ AI 语义检索并回答</button>';
+    }
     active = -1;
     return;
   }
@@ -471,7 +480,77 @@ function render(){
   });
   html += renderMore();
   html += '<button class="palette-ask-ai" type="button" data-ask-ai>✦ 问问沙漏</button>';
+  html += '<button class="palette-ask-ai palette-ask-rag" type="button" data-rag-ask>✦ AI 语义检索并回答</button>';
+  html += renderRag();
   resultsEl.innerHTML = html;
+}
+
+/* ---------- AI 语义检索兜底：带引用的知识库问答（⌘K） ---------- */
+function renderRag(){
+  if(!ragState) return "";
+  var s = ragState;
+  if(s.loading){
+    return '<section class="palette-rag" aria-live="polite"><div class="palette-rag-head">✦ 语义检索</div>'
+      + '<p class="palette-rag-hint">正在检索当前空间里有权限查看的文档、需求、工作项与用例…</p></section>';
+  }
+  if(s.error){
+    return '<section class="palette-rag"><div class="palette-rag-head">✦ 语义检索</div>'
+      + '<p class="palette-rag-hint is-bad">' + esc(s.error) + '</p>'
+      + '<button type="button" class="palette-rag-retry" data-rag-ask>重试</button></section>';
+  }
+  var d = s.data || {};
+  var cites = d.citations || [];
+  var modeLabel = d.mode === "rag" ? "AI 回答（带引用）" : d.mode === "extractive" ? "本地检索摘要" : d.mode === "empty" ? "没有命中" : "语义检索";
+  var tag = d.degraded && d.degradedReason ? '<span class="palette-rag-tag">' + esc(d.degradedReason) + '</span>'
+    : (d.sourceLabel ? '<span class="palette-rag-tag">' + esc(d.sourceLabel) + '</span>' : '');
+  var html = '<section class="palette-rag" aria-live="polite">'
+    + '<div class="palette-rag-head"><span>✦ ' + esc(modeLabel) + '</span>' + tag + '</div>';
+  if(d.answer){
+    html += '<div class="palette-rag-answer">' + esc(d.answer).replace(/\n/g, "<br>") + '</div>';
+  }
+  if(cites.length){
+    html += '<div class="palette-rag-src">引用 ' + cites.length + ' 条 · 点击打开出处</div>';
+    cites.forEach(function(c, i){
+      var m = TYPE_META[c.objectType] || { label: "来源", icon: "•" };
+      html += '<button type="button" class="palette-cite" data-rag-cite="' + i + '">'
+        + '<span class="palette-ic">' + m.icon + '</span>'
+        + '<span class="palette-body"><span class="palette-title">[' + esc(c.index || (i + 1)) + '] ' + esc(c.title || "未命名") + '</span>'
+        + '<span class="palette-meta">' + esc(m.label) + '</span>'
+        + (c.snippet ? '<span class="palette-snippet">' + esc(c.snippet) + '</span>' : '')
+        + '</span></button>';
+    });
+  }
+  html += '<p class="palette-rag-foot">只检索你有权限查看的内容；回答仅基于上述资料，请点开原文核对。</p></section>';
+  return html;
+}
+function askRag(){
+  var q = inputEl ? String(inputEl.value || "").trim() : "";
+  if(!q){ toast("先输入要问的问题或关键词", "warn"); return; }
+  /* 输入防抖还没触发时抢点：取消待发的普通搜索，避免它回来把回答清掉 */
+  if(timer){ clearTimeout(timer); timer = null; }
+  seq++;
+  var my = ++ragSeq;
+  ragState = { q: q, loading: true, data: null, error: null };
+  render();
+  API.post("/api/ai/knowledge/ask", { q: q, limit: 5 }).then(function(d){
+    if(my !== ragSeq) return;
+    ragState = { q: q, loading: false, data: d || {}, error: null };
+    render();
+  }).catch(function(ex){
+    if(my !== ragSeq) return;
+    ragState = { q: q, loading: false, data: null, error: (ex && ex.message) || "语义检索失败，请稍后重试" };
+    render();
+  });
+}
+function openCitation(i){
+  var d = ragState && ragState.data;
+  var c = d && d.citations && d.citations[i];
+  if(!c) return;
+  var h = { type: c.objectType, id: c.id || c.objectId, title: c.title, reqId: c.projectId,
+    targetKind: c.objectType, head: null };
+  rememberVisit(h);
+  close();
+  openHitTarget(h);
 }
 
 function renderMore(){
@@ -521,6 +600,8 @@ function query(value, append){
   var my = ++seq;
   var offset = append ? hits.length : 0;
   if(!append){
+    ragSeq++;
+    ragState = null;
     hits = [];
     hitsMore = false;
     loadingMore = false;
@@ -587,7 +668,7 @@ function loadMore(){
 
 /* ---------- 快速记录：一句话 → 个人提醒 ----------
    识别放在前端：时间/接收人写错了当场可见，不用先存一条再改；
-   真正落库仍走 /api/reminders 的 personal 类型，与「我的提醒」共用一套数据。 */
+   真正落库仍走 /api/reminders 的 personal 类型，与「定时提醒」共用一套数据。 */
 var CN_NUM = { "一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10,"十一":11,"十二":12 };
 function capPad(n){ return (n < 10 ? "0" : "") + n; }
 function capNum(s){ return /^\d+$/.test(s) ? parseInt(s, 10) : (CN_NUM[s] || 9); }
@@ -666,7 +747,7 @@ function renderCapture(){
   var text = inputEl ? String(inputEl.value || "").trim() : "";
   if(!text){
     parseBarEl.innerHTML = '<span class="parse-label">识别结果</span><span class="parse-chip muted">输入一句话</span>';
-    capPreviewEl.innerHTML = '回车保存到「我的提醒」；不写时间默认今天 18:00。';
+    capPreviewEl.innerHTML = '回车保存到「定时提醒」；不写时间默认今天 18:00。';
     return;
   }
   var r = parseCapture(text);
@@ -704,7 +785,7 @@ function showCaptureSuccess(r){
       + '<span class="parse-chip muted">站内</span>'
     + '</div>'
     + '<div class="cap-success-acts">'
-      + '<button class="btn primary sm" type="button" data-cap-go>去我的提醒</button>'
+      + '<button class="btn primary sm" type="button" data-cap-go>去定时提醒</button>'
       + '<button class="btn sm" type="button" data-cap-again>再记一条</button>'
     + '</div>';
   capSuccessEl.hidden = false;
@@ -806,6 +887,8 @@ function open(mode){
   seq++;
   inputEl.value = "";
   hits = [];
+  ragSeq++;
+  ragState = null;
   active = -1;
   resetFilters();
   loadRecent();
@@ -845,6 +928,10 @@ function openHit(h){
   remember(inputEl ? inputEl.value : "", h);
   rememberVisit(h);
   close();
+  openHitTarget(h);
+}
+function openHitTarget(h){
+  if(!h) return;
   if(h.type === "task"){
     openTaskById(h.id);
     return;
@@ -1044,6 +1131,10 @@ function init(){
   resultsEl.addEventListener("click", function(e){
     var more = e.target.closest("[data-more]");
     if(more){ loadMore(); return; }
+    var askRagBtn = e.target.closest("[data-rag-ask]");
+    if(askRagBtn){ askRag(); return; }
+    var cite = e.target.closest("[data-rag-cite]");
+    if(cite){ openCitation(Number(cite.getAttribute("data-rag-cite"))); return; }
     var askAi = e.target.closest("[data-ask-ai]");
     if(askAi){
       var kw = inputEl ? String(inputEl.value || "").trim() : "";

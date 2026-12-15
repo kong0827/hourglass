@@ -21,5 +21,11 @@ public class RequirementDocHistory {
     /** 保存人显示名 */
     private String savedBy;
     private String savedByUserId;
+    /** 快照时的可见范围（team / members / personal；存量快照为 null） */
+    private String visibility;
+    /** 快照时是否已发布（存量快照为 null） */
+    private Boolean published;
+    /** 相对上一版快照的变更摘要 JSON（仅展示用；存量快照为 null） */
+    private String summary;
     private LocalDateTime createdAt;
 }

@@ -1,6 +1,7 @@
 package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
+import com.hourglass.dto.PageResult;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.ReqDocCommentEditRequest;
 import com.hourglass.dto.ReqDocCommentReactRequest;
@@ -124,11 +125,13 @@ public class RequirementDocCommentController {
     }
 
     @GetMapping("/api/req-docs/{docId}/mention-candidates")
-    public ApiResult<List<WorkspaceMember>> mentionCandidates(@PathVariable String docId,
-                                                              @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<WorkspaceMember>> mentionCandidates(@PathVariable String docId,
+                                                              @RequestParam(required = false) String workspace,
+                                                              @RequestParam(required = false) Integer offset,
+                                                              @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(commentService.mentionCandidates(userId, ws.getId(), docId));
+        return ApiResult.ok(commentService.mentionCandidatesPage(userId, ws.getId(), docId, offset, limit));
     }
 
     @DeleteMapping("/api/req-docs/{docId}/comments/{commentId}")

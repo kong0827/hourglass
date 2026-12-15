@@ -79,6 +79,23 @@
     LIMIT #{limit}
   </select>
 
+  <select id="countByTarget" resultType="int">
+    SELECT COUNT(*) FROM audit_log
+    WHERE workspace_id = #{workspaceId}
+      AND target_type = #{targetType}
+      AND target_id = #{targetId}
+  </select>
+
+  <select id="selectByTargetPage" resultType="AuditLog">
+    SELECT <include refid="cols"/>
+    FROM audit_log
+    WHERE workspace_id = #{workspaceId}
+      AND target_type = #{targetType}
+      AND target_id = #{targetId}
+    ORDER BY id DESC
+    LIMIT #{offset}, #{limit}
+  </select>
+
   <select id="selectOldest" resultType="java.time.LocalDateTime">
     SELECT MIN(created_at) FROM audit_log
     <where>

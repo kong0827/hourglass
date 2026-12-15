@@ -119,9 +119,10 @@ public interface TaskMapper {
                               @Param("columnIds") List<String> columnIds, @Param("sort") String sort,
                               @Param("limit") int limit, @Param("offset") int offset);
 
-    /** 日历：与月份区间有交集的候选任务（due_date 收敛区间，精确判定仍在 Java） */
+    /** 日历：与月份区间有交集的候选任务（due_date 收敛区间，精确判定仍在 Java）；limit 防止单月全量下发 */
     List<Task> selectCalendar(@Param("workspaceId") String workspaceId, @Param("viewerId") String viewerId,
-                              @Param("first") LocalDate first, @Param("last") LocalDate last);
+                              @Param("first") LocalDate first, @Param("last") LocalDate last,
+                              @Param("limit") int limit);
 
     /** 看板 meta 与到期计数用的窄列投影（顺序与 selectAll 一致） */
     List<TaskFacetRow> selectBoardFacets(@Param("workspaceId") String workspaceId,

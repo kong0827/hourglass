@@ -247,6 +247,20 @@ public class MobileService {
     }
 
     private int riskTotal(Map<String, Object> raw, String type) {
+        Object countsValue = raw.get("counts");
+        if (countsValue instanceof Map) {
+            Map<?, ?> counts = (Map<?, ?>) countsValue;
+            if (TYPE_OVERDUE.equals(type)) {
+                return intValue(counts.get(TYPE_OVERDUE));
+            }
+            if (TYPE_BLOCKED.equals(type)) {
+                return intValue(counts.get(TYPE_BLOCKED));
+            }
+            if (raw.get("overdueBlockedTotal") != null) {
+                return intValue(raw.get("overdueBlockedTotal"));
+            }
+            return intValue(counts.get(TYPE_OVERDUE)) + intValue(counts.get(TYPE_BLOCKED));
+        }
         Set<String> ids = new HashSet<String>();
         if (!TYPE_BLOCKED.equals(type)) {
             for (Map<String, Object> item : castList(raw.get("overdue"))) {

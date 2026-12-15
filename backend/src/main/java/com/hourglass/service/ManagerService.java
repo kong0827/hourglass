@@ -50,8 +50,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /** 管理组只读聚合与站内催办。 */
 @Service
@@ -88,6 +90,9 @@ public class ManagerService {
     private static final int NUDGE_AUDIT_TITLES = 5;
     private static final Logger log = LoggerFactory.getLogger(ManagerService.class);
     private static final int DRILL_MAX_LIMIT = 100;
+    /** 管理驾驶舱列表类接口默认每页条数（20），上限 100，配合前端「加载更多」 */
+    private static final int MANAGER_PAGE_LIMIT = 20;
+    private static final int MANAGER_MAX_LIMIT = 100;
     private static final String UNASSIGNED_KEY = "unassigned";
     private static final String UNASSIGNED_MEMBER_KEY = "x:unassigned";
     private static final String UNASSIGNED_NAME = "未指派";
@@ -184,14 +189,26 @@ public class ManagerService {
         /* 健康趋势要对比 7 天前：阻塞状态按事件回放一次，项目卡片共用 */
         BlockedHistory blockedHistory = blockedHistory(workspaceId, today.minusDays(TREND_DAYS));
 
+        /* 按项目分组一次，避免每个项目都全量扫一遍任务（O(项目数 × 任务数)） */
+        Map<String, List<Task>> tasksByReq = new HashMap<String, List<Task>>();
+        for (Task task : snapshot.tasks) {
+            List<Task> bucket = tasksByReq.get(task.getReqId());
+            if (bucket == null) {
+                bucket = new ArrayList<Task>();
+                tasksByReq.put(task.getReqId(), bucket);
+            }
+            bucket.add(task);
+        }
         List<Map<String, Object>> projects = new ArrayList<Map<String, Object>>();
         int activeProjects = 0;
         for (Requirement requirement : snapshot.requirements) {
             if ("active".equals(requirement.getStatus())) {
                 activeProjects++;
             }
-            List<Task> projectTasks = tasksForReq(snapshot.tasks, requirement.getId());
-            projects.add(projectCard(requirement, projectTasks, snapshot, today, users, weekLogs, blockedHistory));
+            List<Task> projectTasks = tasksByReq.get(requirement.getId());
+            projects.add(projectCard(requirement,
+                    projectTasks == null ? Collections.<Task>emptyList() : projectTasks,
+                    snapshot, today, users, weekLogs, blockedHistory));
         }
 
         Counts counts = countTasks(snapshot.tasks, today);
@@ -220,8 +237,121 @@ public class ManagerService {
         result.put("trend", trend(snapshot.tasks, today, blockedHistory));
         result.put("weekWorkByTask", weekWorkByTask);
         result.put("projects", projects);
-        result.put("tasks", taskMaps(snapshot.tasks, reqNames));
+        /* 不再下发全量工作项明细：下钻改走 /api/manager/portfolio/tasks 分页接口 */
         return result;
+    }
+
+    /**
+     * 组合概览工作项明细（分页）：服务端按项目集 / 单项目 / 我负责的 / 指标口径过滤，
+     * 前端所有「查看明细」与「加载更多」共用本接口，避免一次性下发全量任务。
+     */
+    public PageResult<Map<String, Object>> portfolioTasks(String workspaceId, String userId,
+                                                          String reqId, String setId, Boolean mineOnly,
+                                                          String metric, String epicId, Boolean ungrouped,
+                                                          Integer offset, Integer limit) {
+        LocalDate today = today();
+        Snapshot snapshot = load(workspaceId, null, null, userId);
+        Map<String, String> reqNames = requirementNames(snapshot.requirements);
+        Set<String> reqIds = null;
+        if (hasText(reqId)) {
+            reqIds = new HashSet<String>();
+            reqIds.add(reqId);
+        } else {
+            if (hasText(setId)) {
+                reqIds = new HashSet<String>();
+                for (Requirement requirement : snapshot.requirements) {
+                    if (setId.equals(requirement.getSetId())) {
+                        reqIds.add(requirement.getId());
+                    }
+                }
+            }
+            if (Boolean.TRUE.equals(mineOnly)) {
+                Set<String> mine = new HashSet<String>();
+                for (Requirement requirement : snapshot.requirements) {
+                    if (userId != null && userId.equals(requirement.getOwnerUserId())) {
+                        mine.add(requirement.getId());
+                    }
+                }
+                if (reqIds == null) {
+                    reqIds = mine;
+                } else {
+                    reqIds.retainAll(mine);
+                }
+            }
+        }
+        List<Task> matched = new ArrayList<Task>();
+        for (Task task : snapshot.tasks) {
+            if (reqIds != null && (task.getReqId() == null || !reqIds.contains(task.getReqId()))) {
+                continue;
+            }
+            if (hasText(epicId) || Boolean.TRUE.equals(ungrouped)) {
+                if ("epic".equals(task.getItemType())) {
+                    continue;
+                }
+                if (hasText(epicId)) {
+                    if (!epicId.equals(task.getEpicId())) {
+                        continue;
+                    }
+                } else if (hasText(task.getEpicId())) {
+                    continue;
+                }
+            }
+            if (matchesPortfolioMetric(task, metric, today)) {
+                matched.add(task);
+            }
+        }
+        String kind = metric == null ? "" : metric.trim();
+        if ("overdue".equals(kind)) {
+            Collections.sort(matched, severityDateComparator());
+        } else if ("blocked".equals(kind)) {
+            Collections.sort(matched, new Comparator<Task>() {
+                @Override
+                public int compare(Task left, Task right) {
+                    int due = compareDate(left.getDueDate(), right.getDueDate());
+                    if (due != 0) {
+                        return due;
+                    }
+                    return compareNullable(left.getId(), right.getId());
+                }
+            });
+        } else if ("weekDone".equals(kind)) {
+            Collections.sort(matched, new Comparator<Task>() {
+                @Override
+                public int compare(Task left, Task right) {
+                    int done = compareNullable(right.getCompletedAt(), left.getCompletedAt());
+                    return done != 0 ? done : compareNullable(left.getId(), right.getId());
+                }
+            });
+        }
+        int safeOffset = offset == null || offset < 0 ? 0 : offset;
+        int safeLimit = limit == null || limit <= 0 ? MANAGER_PAGE_LIMIT
+                : Math.min(limit, MANAGER_MAX_LIMIT);
+        int total = matched.size();
+        List<Task> pageTasks = safeOffset >= total ? Collections.<Task>emptyList()
+                : matched.subList(safeOffset, Math.min(total, safeOffset + safeLimit));
+        return PageResult.of(taskMaps(pageTasks, reqNames), total, safeOffset, safeLimit);
+    }
+
+    private boolean matchesPortfolioMetric(Task task, String metric, LocalDate today) {
+        String kind = metric == null ? "" : metric.trim();
+        if (kind.isEmpty() || "all".equals(kind)) {
+            return true;
+        }
+        if ("overdue".equals(kind)) {
+            return isOverdue(task, today);
+        }
+        if ("blocked".equals(kind)) {
+            return !isDone(task) && Boolean.TRUE.equals(task.getBlocked());
+        }
+        if ("weekDone".equals(kind)) {
+            if (!isDone(task) || task.getCompletedAt() == null) {
+                return false;
+            }
+            LocalDate completed = task.getCompletedAt().toLocalDate();
+            return !completed.isBefore(today.minusDays(6));
+        }
+        String bucket = TaskCalc.statusBucket(task.getBoardColumn(), task.getProcessingRule());
+        return kind.equals(bucket);
     }
 
     /**
@@ -1292,6 +1422,64 @@ public class ManagerService {
                                         LocalDate rangeFrom, LocalDate rangeTo,
                                         String reqId, String roleTitle, String companyName,
                                         String department) {
+        WorkloadBundle bundle = buildWorkloadBundle(workspaceId, userId, rangeFrom, rangeTo,
+                reqId, roleTitle, companyName, department);
+        List<Map<String, Object>> members = new ArrayList<Map<String, Object>>();
+        for (MemberAccumulator member : bundle.accumulators.values()) {
+            List<Task> testTasks = bundle.testTasksByMember.containsKey(member.key)
+                    ? bundle.testTasksByMember.get(member.key) : Collections.<Task>emptyList();
+            Map<String, Object> item = workloadMember(member, testTasks, bundle.logs, bundle.weekStart,
+                    bundle.today, bundle.reqNames, bundle.tasksById, bundle.users);
+            putWorkloadLabels(item, member, testTasks, bundle.roles, bundle.filter.reqId, bundle.logs,
+                    bundle.tasksById);
+            if (bundle.range != null) {
+                item.put("rangeMinutes", minutesInRange(member.userId, bundle.logs,
+                        bundle.range[0], bundle.range[1]));
+            }
+            members.add(item);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("capacityMinutesPerDay", DAILY_CAPACITY_MINUTES);
+        result.put("workdays", DEFAULT_WORKDAYS);
+        result.put("maxWorkdays", Math.max(MIN_WORKDAYS, maxWorkdays));
+        result.put("calendarYears", WorkCalendar.coveredYears());
+        result.put("weekStart", bundle.weekStart.toString());
+        result.put("lastWeekStart", bundle.weekStart.minusWeeks(1).toString());
+        if (bundle.range != null) {
+            result.put("rangeFrom", bundle.range[0].toString());
+            result.put("rangeTo", bundle.range[1].toString());
+            result.put("rangeWorkdays", countWorkdays(bundle.range[0], bundle.range[1]));
+        }
+        result.put("projects", bundle.projects);
+        result.put("members", members);
+        putFilterMetadata(result, bundle.options, bundle.filter);
+        return result;
+    }
+
+    /** 成员负载推导中间态：主接口与成员工作台分页接口共用同一份任务/计时/筛选口径。 */
+    private static class WorkloadBundle {
+        LocalDate today;
+        LocalDate weekStart;
+        LocalDate[] range;
+        List<Requirement> requirements;
+        RoleContext roles;
+        List<Task> tasks;
+        List<TimeLog> logs;
+        LinkedHashMap<String, MemberAccumulator> accumulators;
+        LinkedHashMap<String, List<Task>> testTasksByMember;
+        Map<String, String> reqNames;
+        Map<String, Task> tasksById;
+        Map<String, AppUser> users;
+        List<Map<String, Object>> projects;
+        DisplayFilter filter;
+        Map<String, Object> options;
+    }
+
+    private WorkloadBundle buildWorkloadBundle(String workspaceId, String userId,
+                                               LocalDate rangeFrom, LocalDate rangeTo,
+                                               String reqId, String roleTitle, String companyName,
+                                               String department) {
         DisplayFilter filter = displayFilter(reqId, roleTitle, companyName, null, department);
         LocalDate today = today();
         LocalDate weekStart = mondayOf(today);
@@ -1331,46 +1519,241 @@ public class ManagerService {
             item.put("name", requirement.getName());
             projects.add(item);
         }
-
         Map<String, Task> tasksById = new HashMap<String, Task>();
         for (Task task : tasks) {
             tasksById.put(task.getId(), task);
         }
 
-        List<Map<String, Object>> members = new ArrayList<Map<String, Object>>();
-        for (MemberAccumulator member : accumulators.values()) {
-            List<Task> testTasks = testTasksByMember.containsKey(member.key)
-                    ? testTasksByMember.get(member.key) : Collections.<Task>emptyList();
-            Map<String, Object> item = workloadMember(member, testTasks, logs, weekStart, today,
-                    reqNames, tasksById, users);
-            putWorkloadLabels(item, member, testTasks, roles, filter.reqId, logs, tasksById);
-            if (range != null) {
-                item.put("rangeMinutes", minutesInRange(member.userId, logs, range[0], range[1]));
-            }
-            members.add(item);
-        }
+        WorkloadBundle bundle = new WorkloadBundle();
+        bundle.today = today;
+        bundle.weekStart = weekStart;
+        bundle.range = range;
+        bundle.requirements = requirements;
+        bundle.roles = roles;
+        bundle.tasks = tasks;
+        bundle.logs = logs;
+        bundle.accumulators = accumulators;
+        bundle.testTasksByMember = testTasksByMember;
+        bundle.reqNames = reqNames;
+        bundle.tasksById = tasksById;
+        bundle.users = users;
+        bundle.projects = projects;
+        bundle.filter = filter;
+        bundle.options = options;
+        return bundle;
+    }
 
-        Map<String, Object> result = new LinkedHashMap<String, Object>();
-        result.put("capacityMinutesPerDay", DAILY_CAPACITY_MINUTES);
-        result.put("workdays", DEFAULT_WORKDAYS);
-        result.put("maxWorkdays", Math.max(MIN_WORKDAYS, maxWorkdays));
-        result.put("calendarYears", WorkCalendar.coveredYears());
-        result.put("weekStart", weekStart.toString());
-        result.put("lastWeekStart", weekStart.minusWeeks(1).toString());
-        if (range != null) {
-            result.put("rangeFrom", range[0].toString());
-            result.put("rangeTo", range[1].toString());
-            result.put("rangeWorkdays", countWorkdays(range[0], range[1]));
+    /**
+     * 成员工作台「手里的工作项」分页：与主负载接口共享筛选与负载口径，
+     * 支持按项目、发布状态与状态分桶过滤后分页返回，避免主接口一次性下发全量任务。
+     */
+    public PageResult<Map<String, Object>> workloadMemberTasks(String workspaceId, String userId,
+                                                               String memberKey, List<String> reqIds,
+                                                               String roleTitle, String companyName,
+                                                               String department, String from, String to,
+                                                               String projectReqId, boolean ungrouped,
+                                                               String pub, String filter,
+                                                               Integer offset, Integer limit) {
+        if (!hasText(memberKey)) {
+            throw AppException.badRequest("memberKey 不能为空");
         }
-        result.put("projects", projects);
-        result.put("members", members);
-        putFilterMetadata(result, options, filter);
-        return result;
+        LocalDate rangeFrom = optionalDate(from, "from");
+        LocalDate rangeTo = optionalDate(to, "to");
+        List<String> scopes = normalizeWorkloadReqScopes(reqIds);
+        LocalDate today = today();
+        LinkedHashMap<String, Task> merged = new LinkedHashMap<String, Task>();
+        Map<String, String> reqNames = new HashMap<String, String>();
+        for (String scope : scopes) {
+            WorkloadBundle bundle = buildWorkloadBundle(workspaceId, userId, rangeFrom, rangeTo,
+                    scope, roleTitle, companyName, department);
+            reqNames.putAll(bundle.reqNames);
+            MemberAccumulator member = bundle.accumulators.get(memberKey);
+            if (member == null) {
+                continue;
+            }
+            for (Task task : member.tasks) {
+                if (task != null && task.getId() != null && !merged.containsKey(task.getId())) {
+                    merged.put(task.getId(), task);
+                }
+            }
+        }
+        String wantProject = projectReqId == null ? "" : projectReqId.trim();
+        String pubState = pub == null ? "all" : pub.trim();
+        String kind = filter == null ? "all" : filter.trim();
+        List<Task> filtered = new ArrayList<Task>();
+        for (Task task : merged.values()) {
+            String taskReq = task.getReqId() == null ? "" : task.getReqId();
+            if (ungrouped) {
+                if (hasText(taskReq)) {
+                    continue;
+                }
+            } else if (hasText(wantProject) && !wantProject.equals(taskReq)) {
+                continue;
+            }
+            if ("published".equals(pubState) && !published(task)) {
+                continue;
+            }
+            if ("unpublished".equals(pubState) && published(task)) {
+                continue;
+            }
+            if ("doing".equals(kind) || "backlog".equals(kind) || "ended".equals(kind)) {
+                String bucket = TaskCalc.statusBucket(task.getBoardColumn(), task.getProcessingRule());
+                if (!kind.equals(bucket)) {
+                    continue;
+                }
+            } else if ("overdue".equals(kind)) {
+                if (!isOverdue(task, today)) {
+                    continue;
+                }
+            } else if ("blocked".equals(kind)) {
+                if (!Boolean.TRUE.equals(task.getBlocked())) {
+                    continue;
+                }
+            }
+            filtered.add(task);
+        }
+        int safeOffset = offset == null || offset < 0 ? 0 : offset;
+        int safeLimit = limit == null || limit <= 0 ? MANAGER_PAGE_LIMIT : Math.min(limit, MANAGER_MAX_LIMIT);
+        int total = filtered.size();
+        List<Task> page = safeOffset >= total ? Collections.<Task>emptyList()
+                : filtered.subList(safeOffset, Math.min(total, safeOffset + safeLimit));
+        return PageResult.of(taskMaps(page, reqNames), total, safeOffset, safeLimit);
+    }
+
+    /**
+     * 成员工作台计时明细分页：按本周 / 上周及可选星期几过滤，与主负载接口的计时口径一致。
+     */
+    public PageResult<Map<String, Object>> workloadMemberLogs(String workspaceId, String userId,
+                                                              String memberKey, List<String> reqIds,
+                                                              String roleTitle, String companyName,
+                                                              String department, String from, String to,
+                                                              String logScope, Integer dayIdx,
+                                                              Integer offset, Integer limit) {
+        if (!hasText(memberKey)) {
+            throw AppException.badRequest("memberKey 不能为空");
+        }
+        LocalDate rangeFrom = optionalDate(from, "from");
+        LocalDate rangeTo = optionalDate(to, "to");
+        List<String> scopes = normalizeWorkloadReqScopes(reqIds);
+        boolean last = "last".equals(logScope);
+        LocalDate today = today();
+        LocalDate weekStart = mondayOf(today);
+        LocalDate windowStart = last ? weekStart.minusWeeks(1) : weekStart;
+        LocalDate windowEnd = windowStart.plusWeeks(1);
+        LinkedHashMap<String, Map<String, Object>> rows = new LinkedHashMap<String, Map<String, Object>>();
+        for (String scope : scopes) {
+            WorkloadBundle bundle = buildWorkloadBundle(workspaceId, userId, rangeFrom, rangeTo,
+                    scope, roleTitle, companyName, department);
+            MemberAccumulator member = bundle.accumulators.get(memberKey);
+            String memberUserId = member == null ? null : member.userId;
+            if (memberUserId == null) {
+                continue;
+            }
+            for (TimeLog log : bundle.logs) {
+                if (log == null || !memberUserId.equals(log.getUserId()) || log.getStartedAt() == null) {
+                    continue;
+                }
+                LocalDate date = log.getStartedAt().toLocalDate();
+                if (date.isBefore(windowStart) || !date.isBefore(windowEnd)) {
+                    continue;
+                }
+                if (dayIdx != null) {
+                    if (dayIdx < 0 || dayIdx > 6 || !date.equals(windowStart.plusDays(dayIdx))) {
+                        continue;
+                    }
+                }
+                String id = log.getId() == null ? null : String.valueOf(log.getId());
+                if (id == null) {
+                    id = memberUserId + "|" + log.getTaskId() + "|" + log.getStartedAt() + "|" + log.getMinutes();
+                }
+                if (!rows.containsKey(id)) {
+                    rows.put(id, weekLogRow(log, bundle.tasksById, bundle.reqNames));
+                }
+            }
+        }
+        List<Map<String, Object>> all = new ArrayList<Map<String, Object>>(rows.values());
+        Collections.sort(all, new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                int date = String.valueOf(b.get("date")).compareTo(String.valueOf(a.get("date")));
+                if (date != 0) {
+                    return date;
+                }
+                return String.valueOf(b.get("id")).compareTo(String.valueOf(a.get("id")));
+            }
+        });
+        int safeOffset = offset == null || offset < 0 ? 0 : offset;
+        int safeLimit = limit == null || limit <= 0 ? MANAGER_PAGE_LIMIT : Math.min(limit, MANAGER_MAX_LIMIT);
+        int total = all.size();
+        List<Map<String, Object>> page = safeOffset >= total ? Collections.<Map<String, Object>>emptyList()
+                : all.subList(safeOffset, Math.min(total, safeOffset + safeLimit));
+        return PageResult.of(page, total, safeOffset, safeLimit);
+    }
+
+    private List<String> normalizeWorkloadReqScopes(List<String> reqIds) {
+        List<String> scopes = new ArrayList<String>();
+        if (reqIds == null || reqIds.isEmpty()) {
+            scopes.add(null);
+            return scopes;
+        }
+        for (String raw : reqIds) {
+            if (raw == null) {
+                continue;
+            }
+            for (String part : raw.split(",")) {
+                String trimmed = part.trim();
+                if (!trimmed.isEmpty() && !scopes.contains(trimmed)) {
+                    scopes.add(trimmed);
+                }
+            }
+        }
+        if (scopes.isEmpty()) {
+            scopes.add(null);
+        }
+        return scopes;
     }
 
     public Map<String, Object> risks(String workspaceId, String userId) {
+        return risks(workspaceId, userId, null, null, null);
+    }
+
+    public Map<String, Object> risks(String workspaceId, String userId, String scope, String owner, String q) {
+        return risks(workspaceId, userId, scope, owner, q, null);
+    }
+
+    /**
+     * 风险清单（逾期 / 阻塞 / 停滞）：三组只返回首屏页与总数，完整清单走 /api/manager/risks/tasks 分页。
+     * scope=mine、owner、q 均为服务端过滤，保证分页与筛选口径一致；sort=due 按截止日排序。
+     */
+    public Map<String, Object> risks(String workspaceId, String userId, String scope, String owner, String q,
+                                     String sort) {
+        LocalDate today = today();
         Snapshot snapshot = load(workspaceId, null, null, userId);
-        return risksFromSnapshot(snapshot, today(), workloadUsers(snapshot.members));
+        return risksFromSnapshot(snapshot, today, workloadUsers(snapshot.members), userId, scope, owner, q, sort);
+    }
+
+    /** 风险清单续页：按类型分页返回工作项明细。 */
+    public PageResult<Map<String, Object>> riskTasks(String workspaceId, String userId, String type,
+                                                     String scope, String owner, String q, String sort,
+                                                     Integer offset, Integer limit) {
+        String kind = type == null ? "" : type.trim();
+        if (!"overdue".equals(kind) && !"blocked".equals(kind) && !"stagnant".equals(kind)) {
+            throw AppException.badRequest("type 仅支持 overdue / blocked / stagnant");
+        }
+        LocalDate today = today();
+        Snapshot snapshot = load(workspaceId, null, null, userId);
+        Map<String, List<Task>> lists = collectRiskTasks(snapshot, today);
+        Set<String> meNames = riskMeNames(snapshot, userId);
+        List<Task> filtered = filterRiskTasks(lists.get(kind), meNames, "mine".equals(scope), owner, q);
+        if ("due".equals(sort == null ? "" : sort.trim())) {
+            Collections.sort(filtered, riskDueComparator(kind, today));
+        }
+        int safeOffset = offset == null || offset < 0 ? 0 : offset;
+        int safeLimit = limit == null || limit <= 0 ? MANAGER_PAGE_LIMIT : Math.min(limit, MANAGER_MAX_LIMIT);
+        int total = filtered.size();
+        List<Task> page = safeOffset >= total ? Collections.<Task>emptyList()
+                : filtered.subList(safeOffset, Math.min(total, safeOffset + safeLimit));
+        return PageResult.of(taskMaps(page, requirementNames(snapshot.requirements)), total, safeOffset, safeLimit);
     }
 
     /** 手机团队页一次加载任务与风险，避免同一请求内重复全量查询。 */
@@ -1378,40 +1761,29 @@ public class ManagerService {
         Snapshot snapshot = load(workspaceId, null, null, userId);
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("tasks", snapshot.tasks);
-        result.put("risks", risksFromSnapshot(snapshot, today(), workloadUsers(snapshot.members)));
+        result.put("risks", risksFromSnapshot(snapshot, today(), workloadUsers(snapshot.members),
+                userId, null, null, null, null));
         return result;
     }
 
-    private Map<String, Object> risksFromSnapshot(Snapshot snapshot, LocalDate today,
-                                                  Map<String, AppUser> users) {
-        Map<String, String> reqNames = requirementNames(snapshot.requirements);
+    private Map<String, List<Task>> collectRiskTasks(Snapshot snapshot, LocalDate today) {
         List<Task> overdue = new ArrayList<Task>();
         List<Task> blocked = new ArrayList<Task>();
         List<Task> stagnant = new ArrayList<Task>();
-        Set<String> riskIds = new LinkedHashSet<String>();
-
         for (Task task : snapshot.tasks) {
             if (isDone(task)) {
                 continue;
             }
-            boolean risk = false;
             if (isOverdue(task, today)) {
                 overdue.add(task);
-                risk = true;
             }
             if (Boolean.TRUE.equals(task.getBlocked())) {
                 blocked.add(task);
-                risk = true;
             }
             if (isStagnant(task, today)) {
                 stagnant.add(task);
-                risk = true;
-            }
-            if (risk) {
-                riskIds.add(task.getId());
             }
         }
-
         Comparator<Task> severityDate = severityDateComparator();
         Collections.sort(overdue, severityDate);
         Collections.sort(blocked, severityDate);
@@ -1426,6 +1798,140 @@ public class ManagerService {
                 return date != 0 ? date : compareNullable(left.getId(), right.getId());
             }
         });
+        Map<String, List<Task>> lists = new LinkedHashMap<String, List<Task>>();
+        lists.put("overdue", overdue);
+        lists.put("blocked", blocked);
+        lists.put("stagnant", stagnant);
+        return lists;
+    }
+
+    private Set<String> riskMeNames(Snapshot snapshot, String meUserId) {
+        Set<String> names = new HashSet<String>();
+        if (meUserId == null) {
+            return names;
+        }
+        for (WorkspaceMember member : snapshot.members) {
+            if (member != null && meUserId.equals(member.getUserId())) {
+                if (hasText(member.getDisplayName())) {
+                    names.add(member.getDisplayName().trim());
+                }
+                if (hasText(member.getUsername())) {
+                    names.add(member.getUsername().trim());
+                }
+            }
+        }
+        return names;
+    }
+
+    private List<Task> filterRiskTasks(List<Task> tasks, Set<String> meNames, boolean mine,
+                                       String owner, String q) {
+        List<Task> out = new ArrayList<Task>();
+        String ownerFilter = hasText(owner) ? owner.trim() : null;
+        String keyword = hasText(q) ? q.trim().toLowerCase(Locale.ROOT) : null;
+        for (Task task : tasks) {
+            if (mine && (meNames.isEmpty() || task.getOwner() == null
+                    || !meNames.contains(task.getOwner().trim()))) {
+                continue;
+            }
+            if (ownerFilter != null && (task.getOwner() == null
+                    || !ownerFilter.equals(task.getOwner().trim()))) {
+                continue;
+            }
+            if (keyword != null && (task.getTitle() == null
+                    || !task.getTitle().toLowerCase(Locale.ROOT).contains(keyword))) {
+                continue;
+            }
+            out.add(task);
+        }
+        return out;
+    }
+
+    private Map<String, Object> risksFromSnapshot(Snapshot snapshot, LocalDate today,
+                                                  Map<String, AppUser> users,
+                                                  String viewerId, String scope, String owner, String q,
+                                                  String sort) {
+        Map<String, String> reqNames = requirementNames(snapshot.requirements);
+        Map<String, List<Task>> lists = collectRiskTasks(snapshot, today);
+        Set<String> riskIds = new LinkedHashSet<String>();
+        Set<String> overdueBlockedIds = new LinkedHashSet<String>();
+        Set<String> ownerNames = new TreeSet<String>();
+        Map<String, Map<String, Object>> byProject = new LinkedHashMap<String, Map<String, Object>>();
+        for (Map.Entry<String, List<Task>> entry : lists.entrySet()) {
+            String kind = entry.getKey();
+            for (Task task : entry.getValue()) {
+                riskIds.add(task.getId());
+                if ("overdue".equals(kind) || "blocked".equals(kind)) {
+                    overdueBlockedIds.add(task.getId());
+                }
+                if (hasText(task.getOwner())) {
+                    ownerNames.add(task.getOwner().trim());
+                }
+                if (hasText(task.getReqId())) {
+                    Map<String, Object> row = byProject.get(task.getReqId());
+                    if (row == null) {
+                        row = new LinkedHashMap<String, Object>();
+                        row.put("overdue", 0);
+                        row.put("blocked", 0);
+                        row.put("stagnant", 0);
+                        byProject.put(task.getReqId(), row);
+                    }
+                    row.put(kind, ((Integer) row.get(kind)) + 1);
+                }
+            }
+        }
+
+        Set<String> meNames = riskMeNames(snapshot, viewerId);
+        /* 页签计数不随 owner/q 收起：全部项目与「我负责」各自给逾期 / 阻塞 / 停滞总数 */
+        Map<String, Object> totalAll = new LinkedHashMap<String, Object>();
+        Map<String, Object> totalMine = new LinkedHashMap<String, Object>();
+        for (Map.Entry<String, List<Task>> entry : lists.entrySet()) {
+            String kind = entry.getKey();
+            int mineCount = 0;
+            for (Task task : entry.getValue()) {
+                if (task.getOwner() != null && meNames.contains(task.getOwner().trim())) {
+                    mineCount++;
+                }
+            }
+            totalAll.put(kind, entry.getValue().size());
+            totalMine.put(kind, mineCount);
+        }
+        Map<String, Object> totals = new LinkedHashMap<String, Object>();
+        totals.put("all", totalAll);
+        totals.put("mine", totalMine);
+        boolean mine = "mine".equals(scope);
+        int safeLimit = MANAGER_PAGE_LIMIT;
+        Map<String, Object> counts = new LinkedHashMap<String, Object>();
+        Map<String, Object> hasMore = new LinkedHashMap<String, Object>();
+        Map<String, List<Task>> filteredLists = new LinkedHashMap<String, List<Task>>();
+        List<Map<String, Object>> overduePage = new ArrayList<Map<String, Object>>();
+        List<Map<String, Object>> blockedPage = new ArrayList<Map<String, Object>>();
+        List<Map<String, Object>> stagnantPage = new ArrayList<Map<String, Object>>();
+        for (Map.Entry<String, List<Task>> entry : lists.entrySet()) {
+            String kind = entry.getKey();
+            List<Task> filtered = filterRiskTasks(entry.getValue(), meNames, mine, owner, q);
+            if ("due".equals(sort == null ? "" : sort.trim())) {
+                Collections.sort(filtered, riskDueComparator(kind, today));
+            }
+            filteredLists.put(kind, filtered);
+            counts.put(kind, filtered.size());
+            hasMore.put(kind, filtered.size() > safeLimit);
+            List<Task> page = filtered.size() > safeLimit ? filtered.subList(0, safeLimit) : filtered;
+            List<Map<String, Object>> mapped = taskMaps(page, reqNames);
+            if ("overdue".equals(kind)) {
+                overduePage = mapped;
+            } else if ("blocked".equals(kind)) {
+                blockedPage = mapped;
+            } else {
+                stagnantPage = mapped;
+            }
+        }
+        Map<String, Object> stats = new LinkedHashMap<String, Object>();
+        int overdueMaxDays = 0;
+        for (Task task : filteredLists.get("overdue")) {
+            overdueMaxDays = Math.max(overdueMaxDays, riskSeverity(task, "overdue", today));
+        }
+        stats.put("overdueMaxDays", overdueMaxDays);
+        List<Map<String, Object>> todayTop = riskTodayTop(filteredLists, reqNames, today);
 
         List<Map<String, Object>> overloaded = new ArrayList<Map<String, Object>>();
         LinkedHashMap<String, MemberAccumulator> members = memberAccumulators(openTasks(snapshot.tasks), snapshot.members);
@@ -1460,11 +1966,21 @@ public class ManagerService {
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("today", today);
-        result.put("overdue", taskMaps(overdue, reqNames));
-        result.put("blocked", taskMaps(blocked, reqNames));
-        result.put("stagnant", taskMaps(stagnant, reqNames));
+        result.put("overdue", overduePage);
+        result.put("blocked", blockedPage);
+        result.put("stagnant", stagnantPage);
         result.put("overloaded", overloaded);
         result.put("total", riskIds.size());
+        /* 手机端旧口径：逾期 + 阻塞去重后的总数；数组改为分页后需要独立计数 */
+        result.put("overdueBlockedTotal", overdueBlockedIds.size());
+        result.put("counts", counts);
+        result.put("hasMore", hasMore);
+        result.put("limit", safeLimit);
+        result.put("owners", new ArrayList<String>(ownerNames));
+        result.put("totals", totals);
+        result.put("stats", stats);
+        result.put("todayTop", todayTop);
+        result.put("byProject", byProject);
         return result;
     }
 
@@ -1639,6 +2155,72 @@ public class ManagerService {
             }
         }
 
+        List<Task> overdueTasks = new ArrayList<Task>();
+        List<Task> blockedTasks = new ArrayList<Task>();
+        LocalDate latestTaskDue = null;
+        for (Task task : tasks) {
+            if (isOverdue(task, today)) {
+                overdueTasks.add(task);
+            }
+            if (!isDone(task) && Boolean.TRUE.equals(task.getBlocked())) {
+                blockedTasks.add(task);
+            }
+            if (!"epic".equals(task.getItemType()) && task.getDueDate() != null
+                    && (latestTaskDue == null || task.getDueDate().isAfter(latestTaskDue))) {
+                latestTaskDue = task.getDueDate();
+            }
+        }
+        Comparator<Task> dueAsc = new Comparator<Task>() {
+            @Override
+            public int compare(Task left, Task right) {
+                int due = compareDate(left.getDueDate(), right.getDueDate());
+                return due != 0 ? due : compareNullable(left.getTitle(), right.getTitle());
+            }
+        };
+        Collections.sort(overdueTasks, dueAsc);
+        Collections.sort(blockedTasks, dueAsc);
+        List<Map<String, Object>> overdueSamples = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < overdueTasks.size() && i < 2; i++) {
+            overdueSamples.add(sampleTask(overdueTasks.get(i)));
+        }
+        List<Map<String, Object>> blockedSamples = new ArrayList<Map<String, Object>>();
+        for (int i = 0; i < blockedTasks.size() && i < 2; i++) {
+            blockedSamples.add(sampleTask(blockedTasks.get(i)));
+        }
+        LocalDate overdueEarliestDue = overdueTasks.isEmpty() ? null : overdueTasks.get(0).getDueDate();
+        int overdueMaxDays = overdueEarliestDue == null ? 0
+                : (int) Math.max(0, ChronoUnit.DAYS.between(overdueEarliestDue, today));
+
+        Map<String, List<Task>> childrenByEpic = new HashMap<String, List<Task>>();
+        List<Task> ungroupedTasks = new ArrayList<Task>();
+        for (Task task : tasks) {
+            if ("epic".equals(task.getItemType())) {
+                continue;
+            }
+            if (hasText(task.getEpicId())) {
+                List<Task> bucket = childrenByEpic.get(task.getEpicId());
+                if (bucket == null) {
+                    bucket = new ArrayList<Task>();
+                    childrenByEpic.put(task.getEpicId(), bucket);
+                }
+                bucket.add(task);
+            } else {
+                ungroupedTasks.add(task);
+            }
+        }
+        List<Map<String, Object>> epicRows = new ArrayList<Map<String, Object>>();
+        for (Task task : tasks) {
+            if (!"epic".equals(task.getItemType())) {
+                continue;
+            }
+            List<Task> children = childrenByEpic.get(task.getId());
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("id", task.getId());
+            row.put("title", task.getTitle());
+            row.put("stats", drillGroupStats(children == null ? Collections.<Task>emptyList() : children, today));
+            epicRows.add(row);
+        }
+
         Map<String, Object> item = new LinkedHashMap<String, Object>();
         item.put("reqId", requirement.getId());
         item.put("setId", requirement.getSetId());
@@ -1656,7 +2238,15 @@ public class ManagerService {
         item.put("estimateMinutes", sumEstimate(tasks));
         item.put("actualMinutes", sumActual(tasks));
         item.put("weekCompleted", completedBetween(tasks, today.minusDays(6), today.plusDays(1)).size());
+        item.put("weekCompletedPrev", completedBetween(tasks, today.minusDays(13), today.minusDays(6)).size());
         item.put("weekWorkMinutes", weekWorkMinutes);
+        item.put("overdueSamples", overdueSamples);
+        item.put("blockedSamples", blockedSamples);
+        item.put("overdueEarliestDue", overdueEarliestDue);
+        item.put("overdueMaxDays", overdueMaxDays);
+        item.put("latestDue", latestTaskDue);
+        item.put("epics", epicRows);
+        item.put("ungrouped", drillGroupStats(ungroupedTasks, today));
         item.put("lastCompletedAt", lastCompletedAt);
         item.put("stagnantDays", stagnantDays);
         item.put("overloadedMembers", overloadedMembers);
@@ -1664,6 +2254,32 @@ public class ManagerService {
         item.put("memberLoad", compactMemberLoad(members));
         item.put("trend", trend(tasks, today, blockedHistory));
         return item;
+    }
+
+    private Map<String, Object> sampleTask(Task task) {
+        Map<String, Object> sample = new LinkedHashMap<String, Object>();
+        sample.put("id", task.getId());
+        sample.put("title", task.getTitle());
+        sample.put("dueDate", task.getDueDate());
+        sample.put("owner", task.getOwner());
+        sample.put("reqId", task.getReqId());
+        return sample;
+    }
+
+    private Map<String, Object> drillGroupStats(List<Task> tasks, LocalDate today) {
+        Counts counts = countTasks(tasks, today);
+        Map<String, Object> stats = new LinkedHashMap<String, Object>();
+        stats.put("total", counts.total);
+        stats.put("backlog", counts.backlog);
+        stats.put("doing", counts.doing);
+        stats.put("ended", counts.ended);
+        stats.put("done", counts.done);
+        stats.put("overdue", counts.overdue);
+        stats.put("progressPct", averageProgress(tasks));
+        stats.put("latestDue", maxDueDate(tasks));
+        stats.put("estimateMinutes", sumEstimate(tasks));
+        stats.put("actualMinutes", sumActual(tasks));
+        return stats;
     }
 
     /** 7 天环比窗口：当前滚动 7 天 vs 前 7 天，状态对比取 7 天前那天的起点 */
@@ -1870,6 +2486,10 @@ public class ManagerService {
         }
         List<Map<String, Object>> weekLogs = new ArrayList<Map<String, Object>>();
         List<Map<String, Object>> lastWeekLogs = new ArrayList<Map<String, Object>>();
+        int[] lastWeekDayMinutes = new int[WEEK_DAYS];
+        int[] weekDayCounts = new int[WEEK_DAYS];
+        int[] lastWeekDayCounts = new int[WEEK_DAYS];
+        String lastLogDate = null;
         if (member.userId != null) {
             for (TimeLog log : logs) {
                 if (log == null || !member.userId.equals(log.getUserId()) || log.getStartedAt() == null) {
@@ -1879,25 +2499,54 @@ public class ManagerService {
                 int value = minutes(log.getMinutes());
                 if (!date.isBefore(weekStart) && date.isBefore(weekStart.plusWeeks(1))) {
                     weekMinutes += value;
-                    dayMinutes[date.getDayOfWeek().getValue() - 1] += value;
+                    int idx = date.getDayOfWeek().getValue() - 1;
+                    dayMinutes[idx] += value;
+                    weekDayCounts[idx]++;
                     weekLogs.add(weekLogRow(log, tasksById, reqNames));
+                    if (lastLogDate == null || date.toString().compareTo(lastLogDate) > 0) {
+                        lastLogDate = date.toString();
+                    }
                     if (testTaskIds.contains(log.getTaskId())) {
                         testWeekMinutes += value;
                     }
                 } else if (!date.isBefore(weekStart.minusWeeks(1)) && date.isBefore(weekStart)) {
                     lastWeekMinutes += value;
+                    int idx = date.getDayOfWeek().getValue() - 1;
+                    lastWeekDayMinutes[idx] += value;
+                    lastWeekDayCounts[idx]++;
                     lastWeekLogs.add(weekLogRow(log, tasksById, reqNames));
+                    if (lastLogDate == null || date.toString().compareTo(lastLogDate) > 0) {
+                        lastLogDate = date.toString();
+                    }
                 }
             }
         }
         sortLogsByDateDesc(weekLogs);
         sortLogsByDateDesc(lastWeekLogs);
+        int weekLogTotal = weekLogs.size();
+        int lastWeekLogTotal = lastWeekLogs.size();
+        List<Map<String, Object>> weekLogPage = weekLogTotal > MANAGER_PAGE_LIMIT
+                ? new ArrayList<Map<String, Object>>(weekLogs.subList(0, MANAGER_PAGE_LIMIT)) : weekLogs;
+        List<Map<String, Object>> lastWeekLogPage = lastWeekLogTotal > MANAGER_PAGE_LIMIT
+                ? new ArrayList<Map<String, Object>>(lastWeekLogs.subList(0, MANAGER_PAGE_LIMIT)) : lastWeekLogs;
 
         LinkedHashMap<String, MemberProject> projectGroups = new LinkedHashMap<String, MemberProject>();
+        Map<String, List<Task>> projectTaskBuckets = new HashMap<String, List<Task>>();
+        List<Task> ungroupedTasks = new ArrayList<Task>();
         for (Task task : member.tasks) {
             MemberProject group = projectGroup(projectGroups, task.getReqId(), reqNames);
             group.taskCount++;
             group.remainingMinutes += remaining(task);
+            String bucketKey = task.getReqId() == null ? "" : task.getReqId();
+            List<Task> bucket = projectTaskBuckets.get(bucketKey);
+            if (bucket == null) {
+                bucket = new ArrayList<Task>();
+                projectTaskBuckets.put(bucketKey, bucket);
+            }
+            bucket.add(task);
+            if (!hasText(task.getReqId())) {
+                ungroupedTasks.add(task);
+            }
         }
         /* 测试身份的项目归属：待测试 / 测试中的项也要能显示参与项目，剩余只算测试预估 */
         for (Task task : testTasks) {
@@ -1918,6 +2567,21 @@ public class ManagerService {
             item.put("taskCount", group.taskCount);
             item.put("testTaskCount", group.testTaskCount);
             item.put("testRemainingMinutes", group.testRemainingMinutes);
+            List<Task> bucket = projectTaskBuckets.get(group.reqId == null ? "" : group.reqId);
+            List<Task> bucketTasks = bucket == null ? Collections.<Task>emptyList() : bucket;
+            List<Task> bucketPub = new ArrayList<Task>();
+            List<Task> bucketUnpub = new ArrayList<Task>();
+            for (Task task : bucketTasks) {
+                if (published(task)) {
+                    bucketPub.add(task);
+                } else {
+                    bucketUnpub.add(task);
+                }
+            }
+            Map<String, Object> bucketCounts = workloadTaskCounts(bucketTasks, today);
+            item.put("counts", bucketCounts);
+            item.put("countsPublished", workloadTaskCounts(bucketPub, today));
+            item.put("countsUnpublished", workloadTaskCounts(bucketUnpub, today));
             /* 跨项目拆分：sharePct 是“占他全部待完成的比例”，capacityPct 是“吃掉他调整后容量的比例”。
                两者都只按剩余工时摊，不做资源预留；超过 100% 说明该项目单独就压满容量。 */
             item.put("sharePct", loadRemainingMinutes > 0
@@ -1926,6 +2590,20 @@ public class ManagerService {
                     ? (int) Math.round(group.remainingMinutes * (double) PERCENT / capacity.adjustedMinutes) : 0);
             projects.add(item);
         }
+
+        List<Task> allPub = new ArrayList<Task>();
+        List<Task> allUnpub = new ArrayList<Task>();
+        for (Task task : member.tasks) {
+            if (published(task)) {
+                allPub.add(task);
+            } else {
+                allUnpub.add(task);
+            }
+        }
+        List<Map<String, Object>> allTaskRows = taskMaps(member.tasks, reqNames);
+        int taskTotal = allTaskRows.size();
+        List<Map<String, Object>> taskPage = taskTotal > MANAGER_PAGE_LIMIT
+                ? new ArrayList<Map<String, Object>>(allTaskRows.subList(0, MANAGER_PAGE_LIMIT)) : allTaskRows;
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("key", member.key);
@@ -1943,15 +2621,86 @@ public class ManagerService {
         result.put("testWeekMinutes", testWeekMinutes);
         result.put("testTaskRefs", testTaskRefs);
         List<Integer> days = new ArrayList<Integer>(WEEK_DAYS);
+        List<Integer> lastDays = new ArrayList<Integer>(WEEK_DAYS);
+        List<Integer> weekCounts = new ArrayList<Integer>(WEEK_DAYS);
+        List<Integer> lastCounts = new ArrayList<Integer>(WEEK_DAYS);
         for (int value : dayMinutes) {
             days.add(value);
         }
+        for (int value : lastWeekDayMinutes) {
+            lastDays.add(value);
+        }
+        for (int value : weekDayCounts) {
+            weekCounts.add(value);
+        }
+        for (int value : lastWeekDayCounts) {
+            lastCounts.add(value);
+        }
         result.put("dayMinutes", days);
+        result.put("lastWeekDayMinutes", lastDays);
+        result.put("weekDayCounts", weekCounts);
+        result.put("lastWeekDayCounts", lastCounts);
+        result.put("lastLogDate", lastLogDate);
         result.put("projects", projects);
-        result.put("tasks", taskMaps(member.tasks, reqNames));
-        result.put("weekLogs", weekLogs);
-        result.put("lastWeekLogs", lastWeekLogs);
+        result.put("tasks", taskPage);
+        result.put("taskTotal", taskTotal);
+        result.put("tasksHasMore", taskTotal > taskPage.size());
+        result.put("taskCounts", workloadTaskCounts(member.tasks, today));
+        result.put("taskCountsPublished", workloadTaskCounts(allPub, today));
+        result.put("taskCountsUnpublished", workloadTaskCounts(allUnpub, today));
+        result.put("ungroupedCounts", workloadTaskCounts(ungroupedTasks, today));
+        result.put("weekLogs", weekLogPage);
+        result.put("weekLogTotal", weekLogTotal);
+        result.put("weekLogsHasMore", weekLogTotal > weekLogPage.size());
+        result.put("lastWeekLogs", lastWeekLogPage);
+        result.put("lastWeekLogTotal", lastWeekLogTotal);
+        result.put("lastWeekLogsHasMore", lastWeekLogTotal > lastWeekLogPage.size());
         return result;
+    }
+
+    /** 成员工作项状态计数：与桌面端 taskCounts 同口径（未完成、分桶、逾期、阻塞、未填预估、最晚截止）。 */
+    private Map<String, Object> workloadTaskCounts(List<Task> tasks, LocalDate today) {
+        int open = 0, doing = 0, backlog = 0, ended = 0, overdue = 0, blocked = 0, unestimated = 0;
+        String latestDue = "";
+        for (Task task : tasks == null ? Collections.<Task>emptyList() : tasks) {
+            String bucket = TaskCalc.statusBucket(task.getBoardColumn(), task.getProcessingRule());
+            if ("done".equals(bucket) || Consts.COL_CANCELED.equals(task.getBoardColumn())) {
+                continue;
+            }
+            open++;
+            if ("doing".equals(bucket)) {
+                doing++;
+            } else if ("backlog".equals(bucket)) {
+                backlog++;
+            } else if ("ended".equals(bucket)) {
+                ended++;
+            }
+            if (isOverdue(task, today)) {
+                overdue++;
+            }
+            if (Boolean.TRUE.equals(task.getBlocked())) {
+                blocked++;
+            }
+            if (task.getEstimateMinutes() == null || task.getEstimateMinutes() <= 0) {
+                unestimated++;
+            }
+            if (task.getDueDate() != null) {
+                String due = task.getDueDate().toString();
+                if (due.compareTo(latestDue) > 0) {
+                    latestDue = due;
+                }
+            }
+        }
+        Map<String, Object> counts = new LinkedHashMap<String, Object>();
+        counts.put("open", open);
+        counts.put("doing", doing);
+        counts.put("backlog", backlog);
+        counts.put("ended", ended);
+        counts.put("overdue", overdue);
+        counts.put("blocked", blocked);
+        counts.put("unestimated", unestimated);
+        counts.put("latestDue", latestDue);
+        return counts;
     }
 
     private void sortLogsByDateDesc(List<Map<String, Object>> logs) {
@@ -1967,6 +2716,7 @@ public class ManagerService {
                                            Map<String, String> reqNames) {
         Task task = log.getTaskId() == null ? null : tasksById.get(log.getTaskId());
         Map<String, Object> row = new LinkedHashMap<String, Object>();
+        row.put("id", log.getId() == null ? null : String.valueOf(log.getId()));
         row.put("date", log.getStartedAt().toLocalDate().toString());
         row.put("taskId", log.getTaskId());
         row.put("title", task == null ? "未关联工作项" : task.getTitle());
@@ -3516,6 +4266,92 @@ public class ManagerService {
             reasons.add("请及时处理并更新任务进展");
         }
         return String.join("；", reasons) + "。";
+    }
+
+    /** 风险清单「按截止日期排序」：截止日升序、无截止日靠后；同日按紧迫度降序（与前端原口径一致） */
+    private Comparator<Task> riskDueComparator(final String kind, final LocalDate today) {
+        return new Comparator<Task>() {
+            @Override
+            public int compare(Task left, Task right) {
+                int due = compareDate(left.getDueDate(), right.getDueDate());
+                if (due != 0) {
+                    return due;
+                }
+                int severity = Integer.compare(riskSeverity(right, kind, today), riskSeverity(left, kind, today));
+                if (severity != 0) {
+                    return severity;
+                }
+                return compareNullable(left.getId(), right.getId());
+            }
+        };
+    }
+
+    private int riskSeverity(Task task, String kind, LocalDate today) {
+        if ("overdue".equals(kind)) {
+            return task.getDueDate() == null ? 1
+                    : (int) Math.max(1, ChronoUnit.DAYS.between(task.getDueDate(), today));
+        }
+        if ("stagnant".equals(kind)) {
+            LocalDate updated = updatedDate(task);
+            return updated == null ? 0 : Math.max(0, (int) ChronoUnit.DAYS.between(updated, today));
+        }
+        return 1;
+    }
+
+    /** 右侧「今天先做」：逾期优先、越久越靠前，再补阻塞与停滞；只给阅读顺序，不改变任何状态 */
+    private List<Map<String, Object>> riskTodayTop(Map<String, List<Task>> filteredLists,
+                                                   Map<String, String> reqNames, final LocalDate today) {
+        final Map<String, Integer> rank = new HashMap<String, Integer>();
+        rank.put("overdue", 0);
+        rank.put("blocked", 1);
+        rank.put("stagnant", 2);
+        List<Map<String, Object>> candidates = new ArrayList<Map<String, Object>>();
+        for (final String kind : new String[]{"overdue", "blocked", "stagnant"}) {
+            List<Task> source = filteredLists.get(kind);
+            if (source == null || source.isEmpty()) {
+                continue;
+            }
+            List<Task> sorted = new ArrayList<Task>(source);
+            Collections.sort(sorted, new Comparator<Task>() {
+                @Override
+                public int compare(Task left, Task right) {
+                    int sev = Integer.compare(riskSeverity(right, kind, today), riskSeverity(left, kind, today));
+                    return sev != 0 ? sev : compareNullable(left.getId(), right.getId());
+                }
+            });
+            for (Task task : sorted) {
+                Map<String, Object> row = new LinkedHashMap<String, Object>();
+                row.put("kind", kind);
+                row.put("sev", riskSeverity(task, kind, today));
+                row.put("task", taskMap(task, reqNames));
+                candidates.add(row);
+            }
+        }
+        Collections.sort(candidates, new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> left, Map<String, Object> right) {
+                int r = Integer.compare(rank.get(String.valueOf(left.get("kind"))),
+                        rank.get(String.valueOf(right.get("kind"))));
+                if (r != 0) {
+                    return r;
+                }
+                return Integer.compare(((Integer) right.get("sev")), (Integer) left.get("sev"));
+            }
+        });
+        List<Map<String, Object>> top = new ArrayList<Map<String, Object>>();
+        Set<String> seen = new HashSet<String>();
+        for (Map<String, Object> row : candidates) {
+            Object task = row.get("task");
+            String id = String.valueOf(task instanceof Map ? ((Map<?, ?>) task).get("id") : task);
+            if (!seen.add(id)) {
+                continue;
+            }
+            top.add(row);
+            if (top.size() >= 3) {
+                break;
+            }
+        }
+        return top;
     }
 
     private Comparator<Task> severityDateComparator() {

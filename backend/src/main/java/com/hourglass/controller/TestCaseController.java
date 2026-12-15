@@ -12,6 +12,7 @@ import com.hourglass.dto.CaseRunRequest;
 import com.hourglass.dto.CaseRunView;
 import com.hourglass.dto.CaseStatsView;
 import com.hourglass.dto.EntityTimelineItem;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.TestCasePage;
 import com.hourglass.dto.TestCaseBatchRequest;
 import com.hourglass.dto.TestCaseSaveRequest;
@@ -160,53 +161,68 @@ public class TestCaseController {
         return ApiResult.ok(caseService.runStats(ws.getId(), userId, reqId));
     }
 
-    /** 执行统计下钻：某桶（执行人 / 环境 / 轮次）内的执行流水明细 */
+    /** 执行统计下钻：某桶（执行人 / 环境 / 轮次）内的执行流水明细（分页） */
     @GetMapping("/api/test-cases/run-stats/drill")
-    public ApiResult<List<com.hourglass.dto.CaseRunDrillRow>> runStatsDrill(@RequestParam String reqId,
-                                                                           @RequestParam String dim,
-                                                                           @RequestParam String key,
-                                                                           @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<com.hourglass.dto.CaseRunDrillRow>> runStatsDrill(
+            @RequestParam String reqId,
+            @RequestParam String dim,
+            @RequestParam String key,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.runDrill(ws.getId(), userId, reqId, dim, key));
+        return ApiResult.ok(caseService.runDrillPage(ws.getId(), userId, reqId, dim, key, offset, limit));
     }
 
-    /** 需求—用例—缺陷覆盖矩阵 */
+    /** 需求—用例—缺陷覆盖矩阵（分页；末尾「未关联需求」汇总行随 total 计入） */
     @GetMapping("/api/test-cases/coverage")
-    public ApiResult<List<com.hourglass.dto.CaseCoverageRow>> coverage(@RequestParam(required = false) String reqId,
-                                                                       @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<com.hourglass.dto.CaseCoverageRow>> coverage(
+            @RequestParam(required = false) String reqId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.coverage(ws.getId(), userId, reqId));
+        return ApiResult.ok(caseService.coveragePage(ws.getId(), userId, reqId, offset, limit));
     }
 
-    /** 用例编辑器的工作项候选：必须先有主需求，只返回该需求下的工作项 */
+    /** 用例编辑器的工作项候选：必须先有主需求，只返回该需求下的工作项（分页） */
     @GetMapping("/api/test-cases/task-options")
-    public ApiResult<List<com.hourglass.dto.CaseTaskLink>> taskOptions(@RequestParam String reqId,
-                                                                       @RequestParam String demandId,
-                                                                       @RequestParam(required = false) String q,
-                                                                       @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<com.hourglass.dto.CaseTaskLink>> taskOptions(
+            @RequestParam String reqId,
+            @RequestParam String demandId,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.taskOptions(ws.getId(), userId, reqId, demandId, q));
+        return ApiResult.ok(caseService.taskOptionsPage(ws.getId(), userId, reqId, demandId, q, offset, limit));
     }
 
-    /** 工作项级覆盖：需求详情用它回答「哪项工作项有验证用例」 */
+    /** 工作项级覆盖：需求详情用它回答「哪项工作项有验证用例」（分页） */
     @GetMapping("/api/test-cases/task-coverage")
-    public ApiResult<List<com.hourglass.dto.TaskCoverageRow>> taskCoverage(@RequestParam String demandId,
-                                                                           @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<com.hourglass.dto.TaskCoverageRow>> taskCoverage(
+            @RequestParam String demandId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.taskCoverage(ws.getId(), userId, demandId));
+        return ApiResult.ok(caseService.taskCoveragePage(ws.getId(), userId, demandId, offset, limit));
     }
 
-    /** 缺陷 tab：反查执行流水记录过的缺陷任务 → 用例 */
+    /** 缺陷 tab：反查执行流水记录过的缺陷任务 → 用例（分页） */
     @GetMapping("/api/test-cases/linked-bugs")
-    public ApiResult<List<com.hourglass.dto.CaseBugLink>> linkedBugs(@RequestParam(required = false) String reqId,
-                                                                    @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<com.hourglass.dto.CaseBugLink>> linkedBugs(
+            @RequestParam(required = false) String reqId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.linkedBugs(ws.getId(), userId, reqId));
+        return ApiResult.ok(caseService.linkedBugsPage(ws.getId(), userId, reqId, offset, limit));
     }
 
     /** 缺陷详情：反查来源用例（跨项目，只返回可见项目的用例） */
@@ -329,14 +345,16 @@ public class TestCaseController {
         return ApiResult.ok(caseService.view(ws.getId(), userId, id));
     }
 
-    /** 覆盖版本（派生只读）：通过用例关联的工作项反查所在版本 */
+    /** 覆盖版本（派生只读）：通过用例关联的工作项反查所在版本（分页） */
     @GetMapping("/api/test-cases/{id}/versions")
-    public ApiResult<java.util.List<com.hourglass.dto.CaseVersionRow>> versions(
+    public ApiResult<PageResult<com.hourglass.dto.CaseVersionRow>> versions(
             @PathVariable String id,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.versions(ws.getId(), userId, id));
+        return ApiResult.ok(caseService.versionsPage(ws.getId(), userId, id, offset, limit));
     }
 
     /** 执行历史与失败证据（最近在前） */
@@ -362,13 +380,16 @@ public class TestCaseController {
         return ApiResult.ok(caseService.runDetail(ws.getId(), userId, id, runId));
     }
 
-    /** 变更记录（最近在前）：新建/编辑/删除等留痕，执行结果另见 runs */
+    /** 变更记录（最近在前，分页）：新建/编辑/删除等留痕，执行结果另见 runs */
     @GetMapping("/api/test-cases/{id}/timeline")
-    public ApiResult<List<EntityTimelineItem>> timeline(@PathVariable String id,
-                                                        @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<EntityTimelineItem>> timeline(
+            @PathVariable String id,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.timeline(ws.getId(), userId, id));
+        return ApiResult.ok(caseService.timelinePage(ws.getId(), userId, id, offset, limit));
     }
 
     /** 上传失败证据（截图/日志/录屏文件），挂在本轮执行记录下 */

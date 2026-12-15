@@ -32,6 +32,38 @@
     ORDER BY COALESCE(s.sort_order, 0), s.created_at, s.id
   </select>
 
+  <select id="countVisibleWithCounts" resultType="int">
+    SELECT COUNT(*) FROM case_set s
+    WHERE s.workspace_id = #{workspaceId} AND s.req_id = #{reqId}
+      AND (s.visibility = 'team' OR s.owner_user_id = #{viewerId}
+           OR EXISTS (SELECT 1 FROM case_set_member m WHERE m.set_id = s.id AND m.user_id = #{viewerId}))
+  </select>
+
+  <select id="selectVisibleWithCountsPage" resultType="com.hourglass.dto.CaseSetView">
+    <include refid="subtreeCte"/>
+    SELECT s.id, s.req_id, s.parent_id, COALESCE(s.sort_order, 0) AS sort_order,
+           s.name, s.note, s.visibility, s.owner_user_id, s.kind, s.rule_json, s.pack,
+           s.created_by, s.created_by_user_id, s.created_at, s.updated_at,
+           (SELECT COUNT(*) FROM case_set_item i WHERE i.set_id = s.id) AS case_count,
+           (SELECT COUNT(DISTINCT i.case_id)
+              FROM st JOIN case_set_item i ON i.set_id = st.node_id AND i.workspace_id = s.workspace_id
+             WHERE st.root_id = s.id) AS subtree_count
+    FROM case_set s
+    WHERE s.workspace_id = #{workspaceId} AND s.req_id = #{reqId}
+      AND (s.visibility = 'team' OR s.owner_user_id = #{viewerId}
+           OR EXISTS (SELECT 1 FROM case_set_member m WHERE m.set_id = s.id AND m.user_id = #{viewerId}))
+    ORDER BY COALESCE(s.sort_order, 0), s.created_at, s.id
+    LIMIT #{offset}, #{limit}
+  </select>
+
+  <select id="selectVisibleParents" resultType="com.hourglass.dto.CaseSetView">
+    SELECT s.id, s.parent_id
+    FROM case_set s
+    WHERE s.workspace_id = #{workspaceId} AND s.req_id = #{reqId}
+      AND (s.visibility = 'team' OR s.owner_user_id = #{viewerId}
+           OR EXISTS (SELECT 1 FROM case_set_member m WHERE m.set_id = s.id AND m.user_id = #{viewerId}))
+  </select>
+
   <select id="selectByReqAll" resultType="com.hourglass.entity.CaseSet">
     SELECT * FROM case_set
     WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}

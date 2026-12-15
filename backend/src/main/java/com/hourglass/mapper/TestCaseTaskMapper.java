@@ -50,9 +50,31 @@ public interface TestCaseTaskMapper {
                                      @Param("itemNo") Integer itemNo,
                                      @Param("limit") int limit);
 
+    int countOptions(@Param("workspaceId") String workspaceId,
+                     @Param("reqId") String reqId,
+                     @Param("demandId") String demandId,
+                     @Param("q") String q,
+                     @Param("itemNo") Integer itemNo);
+
+    List<CaseTaskLink> selectOptionsPage(@Param("workspaceId") String workspaceId,
+                                         @Param("reqId") String reqId,
+                                         @Param("demandId") String demandId,
+                                         @Param("q") String q,
+                                         @Param("itemNo") Integer itemNo,
+                                         @Param("offset") int offset,
+                                         @Param("limit") int limit);
+
     /** 需求详情：按工作项汇总验证用例的结果分布 */
     List<TaskCoverageRow> selectCoverageByDemand(@Param("workspaceId") String workspaceId,
                                                  @Param("demandId") String demandId);
+
+    int countCoverageByDemand(@Param("workspaceId") String workspaceId,
+                              @Param("demandId") String demandId);
+
+    List<TaskCoverageRow> selectCoverageByDemandPage(@Param("workspaceId") String workspaceId,
+                                                     @Param("demandId") String demandId,
+                                                     @Param("offset") int offset,
+                                                     @Param("limit") int limit);
 
     /** 发布检查：仅统计本次发布范围内的工作项（含未覆盖） */
     List<TaskCoverageRow> selectCoverageByTasks(@Param("workspaceId") String workspaceId,

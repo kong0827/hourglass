@@ -37,6 +37,14 @@ public interface DeliveryNoteMapper {
     List<DeliveryNoteSnapshot> selectSnapshotsByVersion(@Param("workspaceId") String workspaceId,
                                                        @Param("versionId") String versionId);
 
+    int countSnapshotsByVersion(@Param("workspaceId") String workspaceId,
+                                @Param("versionId") String versionId);
+
+    List<DeliveryNoteSnapshot> selectSnapshotsByVersionPage(@Param("workspaceId") String workspaceId,
+                                                            @Param("versionId") String versionId,
+                                                            @Param("offset") int offset,
+                                                            @Param("limit") int limit);
+
     Integer selectMaxSeq(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 
     List<String> selectSnapshotIdsByVersion(@Param("workspaceId") String workspaceId,
@@ -45,6 +53,16 @@ public interface DeliveryNoteMapper {
     List<DeliveryNoteSnapshot> selectSnapshotsByScope(@Param("workspaceId") String workspaceId,
                                                       @Param("scopeType") String scopeType,
                                                       @Param("scopeId") String scopeId);
+
+    int countSnapshotsByScope(@Param("workspaceId") String workspaceId,
+                              @Param("scopeType") String scopeType,
+                              @Param("scopeId") String scopeId);
+
+    List<DeliveryNoteSnapshot> selectSnapshotsByScopePage(@Param("workspaceId") String workspaceId,
+                                                          @Param("scopeType") String scopeType,
+                                                          @Param("scopeId") String scopeId,
+                                                          @Param("offset") int offset,
+                                                          @Param("limit") int limit);
 
     Integer selectMaxSeqByScope(@Param("workspaceId") String workspaceId,
                                 @Param("scopeType") String scopeType,
@@ -72,6 +90,14 @@ public interface DeliveryNoteMapper {
     List<DeliveryNoteShareVisit> selectShareVisits(@Param("workspaceId") String workspaceId,
                                                    @Param("snapshotId") String snapshotId,
                                                    @Param("limit") int limit);
+
+    int countShareVisits(@Param("workspaceId") String workspaceId,
+                         @Param("snapshotId") String snapshotId);
+
+    List<DeliveryNoteShareVisit> selectShareVisitsPage(@Param("workspaceId") String workspaceId,
+                                                       @Param("snapshotId") String snapshotId,
+                                                       @Param("offset") int offset,
+                                                       @Param("limit") int limit);
 
     int countShareVisitsSince(@Param("workspaceId") String workspaceId,
                               @Param("snapshotId") String snapshotId,

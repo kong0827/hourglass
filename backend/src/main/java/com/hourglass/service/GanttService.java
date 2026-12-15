@@ -54,6 +54,8 @@ public class GanttService {
 
     private static final int DEFAULT_LIMIT = 100;
     private static final int MAX_LIMIT = 100;
+    private static final int BASELINE_DEFAULT_LIMIT = 100;
+    private static final int BASELINE_MAX_LIMIT = 500;
     private static final int MAX_DEPS = 5000;
     /** 未排期列表单次最多返回多少条（首屏与「加载更多」共用同一上限） */
     private static final int UNSCHEDULED_LIMIT = 100;
@@ -121,25 +123,30 @@ public class GanttService {
         resp.setTotal(total);
         resp.setOffset(safeOffset);
         resp.setLimit(safeLimit);
-        if (safeOffset >= total) {
-            resp.setItems(new ArrayList<Task>());
-            resp.setHasMore(false);
-        } else {
-            List<Task> items = taskMapper.selectGantt(workspaceId, gq, safeOffset, safeLimit);
+        List<Task> items = new ArrayList<Task>();
+        if (safeOffset < total) {
+            items = taskMapper.selectGantt(workspaceId, gq, safeOffset, safeLimit);
             /* 只为本页任务补扩展字段，不再全空间聚合 */
             taskService.mergeGanttExtras(workspaceId, items);
-            resp.setItems(items);
-            resp.setHasMore(safeOffset + items.size() < total);
         }
-        /* 未排期 / 依赖 / 基线只随第一页返回 */
+        resp.setItems(items);
+        resp.setHasMore(safeOffset + items.size() < total);
+        /* 依赖 / 基线按当前页任务裁剪返回，避免整空间全量下发；前端逐页合并去重 */
+        List<String> pageIds = new ArrayList<String>(items.size());
+        for (Task t : items) {
+            pageIds.add(t.getId());
+        }
+        if (!pageIds.isEmpty()) {
+            resp.setDeps(dependencyMapper.selectVisibleByWorkspaceForTasks(workspaceId, viewerId, pageIds));
+            resp.setBaseline(baselineMapForTasks(workspaceId, viewerId, pageIds));
+        }
+        resp.setBaselineAt(baselineMapper.selectCapturedAt(workspaceId));
+        /* 未排期 / 计数只随第一页返回 */
         if (safeOffset == 0) {
             resp.setUnscheduledCount(taskMapper.countGanttUnscheduled(workspaceId, gq));
             List<Task> unscheduled = taskMapper.selectGanttUnscheduled(workspaceId, gq, UNSCHEDULED_LIMIT);
             taskService.mergeGanttExtras(workspaceId, unscheduled);
             resp.setUnscheduled(unscheduled);
-            resp.setDeps(dependencyMapper.selectVisibleByWorkspace(workspaceId, viewerId));
-            resp.setBaseline(baselineMap(workspaceId, viewerId));
-            resp.setBaselineAt(baselineMapper.selectCapturedAt(workspaceId));
         }
         return resp;
     }
@@ -176,6 +183,18 @@ public class GanttService {
     public List<TaskDependency> deps(String workspaceId, String userId) {
         return dependencyMapper.selectVisibleByWorkspace(workspaceId,
                 projectAccess.viewerScope(workspaceId, userId));
+    }
+
+    /** 依赖列表分页：对账 / 影响链等需要完整依赖时逐页拉取 */
+    public com.hourglass.dto.PageResult<TaskDependency> depsPage(String workspaceId, String userId,
+                                                                 int offset, int limit) {
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = limit <= 0 ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        int total = dependencyMapper.countVisibleByWorkspace(workspaceId, viewerId);
+        List<TaskDependency> items = safeOffset >= total ? new ArrayList<TaskDependency>()
+                : dependencyMapper.selectVisibleByWorkspacePage(workspaceId, viewerId, safeOffset, safeLimit);
+        return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
     }
 
     /**
@@ -406,8 +425,44 @@ public class GanttService {
         return holder;
     }
 
+    /** 基线列表分页：按 task_id 稳定分页，响应仍沿用 {baseline, baselineAt} + 分页字段 */
+    public GanttResponse.BaselinePointMapHolder baselinePage(String workspaceId, String userId,
+                                                              int offset, int limit) {
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = limit <= 0 ? BASELINE_DEFAULT_LIMIT : Math.min(limit, BASELINE_MAX_LIMIT);
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        int total = baselineMapper.countVisibleByWorkspace(workspaceId, viewerId);
+        List<TaskBaseline> rows = safeOffset >= total ? Collections.<TaskBaseline>emptyList()
+                : baselineMapper.selectVisibleByWorkspacePage(workspaceId, viewerId, safeOffset, safeLimit);
+        Map<String, GanttResponse.BaselinePoint> map = new LinkedHashMap<String, GanttResponse.BaselinePoint>();
+        for (TaskBaseline b : rows) {
+            map.put(b.getTaskId(), baselinePoint(b));
+        }
+        GanttResponse.BaselinePointMapHolder holder = new GanttResponse.BaselinePointMapHolder();
+        holder.setBaseline(map);
+        holder.setBaselineAt(baselineMapper.selectCapturedAt(workspaceId));
+        holder.setTotal(total);
+        holder.setOffset(safeOffset);
+        holder.setLimit(safeLimit);
+        holder.setHasMore(safeOffset + rows.size() < total);
+        return holder;
+    }
+
     @Transactional
     public GanttResponse.BaselinePointMapHolder captureBaseline(String workspaceId, String userId) {
+        captureBaselineRows(workspaceId);
+        return baselineInfo(workspaceId, userId);
+    }
+
+    /** 接口用：重拍后只返回第一页基线，避免把整空间基线一次性下发给前端 */
+    @Transactional
+    public GanttResponse.BaselinePointMapHolder captureBaselinePage(String workspaceId, String userId,
+                                                                    int offset, int limit) {
+        captureBaselineRows(workspaceId);
+        return baselinePage(workspaceId, userId, offset, limit);
+    }
+
+    private void captureBaselineRows(String workspaceId) {
         /* 基线只要计划日期，不需要子任务/工时等扩展字段 */
         List<Task> all = taskMapper.selectAll(workspaceId);
         LocalDateTime now = LocalDateTime.now();
@@ -433,7 +488,6 @@ public class GanttService {
         }
         activityService.logConfig(workspaceId, "重拍甘特基线：拍下 " + rows.size()
                 + " 个工作项的计划起止（覆盖旧基线）");
-        return baselineInfo(workspaceId, userId);
     }
 
     @Transactional
@@ -445,12 +499,28 @@ public class GanttService {
     private Map<String, GanttResponse.BaselinePoint> baselineMap(String workspaceId, String viewerId) {
         Map<String, GanttResponse.BaselinePoint> map = new LinkedHashMap<String, GanttResponse.BaselinePoint>();
         for (TaskBaseline b : baselineMapper.selectVisibleByWorkspace(workspaceId, viewerId)) {
-            GanttResponse.BaselinePoint p = new GanttResponse.BaselinePoint();
-            p.setStartDate(b.getStartDate());
-            p.setDueDate(b.getDueDate());
-            map.put(b.getTaskId(), p);
+            map.put(b.getTaskId(), baselinePoint(b));
         }
         return map;
+    }
+
+    private Map<String, GanttResponse.BaselinePoint> baselineMapForTasks(String workspaceId, String viewerId,
+                                                                         List<String> taskIds) {
+        Map<String, GanttResponse.BaselinePoint> map = new LinkedHashMap<String, GanttResponse.BaselinePoint>();
+        if (taskIds == null || taskIds.isEmpty()) {
+            return map;
+        }
+        for (TaskBaseline b : baselineMapper.selectVisibleByWorkspaceForTasks(workspaceId, viewerId, taskIds)) {
+            map.put(b.getTaskId(), baselinePoint(b));
+        }
+        return map;
+    }
+
+    private GanttResponse.BaselinePoint baselinePoint(TaskBaseline b) {
+        GanttResponse.BaselinePoint p = new GanttResponse.BaselinePoint();
+        p.setStartDate(b.getStartDate());
+        p.setDueDate(b.getDueDate());
+        return p;
     }
 
     /* ==================== 资源负载 ==================== */

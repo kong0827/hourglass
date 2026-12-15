@@ -281,7 +281,7 @@ class WorkspaceControllerProjectAccessTest {
         row.setAccess("write");
         overview.setMembers(Collections.singletonList(row));
         overview.setCanEditRole(true);
-        when(projectMemberRoleService.roster(WS, p1, "U1")).thenReturn(overview);
+        when(projectMemberRoleService.roster(WS, p1, "U1", null, null)).thenReturn(overview);
 
         mvc.perform(get("/api/workspaces/" + WS + "/projects/P1/members"))
                 .andExpect(status().isOk())

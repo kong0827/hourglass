@@ -107,9 +107,14 @@ public class GanttController {
                 offset == null ? 0 : offset, limit == null ? 0 : limit));
     }
 
+    /** 依赖列表分页（空间级，按创建顺序）；完整依赖由调用方逐页拉取 */
     @GetMapping("/api/gantt/deps")
-    public ApiResult<List<TaskDependency>> deps(@CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(ganttService.deps(ctx.getWsId(), ctx.getUserId()));
+    public ApiResult<com.hourglass.dto.PageResult<TaskDependency>> deps(
+            @CurrentWorkspace WorkspaceCtx ctx,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit) {
+        return ApiResult.ok(ganttService.depsPage(ctx.getWsId(), ctx.getUserId(),
+                offset == null ? 0 : offset, limit == null ? 0 : limit));
     }
 
     /** 任务详情：当前任务的前置 / 后置依赖，带两端任务摘要 */
@@ -138,16 +143,25 @@ public class GanttController {
         return ApiResult.ok();
     }
 
+    /** 基线列表分页：返回当前页基线点 + baselineAt，响应仍沿用 baseline/baselineAt 结构 */
     @GetMapping("/api/gantt/baseline")
-    public ApiResult<GanttResponse.BaselinePointMapHolder> baseline(@CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(ganttService.baselineInfo(ctx.getWsId(), ctx.getUserId()));
+    public ApiResult<GanttResponse.BaselinePointMapHolder> baseline(
+            @CurrentWorkspace WorkspaceCtx ctx,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit) {
+        return ApiResult.ok(ganttService.baselinePage(ctx.getWsId(), ctx.getUserId(),
+                offset == null ? 0 : offset, limit == null ? 0 : limit));
     }
 
     /** 把当前计划起止拍成基线（覆盖旧基线）：基线是全空间共用口径，仅空间主/管理员可重拍 */
     @PostMapping("/api/gantt/baseline")
-    public ApiResult<GanttResponse.BaselinePointMapHolder> captureBaseline(@CurrentWorkspace WorkspaceCtx ctx) {
+    public ApiResult<GanttResponse.BaselinePointMapHolder> captureBaseline(
+            @CurrentWorkspace WorkspaceCtx ctx,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit) {
         workspaceService.requireManager(ctx.getUserId(), ctx.getWsId());
-        return ApiResult.ok(ganttService.captureBaseline(ctx.getWsId(), ctx.getUserId()));
+        return ApiResult.ok(ganttService.captureBaselinePage(ctx.getWsId(), ctx.getUserId(),
+                offset == null ? 0 : offset, limit == null ? 0 : limit));
     }
 
     /** 基线是团队共用的对照基准：拍摄成员可做，清除仅空间主 */

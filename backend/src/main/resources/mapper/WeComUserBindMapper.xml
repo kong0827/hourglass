@@ -25,9 +25,25 @@
     WHERE user_id = #{userId} ORDER BY bound_at
   </select>
 
+  <select id="countByUser" resultType="int">
+    SELECT COUNT(*) FROM wecom_user_bind WHERE user_id = #{userId}
+  </select>
+
+  <select id="selectByUserPage" resultType="WeComUserBind">
+    SELECT <include refid="cols"/> FROM wecom_user_bind
+    WHERE user_id = #{userId} ORDER BY bound_at, id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
   <select id="selectByCorp" resultType="WeComUserBind">
     SELECT <include refid="cols"/> FROM wecom_user_bind
     WHERE corp_id = #{corpId} ORDER BY bound_at
+  </select>
+
+  <select id="selectByCorpPage" resultType="WeComUserBind">
+    SELECT <include refid="cols"/> FROM wecom_user_bind
+    WHERE corp_id = #{corpId} ORDER BY bound_at, id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <insert id="insert">

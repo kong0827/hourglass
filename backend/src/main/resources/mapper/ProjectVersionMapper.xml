@@ -24,8 +24,7 @@
   </select>
 
   <!-- 跨项目版本候选（轻量）：只取筛选需要的字段，不做工作项与覆盖聚合 -->
-  <select id="selectOptionsByProjects" resultType="com.hourglass.dto.VersionOptionView">
-    SELECT pv.id, pv.name, pv.req_id AS reqId, r.name AS reqName
+  <sql id="optionsByProjectsWhere">
     FROM project_version pv
     LEFT JOIN requirement r ON r.workspace_id = pv.workspace_id AND r.id = pv.req_id
     WHERE pv.workspace_id = #{workspaceId}
@@ -36,7 +35,24 @@
           WHERE vp.workspace_id = pv.workspace_id AND vp.version_id = pv.id
             AND vp.project_id IN
             <foreach collection="reqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>))
+  </sql>
+
+  <select id="selectOptionsByProjects" resultType="com.hourglass.dto.VersionOptionView">
+    SELECT pv.id, pv.name, pv.req_id AS reqId, r.name AS reqName
+    <include refid="optionsByProjectsWhere"/>
     ORDER BY FIELD(pv.status, 'active', 'planned', 'released', 'closed', 'canceled'), pv.created_at DESC, pv.id
+  </select>
+
+  <select id="countOptionsByProjects" resultType="int">
+    SELECT COUNT(*)
+    <include refid="optionsByProjectsWhere"/>
+  </select>
+
+  <select id="selectOptionsByProjectsPage" resultType="com.hourglass.dto.VersionOptionView">
+    SELECT pv.id, pv.name, pv.req_id AS reqId, r.name AS reqName
+    <include refid="optionsByProjectsWhere"/>
+    ORDER BY FIELD(pv.status, 'active', 'planned', 'released', 'closed', 'canceled'), pv.created_at DESC, pv.id
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectById" resultType="ProjectVersion">
@@ -185,7 +201,12 @@
     INNER JOIN requirement r ON r.workspace_id = v.workspace_id AND r.id = v.req_id
     WHERE v.workspace_id = #{workspaceId} AND r.archived_at IS NULL
     <if test="setId != null">AND r.set_id = #{setId}</if>
+    <if test="_parameter.containsKey('hiddenIds') and hiddenIds != null and hiddenIds.size() > 0">
+      AND v.req_id NOT IN
+      <foreach collection="hiddenIds" item="hid" open="(" separator="," close=")">#{hid}</foreach>
+    </if>
     ORDER BY v.updated_at DESC, v.created_at DESC, v.id DESC
+    <if test="_parameter.containsKey('limit')">LIMIT #{limit} OFFSET #{offset}</if>
   </sql>
 
   <select id="selectCrossProjectRows" resultType="com.hourglass.dto.CrossProjectVersionRow">
@@ -195,6 +216,26 @@
   <!-- 项目集聚合：只取该集项目的可见版本；权限与跨项目清单同口径 -->
   <select id="selectCrossProjectRowsBySet" resultType="com.hourglass.dto.CrossProjectVersionRow">
     <include refid="crossProjectRows"/>
+  </select>
+
+  <select id="selectCrossProjectRowsPage" resultType="com.hourglass.dto.CrossProjectVersionRow">
+    <include refid="crossProjectRows"/>
+  </select>
+
+  <select id="selectCrossProjectRowsBySetPage" resultType="com.hourglass.dto.CrossProjectVersionRow">
+    <include refid="crossProjectRows"/>
+  </select>
+
+  <select id="countCrossProjectRows" resultType="int">
+    SELECT COUNT(*)
+    FROM project_version v
+    INNER JOIN requirement r ON r.workspace_id = v.workspace_id AND r.id = v.req_id
+    WHERE v.workspace_id = #{workspaceId} AND r.archived_at IS NULL
+    <if test="setId != null">AND r.set_id = #{setId}</if>
+    <if test="hiddenIds != null and hiddenIds.size() > 0">
+      AND v.req_id NOT IN
+      <foreach collection="hiddenIds" item="hid" open="(" separator="," close=")">#{hid}</foreach>
+    </if>
   </select>
 
   <select id="countGroupByReq" resultType="java.util.HashMap">

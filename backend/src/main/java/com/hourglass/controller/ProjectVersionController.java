@@ -7,6 +7,7 @@ import com.hourglass.config.WorkspaceCtx;
 import com.hourglass.dto.PhaseMemberTaskPage;
 import com.hourglass.dto.PhaseStatsResponse;
 import com.hourglass.dto.CrossProjectVersionRow;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ProjectVersionSaveRequest;
 import com.hourglass.dto.ReleaseNoteResponse;
 import com.hourglass.dto.ReleasePlanOptions;
@@ -62,17 +63,22 @@ public class ProjectVersionController {
     }
 
     @GetMapping("/api/versions")
-    public ApiResult<List<ProjectVersion>> list(@RequestParam String reqId,
-                                                @RequestParam(required = false) Boolean includeCovering,
-                                                @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(versionService.list(ctx.getWsId(), reqId, ctx.getUserId(),
-                Boolean.TRUE.equals(includeCovering)));
+    public ApiResult<PageResult<ProjectVersion>> list(@RequestParam String reqId,
+                                                      @RequestParam(required = false) Boolean includeCovering,
+                                                      @RequestParam(required = false) Integer offset,
+                                                      @RequestParam(required = false) Integer limit,
+                                                      @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(versionService.page(ctx.getWsId(), reqId, ctx.getUserId(),
+                Boolean.TRUE.equals(includeCovering), offset, limit));
     }
 
     /** 跨项目版本候选（轻量）：测试计划「全部项目」版本筛选用；只取 id/名称/宿主项目，不做任务与覆盖聚合 */
     @GetMapping("/api/versions/options")
-    public ApiResult<List<com.hourglass.dto.VersionOptionView>> options(@RequestParam(required = false) String reqIds,
-                                                                        @CurrentWorkspace WorkspaceCtx ctx) {
+    public ApiResult<PageResult<com.hourglass.dto.VersionOptionView>> options(
+            @RequestParam(required = false) String reqIds,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
         List<String> ids = new java.util.ArrayList<String>();
         if (reqIds != null) {
             for (String id : reqIds.split(",")) {
@@ -81,18 +87,21 @@ public class ProjectVersionController {
                 }
             }
         }
-        return ApiResult.ok(versionService.options(ctx.getWsId(), ctx.getUserId(), ids));
+        return ApiResult.ok(versionService.optionsPage(ctx.getWsId(), ctx.getUserId(), ids, offset, limit));
     }
 
     /** 跨项目发布日程：from/to 为计划时间区间（yyyy-MM-dd），project 为项目 ID，env/status 可选。 */
     @GetMapping("/api/release-plans")
-    public ApiResult<List<ReleasePlanRow>> planSchedule(@RequestParam(required = false) String from,
-                                                        @RequestParam(required = false) String to,
-                                                        @RequestParam(required = false) String project,
-                                                        @RequestParam(required = false) String env,
-                                                        @RequestParam(required = false) String status,
-                                                        @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(releaseService.planSchedule(ctx.getUserId(), ctx.getWsId(), from, to, project, env, status));
+    public ApiResult<PageResult<ReleasePlanRow>> planSchedule(@RequestParam(required = false) String from,
+                                                              @RequestParam(required = false) String to,
+                                                              @RequestParam(required = false) String project,
+                                                              @RequestParam(required = false) String env,
+                                                              @RequestParam(required = false) String status,
+                                                              @RequestParam(required = false) Integer offset,
+                                                              @RequestParam(required = false) Integer limit,
+                                                              @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(releaseService.planSchedulePage(ctx.getUserId(), ctx.getWsId(), from, to, project, env,
+                status, offset, limit));
     }
 
     /** T1.3：版本聚合统计（版本卡三态口径 + 待规划任务桶） */
@@ -122,8 +131,11 @@ public class ProjectVersionController {
 
     /** 跨项目版本清单：全部可见项目的版本，勾选后进入现有发布计划。 */
     @GetMapping("/api/versions/cross-project")
-    public ApiResult<List<CrossProjectVersionRow>> crossProjectVersions(@CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(phaseService.crossProjectVersions(ctx.getWsId(), ctx.getUserId()));
+    public ApiResult<PageResult<CrossProjectVersionRow>> crossProjectVersions(
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(phaseService.crossProjectVersionsPage(ctx.getWsId(), ctx.getUserId(), null, offset, limit));
     }
 
     /** 管理端总览：全部项目的首版/迭代工时对比、版本节奏与准时率 */
@@ -139,26 +151,36 @@ public class ProjectVersionController {
     }
 
     @GetMapping("/api/versions/task-options")
-    public ApiResult<List<Task>> taskOptions(@RequestParam String reqId,
-                                             @RequestParam(required = false) List<String> projectIds,
-                                             @CurrentWorkspace WorkspaceCtx ctx) {
+    public ApiResult<PageResult<Task>> taskOptions(@RequestParam String reqId,
+                                                   @RequestParam(required = false) List<String> projectIds,
+                                                   @RequestParam(required = false) Integer offset,
+                                                   @RequestParam(required = false) Integer limit,
+                                                   @CurrentWorkspace WorkspaceCtx ctx) {
         if (projectIds == null || projectIds.isEmpty()) {
-            return ApiResult.ok(versionService.taskOptions(ctx.getWsId(), reqId, ctx.getUserId()));
+            return ApiResult.ok(versionService.taskOptionsPage(ctx.getWsId(), reqId, ctx.getUserId(), offset, limit));
         }
-        return ApiResult.ok(versionService.taskOptionsForProjects(ctx.getWsId(), reqId, projectIds, ctx.getUserId()));
+        return ApiResult.ok(versionService.taskOptionsForProjectsPage(ctx.getWsId(), reqId, projectIds,
+                ctx.getUserId(), offset, limit));
     }
 
     /** 版本详情的工作项清单：按版本覆盖范围取，避免集级版本只能看到宿主容器的工作项 */
     @GetMapping("/api/versions/{id}/task-options")
-    public ApiResult<List<Task>> taskOptionsByVersion(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(versionService.taskOptionsForVersion(ctx.getWsId(), id, ctx.getUserId()));
+    public ApiResult<PageResult<Task>> taskOptionsByVersion(@PathVariable String id,
+                                                            @RequestParam(required = false) Integer offset,
+                                                            @RequestParam(required = false) Integer limit,
+                                                            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(versionService.taskOptionsForVersionPage(ctx.getWsId(), id, ctx.getUserId(),
+                offset, limit));
     }
 
     /** 版本详情「关联文档」：需求排入该版本、工作项引用过或版本级显式挂载的文档，按覆盖范围与可见性过滤 */
     @GetMapping("/api/versions/{id}/docs")
-    public ApiResult<List<com.hourglass.dto.ReqDocView>> docsByVersion(@PathVariable String id,
-                                                                       @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(versionService.docsForVersion(ctx.getWsId(), id, ctx.getUserId()));
+    public ApiResult<PageResult<com.hourglass.dto.ReqDocView>> docsByVersion(
+            @PathVariable String id,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(versionService.docsForVersionPage(ctx.getWsId(), id, ctx.getUserId(), offset, limit));
     }
 
     /** 版本级显式挂载文档：只补派生不出来的交付文档，文档仍归所属项目 */
@@ -200,8 +222,11 @@ public class ProjectVersionController {
 
     /** 版本相关人员：手动名单 + 工作项负责人 + 测试收件人（后两者只读）。 */
     @GetMapping("/api/versions/{id}/members")
-    public ApiResult<VersionMembersResponse> members(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(memberService.list(ctx.getWsId(), id, ctx.getUserId()));
+    public ApiResult<VersionMembersResponse> members(@PathVariable String id,
+                                                     @RequestParam(required = false) Integer offset,
+                                                     @RequestParam(required = false) Integer limit,
+                                                     @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(memberService.listPage(ctx.getWsId(), id, ctx.getUserId(), offset, limit));
     }
 
     @PostMapping("/api/versions/{id}/members")
@@ -256,18 +281,28 @@ public class ProjectVersionController {
 
     /** 计划编辑器：当前用户可管理的项目/版本选项；实际记录仍按单个版本提交。 */
     @GetMapping("/api/release-plan-options")
-    public ApiResult<ReleasePlanOptions> planOptions(@CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(releaseService.planOptions(ctx.getUserId(), ctx.getWsId()));
+    public ApiResult<PageResult<com.hourglass.dto.ReleasePlanOptionRow>> planOptions(
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(releaseService.planOptionsPage(ctx.getUserId(), ctx.getWsId(), offset, limit));
     }
 
     @GetMapping("/api/release-plan-tasks")
-    public ApiResult<List<Task>> planTasks(@RequestParam List<String> versionIds, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(releaseService.planTaskOptions(ctx.getUserId(), ctx.getWsId(), versionIds));
+    public ApiResult<PageResult<Task>> planTasks(@RequestParam List<String> versionIds,
+                                                 @RequestParam(required = false) Integer offset,
+                                                 @RequestParam(required = false) Integer limit,
+                                                 @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(releaseService.planTaskOptionsPage(ctx.getUserId(), ctx.getWsId(), versionIds,
+                offset, limit));
     }
 
     @GetMapping("/api/versions/{id}/release-plans")
-    public ApiResult<List<VersionReleasePlan>> releasePlans(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(releaseService.plans(ctx.getUserId(), ctx.getWsId(), id));
+    public ApiResult<PageResult<VersionReleasePlan>> releasePlans(@PathVariable String id,
+                                                                  @RequestParam(required = false) Integer offset,
+                                                                  @RequestParam(required = false) Integer limit,
+                                                                  @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(releaseService.plansPage(ctx.getUserId(), ctx.getWsId(), id, offset, limit));
     }
 
     @PostMapping("/api/versions/{id}/release-plans")
@@ -344,14 +379,20 @@ public class ProjectVersionController {
     }
 
     @GetMapping("/api/versions/{id}/release-records")
-    public ApiResult<List<VersionRelease>> releaseRecords(@PathVariable String id, @RequestParam(required = false) String key,
-                                                         @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(releaseService.records(ctx.getUserId(), ctx.getWsId(), id, key));
+    public ApiResult<PageResult<VersionRelease>> releaseRecords(@PathVariable String id,
+                                                                @RequestParam(required = false) String key,
+                                                                @RequestParam(required = false) Integer offset,
+                                                                @RequestParam(required = false) Integer limit,
+                                                                @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(releaseService.recordsPage(ctx.getUserId(), ctx.getWsId(), id, key, offset, limit));
     }
 
     @GetMapping("/api/versions/{id}/release-history")
-    public ApiResult<List<Map<String, Object>>> releaseHistory(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(releaseService.history(ctx.getUserId(), ctx.getWsId(), id));
+    public ApiResult<PageResult<Map<String, Object>>> releaseHistory(@PathVariable String id,
+                                                                     @RequestParam(required = false) Integer offset,
+                                                                     @RequestParam(required = false) Integer limit,
+                                                                     @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(releaseService.historyPage(ctx.getUserId(), ctx.getWsId(), id, offset, limit));
     }
 
     @PostMapping("/api/versions/{id}/start")

@@ -163,7 +163,7 @@ function loadVersions(){
   var my = ++loadVersions.seq;
   W.versions = null; W.versionsError = "";
   render();
-  API.get("/api/versions/cross-project").then(function(rows){
+  API.getAllPages("/api/versions/cross-project").then(function(rows){
     if(my !== loadVersions.seq || !W) return;
     W.versions = rows || [];
     var allow = {};
@@ -207,7 +207,7 @@ function loadMembers(){
     return;
   }
   loadMembers.tries = 0;
-  API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(rows){
+  API.getAllPages("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(rows){
     if(!W) return;
     W.members = rows || [];
     defaultOwner();
@@ -236,7 +236,7 @@ function loadContent(){
   });
   Promise.all([
     Promise.all(demandCalls),
-    API.get("/api/release-plan-tasks", { versionIds: W.ids })
+    API.getAllPages("/api/release-plan-tasks", { versionIds: W.ids })
   ]).then(function(rs){
     if(my !== loadContent.seq || !W || W.contentKey !== key) return;
     var failed = rs[0].some(function(x){ return x && x.__error; });

@@ -34,13 +34,16 @@ public class TestModuleController {
         this.workspaceService = workspaceService;
     }
 
-    /** 目录树：DFS 顺序的扁平列表，带层级、直接挂载数与子树合计 */
+    /** 目录树：DFS 顺序的扁平列表，带层级、直接挂载数与子树合计；按根目录分页 */
     @GetMapping("/api/test-modules")
-    public ApiResult<List<CaseModuleNode>> tree(@RequestParam String reqId,
-                                                @RequestParam(required = false) String workspace) {
+    public ApiResult<com.hourglass.dto.PageResult<CaseModuleNode>> tree(
+            @RequestParam String reqId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(moduleService.tree(ws.getId(), userId, reqId));
+        return ApiResult.ok(moduleService.treePage(ws.getId(), userId, reqId, offset, limit));
     }
 
     @PostMapping("/api/test-modules")

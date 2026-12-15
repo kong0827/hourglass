@@ -41,6 +41,19 @@ public class ProjectSetAggregationService {
     }
 
     public ProjectSetVersionReleaseResponse versionRelease(String workspaceId, String userId, String setId) {
+        return versionRelease(workspaceId, userId, setId, null, null, null, null, false);
+    }
+
+    /** 聚合视图分页：versions / releasePlans 分别按 offset/limit 分页，summary 仍按全量统计。 */
+    public ProjectSetVersionReleaseResponse versionRelease(String workspaceId, String userId, String setId,
+                                                           Integer versionOffset, Integer versionLimit,
+                                                           Integer planOffset, Integer planLimit) {
+        return versionRelease(workspaceId, userId, setId, versionOffset, versionLimit, planOffset, planLimit, true);
+    }
+
+    private ProjectSetVersionReleaseResponse versionRelease(String workspaceId, String userId, String setId,
+                                                            Integer versionOffset, Integer versionLimit,
+                                                            Integer planOffset, Integer planLimit, boolean paged) {
         ProjectSet set = setMapper.selectById(workspaceId, setId);
         if (set == null) {
             throw AppException.notFound("项目集不存在：" + setId);
@@ -116,8 +129,37 @@ public class ProjectSetAggregationService {
         summary.setPendingVersionCount(pending);
         summary.setPlanCount(plans.size());
 
-        out.setVersions(versions);
-        out.setReleasePlans(plans);
+        int vTotal = versions.size();
+        int pTotal = plans.size();
+        if (paged) {
+            int vOff = com.hourglass.common.Paging.offset(versionOffset);
+            int vLim = com.hourglass.common.Paging.limit(versionLimit);
+            int pOff = com.hourglass.common.Paging.offset(planOffset);
+            int pLim = com.hourglass.common.Paging.limit(planLimit);
+            List<CrossProjectVersionRow> vPage = com.hourglass.common.Paging.slice(versions, vOff, vLim);
+            List<ReleasePlanRow> pPage = com.hourglass.common.Paging.slice(plans, pOff, pLim);
+            out.setVersions(vPage);
+            out.setReleasePlans(pPage);
+            out.setVersionTotal(vTotal);
+            out.setVersionOffset(vOff);
+            out.setVersionLimit(vLim);
+            out.setVersionHasMore(vOff + vPage.size() < vTotal);
+            out.setPlanTotal(pTotal);
+            out.setPlanOffset(pOff);
+            out.setPlanLimit(pLim);
+            out.setPlanHasMore(pOff + pPage.size() < pTotal);
+        } else {
+            out.setVersions(versions);
+            out.setReleasePlans(plans);
+            out.setVersionTotal(vTotal);
+            out.setVersionOffset(0);
+            out.setVersionLimit(vTotal);
+            out.setVersionHasMore(false);
+            out.setPlanTotal(pTotal);
+            out.setPlanOffset(0);
+            out.setPlanLimit(pTotal);
+            out.setPlanHasMore(false);
+        }
         return out;
     }
 }

@@ -88,7 +88,7 @@
 [data-layout="mobile"] .ph-main{display:none;}
 [data-layout="mobile"] .ph-acts{height:0;overflow:visible;}
 [data-layout="mobile"] .pagehead .subnav{display:none !important;}
-/* 报表 / 成员负载 / 投入结构 / 消息中心的页头操作在手机上收起，操作退回各自工具条或正文头里的那一份 */
+/* 报表 / 成员负载 / 投入结构 / 通知中心的页头操作在手机上收起，操作退回各自工具条或正文头里的那一份 */
 [data-layout="mobile"] body[data-view="report"] #pageActions,
 [data-layout="mobile"] body[data-view="workload"] #pageActions,
 [data-layout="mobile"] body[data-view="investment"] #pageActions,

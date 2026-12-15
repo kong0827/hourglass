@@ -1632,6 +1632,133 @@ class ManagerServiceTest {
         assertEquals("T1", castList(top.get("items")).get(0).get("id"), "截断时优先保留工时高的工作项");
     }
 
+    @Test
+    void portfolioOmitsTasksAndServesPagedDrill() {
+        Requirement req = requirement("R1", "项目一");
+        List<Task> tasks = new ArrayList<Task>();
+        for (int i = 1; i <= 25; i++) {
+            tasks.add(ownedTask(String.format("T%02d", i), "R1", "U1", 100));
+        }
+        ManagerService service = service(tasks, Collections.singletonList(req),
+                Collections.<TimeAgg>emptyList(), Collections.<TimeLog>emptyList(),
+                Collections.singletonList(workspaceMember("U1", "Alice", "A", "开发")));
+
+        Map<String, Object> portfolio = service.portfolio(WORKSPACE, VIEWER);
+        Map<String, Object> card = project(castList(portfolio.get("projects")), "R1");
+        assertFalse(card.containsKey("tasks"), "组合概览不再随卡片下发全量工作项");
+
+        PageResult<Map<String, Object>> first = service.portfolioTasks(WORKSPACE, VIEWER,
+                "R1", null, null, null, null, null, 0, 20);
+        assertEquals(25, first.getTotal());
+        assertEquals(20, first.getItems().size());
+        assertTrue(first.isHasMore());
+        PageResult<Map<String, Object>> second = service.portfolioTasks(WORKSPACE, VIEWER,
+                "R1", null, null, null, null, null, 20, 20);
+        assertEquals(5, second.getItems().size());
+        assertFalse(second.isHasMore());
+        assertEquals("T21", second.getItems().get(0).get("id"));
+    }
+
+    @Test
+    void riskListsPageAndKeepCountsAndProjectTotals() {
+        List<Task> tasks = new ArrayList<Task>();
+        for (int i = 1; i <= 25; i++) {
+            Task task = openTask(String.format("T%02d", i), "R1", Consts.COL_DOING, 100);
+            task.setOwner("Alice");
+            task.setDueDate(TODAY.minusDays(i % 3 == 0 ? 5 : 1));
+            tasks.add(task);
+        }
+        ManagerService service = service(tasks, Collections.singletonList(requirement("R1", "项目一")),
+                Collections.<TimeAgg>emptyList(), Collections.<TimeLog>emptyList(),
+                Collections.singletonList(workspaceMember("U1", "Alice", "A", "开发")));
+
+        Map<String, Object> risks = service.risks(WORKSPACE, VIEWER);
+        assertEquals(20, castList(risks.get("overdue")).size());
+        assertEquals(25, castMap(risks.get("counts")).get("overdue"));
+        assertEquals(Boolean.TRUE, castMap(risks.get("hasMore")).get("overdue"));
+        assertEquals(25, risks.get("total"));
+        assertEquals(25, castMap(castMap(risks.get("totals")).get("all")).get("overdue"));
+        assertEquals(25, castMap(castMap(risks.get("byProject")).get("R1")).get("overdue"));
+
+        Map<String, Object> filtered = service.risks(WORKSPACE, VIEWER, "mine", "Alice", "T", "due");
+        assertEquals(25, castMap(filtered.get("counts")).get("overdue"));
+        assertEquals(20, castList(filtered.get("overdue")).size());
+
+        PageResult<Map<String, Object>> next = service.riskTasks(WORKSPACE, VIEWER,
+                "overdue", null, "Alice", null, "due", 20, 20);
+        assertEquals(25, next.getTotal());
+        assertEquals(5, next.getItems().size());
+        assertFalse(next.isHasMore());
+        PageResult<Map<String, Object>> first = service.riskTasks(WORKSPACE, VIEWER,
+                "overdue", null, "Alice", null, "due", 0, 20);
+        assertTrue(first.isHasMore());
+        assertEquals(TODAY.minusDays(5), first.getItems().get(0).get("dueDate"));
+        assertEquals(400, assertThrows(AppException.class, () -> service.riskTasks(WORKSPACE, VIEWER,
+                "other", null, null, null, null, 0, 20)).getCode());
+    }
+
+    @Test
+    void workloadServesSummaryCountsAndMemberPagedTasksAndLogs() {
+        Requirement req = requirement("R1", "项目一");
+        List<Task> tasks = new ArrayList<Task>();
+        for (int i = 1; i <= 25; i++) {
+            Task task = ownedTask(String.format("T%02d", i), "R1", "U1", 600);
+            if (i == 1) {
+                task.setBlocked(Boolean.TRUE);
+            }
+            tasks.add(task);
+        }
+        List<TimeLog> logs = new ArrayList<TimeLog>();
+        for (int i = 1; i <= 25; i++) {
+            logs.add(timeLog("U1", "T01", TODAY.atTime(9, 0), i));
+        }
+        ManagerService service = service(tasks, Collections.singletonList(req),
+                Collections.<TimeAgg>emptyList(), logs,
+                Collections.singletonList(workspaceMember("U1", "Alice", "A", "开发")));
+
+        Map<String, Object> workload = service.workload(WORKSPACE, VIEWER);
+        Map<String, Object> alice = member(castList(workload.get("members")), "U1");
+        assertEquals(25, alice.get("taskTotal"));
+        assertEquals(20, castList(alice.get("tasks")).size());
+        assertEquals(Boolean.TRUE, alice.get("tasksHasMore"));
+        assertEquals(25, castMap(alice.get("taskCounts")).get("open"));
+        assertEquals(25, castMap(alice.get("taskCounts")).get("doing"));
+        assertEquals(25, alice.get("weekLogTotal"));
+        assertEquals(20, castList(alice.get("weekLogs")).size());
+        assertEquals(Boolean.TRUE, alice.get("weekLogsHasMore"));
+
+        PageResult<Map<String, Object>> taskPage = service.workloadMemberTasks(WORKSPACE, VIEWER,
+                "U1", Collections.singletonList("R1"), null, null, null, null, null,
+                "R1", false, null, "all", 20, 20);
+        assertEquals(25, taskPage.getTotal());
+        assertEquals(5, taskPage.getItems().size());
+        assertFalse(taskPage.isHasMore());
+        PageResult<Map<String, Object>> blocked = service.workloadMemberTasks(WORKSPACE, VIEWER,
+                "U1", Collections.singletonList("R1"), null, null, null, null, null,
+                "R1", false, null, "blocked", 0, 20);
+        assertEquals(1, blocked.getTotal());
+        assertEquals("T01", blocked.getItems().get(0).get("id"));
+
+        PageResult<Map<String, Object>> logPage = service.workloadMemberLogs(WORKSPACE, VIEWER,
+                "U1", Collections.singletonList("R1"), null, null, null, null, null,
+                "week", null, 20, 20);
+        assertEquals(25, logPage.getTotal());
+        assertEquals(5, logPage.getItems().size());
+        assertFalse(logPage.isHasMore());
+        PageResult<Map<String, Object>> wednesday = service.workloadMemberLogs(WORKSPACE, VIEWER,
+                "U1", Collections.singletonList("R1"), null, null, null, null, null,
+                "week", 2, 0, 100);
+        assertEquals(25, wednesday.getTotal());
+        PageResult<Map<String, Object>> monday = service.workloadMemberLogs(WORKSPACE, VIEWER,
+                "U1", Collections.singletonList("R1"), null, null, null, null, null,
+                "week", 0, 0, 100);
+        assertEquals(0, monday.getTotal());
+        PageResult<Map<String, Object>> lastWeek = service.workloadMemberLogs(WORKSPACE, VIEWER,
+                "U1", Collections.singletonList("R1"), null, null, null, null, null,
+                "last", null, 0, 100);
+        assertEquals(0, lastWeek.getTotal());
+    }
+
     private WorkspaceMember workspaceMember(String id, String name, String company, String job) {
         WorkspaceMember member = new WorkspaceMember();
         member.setUserId(id);

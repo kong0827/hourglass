@@ -2,6 +2,7 @@ package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
+import com.hourglass.common.Paging;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.WeComCorp;
 import com.hourglass.entity.WeComMsgLog;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpServletRequest;
@@ -124,9 +126,16 @@ public class WeComAdminController {
     }
 
     @GetMapping("/api/admin/wecom/corps/{id}/bindings")
-    public ApiResult<Map<String, Object>> bindings(@PathVariable String id) {
+    public ApiResult<Map<String, Object>> bindings(@PathVariable String id,
+                                                   @RequestParam(required = false) Integer offset,
+                                                   @RequestParam(required = false) Integer limit) {
         WeComCorp corp = corpService.requireCorp(id);
-        List<WeComUserBind> binds = bindMapper.selectByCorp(corp.getCorpId());
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = bindMapper.countByCorp(corp.getCorpId());
+        List<WeComUserBind> binds = total > 0 && off < total
+                ? bindMapper.selectByCorpPage(corp.getCorpId(), off, lim)
+                : new ArrayList<WeComUserBind>();
         Set<String> userIds = new HashSet<String>();
         for (WeComUserBind bind : binds) {
             userIds.add(bind.getUserId());
@@ -154,6 +163,10 @@ public class WeComAdminController {
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("bindings", items);
+        data.put("total", Integer.valueOf(total));
+        data.put("offset", Integer.valueOf(off));
+        data.put("limit", Integer.valueOf(lim));
+        data.put("hasMore", Boolean.valueOf(off + items.size() < total));
         return ApiResult.ok(data);
     }
 
@@ -196,11 +209,22 @@ public class WeComAdminController {
     }
 
     @GetMapping("/api/admin/wecom/corps/{id}/messages")
-    public ApiResult<Map<String, Object>> messages(@PathVariable String id) {
+    public ApiResult<Map<String, Object>> messages(@PathVariable String id,
+                                                   @RequestParam(required = false) Integer offset,
+                                                   @RequestParam(required = false) Integer limit) {
         WeComCorp corp = corpService.requireCorp(id);
-        List<WeComMsgLog> rows = msgMapper.selectRecent(null, corp.getCorpId(), 100);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = msgMapper.countRecent(null, corp.getCorpId());
+        List<WeComMsgLog> rows = total > 0 && off < total
+                ? msgMapper.selectRecentPage(null, corp.getCorpId(), off, lim)
+                : new ArrayList<WeComMsgLog>();
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("messages", rows);
+        data.put("total", Integer.valueOf(total));
+        data.put("offset", Integer.valueOf(off));
+        data.put("limit", Integer.valueOf(lim));
+        data.put("hasMore", Boolean.valueOf(off + rows.size() < total));
         return ApiResult.ok(data);
     }
 

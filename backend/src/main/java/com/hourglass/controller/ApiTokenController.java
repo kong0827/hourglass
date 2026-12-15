@@ -5,6 +5,7 @@ import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.ApiTokenCreateRequest;
 import com.hourglass.dto.ApiTokenCreated;
 import com.hourglass.dto.ApiTokenView;
+import com.hourglass.dto.PageResult;
 import com.hourglass.service.ApiTokenService;
 import com.hourglass.service.AuditService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -48,10 +49,15 @@ public class ApiTokenController {
     }
 
     @GetMapping("/api/auth/tokens")
-    public ApiResult<Map<String, Object>> list() {
-        List<ApiTokenView> tokens = tokenService.list(CurrentUser.id());
+    public ApiResult<Map<String, Object>> list(@RequestParam(required = false) Integer offset,
+                                               @RequestParam(required = false) Integer limit) {
+        PageResult<ApiTokenView> page = tokenService.listPage(CurrentUser.id(), offset, limit);
         Map<String, Object> data = new LinkedHashMap<String, Object>();
-        data.put("tokens", tokens);
+        data.put("tokens", page.getItems());
+        data.put("total", page.getTotal());
+        data.put("offset", page.getOffset());
+        data.put("limit", page.getLimit());
+        data.put("hasMore", page.isHasMore());
         return ApiResult.ok(data);
     }
 
@@ -64,11 +70,18 @@ public class ApiTokenController {
         return ApiResult.ok(view);
     }
 
-    /** 管理员排查：全部令牌可按账号过滤，不返回令牌本身 */
+    /** 管理员排查：全部令牌可按账号过滤，不返回令牌本身（分页，无参数默认首页） */
     @GetMapping("/api/admin/tokens")
-    public ApiResult<Map<String, Object>> adminList(@RequestParam(required = false) String userId) {
+    public ApiResult<Map<String, Object>> adminList(@RequestParam(required = false) String userId,
+                                                    @RequestParam(required = false) Integer offset,
+                                                    @RequestParam(required = false) Integer limit) {
+        PageResult<ApiTokenView> page = tokenService.adminListPage(userId, offset, limit);
         Map<String, Object> data = new LinkedHashMap<String, Object>();
-        data.put("tokens", tokenService.adminList(userId));
+        data.put("tokens", page.getItems());
+        data.put("total", page.getTotal());
+        data.put("offset", page.getOffset());
+        data.put("limit", page.getLimit());
+        data.put("hasMore", page.isHasMore());
         return ApiResult.ok(data);
     }
 

@@ -138,7 +138,7 @@ function fillMeOrg(){
   var member = currentWsMember();
   if(member){ fillMeOrgFields(member); loadMeOrgOptions(); return; }
   var wsId = rt.currentWs.id;
-  API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(list){
+  API.getAllPages("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(list){
     if(!rt.currentWs || rt.currentWs.id !== wsId) return;
     rt.wsMembersCache = list || [];
     fillMeOrgFields(currentWsMember());
@@ -316,8 +316,8 @@ function loadMeTokens(){
   var box = $("meTokenList");
   if(!box) return;
   box.innerHTML = '<div class="token-empty">加载中…</div>';
-  API.get("/api/auth/tokens").then(function(d){
-    renderMeTokens((d && d.tokens) || []);
+  API.getAllPagesOf("/api/auth/tokens", {}, "tokens").then(function(list){
+    renderMeTokens(list || []);
   }).catch(function(ex){
     box.innerHTML = '<div class="token-empty">令牌列表加载失败：' + esc(ex.message || "未知错误") + '</div>';
   });
@@ -478,7 +478,6 @@ function wireMeAnchor(){
   }
   spy();
 }
-$("sideUserBtn").addEventListener("click", function(){ showView("profile"); });
 $("meNameSave") && $("meNameSave").addEventListener("click", function(){
   var name = $("meNameInput").value.trim();
   var email = $("meEmail") ? $("meEmail").value.trim() : "";
@@ -986,7 +985,7 @@ function loadAiTriggers(){
   var box = $("meAiTriggerList");
   if(!box) return;
   box.innerHTML = '<div class="foot-note">加载中…</div>';
-  API.get("/api/ai/assistant/triggers").then(function(list){
+  API.getAllPages("/api/ai/assistant/triggers").then(function(list){
     renderAiTriggers(list || []);
   }).catch(function(ex){
     box.innerHTML = '<div class="foot-note">触发器加载失败：' + esc(ex.message || "未知错误") + '</div>';
@@ -999,7 +998,12 @@ function renderAiTriggers(list){
     "demand.changed": "需求变更",
     "task.changed": "工作项变更",
     "version.published": "版本发布",
-    "test.failed": "用例执行失败"
+    "test.failed": "用例执行失败",
+    "task.overdue": "工作项逾期",
+    "task.blocked": "工作项被阻塞",
+    "demand.review_stale": "需求评审停留",
+    "defect.density_up": "缺陷密度上升",
+    "version.readiness_changed": "版本就绪变化"
   };
   box.innerHTML = list.length ? list.map(function(t){
     var rule = t.triggerType === "schedule" ? (t.scheduleCron || "—") :
@@ -1025,6 +1029,10 @@ function createAiTrigger(){
   if(type === "schedule" && !$("meAiTriggerCron").value.trim()){
     aiGovernanceMessage("请填写五段 Cron 表达式", true); return;
   }
+  var derivedEvents = ["task.overdue", "task.blocked", "demand.review_stale", "defect.density_up", "version.readiness_changed"];
+  if(type === "event" && derivedEvents.indexOf($("meAiTriggerEvent").value) >= 0 && !$("meAiTriggerProject").value){
+    aiGovernanceMessage("派生事件触发器需要先选择项目", true); return;
+  }
   var btn = $("meAiTriggerCreate");
   btn.disabled = true;
   API.post("/api/ai/assistant/triggers", {
@@ -1047,7 +1055,7 @@ function createAiTrigger(){
 }
 function setAiTriggerEnabled(id, enabled){
   var target = null;
-  API.get("/api/ai/assistant/triggers").then(function(list){
+  API.getAllPages("/api/ai/assistant/triggers").then(function(list){
     (list || []).forEach(function(t){ if(t.id === id) target = t; });
     if(!target) throw new Error("触发器不存在");
     target.enabled = enabled;

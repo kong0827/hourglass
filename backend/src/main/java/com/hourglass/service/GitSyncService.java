@@ -371,6 +371,48 @@ public class GitSyncService {
      */
     public List<BranchPendingGroup> pendingGroups(String workspaceId, String userId,
                                                   com.hourglass.dto.BranchQuery query) {
+        com.hourglass.dto.BranchQuery q = normalizePendingQuery(workspaceId, userId, query);
+        List<DevBranch> pending = branchMapper.selectPending(q);
+        Map<String, ProjectRepo> repos = visibleRepos(workspaceId, q.getViewerId());
+        return assemblePendingGroups(pending, repos);
+    }
+
+    /**
+     * 待确认分组分页：先按仓库键分页（COUNT + 键页 + 当前页明细），再组装当前页分组，
+     * 避免拉取全量待确认分支再内存切片。
+     */
+    public com.hourglass.dto.PageResult<BranchPendingGroup> pendingGroupsPage(String workspaceId, String userId,
+                                                                             com.hourglass.dto.BranchQuery query,
+                                                                             Integer offset, Integer limit) {
+        com.hourglass.dto.BranchQuery q = normalizePendingQuery(workspaceId, userId, query);
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
+        q.setOffset(off);
+        q.setLimit(lim);
+        int total = branchMapper.countPendingGroupKeys(q);
+        if (total <= off) {
+            return com.hourglass.dto.PageResult.of(new ArrayList<BranchPendingGroup>(), total, off, lim);
+        }
+        List<String> keys = branchMapper.selectPendingGroupKeys(q);
+        List<DevBranch> pending = new ArrayList<DevBranch>();
+        if (keys != null && !keys.isEmpty()) {
+            boolean includeUnbound = false;
+            List<String> repoIds = new ArrayList<String>();
+            for (String key : keys) {
+                if (key == null) {
+                    includeUnbound = true;
+                } else {
+                    repoIds.add(key);
+                }
+            }
+            pending = branchMapper.selectPendingByRepoKeys(q, repoIds, includeUnbound);
+        }
+        Map<String, ProjectRepo> repos = visibleRepos(workspaceId, q.getViewerId());
+        return com.hourglass.dto.PageResult.of(assemblePendingGroups(pending, repos), total, off, lim);
+    }
+
+    private com.hourglass.dto.BranchQuery normalizePendingQuery(String workspaceId, String userId,
+                                                                 com.hourglass.dto.BranchQuery query) {
         com.hourglass.dto.BranchQuery q = query == null ? new com.hourglass.dto.BranchQuery() : query;
         q.setWorkspaceId(workspaceId);
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
@@ -389,11 +431,18 @@ public class GitSyncService {
         q.setVersionId(Texts.trimToNull(q.getVersionId()));
         q.setRepoId(Texts.trimToNull(q.getRepoId()));
         q.setQ(Texts.trimToNull(q.getQ()));
-        List<DevBranch> pending = branchMapper.selectPending(q);
+        return q;
+    }
+
+    private Map<String, ProjectRepo> visibleRepos(String workspaceId, String viewerId) {
         Map<String, ProjectRepo> repos = new HashMap<String, ProjectRepo>();
         for (ProjectRepo repo : repoMapper.selectVisible(workspaceId, viewerId)) {
             repos.put(repo.getId(), repo);
         }
+        return repos;
+    }
+
+    private List<BranchPendingGroup> assemblePendingGroups(List<DevBranch> pending, Map<String, ProjectRepo> repos) {
         Map<String, BranchPendingGroup> groups = new LinkedHashMap<String, BranchPendingGroup>();
         for (DevBranch b : pending) {
             String key = b.getRepoId() == null ? "__unbound__" : b.getRepoId();

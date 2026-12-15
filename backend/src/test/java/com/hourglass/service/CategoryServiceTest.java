@@ -1,7 +1,9 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.dto.CaseModuleNode;
 import com.hourglass.dto.CategoryRequest;
+import com.hourglass.dto.PageResult;
 import com.hourglass.entity.Category;
 import com.hourglass.entity.Requirement;
 import com.hourglass.mapper.CaseSetMapper;
@@ -16,7 +18,9 @@ import java.util.Arrays;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -160,6 +164,34 @@ class CategoryServiceTest {
 
         verify(projectAccess).assertWrite(WS, USER, PROJECT);
         verify(categoryMapper).insert(any(Category.class));
+    }
+
+    @Test
+    void treePagePaginatesFlatNodesWithNodeTotal() {
+        Category a = category("G1", "A", PROJECT);
+        Category a1 = category("G2", "A1", PROJECT);
+        a1.setParentId("G1");
+        Category b = category("G3", "B", PROJECT);
+        when(categoryMapper.selectByProject(WS, PROJECT)).thenReturn(Arrays.asList(a, a1, b));
+        when(caseMapper.countFacetsByModuleId(WS, PROJECT)).thenReturn(Collections.emptyList());
+
+        PageResult<CaseModuleNode> first = service.treePage(WS, USER, PROJECT, 0, 2);
+        assertEquals(3, first.getTotal(), "total 是节点总数，不是根分类数");
+        assertEquals(2, first.getLimit());
+        assertEquals(2, first.getItems().size());
+        assertEquals("G1", first.getItems().get(0).getId());
+        assertEquals("G2", first.getItems().get(1).getId(), "子节点按 DFS 紧跟父节点");
+        assertTrue(first.isHasMore(), "以节点计 offset+limit 仍小于节点总数");
+
+        PageResult<CaseModuleNode> second = service.treePage(WS, USER, PROJECT, 2, 2);
+        assertEquals(1, second.getItems().size());
+        assertEquals("G3", second.getItems().get(0).getId());
+        assertFalse(second.isHasMore(), "最后一页 hasMore=false");
+
+        PageResult<CaseModuleNode> beyond = service.treePage(WS, USER, PROJECT, 9, 2);
+        assertTrue(beyond.getItems().isEmpty());
+        assertEquals(3, beyond.getTotal());
+        assertFalse(beyond.isHasMore());
     }
 
     private Category category(String id, String name, String projectId) {

@@ -18,8 +18,18 @@ public interface ApiTokenMapper {
 
     List<ApiToken> selectByUser(@Param("userId") String userId);
 
+    int countByUser(@Param("userId") String userId);
+
+    List<ApiToken> selectByUserPage(@Param("userId") String userId,
+                                    @Param("offset") int offset, @Param("limit") int limit);
+
     /** 管理员排查看全部令牌，可按账号过滤（userId 为空则全部） */
     List<ApiToken> selectAll(@Param("userId") String userId);
+
+    int countAll(@Param("userId") String userId);
+
+    List<ApiToken> selectAllPage(@Param("userId") String userId,
+                                 @Param("offset") int offset, @Param("limit") int limit);
 
     int touchLastUsed(@Param("id") String id, @Param("at") LocalDateTime at);
 

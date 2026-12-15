@@ -111,7 +111,7 @@ function ensureVersionTarget(){
   var p = reqId ? Promise.resolve(reqId) : waitFor(function(){ return $("phaseReq") && $("phaseReq").value; }, 5000).then(function(el){ return el && el.value; });
   return p.then(function(id){
     if(!id) throw new Error("没有可打开的项目");
-    return API.get("/api/versions", { reqId:id });
+    return API.getAllPages("/api/versions", { reqId:id });
   }).then(function(list){
     list = list || [];
     var open = list.filter(function(v){ return v.status === "active" || v.status === "planned"; });
@@ -124,7 +124,7 @@ function ensureVersionTarget(){
       return versionTarget;
     }
     /* 当前项目还没有含工作项的版本时，用未收口发布计划覆盖的版本做示例 */
-    return API.get("/api/release-plans", { status:"all" }).then(function(plans){
+    return API.getAllPages("/api/release-plans", { status:"all" }).then(function(plans){
       var row = (plans || []).filter(function(r){
         return r.versionId && r.reqId && r.status !== "completed" && r.status !== "canceled";
       })[0] || (plans || []).filter(function(r){ return r.versionId && r.reqId; })[0];

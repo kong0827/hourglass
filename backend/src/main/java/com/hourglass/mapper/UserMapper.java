@@ -14,10 +14,17 @@ public interface UserMapper {
 
     List<AppUser> selectPage(@Param("offset") int offset, @Param("limit") int limit);
 
-    /** 按登录名/显示名模糊搜索尚未加入该空间的账号（添加成员用，最多 20 条） */
+    /** 添加成员时的候选搜索：空关键词只列可加入账号；输入关键词时也保留已在空间内的账号 */
     List<MemberCandidate> searchCandidates(@Param("workspaceId") String workspaceId,
                                            @Param("q") String q,
                                            @Param("limit") int limit);
+
+    int countCandidates(@Param("workspaceId") String workspaceId, @Param("q") String q);
+
+    List<MemberCandidate> searchCandidatesPage(@Param("workspaceId") String workspaceId,
+                                               @Param("q") String q,
+                                               @Param("offset") int offset,
+                                               @Param("limit") int limit);
 
     AppUser selectById(String id);
 

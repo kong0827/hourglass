@@ -38,15 +38,18 @@ public class CaseSetController {
 
     /**
      * 项目下当前用户可见的分组（团队共享 + 自己的个人分组），带成员数与可编辑标记。
-     * caseId 可选：用例抽屉回显归属，逐组返回 inCase 标记。
+     * caseId 可选：用例抽屉回显归属，逐组返回 inCase 标记。分页返回（默认每页 20）。
      */
     @GetMapping("/api/case-sets")
-    public ApiResult<List<CaseSetView>> list(@RequestParam String reqId,
-                                             @RequestParam(required = false) String caseId,
-                                             @RequestParam(required = false) String workspace) {
+    public ApiResult<com.hourglass.dto.PageResult<CaseSetView>> list(
+            @RequestParam String reqId,
+            @RequestParam(required = false) String caseId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(setService.list(ws.getId(), userId, reqId, caseId));
+        return ApiResult.ok(setService.listPage(ws.getId(), userId, reqId, caseId, offset, limit));
     }
 
     @PostMapping("/api/case-sets")

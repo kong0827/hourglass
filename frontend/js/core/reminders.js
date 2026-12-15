@@ -382,7 +382,7 @@ function openReminderModal(opts) {
   updateRuleNote();
 
   function initRecipients() {
-    API.get("/api/reminders/candidates", { objectType: objectType, objectId: objectId }).then(function (list) {
+    API.getAllPages("/api/reminders/candidates", { objectType: objectType, objectId: objectId }).then(function (list) {
       var rows = (list || []).map(candidateRow).join("");
       membersBox.innerHTML = rows || '<div class="foot-note">没有可选成员</div>';
       var wantIds = edit ? (edit.recipients || []).map(function (r) { return r.userId; }) : null;
@@ -431,12 +431,13 @@ function openReminderModal(opts) {
     var box = layer.querySelector("[data-rm-existing]");
     if (!box) return;
     API.get("/api/reminders/object", {
-      objectType: objectType, objectId: objectId, status: "scheduled", _: Date.now()
-    }).then(function (list) {
-      var rows = list || [];
-      if (!rows.length) { box.hidden = true; return; }
+      objectType: objectType, objectId: objectId, status: "scheduled", offset: 0, limit: 3, _: Date.now()
+    }).then(function (page) {
+      var rows = (page && page.items) || [];
+      var total = page && typeof page.total === "number" ? page.total : rows.length;
+      if (!total) { box.hidden = true; return; }
       var shown = rows.slice(0, 3).map(function (r) { return fmtDateTime(r.fireAt); });
-      var more = rows.length > shown.length ? "等 " + rows.length + " 条" : "";
+      var more = total > shown.length ? "等 " + total + " 条" : "";
       box.innerHTML = '<span class="rm-existing-label">' + icon("bell", 13) + '已有待提醒</span>'
         + '<span class="rm-existing-time">' + esc(shown.join("、") + more) + '</span>';
       box.hidden = false;

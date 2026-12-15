@@ -255,14 +255,41 @@ function assembleAllScope(versionRows, planRows){
   };
 }
 
+/* 集级版本 / 发布计划两个列表独立分页，前端循环拉满后再聚合（统计口径仍取服务端全量 summary） */
+function fetchSetVersionReleaseAll(setId){
+  var url = "/api/project-sets/" + encodeURIComponent(setId) + "/version-release";
+  var first = null, versions = [], plans = [];
+  var vOff = 0, pOff = 0, guard = 0, LIMIT = 100;
+  function next(){
+    return API.get(url, { versionOffset: vOff, versionLimit: LIMIT, planOffset: pOff, planLimit: LIMIT }).then(function(d){
+      d = d || {};
+      if(!first) first = d;
+      var vRows = d.versions || [];
+      var pRows = d.releasePlans || [];
+      versions = versions.concat(vRows);
+      plans = plans.concat(pRows);
+      vOff += vRows.length;
+      pOff += pRows.length;
+      guard++;
+      if(((d.versionHasMore && vRows.length) || (d.planHasMore && pRows.length)) && guard < 200) return next();
+      return Object.assign({}, first, {
+        versions: versions,
+        releasePlans: plans,
+        versionOffset: 0, versionLimit: LIMIT, versionHasMore: false,
+        planOffset: 0, planLimit: LIMIT, planHasMore: false
+      });
+    });
+  }
+  return next();
+}
 function loadSet(silent){
   var setId = state.setId, current = ++seq;
   if(!silent) host.innerHTML = '<div class="sv-page">' + UI.skeletonRows(6) + '</div>';
   var pending = setId
-    ? API.get("/api/project-sets/" + encodeURIComponent(setId) + "/version-release")
+    ? fetchSetVersionReleaseAll(setId)
     : Promise.all([
-        API.get("/api/versions/cross-project"),
-        API.get("/api/release-plans")
+        API.getAllPages("/api/versions/cross-project"),
+        API.getAllPages("/api/release-plans")
       ]).then(function(res){ return assembleAllScope(res[0], res[1]); });
   return pending.then(function(res){
     if(current !== seq) return null;
@@ -272,7 +299,7 @@ function loadSet(silent){
     recordErrors = {};
     return mapLimit(versions, 8, function(v){
       /* null=拉取失败，[]=成功且无记录；失败版本行内给「暂不可用·重试」，不静默当空 */
-      return API.get("/api/versions/" + encodeURIComponent(v.versionId) + "/release-records").catch(function(){ return null; });
+      return API.getAllPages("/api/versions/" + encodeURIComponent(v.versionId) + "/release-records").catch(function(){ return null; });
     }).then(function(lists){
       if(current !== seq) return;
       versions.forEach(function(v, i){
@@ -310,7 +337,7 @@ function retryRecords(versionId){
   if(!versionId || recRetrying[versionId]) return;
   recRetrying[versionId] = 1;
   var current = seq;
-  API.get("/api/versions/" + encodeURIComponent(versionId) + "/release-records").then(function(list){
+  API.getAllPages("/api/versions/" + encodeURIComponent(versionId) + "/release-records").then(function(list){
     delete recRetrying[versionId];
     if(current !== seq) return;
     recordsByVersion[versionId] = list || [];
@@ -650,7 +677,7 @@ function openPendingTasks(){
   mapLimit(candidates, 6, function(v){
     var cov = coverageOf(v);
     var projectIds = cov.map(function(c){ return c.projectId; }).filter(Boolean);
-    return API.get("/api/versions/task-options", { reqId:v.reqId, projectIds:projectIds }).then(function(rows){
+    return API.getAllPages("/api/versions/task-options", { reqId:v.reqId, projectIds:projectIds }).then(function(rows){
       var remaining = cov.filter(function(c){ return !c.released; }).map(function(c){ return c.projectId; });
       return (rows || []).filter(function(t){
         if(taskVersionIds(t).indexOf(v.versionId) < 0 || t.boardColumn === "done") return false;
@@ -1480,11 +1507,22 @@ function openDetail(versionId){
   Promise.all([
     API.get("/api/versions/" + encodeURIComponent(versionId)),
     /* 相关人员是增强信息：失败只隐藏该段，不影响版本范围与发布记录 */
-    API.get("/api/versions/" + encodeURIComponent(versionId) + "/members").catch(function(){ return null; })
+    API.getAllPagedGroups("/api/versions/" + encodeURIComponent(versionId) + "/members", {}, ["manual", "owners", "testers"]).catch(function(){ return null; })
   ]).then(function(rs){
     var full = rs[0];
     detail = full || {};
-    detailMembers = rs[1] || null;
+    if(rs[1] === null){
+      detailMembers = null;
+    }else{
+      var m = rs[1] || {};
+      detailMembers = {
+        manual: m.manual || [],
+        owners: m.owners || [],
+        testers: m.testers || [],
+        totalCount: m.totalCount || 0,
+        canManage: m.canManage === true
+      };
+    }
     detail.coverageProjects = (detail.coverageProjects && detail.coverageProjects.length)
       ? normalizedCoverage(detail, detail.coverageProjects)
       : coverageOf(v);

@@ -85,6 +85,22 @@
     ORDER BY seq DESC
   </select>
 
+  <select id="countSnapshotsByVersion" resultType="int">
+    SELECT COUNT(*) FROM delivery_note_snapshot
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+      AND scope_type = 'version'
+  </select>
+
+  <select id="selectSnapshotsByVersionPage" resultType="DeliveryNoteSnapshot">
+    SELECT id, workspace_id, scope_type, scope_id, scope_name, version_id, req_id, release_id,
+      seq, doc_no, tone, title, content_hash, created_by, created_by_name, created_at
+    FROM delivery_note_snapshot
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+      AND scope_type = 'version'
+    ORDER BY seq DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
   <select id="selectMaxSeq" resultType="java.lang.Integer">
     SELECT MAX(seq) FROM delivery_note_snapshot
     WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
@@ -104,6 +120,20 @@
     FROM delivery_note_snapshot
     WHERE workspace_id = #{workspaceId} AND scope_type = #{scopeType} AND scope_id = #{scopeId}
     ORDER BY seq DESC
+  </select>
+
+  <select id="countSnapshotsByScope" resultType="int">
+    SELECT COUNT(*) FROM delivery_note_snapshot
+    WHERE workspace_id = #{workspaceId} AND scope_type = #{scopeType} AND scope_id = #{scopeId}
+  </select>
+
+  <select id="selectSnapshotsByScopePage" resultType="DeliveryNoteSnapshot">
+    SELECT id, workspace_id, scope_type, scope_id, scope_name, version_id, req_id, release_id,
+      seq, doc_no, tone, title, content_hash, created_by, created_by_name, created_at
+    FROM delivery_note_snapshot
+    WHERE workspace_id = #{workspaceId} AND scope_type = #{scopeType} AND scope_id = #{scopeId}
+    ORDER BY seq DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectMaxSeqByScope" resultType="java.lang.Integer">
@@ -166,6 +196,19 @@
     WHERE workspace_id = #{workspaceId} AND snapshot_id = #{snapshotId}
     ORDER BY created_at DESC, id DESC
     LIMIT #{limit}
+  </select>
+
+  <select id="countShareVisits" resultType="int">
+    SELECT COUNT(*) FROM delivery_note_share_visit
+    WHERE workspace_id = #{workspaceId} AND snapshot_id = #{snapshotId}
+  </select>
+
+  <select id="selectShareVisitsPage" resultType="DeliveryNoteShareVisit">
+    SELECT id, workspace_id, snapshot_id, share_token, action, ip, user_agent, referer, domain, created_at
+    FROM delivery_note_share_visit
+    WHERE workspace_id = #{workspaceId} AND snapshot_id = #{snapshotId}
+    ORDER BY created_at DESC, id DESC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="countShareVisitsSince" resultType="int">

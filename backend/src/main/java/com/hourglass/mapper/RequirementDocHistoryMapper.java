@@ -25,6 +25,9 @@ public interface RequirementDocHistoryMapper {
     /** 单个版本（含正文） */
     RequirementDocHistory selectById(@Param("id") String id);
 
+    /** 最新一版快照（含正文与属性）：新快照落库前算「相对上一版」的变更摘要 */
+    RequirementDocHistory selectLatest(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
+
     /** 当前最大版本号（无历史时为 0） */
     int maxVersionNo(@Param("docId") String docId);
 

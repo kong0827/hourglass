@@ -17,6 +17,15 @@ public class ProjectSetVersionReleaseResponse {
     private List<ProjectRef> projects = new ArrayList<ProjectRef>();
     private List<CrossProjectVersionRow> versions = new ArrayList<CrossProjectVersionRow>();
     private List<ReleasePlanRow> releasePlans = new ArrayList<ReleasePlanRow>();
+    /* 版本 / 发布计划两个列表独立分页；summary 始终按全量口径统计 */
+    private int versionTotal;
+    private int versionOffset;
+    private int versionLimit;
+    private boolean versionHasMore;
+    private int planTotal;
+    private int planOffset;
+    private int planLimit;
+    private boolean planHasMore;
     private Summary summary = new Summary();
 
     /** 集内可见项目：容器项目保留用于展示拆分前的历史版本，不计入项目数。 */

@@ -74,6 +74,17 @@ public class ProjectRiskService {
     }
 
     public Map<String, Object> list(String workspaceId, String userId, String reqId, String status, String ownerUserId) {
+        return listInternal(workspaceId, userId, reqId, status, ownerUserId, null, null, false);
+    }
+
+    /** 分页列表：counts 仍按筛选范围内全量统计，items 按 offset/limit 返回（默认每页 20）。 */
+    public Map<String, Object> list(String workspaceId, String userId, String reqId, String status,
+                                    String ownerUserId, Integer offset, Integer limit) {
+        return listInternal(workspaceId, userId, reqId, status, ownerUserId, offset, limit, true);
+    }
+
+    private Map<String, Object> listInternal(String workspaceId, String userId, String reqId, String status,
+                                             String ownerUserId, Integer offset, Integer limit, boolean paged) {
         String scopeReq = Texts.trimToNull(reqId);
         if (scopeReq != null) {
             requireProject(workspaceId, scopeReq);
@@ -122,13 +133,33 @@ public class ProjectRiskService {
         }
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("today", today.toString());
-        result.put("items", rows);
+        int total = rows.size();
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = paged ? com.hourglass.common.Paging.limit(limit) : Math.max(total, 0);
+        List<ProjectRiskView> page = paged
+                ? com.hourglass.common.Paging.slice(rows, off, lim)
+                : rows;
+        result.put("items", page);
         result.put("counts", counts);
         result.put("scope", scopeOf(scopeReq, scopeStatus, ownerUserId));
+        result.put("total", total);
+        result.put("offset", paged ? off : 0);
+        result.put("limit", paged ? lim : total);
+        result.put("hasMore", paged && off + page.size() < total);
         return result;
     }
 
     public Map<String, Object> options(String workspaceId, String userId, String reqId) {
+        return options(workspaceId, userId, reqId, null, null, false);
+    }
+
+    /** 风险表单下拉候选分页：版本 / 需求各自独立分页，total 为各自全量条数。 */
+    public Map<String, Object> options(String workspaceId, String userId, String reqId, Integer offset, Integer limit) {
+        return options(workspaceId, userId, reqId, offset, limit, true);
+    }
+
+    private Map<String, Object> options(String workspaceId, String userId, String reqId,
+                                        Integer offset, Integer limit, boolean paged) {
         Requirement project = requireProject(workspaceId, Texts.trimToNull(reqId));
         projectAccess.assertView(workspaceId, userId, project.getId());
         List<Map<String, Object>> versionOptions = new java.util.ArrayList<Map<String, Object>>();
@@ -147,9 +178,19 @@ public class ProjectRiskService {
             item.put("status", d.getStatus());
             demandOptions.add(item);
         }
+        int versionTotal = versionOptions.size();
+        int demandTotal = demandOptions.size();
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = paged ? com.hourglass.common.Paging.limit(limit) : 0;
         Map<String, Object> result = new LinkedHashMap<String, Object>();
-        result.put("versions", versionOptions);
-        result.put("demands", demandOptions);
+        result.put("versions", paged ? com.hourglass.common.Paging.slice(versionOptions, off, lim) : versionOptions);
+        result.put("demands", paged ? com.hourglass.common.Paging.slice(demandOptions, off, lim) : demandOptions);
+        result.put("versionTotal", versionTotal);
+        result.put("demandTotal", demandTotal);
+        result.put("offset", paged ? off : 0);
+        result.put("limit", paged ? lim : Math.max(versionTotal, demandTotal));
+        result.put("versionHasMore", paged && off + Math.min(lim, Math.max(0, versionTotal - off)) < versionTotal);
+        result.put("demandHasMore", paged && off + Math.min(lim, Math.max(0, demandTotal - off)) < demandTotal);
         return result;
     }
 

@@ -31,7 +31,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * AI 辅助测试：从文档（需求 / 技术方案 / 测试验收）或需求池条目生成测试用例草稿。
+ * AI 辅助测试：从文档（需求 / 技术方案 / 测试验收）、需求池条目或对话里上传的文件生成测试用例草稿。
  *
  * <p>沿用文档 AI 的三条原则：
  * <ol>
@@ -43,7 +43,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class AiTestCaseService {
 
-    private static final int MAX_SOURCE_CHARS = 12000;
+    public static final int MAX_SOURCE_CHARS = 12000;
     /* 条数由模型按需求覆盖点自行决定，上限与勾选创建共用，避免生成出来却提交不了 */
     private static final int MAX_CASES = AiCaseApplyRequest.MAX_CASES;
     private static final int MAX_STEPS = 12;
@@ -78,6 +78,26 @@ public class AiTestCaseService {
     public AiTestCaseResponse generate(String userId, String workspaceId, AiTestCaseRequest req) {
         AiConfig cfg = configService.resolve(userId, workspaceId);
         Source source = resolveSource(userId, workspaceId, req);
+        return generateFor(userId, workspaceId, cfg, source, req.getSource(), req.getSourceId());
+    }
+
+    /**
+     * 从对话里上传的文件生成用例草稿：来源正文由服务端抽取后传入，不信任前端传来的项目。
+     * 项目归属（reqId）由调用方按可写项目范围解析后传入；生成结果仍不落库，统一走确认台勾选后 apply。
+     */
+    public AiTestCaseResponse generateFromFile(String userId, String workspaceId, String reqId, String fileName, String text) {
+        AiConfig cfg = configService.resolve(userId, workspaceId);
+        Source s = new Source();
+        s.reqId = reqId;
+        s.title = Texts.trimToNull(fileName) == null ? "上传文件" : fileName.trim();
+        s.kind = "file";
+        s.label = sourceLabel(s.kind);
+        s.text = text == null ? "" : text;
+        return generateFor(userId, workspaceId, cfg, s, "file", "");
+    }
+
+    private AiTestCaseResponse generateFor(String userId, String workspaceId, AiConfig cfg, Source source,
+                                           String sourceKey, String sourceId) {
         if (source.text.trim().isEmpty()) {
             throw AppException.badRequest("来源内容还是空的，先补充内容再生成");
         }
@@ -156,8 +176,8 @@ public class AiTestCaseService {
 
         AiTestCaseResponse res = new AiTestCaseResponse();
         res.setReqId(source.reqId);
-        res.setSource(req.getSource());
-        res.setSourceId(req.getSourceId());
+        res.setSource(sourceKey);
+        res.setSourceId(sourceId);
         res.setSourceTitle(source.title);
         res.setSourceChars(source.text.length());
         res.setTruncated(truncated);
@@ -331,6 +351,9 @@ public class AiTestCaseService {
         if ("demand".equals(kind)) {
             return "需求池需求";
         }
+        if ("file".equals(kind)) {
+            return "上传文件";
+        }
         return "文档";
     }
 
@@ -347,6 +370,11 @@ public class AiTestCaseService {
         }
         if ("demand".equals(kind)) {
             return "这是需求池里的一条需求：以背景、价值和验收标准为准，材料没写的细节不要臆造。\n";
+        }
+        if ("file".equals(kind)) {
+            return "这份材料是用户上传的表格/文档文件（多个工作表或文件以标题与换行分隔，表格按行展开、单元格之间用制表符分隔）："
+                    + "先结合表头或上下文理解每一列/每一行的含义，把每一行或每条独立记录当作一个待验证的功能点或场景；"
+                    + "表格里没有的列与信息不要臆造，相同场景的相邻行可以合并成一条用例并写清数据边界。\n";
         }
         return "以材料的实际内容为准，优先覆盖用户可观察的行为。\n";
     }

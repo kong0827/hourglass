@@ -20,6 +20,8 @@ import org.mockito.ArgumentCaptor;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -154,6 +156,73 @@ class RequirementDocHistorySnapshotTest {
 
         verify(history, never()).countRecentByAuthor(anyString(), anyString(), anyString(), anyInt());
         verify(history, never()).insert(any(RequirementDocHistory.class));
+    }
+
+    @Test
+    void forceVersionAlwaysSnapshotsEvenInsideMergeWindow() {
+        stubDoc();
+        when(history.countByDoc(WS, DOC)).thenReturn(2);
+        when(history.countRecentByAuthor(WS, DOC, USER, 10)).thenReturn(1);
+        ReqDocSaveRequest req = saveRequest();
+        req.setForceVersion(true);
+
+        service.update(USER, WS, DOC, req);
+
+        ArgumentCaptor<RequirementDocHistory> saved = ArgumentCaptor.forClass(RequirementDocHistory.class);
+        verify(history).insert(saved.capture());
+        assertEquals("OLD", saved.getValue().getContent(), "系统回写必须留下修改前快照");
+        verify(history, never()).countRecentByAuthor(anyString(), anyString(), anyString(), anyInt());
+        verify(activity).record(eq(WS), eq(WorkActivityService.REQUIREMENT_DOC), eq(DOC), eq(USER),
+                eq("update"), eq("更新了正文"));
+    }
+
+    @Test
+    void initialSnapshotRecordsAttributesAndInitialSummary() {
+        stubDoc();
+        when(history.countByDoc(WS, DOC)).thenReturn(0);
+
+        service.update(USER, WS, DOC, saveRequest());
+
+        ArgumentCaptor<RequirementDocHistory> saved = ArgumentCaptor.forClass(RequirementDocHistory.class);
+        verify(history).insert(saved.capture());
+        assertEquals(1, saved.getValue().getVersionNo());
+        assertEquals("team", saved.getValue().getVisibility(), "存量空可见范围按团队共享归一");
+        assertTrue(saved.getValue().getPublished(), "快照记录修改前的发布状态");
+        assertNotNull(saved.getValue().getSummary());
+        assertTrue(saved.getValue().getSummary().contains("\"initial\":true"));
+    }
+
+    @Test
+    void snapshotSummaryComparesAgainstLatestPreviousVersion() {
+        stubDoc();
+        when(history.countByDoc(WS, DOC)).thenReturn(2);
+        when(history.countRecentByAuthor(WS, DOC, USER, 10)).thenReturn(0);
+        when(history.maxVersionNo(DOC)).thenReturn(2);
+        RequirementDocHistory prev = new RequirementDocHistory();
+        prev.setId("DHprev");
+        prev.setDocId(DOC);
+        prev.setWorkspaceId(WS);
+        prev.setVersionNo(2);
+        prev.setTitle("更早标题");
+        prev.setContent("<p>EARLIER</p>");
+        prev.setFormat("html");
+        prev.setVisibility("team");
+        prev.setPublished(false);
+        when(history.selectLatest(WS, DOC)).thenReturn(prev);
+
+        service.update(USER, WS, DOC, saveRequest());
+
+        ArgumentCaptor<RequirementDocHistory> saved = ArgumentCaptor.forClass(RequirementDocHistory.class);
+        verify(history).insert(saved.capture());
+        assertEquals(3, saved.getValue().getVersionNo());
+        assertEquals("旧标题", saved.getValue().getTitle(), "快照存的是修改前标题");
+        assertEquals("team", saved.getValue().getVisibility());
+        assertTrue(saved.getValue().getPublished());
+        String summary = saved.getValue().getSummary();
+        assertNotNull(summary);
+        assertTrue(summary.contains("\"title\":{\"old\":\"更早标题\",\"new\":\"旧标题\"}"), summary);
+        assertTrue(summary.contains("\"body\""), "修改前正文与上一版不同，应记正文计数: " + summary);
+        assertTrue(summary.contains("\"published\":{\"old\":false,\"new\":true}"), summary);
     }
 
     private void stubDoc() {

@@ -45,6 +45,16 @@ public interface AuditLogMapper {
                                   @Param("targetId") String targetId,
                                   @Param("limit") int limit);
 
+    int countByTarget(@Param("workspaceId") String workspaceId,
+                      @Param("targetType") String targetType,
+                      @Param("targetId") String targetId);
+
+    List<AuditLog> selectByTargetPage(@Param("workspaceId") String workspaceId,
+                                      @Param("targetType") String targetType,
+                                      @Param("targetId") String targetId,
+                                      @Param("offset") int offset,
+                                      @Param("limit") int limit);
+
     LocalDateTime selectOldest(@Param("workspaceId") String workspaceId);
 
     int deleteBefore(@Param("cutoff") LocalDateTime cutoff);

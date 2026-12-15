@@ -1,5 +1,7 @@
 package com.hourglass.service;
 
+import com.hourglass.common.Paging;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReminderOptionView;
 
 import java.util.Collections;
@@ -27,5 +29,11 @@ public interface ReminderTargetProvider {
 
     default List<ReminderOptionView> search(String workspaceId, String userId, String keyword) {
         return Collections.emptyList();
+    }
+
+    /** 分页搜索：默认对 search 结果内存切片；有分页查询的实现可覆写为数据库分页。 */
+    default PageResult<ReminderOptionView> searchPage(String workspaceId, String userId, String keyword,
+                                                      Integer offset, Integer limit) {
+        return Paging.slicePage(search(workspaceId, userId, keyword), offset, limit);
     }
 }

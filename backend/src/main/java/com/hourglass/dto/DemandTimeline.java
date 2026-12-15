@@ -28,6 +28,11 @@ public class DemandTimeline {
     private int casePending;
     /** Immutable actual events; never inferred from the current target version. */
     private List<com.hourglass.entity.VersionRelease> releaseRecords = new ArrayList<com.hourglass.entity.VersionRelease>();
+    /** 发布记录总数与分页窗口（releaseRecords 按 offset/limit 返回，统计口径仍基于全量） */
+    private int releaseRecordTotal;
+    private int releaseRecordOffset;
+    private int releaseRecordLimit;
+    private boolean releaseRecordHasMore;
     private int productionEffectiveTaskCount;
     private int productionPartialTaskCount;
     private int publicationUnknownTaskCount;

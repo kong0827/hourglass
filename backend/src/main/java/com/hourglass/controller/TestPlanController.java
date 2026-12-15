@@ -123,13 +123,16 @@ public class TestPlanController {
         return ApiResult.ok(planService.detail(ws.getId(), userId, id));
     }
 
-    /** 变更记录（最近在前）：计划本体、状态、圈选、必测与批量执行同一条线 */
+    /** 变更记录（最近在前，分页）：计划本体、状态、圈选、必测与批量执行同一条线 */
     @GetMapping("/api/test-plans/{id}/timeline")
-    public ApiResult<List<EntityTimelineItem>> timeline(@PathVariable String id,
-                                                        @RequestParam(required = false) String workspace) {
+    public ApiResult<PageResult<EntityTimelineItem>> timeline(
+            @PathVariable String id,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(planService.timeline(ws.getId(), userId, id));
+        return ApiResult.ok(planService.timelinePage(ws.getId(), userId, id, offset, limit));
     }
 
     @GetMapping("/api/test-plans/{id}/cases")
@@ -248,13 +251,15 @@ public class TestPlanController {
                 offset == null ? 0 : offset, limit == null ? 100 : limit));
     }
 
-    /** 按版本带入用例预览：新候选 / 已在计划 / 工作项暂无关联用例 */
+    /** 按版本带入用例预览：新候选 / 已在计划 / 工作项暂无关联用例（三类列表按 offset/limit 分页） */
     @GetMapping("/api/test-plans/{id}/version-cases")
     public ApiResult<Map<String, Object>> versionCases(@PathVariable String id,
+                                                       @RequestParam(required = false) Integer offset,
+                                                       @RequestParam(required = false) Integer limit,
                                                        @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(planService.versionCasesPreview(userId, ws.getId(), id));
+        return ApiResult.ok(planService.versionCasesPreview(userId, ws.getId(), id, offset, limit));
     }
 
     /** 按版本带入用例：不传 caseIds 带入全部新候选；P0/P1 自动标记发布必测 */

@@ -40,6 +40,26 @@
     LIMIT #{limit}
   </select>
 
+  <select id="countRecent" resultType="int">
+    SELECT COUNT(*) FROM wecom_msg_log
+    <where>
+      <if test="workspaceId != null and workspaceId != ''">AND workspace_id = #{workspaceId}</if>
+      <if test="corpId != null and corpId != ''">AND corp_id = #{corpId}</if>
+    </where>
+  </select>
+
+  <select id="selectRecentPage" resultType="WeComMsgLog">
+    SELECT id, workspace_id, corp_id, agent_id, event_type, touser_text, msgtype, title,
+           status, errcode, errmsg, invaliduser, msgid, attempts, next_retry_at, created_at, updated_at
+    FROM wecom_msg_log
+    <where>
+      <if test="workspaceId != null and workspaceId != ''">AND workspace_id = #{workspaceId}</if>
+      <if test="corpId != null and corpId != ''">AND corp_id = #{corpId}</if>
+    </where>
+    ORDER BY created_at DESC, id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
   <select id="selectRetryDue" resultType="WeComMsgLog">
     SELECT id, workspace_id, corp_id, agent_id, event_type, touser_text, msgtype, title,
            payload_json, status, errcode, errmsg, invaliduser, msgid, attempts,

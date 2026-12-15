@@ -8,10 +8,12 @@ import com.hourglass.common.Consts;
 import com.hourglass.common.DefectMeta;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Nos;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.DeliveryNoteResponse;
 import com.hourglass.dto.DeliveryNoteSaveRequest;
 import com.hourglass.dto.DeliveryShareResponse;
+import com.hourglass.dto.PageResult;
 import com.hourglass.dto.PlanVersionRow;
 import com.hourglass.dto.PublicDeliveryNote;
 import com.hourglass.dto.TestPlanView;
@@ -2373,6 +2375,34 @@ public class DeliveryNoteService {
         return planRevisions(workspaceId, planId);
     }
 
+    /** 版本快照清单分页：校验版本可见，COUNT 与明细分离，无参数默认首页。 */
+    public PageResult<DeliveryNoteResponse.RevisionRow> versionSnapshotsPage(
+            String workspaceId, String userId, String versionId, Integer offset, Integer limit) {
+        ProjectVersion version = requireVersion(workspaceId, versionId);
+        assertVersionView(workspaceId, userId, version);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = noteMapper.countSnapshotsByVersion(workspaceId, versionId);
+        List<DeliveryNoteSnapshot> snapshots = total > 0 && off < total
+                ? noteMapper.selectSnapshotsByVersionPage(workspaceId, versionId, off, lim)
+                : Collections.<DeliveryNoteSnapshot>emptyList();
+        return PageResult.of(revisionRows(snapshots), total, off, lim);
+    }
+
+    /** 计划快照清单分页：要求覆盖的全部项目可见，COUNT 与明细分离。 */
+    public PageResult<DeliveryNoteResponse.RevisionRow> planSnapshotsPage(
+            String workspaceId, String userId, String planId, Integer offset, Integer limit) {
+        requirePlan(workspaceId, planId);
+        assertPlanView(workspaceId, userId, planVersionRows(workspaceId, planId));
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = noteMapper.countSnapshotsByScope(workspaceId, "plan", planId);
+        List<DeliveryNoteSnapshot> snapshots = total > 0 && off < total
+                ? noteMapper.selectSnapshotsByScopePage(workspaceId, "plan", planId, off, lim)
+                : Collections.<DeliveryNoteSnapshot>emptyList();
+        return PageResult.of(revisionRows(snapshots), total, off, lim);
+    }
+
     private List<DeliveryNoteResponse.RevisionRow> revisionRows(List<DeliveryNoteSnapshot> snapshots) {
         List<DeliveryNoteResponse.RevisionRow> rows = new ArrayList<DeliveryNoteResponse.RevisionRow>();
         for (DeliveryNoteSnapshot snapshot : snapshots) {
@@ -2448,6 +2478,20 @@ public class DeliveryNoteService {
         DeliveryNoteSnapshot snapshot = requireSnapshot(workspaceId, snapshotId);
         assertSnapshotView(workspaceId, userId, snapshot);
         return noteMapper.selectShareVisits(workspaceId, snapshotId, 100);
+    }
+
+    /** 分享访问明细分页：仅项目可写成员可看，COUNT 与明细分离。 */
+    public PageResult<DeliveryNoteShareVisit> shareVisitsPage(String workspaceId, String userId,
+                                                              String snapshotId, Integer offset, Integer limit) {
+        DeliveryNoteSnapshot snapshot = requireSnapshot(workspaceId, snapshotId);
+        assertSnapshotView(workspaceId, userId, snapshot);
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        int total = noteMapper.countShareVisits(workspaceId, snapshotId);
+        List<DeliveryNoteShareVisit> rows = total > 0 && off < total
+                ? noteMapper.selectShareVisitsPage(workspaceId, snapshotId, off, lim)
+                : Collections.<DeliveryNoteShareVisit>emptyList();
+        return PageResult.of(rows, total, off, lim);
     }
 
     /** 公开只读：按 token 取冻结载荷，无效或过期一律 404，不泄露空间与版本是否存在 */

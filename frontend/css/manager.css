@@ -137,6 +137,24 @@
 .manager-more-cell{padding:var(--space-2)!important;border-bottom:none!important;}
 /* .sheet 默认 max-width:480px 会把下钻表格截断，这里必须显式放开 */
 .manager-drill-sheet{max-width:none;width:min(1080px,94vw);}
+/* 下钻表行数多：头/搜索栏固定、正文内部滚动，长表不再把弹层顶出视口（窄屏整屏） */
+.modal-layer .sheet.manager-drill-sheet{
+  display:flex;flex-direction:column;overflow:hidden;
+  max-height:calc(100vh - 80px);
+}
+.modal-layer .sheet.manager-drill-sheet .sheet-head,
+.modal-layer .sheet.manager-drill-sheet .manager-search-bar{flex:0 0 auto;}
+.modal-layer .sheet.manager-drill-sheet .sheet-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;}
+.manager-drill-sheet .tbl-wrap{width:100%;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+.manager-drill-sheet .manager-tbl{min-width:660px;}
+@media (max-width:700px){
+  .modal-layer:has(> .sheet.manager-drill-sheet){padding:0;overflow:hidden;}
+  .modal-layer .sheet.manager-drill-sheet{width:100%;height:100vh;max-height:none;border-radius:0;border:0;}
+  .modal-layer .sheet.manager-drill-sheet .sheet-head{border-radius:0;padding:var(--space-3) 14px;}
+  .manager-drill-sheet .manager-search-bar{padding:0 14px 10px;}
+  .manager-drill-sheet .sheet-body{padding:var(--space-3) 14px var(--space-4);}
+  .manager-drill-sheet .manager-tbl{min-width:600px;}
+}
 .manager-search-bar{display:flex;align-items:center;gap:var(--space-2);padding:0 20px 12px;border-bottom:1px solid var(--border);}
 .manager-search{flex:1 1 auto;min-width:0;width:100%;height:34px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text);font-size:13px;outline:none;}
 .manager-search-bar .mini-select{flex:none;margin-left:auto;}

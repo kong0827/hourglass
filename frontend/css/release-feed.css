@@ -1,7 +1,7 @@
 /* css/release-feed · 只读发布记录（#/release-feed）
    按天汇总近期成功的生产发布：发布记录 + 版本 + 上线需求摘要 + 交付报告入口。 */
 
-.rf-page{display:flex;flex-direction:column;gap:12px;max-width:2000px;margin:0 auto;width:100%;}
+.rf-page{display:flex;flex-direction:column;gap:12px;margin:0 auto;width:100%;}
 .rf-toolbar{gap:10px;}
 .rf-range{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:var(--r-pill);
   background:var(--surface);overflow:hidden;}

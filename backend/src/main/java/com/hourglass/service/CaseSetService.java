@@ -107,6 +107,48 @@ public class CaseSetService {
         return rows;
     }
 
+    /** 分组列表分页（带成员数、层级与 inCase）：默认每页 20，最大 100。 */
+    public com.hourglass.dto.PageResult<CaseSetView> listPage(
+            String workspaceId, String userId, String reqId, String caseId, Integer offset, Integer limit) {
+        projectAccess.assertView(workspaceId, userId, reqId);
+        caseService.refreshDynamicSets(workspaceId, reqId);
+        boolean writable = projectAccess.canWrite(workspaceId, userId, reqId);
+        String cid = Texts.trimToNull(caseId);
+        TestCase c = null;
+        if (cid != null) {
+            c = caseMapper.selectById(cid);
+            if (c == null || !workspaceId.equals(c.getWorkspaceId()) || !reqId.equals(c.getReqId())) {
+                throw AppException.notFound("用例不存在：" + cid);
+            }
+        }
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
+        int total = setMapper.countVisibleWithCounts(workspaceId, reqId, userId);
+        List<CaseSetView> rows = total <= off ? new ArrayList<CaseSetView>()
+                : setMapper.selectVisibleWithCountsPage(workspaceId, reqId, userId, off, lim);
+        Map<String, CaseSetView> byId = new LinkedHashMap<String, CaseSetView>();
+        for (CaseSetView p : setMapper.selectVisibleParents(workspaceId, reqId, userId)) {
+            byId.put(p.getId(), p);
+        }
+        Set<String> inSetIds = cid == null ? null
+                : new HashSet<String>(setMapper.selectVisibleSetIdsByCase(workspaceId, cid, userId));
+        for (CaseSetView v : rows) {
+            v.setParentId(rootKey(v.getParentId()));
+            byId.put(v.getId(), v);
+            v.setEditable(writable && (VIS_TEAM.equals(v.getVisibility()) || userId.equals(v.getOwnerUserId())));
+            if (VIS_MEMBERS.equals(v.getVisibility())) {
+                v.setMemberIds(setMapper.selectMemberIds(v.getId()));
+            }
+            if (inSetIds != null) {
+                v.setInCase(inSetIds.contains(v.getId()));
+            }
+        }
+        for (CaseSetView v : rows) {
+            v.setLevel(levelOf(v, byId));
+        }
+        return com.hourglass.dto.PageResult.of(rows, total, off, lim);
+    }
+
     /** 分组必须存在、属于该空间，且当前用户可见（个人 / 指定成员分组按名单判定） */
     public CaseSet requireVisible(String workspaceId, String userId, String setId) {
         CaseSet s = setMapper.selectById(setId);

@@ -20,6 +20,14 @@ public interface WeComMsgLogMapper {
                                    @Param("corpId") String corpId,
                                    @Param("limit") int limit);
 
+    int countRecent(@Param("workspaceId") String workspaceId,
+                    @Param("corpId") String corpId);
+
+    List<WeComMsgLog> selectRecentPage(@Param("workspaceId") String workspaceId,
+                                       @Param("corpId") String corpId,
+                                       @Param("offset") int offset,
+                                       @Param("limit") int limit);
+
     List<WeComMsgLog> selectRetryDue(@Param("now") LocalDateTime now, @Param("limit") int limit);
 
     int deleteOlderThan(@Param("before") LocalDateTime before);

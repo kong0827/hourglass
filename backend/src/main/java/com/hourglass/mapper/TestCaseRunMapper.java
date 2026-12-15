@@ -40,12 +40,31 @@ public interface TestCaseRunMapper {
                                                                   @Param("key") String key,
                                                                   @Param("limit") int limit);
 
+    int countRunsByDimension(@Param("workspaceId") String workspaceId,
+                             @Param("reqId") String reqId,
+                             @Param("dim") String dim,
+                             @Param("key") String key);
+
+    List<com.hourglass.dto.CaseRunDrillRow> selectRunsByDimensionPage(@Param("workspaceId") String workspaceId,
+                                                                      @Param("reqId") String reqId,
+                                                                      @Param("dim") String dim,
+                                                                      @Param("key") String key,
+                                                                      @Param("offset") int offset,
+                                                                      @Param("limit") int limit);
+
     /** 最近失败转出缺陷时回填该轮流水（仅当该轮为 failed 时由服务层判断） */
     int updateBugTask(@Param("id") String id, @Param("bugTaskId") String bugTaskId);
 
     /** 缺陷反查用例：项目内执行流水记录过的 bug_task_id → 用例（同一缺陷同一用例去重） */
     List<com.hourglass.dto.CaseBugLink> selectBugCaseLinks(@Param("workspaceId") String workspaceId,
                                                            @Param("reqId") String reqId);
+
+    int countBugCaseLinks(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
+    List<com.hourglass.dto.CaseBugLink> selectBugCaseLinksPage(@Param("workspaceId") String workspaceId,
+                                                               @Param("reqId") String reqId,
+                                                               @Param("offset") int offset,
+                                                               @Param("limit") int limit);
 
     /** 缺陷详情反查来源用例：跨项目按 bug_task_id 聚合 */
     List<com.hourglass.dto.CaseBugLink> selectByBugTask(@Param("workspaceId") String workspaceId,

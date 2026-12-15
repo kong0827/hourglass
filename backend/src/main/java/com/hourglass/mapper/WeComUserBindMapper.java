@@ -20,7 +20,15 @@ public interface WeComUserBindMapper {
 
     List<WeComUserBind> selectByUser(String userId);
 
+    int countByUser(String userId);
+
+    List<WeComUserBind> selectByUserPage(@Param("userId") String userId,
+                                         @Param("offset") int offset, @Param("limit") int limit);
+
     List<WeComUserBind> selectByCorp(String corpId);
+
+    List<WeComUserBind> selectByCorpPage(@Param("corpId") String corpId,
+                                         @Param("offset") int offset, @Param("limit") int limit);
 
     int insert(WeComUserBind bind);
 

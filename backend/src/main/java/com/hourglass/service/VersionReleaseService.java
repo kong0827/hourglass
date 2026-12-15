@@ -128,6 +128,10 @@ public class VersionReleaseService {
     /** 计划就绪闭环：把范围内仍未排期的需求自动排入对应版本 */
     private final DemandService demandService;
 
+    /** 可选依赖：CI 测试结果回传是附加证据，单测手工构造服务时允许为空 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CiTestResultService ciTestResultService;
+
     public VersionReleaseService(ReleaseMapper mapper, ProjectVersionMapper versionMapper,
                                  RequirementMapper reqMapper, DemandMapper demandMapper, UserMapper userMapper,
                                  VersionTaskMapper versionTaskMapper,
@@ -244,6 +248,25 @@ public class VersionReleaseService {
             hydratePlan(workspaceId, plan);
         }
         return plans;
+    }
+
+    /** 版本发布计划分页：只对当前页补齐计划工作项与覆盖版本信息。 */
+    public com.hourglass.dto.PageResult<VersionReleasePlan> plansPage(String userId, String workspaceId,
+                                                                      String versionId, Integer offset, Integer limit) {
+        requireVersion(userId, workspaceId, versionId);
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        int total = mapper.countPlans(workspaceId, versionId);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<VersionReleasePlan>emptyList(),
+                    total, safeOffset, safeLimit);
+        }
+        List<VersionReleasePlan> plans = mapper.selectPlansPage(workspaceId, versionId, safeOffset, safeLimit);
+        for (VersionReleasePlan plan : plans) {
+            plan.setPlannedTaskIds(mapper.selectPlannedTaskIds(workspaceId, plan.getId()));
+            hydratePlan(workspaceId, plan);
+        }
+        return com.hourglass.dto.PageResult.of(plans, total, safeOffset, safeLimit);
     }
 
     /**
@@ -685,6 +708,39 @@ public class VersionReleaseService {
         if (!strict && defectOpen > defectBlocking) {
             check.getReminders().add("另有 " + (defectOpen - defectBlocking) + " 个一般/轻微缺陷未关闭");
         }
+        /* CI / 自动化测试结果：作为发布证据呈现；失败只提醒不阻断，避免外部流水线口径直接卡住人工发布决定 */
+        if (ciTestResultService != null) {
+            Map<String, Object> ci = ciTestResultService.summaryForVersion(workspaceId, version.getId());
+            if (ci != null) {
+                int ciSuites = nzIntObj(ci.get("suiteCount"));
+                int ciTotal = nzIntObj(ci.get("total"));
+                int ciPassed = nzIntObj(ci.get("passed"));
+                int ciFailed = nzIntObj(ci.get("failed"));
+                int ciSkipped = nzIntObj(ci.get("skipped"));
+                check.setCiSuiteCount(ciSuites);
+                check.setCiTestTotal(ciTotal);
+                check.setCiTestPassed(ciPassed);
+                check.setCiTestFailed(ciFailed);
+                check.setCiTestSkipped(ciSkipped);
+                check.setCiLatestAt(ci.get("latestAt") == null ? null : String.valueOf(ci.get("latestAt")));
+                Object suites = ci.get("suites");
+                if (suites instanceof List) {
+                    List<Map<String, Object>> ciSuiteRows = new ArrayList<Map<String, Object>>();
+                    for (Object o : (List<?>) suites) {
+                        if (o instanceof Map) {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> m = (Map<String, Object>) o;
+                            ciSuiteRows.add(m);
+                        }
+                    }
+                    check.setCiSuites(ciSuiteRows);
+                }
+                if (ciFailed > 0) {
+                    check.getReminders().add("自动化测试最近结果有 " + ciFailed + " 条失败（共 " + ciTotal
+                            + " 条，" + ciSuites + " 个套件）");
+                }
+            }
+        }
         check.setVerdict(check.getBlockers().isEmpty()
                 ? (check.getReminders().isEmpty() ? "pass" : "warn") : "block");
         return check;
@@ -753,8 +809,54 @@ public class VersionReleaseService {
         for (ReleaseCheckCase c : check.getRequiredFailures()) requiredCases.add(requiredCaseEvidence(c));
         for (ReleaseCheckCase c : check.getRequiredUnexecuted()) requiredCases.add(requiredCaseEvidence(c));
         evidence.put("requiredCases", requiredCases);
+        evidence.put("ci", ciEvidence(check));
         evidence.put("checkedAt", check.getCheckedAt() == null ? null : check.getCheckedAt().toString());
         return evidence;
+    }
+
+    private Map<String, Object> ciEvidence(ReleaseCheckResponse check) {
+        if (check.getCiTestTotal() == null && check.getCiSuiteCount() == null) {
+            return null;
+        }
+        Map<String, Object> ci = new LinkedHashMap<String, Object>();
+        ci.put("suiteCount", check.getCiSuiteCount());
+        ci.put("total", check.getCiTestTotal());
+        ci.put("passed", check.getCiTestPassed());
+        ci.put("failed", check.getCiTestFailed());
+        ci.put("skipped", check.getCiTestSkipped());
+        ci.put("latestAt", check.getCiLatestAt());
+        List<Map<String, Object>> suites = new ArrayList<Map<String, Object>>();
+        if (check.getCiSuites() != null) {
+            for (Map<String, Object> s : check.getCiSuites()) {
+                if (suites.size() >= 10) {
+                    break;
+                }
+                Map<String, Object> row = new LinkedHashMap<String, Object>();
+                row.put("suiteName", s.get("suiteName"));
+                row.put("source", s.get("source"));
+                row.put("buildNo", s.get("buildNo"));
+                row.put("total", s.get("total"));
+                row.put("passed", s.get("passed"));
+                row.put("failed", s.get("failed"));
+                row.put("skipped", s.get("skipped"));
+                row.put("executedAt", s.get("executedAt"));
+                row.put("reportUrl", s.get("reportUrl"));
+                suites.add(row);
+            }
+        }
+        ci.put("suites", suites);
+        return ci;
+    }
+
+    private static int nzIntObj(Object o) {
+        if (o instanceof Number) {
+            return ((Number) o).intValue();
+        }
+        try {
+            return o == null ? 0 : Integer.parseInt(String.valueOf(o));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private Map<String, Object> requiredCaseEvidence(ReleaseCheckCase c) {
@@ -808,6 +910,39 @@ public class VersionReleaseService {
         return options;
     }
 
+    /** 计划编辑器候选版本分页：先按发布权限筛出可管理项目，再按项目范围计数/分页。 */
+    public com.hourglass.dto.PageResult<ReleasePlanOptionRow> planOptionsPage(
+            String userId, String workspaceId, Integer offset, Integer limit) {
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        List<String> manageableReqIds = new ArrayList<String>();
+        Map<String, Boolean> manageable = new HashMap<String, Boolean>();
+        List<String> projects = mapper.selectPlanVersionOptionProjects(workspaceId);
+        if (projects != null) {
+            for (String reqId : projects) {
+                if (reqId == null || manageableReqIds.contains(reqId)) continue;
+                Boolean manage = manageable.get(reqId);
+                if (manage == null) {
+                    manage = permissions.canManageRelease(userId, workspaceId, reqId);
+                    manageable.put(reqId, manage);
+                }
+                if (Boolean.TRUE.equals(manage)) manageableReqIds.add(reqId);
+            }
+        }
+        if (manageableReqIds.isEmpty()) {
+            return com.hourglass.dto.PageResult.of(Collections.<ReleasePlanOptionRow>emptyList(),
+                    0, safeOffset, safeLimit);
+        }
+        int total = mapper.countPlanVersionOptions(workspaceId, manageableReqIds);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<ReleasePlanOptionRow>emptyList(),
+                    total, safeOffset, safeLimit);
+        }
+        List<ReleasePlanOptionRow> rows = mapper.selectPlanVersionOptionsPage(workspaceId, manageableReqIds,
+                safeOffset, safeLimit);
+        return com.hourglass.dto.PageResult.of(rows, total, safeOffset, safeLimit);
+    }
+
     /** 多版本计划的任务池：只返回所选版本已绑定的工作项，避免把其他版本任务混入计划。 */
     public List<Task> planTaskOptions(String userId, String workspaceId, List<String> versionIds) {
         List<String> ids = identities(versionIds, 32, "计划版本");
@@ -826,6 +961,34 @@ public class VersionReleaseService {
         taskPublication.enrichTasks(workspaceId, tasks);
         for (Task task : tasks) task.setReqName(projectNames.get(task.getReqId()));
         return tasks;
+    }
+
+    /** 多版本计划任务池分页：可见性与项目名校验同旧接口，只返回当前页。 */
+    public com.hourglass.dto.PageResult<Task> planTaskOptionsPage(String userId, String workspaceId,
+                                                                  List<String> versionIds,
+                                                                  Integer offset, Integer limit) {
+        List<String> ids = identities(versionIds, 32, "计划版本");
+        if (ids.size() > 50) throw AppException.badRequest("一个计划最多包含 50 个版本");
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        Map<String, String> projectNames = new HashMap<String, String>();
+        for (String id : ids) {
+            ProjectVersion version = requireVersion(userId, workspaceId, id);
+            if (!projectNames.containsKey(version.getReqId())) {
+                Requirement project = reqMapper.selectById(version.getReqId());
+                if (project == null) throw AppException.notFound("项目不存在");
+                projectNames.put(version.getReqId(), project.getName());
+            }
+        }
+        int total = mapper.countScopeForVersions(workspaceId, ids);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<Task>emptyList(), total, safeOffset, safeLimit);
+        }
+        List<Task> tasks = mapper.selectScopeForVersionsPage(workspaceId, ids, safeOffset, safeLimit);
+        versionTaskMapper.enrichTasks(workspaceId, tasks);
+        taskPublication.enrichTasks(workspaceId, tasks);
+        for (Task task : tasks) task.setReqName(projectNames.get(task.getReqId()));
+        return com.hourglass.dto.PageResult.of(tasks, total, safeOffset, safeLimit);
     }
 
     private List<PlanVersionRow> planVersions(String workspaceId, VersionReleasePlan plan) {
@@ -901,6 +1064,37 @@ public class VersionReleaseService {
         attachPlanReadiness(workspaceId, rows);
         fillPlanWatching(workspaceId, userId, rows);
         return rows;
+    }
+
+    /** 跨项目发布日程分页：筛选项与可见范围校验同旧接口，计数与明细分离。 */
+    public com.hourglass.dto.PageResult<ReleasePlanRow> planSchedulePage(
+            String userId, String workspaceId, String from, String to,
+            String projectId, String environment, String status, Integer offset, Integer limit) {
+        String reqId = Texts.trimToNull(projectId);
+        if (reqId != null) access.assertView(workspaceId, userId, reqId);
+        LocalDate fromDate = scheduleDate(from, "起始日期");
+        LocalDate toDate = scheduleDate(to, "结束日期");
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw AppException.badRequest("起始日期不能晚于结束日期");
+        }
+        String env = Texts.trimToNull(environment);
+        if (env != null && !Arrays.asList("production", "staging", "test").contains(env)) {
+            throw AppException.badRequest("发布环境无效");
+        }
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        String viewerId = access.viewerScope(workspaceId, userId);
+        List<String> statuses = scheduleStatuses(status);
+        int total = mapper.countPlanSchedule(workspaceId, fromDate, toDate, reqId, env, statuses, viewerId);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<ReleasePlanRow>emptyList(),
+                    total, safeOffset, safeLimit);
+        }
+        List<ReleasePlanRow> rows = mapper.selectPlanSchedulePage(workspaceId, fromDate, toDate, reqId, env,
+                statuses, viewerId, safeOffset, safeLimit);
+        attachPlanReadiness(workspaceId, rows);
+        fillPlanWatching(workspaceId, userId, rows);
+        return com.hourglass.dto.PageResult.of(rows, total, safeOffset, safeLimit);
     }
 
     /** 项目集版本与发布：只取包含该集可见版本的计划，就绪结论与发布日程同口径。 */
@@ -1593,9 +1787,62 @@ public class VersionReleaseService {
         return records;
     }
 
+    /** 发布记录分页：指定幂等键时至多一条；不指定时按记录倒序分页，只对当前页补条目/覆盖项目/关联编号。 */
+    public com.hourglass.dto.PageResult<VersionRelease> recordsPage(
+            String userId, String workspaceId, String versionId, String key, Integer offset, Integer limit) {
+        requireVersion(userId, workspaceId, versionId);
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        if (key != null) {
+            VersionRelease found = mapper.selectByKey(workspaceId, versionId, key);
+            List<VersionRelease> single = found == null
+                    ? Collections.<VersionRelease>emptyList() : Collections.singletonList(found);
+            int total = single.size();
+            if (total == 0 || safeOffset >= total) {
+                return com.hourglass.dto.PageResult.of(Collections.<VersionRelease>emptyList(),
+                        total, safeOffset, safeLimit);
+            }
+            hydrateRecords(workspaceId, single);
+            return com.hourglass.dto.PageResult.of(single, total, safeOffset, safeLimit);
+        }
+        int total = mapper.countRecords(workspaceId, versionId);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<VersionRelease>emptyList(),
+                    total, safeOffset, safeLimit);
+        }
+        List<VersionRelease> records = mapper.selectRecordsPage(workspaceId, versionId, safeOffset, safeLimit);
+        hydrateRecords(workspaceId, records);
+        return com.hourglass.dto.PageResult.of(records, total, safeOffset, safeLimit);
+    }
+
+    private void hydrateRecords(String workspaceId, List<VersionRelease> records) {
+        for (VersionRelease record : records) {
+            record.setItems(mapper.selectItems(workspaceId, record.getId()));
+            hydrateReleaseProjects(workspaceId, record);
+            if (record.getRelatedReleaseId() != null) {
+                record.setRelatedReleaseNo(mapper.selectReleaseNo(workspaceId, record.getRelatedReleaseId()));
+            }
+        }
+    }
+
     public List<Map<String, Object>> history(String userId, String workspaceId, String versionId) {
         requireVersion(userId, workspaceId, versionId);
         return mapper.selectLogs(workspaceId, versionId);
+    }
+
+    /** 版本发布审计历史分页。 */
+    public com.hourglass.dto.PageResult<Map<String, Object>> historyPage(
+            String userId, String workspaceId, String versionId, Integer offset, Integer limit) {
+        requireVersion(userId, workspaceId, versionId);
+        int safeOffset = com.hourglass.common.Paging.offset(offset);
+        int safeLimit = com.hourglass.common.Paging.limit(limit);
+        int total = mapper.countLogs(workspaceId, versionId);
+        if (total == 0 || safeOffset >= total) {
+            return com.hourglass.dto.PageResult.of(Collections.<Map<String, Object>>emptyList(),
+                    total, safeOffset, safeLimit);
+        }
+        List<Map<String, Object>> logs = mapper.selectLogsPage(workspaceId, versionId, safeOffset, safeLimit);
+        return com.hourglass.dto.PageResult.of(logs, total, safeOffset, safeLimit);
     }
 
     public void log(String userId, String workspaceId, String versionId, String action, String reason, Object before, Object after) {

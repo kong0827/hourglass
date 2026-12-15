@@ -300,7 +300,7 @@ function paintDeleters(){
     fill(rt.currentUser ? [{ userId: rt.currentUser.id, displayName: rt.currentUser.displayName || rt.currentUser.username }] : []);
     return;
   }
-  API.get("/api/workspaces/" + encodeURIComponent(ws.id) + "/members").then(function(list){
+  API.getAllPages("/api/workspaces/" + encodeURIComponent(ws.id) + "/members").then(function(list){
     fill(list || []);
   }).catch(function(){ fill(members); });
 }

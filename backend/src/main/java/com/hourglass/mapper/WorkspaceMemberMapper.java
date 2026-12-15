@@ -12,6 +12,12 @@ public interface WorkspaceMemberMapper {
 
     List<WorkspaceMember> selectByWorkspace(@Param("workspaceId") String workspaceId);
 
+    int countByWorkspace(@Param("workspaceId") String workspaceId);
+
+    List<WorkspaceMember> selectByWorkspacePage(@Param("workspaceId") String workspaceId,
+                                                @Param("offset") int offset,
+                                                @Param("limit") int limit);
+
     /** 备份导入：一次取回成员 user_id 集合，替代逐个 selectMember */
     List<String> selectUserIds(@Param("workspaceId") String workspaceId);
 

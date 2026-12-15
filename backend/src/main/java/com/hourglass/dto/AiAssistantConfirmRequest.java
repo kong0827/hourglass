@@ -813,6 +813,11 @@ public class AiAssistantConfirmRequest {
     @Size(max = 16, message = "颜色格式不合法")
     private String priorityColor;
 
+    /* ---- create_demand_tasks：为缺口需求批量新建工作项 ---- */
+    @javax.validation.Valid
+    @Size(max = 20, message = "单次最多为 20 条需求新建工作项")
+    private List<AiAssistantDemandTaskItem> demandTasks;
+
     /* ---- 批次9：周五补记 ---- */
     @Size(max = 16, message = "补记动作不合法")
     private String catchupAction;

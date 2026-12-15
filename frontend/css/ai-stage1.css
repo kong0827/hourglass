@@ -239,7 +239,7 @@
 .ai-trt-foot .sp{flex:1 1 auto;}
 .ai-trt-hint{font-size:10.5px;line-height:15px;color:var(--text-3);}
 
-/* ---------- 消息中心未读 AI 摘要 ---------- */
+/* ---------- 通知中心未读 AI 摘要 ---------- */
 .ai-digest-card{
   border:1px solid var(--plum-border);border-radius:var(--r-lg);background:var(--surface);
   box-shadow:var(--shadow-sm);overflow:hidden;margin-bottom:14px;

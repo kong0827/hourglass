@@ -3,7 +3,9 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.AuditSourceContext;
 import com.hourglass.common.Mentions;
+import com.hourglass.common.Paging;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.PageResult;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Attachment;
 import com.hourglass.entity.Task;
@@ -228,6 +230,12 @@ public class TaskCommentService {
         projectAccess.assertViewTask(workspaceId, userId, t);
         return projectAccess.filterVisibleMembers(workspaceId,
                 memberMapper.selectByWorkspace(workspaceId), t.getReqId());
+    }
+
+    /** @提及候选分页：可见成员过滤后内存切片，无参数默认首页。 */
+    public PageResult<WorkspaceMember> mentionCandidatesPage(String userId, String workspaceId, String taskId,
+                                                             Integer offset, Integer limit) {
+        return Paging.slicePage(mentionCandidates(userId, workspaceId, taskId), offset, limit);
     }
 
     /**

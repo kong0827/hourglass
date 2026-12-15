@@ -168,19 +168,23 @@ public class RequirementDocController {
     /** 本文引用的文档列表（阅读页「引用」）：不可见目标只返回计数 */
     @GetMapping("/api/req-docs/{id}/links")
     public ApiResult<com.hourglass.dto.DocLinksResponse> links(@PathVariable String id,
-                                                               @RequestParam(required = false) String workspace) {
+                                                               @RequestParam(required = false) String workspace,
+                                                               @RequestParam(required = false) Integer offset,
+                                                               @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(docService.linksOf(ws.getId(), userId, id));
+        return ApiResult.ok(docService.linksOfPage(ws.getId(), userId, id, offset, limit));
     }
 
     /** 引用本文的文档列表（阅读页「被引用」）：不可见来源只返回计数，不泄露标题 */
     @GetMapping("/api/req-docs/{id}/backlinks")
     public ApiResult<com.hourglass.dto.DocLinksResponse> backlinks(@PathVariable String id,
-                                                                   @RequestParam(required = false) String workspace) {
+                                                                   @RequestParam(required = false) String workspace,
+                                                                   @RequestParam(required = false) Integer offset,
+                                                                   @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(docService.backlinksTo(ws.getId(), userId, id));
+        return ApiResult.ok(docService.backlinksToPage(ws.getId(), userId, id, offset, limit));
     }
 
     /** 需求文档活动轨迹：沿用空间成员权限，并校验文档属于该空间。 */
@@ -246,14 +250,17 @@ public class RequirementDocController {
         return ApiResult.ok(data);
     }
 
-    /** 关注状态：关注后文档新评论 / 回复会通知本人 */
+    /** 关注状态：关注后文档新评论 / 回复与更新会通知本人；promptAllowed 仅供展示判断，不消耗提示次数 */
     @GetMapping("/api/req-docs/{id}/watch")
     public ApiResult<Map<String, Object>> watchStatus(@PathVariable String id,
                                                       @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
+        RequirementDoc doc = docService.getVisible(ws.getId(), userId, id);
+        boolean following = Boolean.TRUE.equals(doc.getFollowing());
         Map<String, Object> data = new LinkedHashMap<String, Object>();
-        data.put("following", Boolean.TRUE.equals(docService.getVisible(ws.getId(), userId, id).getFollowing()));
+        data.put("following", following);
+        data.put("promptAllowed", !following && docService.canPromptWatch(doc, ws.getId(), userId));
         return ApiResult.ok(data);
     }
 
@@ -274,6 +281,33 @@ public class RequirementDocController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("following", docService.setWatch(ws.getId(), userId, id, false));
+        return ApiResult.ok(data);
+    }
+
+    /**
+     * 参与成功（评论 / 回复 / 手动编辑保存）后领取一次关注提示：
+     * 仅当已发布、未关注、非负责人、未关闭/暂停、未满 3 次且个人未关 doc_watch 偏好时返回 prompt=true，并消耗一次展示。
+     */
+    @PostMapping("/api/req-docs/{id}/watch-prompt")
+    public ApiResult<Map<String, Object>> claimWatchPrompt(@PathVariable String id,
+                                                           @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("prompt", docService.claimWatchPrompt(ws.getId(), userId, id));
+        return ApiResult.ok(data);
+    }
+
+    /** 处理关注提示：action=snooze 2 天后再提示；action=never 不再主动提示 */
+    @PutMapping("/api/req-docs/{id}/watch-prompt")
+    public ApiResult<Map<String, Object>> ackWatchPrompt(@PathVariable String id,
+                                                         @RequestParam(required = false) String workspace,
+                                                         @RequestBody Map<String, String> body) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        docService.ackWatchPrompt(ws.getId(), userId, id, body == null ? null : body.get("action"));
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("prompt", false);
         return ApiResult.ok(data);
     }
 

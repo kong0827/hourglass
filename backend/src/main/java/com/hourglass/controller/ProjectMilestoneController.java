@@ -29,8 +29,12 @@ public class ProjectMilestoneController {
     }
 
     @GetMapping("/api/milestones")
-    public ApiResult<List<MilestoneView>> list(@RequestParam String reqId, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(milestoneService.list(ctx.getWsId(), reqId, ctx.getUserId()));
+    public ApiResult<com.hourglass.dto.PageResult<MilestoneView>> list(
+            @RequestParam String reqId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(milestoneService.listPage(ctx.getWsId(), reqId, ctx.getUserId(), offset, limit));
     }
 
     @GetMapping("/api/milestones/{id}")

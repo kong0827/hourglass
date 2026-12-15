@@ -26,6 +26,7 @@ import com.hourglass.entity.ReqDocShareVisit;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.RequirementDocHistory;
+import com.hourglass.entity.RequirementDocWatchPrompt;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.WorkActivity;
 import com.hourglass.entity.Workspace;
@@ -222,6 +223,12 @@ public class RequirementDocService {
     /** 访问密码校验：生产由 SecurityConfig 提供；单测手动构造时为 null，仅无密码分享会跳过 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    /** 关注提示频率判断：个人关掉「我关注的文档」偏好后不再主动弹；单测为 null 时按默认开启 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    UserNotificationPreferenceService notificationPreferences;
+
+    /** 关注提示最多主动展示次数；每次展示或「下次再说」后 2 天内不再提示 */
+    public static final int WATCH_PROMPT_MAX = 3;
 
     public RequirementDocService(RequirementDocMapper docMapper, RequirementDocHistoryMapper historyMapper,
                                  RequirementDocCommentMapper commentMapper,
@@ -337,15 +344,83 @@ public class RequirementDocService {
         return on;
     }
 
-    /** 关注 / 取消关注：关注后新评论（含回复）会通知本人；先按可见性校验，再幂等写入或删除 */
+    /** 关注 / 取消关注：关注后新评论（含回复）会通知本人；先按可见性校验，再幂等写入或删除。
+     *  关注同时清掉提示状态；取消关注等价于「不再提示」，后续不再主动弹关注提示。 */
+    @Transactional
     public boolean setWatch(String workspaceId, String userId, String docId, boolean on) {
         getVisible(workspaceId, userId, docId);
         if (on) {
             docMapper.insertWatch(workspaceId, userId, docId);
+            docMapper.deleteWatchPrompt(workspaceId, userId, docId);
         } else {
             docMapper.deleteWatch(workspaceId, userId, docId);
+            docMapper.neverPromptWatch(workspaceId, userId, docId);
         }
         return on;
+    }
+
+    /**
+     * 此刻是否该给这个人弹「关注这篇文档？」（只读判断，不消耗次数）。
+     * 排除：已关注、文档负责人、未发布草稿、永久关闭、暂停期内、已提示满 3 次、个人关掉 doc_watch 通知。
+     */
+    public boolean canPromptWatch(RequirementDoc d, String workspaceId, String userId) {
+        if (d == null || userId == null) {
+            return false;
+        }
+        if (d.getPublishedAt() == null) {
+            return false;
+        }
+        if (userId.equals(d.getOwnerUserId())) {
+            return false;
+        }
+        if (docMapper.countWatch(workspaceId, userId, d.getId()) > 0) {
+            return false;
+        }
+        if (notificationPreferences != null && !notificationPreferences.inAppEnabled(
+                userId, UserNotificationPreferenceService.DOC_WATCH)) {
+            return false;
+        }
+        RequirementDocWatchPrompt p = docMapper.selectWatchPrompt(workspaceId, userId, d.getId());
+        if (p == null) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(p.getNeverPrompt())) {
+            return false;
+        }
+        if (p.getPromptCount() != null && p.getPromptCount() >= WATCH_PROMPT_MAX) {
+            return false;
+        }
+        return !Boolean.TRUE.equals(p.getSnoozeActive());
+    }
+
+    /**
+     * 参与成功后领取一次提示展示：可弹时计数 +1 并把下次可提示时间推到 2 天后。
+     * 返回 true 前端才渲染提示条；并发或重复提交由条件更新兜底，最多展示 3 次。
+     */
+    @Transactional
+    public boolean claimWatchPrompt(String workspaceId, String userId, String docId) {
+        RequirementDoc d = getVisible(workspaceId, userId, docId);
+        if (!canPromptWatch(d, workspaceId, userId)) {
+            return false;
+        }
+        RequirementDocWatchPrompt p = docMapper.selectWatchPrompt(workspaceId, userId, docId);
+        if (p == null) {
+            return docMapper.insertWatchPromptClaim(workspaceId, userId, docId) > 0;
+        }
+        return docMapper.bumpWatchPromptClaim(workspaceId, userId, docId, WATCH_PROMPT_MAX) > 0;
+    }
+
+    /** 提示条上的「下次再说」(snooze：2 天后再提示) 与「不再提示」(never：永久关闭) */
+    @Transactional
+    public void ackWatchPrompt(String workspaceId, String userId, String docId, String action) {
+        getVisible(workspaceId, userId, docId);
+        if ("snooze".equals(action)) {
+            docMapper.snoozeWatchPrompt(workspaceId, userId, docId);
+        } else if ("never".equals(action)) {
+            docMapper.neverPromptWatch(workspaceId, userId, docId);
+        } else {
+            throw AppException.badRequest("action 仅支持 snooze / never");
+        }
     }
 
     /**
@@ -841,6 +916,7 @@ public class RequirementDocService {
         String oldSheetContent = d.getSheetContent();
         String oldFormat = d.getFormat();
         String oldStatus = d.getStatus();
+        boolean oldPublished = d.getPublishedAt() != null;
         String oldOwner = d.getOwner();
         String oldOwnerUserId = d.getOwnerUserId();
         String reqId = ensureProject(workspaceId, req.getReqId());
@@ -882,12 +958,13 @@ public class RequirementDocService {
                非静默提交，若逐次留版，历史会被碎片工作刷满。窗口内最新快照仍是本人留的，
                这次就按静默处理——不再留版、不重复记「更新了正文」动态。手动保存与首存都算。
                时间窗口在库内比较（created_at 由数据库写入），不受应用与数据库时区/时钟差异影响。 */
-            boolean mergeIntoRecent = !quietAutosave && !noHistoryYet
+            boolean mergeIntoRecent = !Boolean.TRUE.equals(req.getForceVersion()) && !quietAutosave && !noHistoryYet
                     && historyMapper.countRecentByAuthor(workspaceId, id, userId, HISTORY_MERGE_MINUTES) > 0;
             if ((!quietAutosave && !mergeIntoRecent) || noHistoryYet) {
                 /* 快照的是修改前正文：历史版本用来恢复旧内容，不能存成修改后的新版本 */
                 if (Texts.trimToNull(oldContent) != null || Texts.trimToNull(oldSheetContent) != null) {
-                    snapshot(userId, d, oldTitle, oldContent, oldSheetContent, oldFormat);
+                    snapshot(userId, d, oldTitle, oldContent, oldSheetContent, oldFormat,
+                            oldVisNorm, oldPublished, null);
                 }
                 if (!quietAutosave && !mergeIntoRecent) {
                     workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
@@ -1328,6 +1405,7 @@ public class RequirementDocService {
         docMapper.deleteVisibilityMembersByReq(workspaceId, reqId);
         docMapper.deleteFavoritesByReq(workspaceId, reqId);
         docMapper.deleteWatchesByReq(workspaceId, reqId);
+        docMapper.deleteWatchPromptsByReq(workspaceId, reqId);
         return docMapper.deleteByReq(workspaceId, reqId);
     }
 
@@ -1348,6 +1426,11 @@ public class RequirementDocService {
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         r.setVisible(docMapper.selectDocLinksOut(workspaceId, docId, userId, viewerId));
         r.setHiddenCount(Math.max(0, docMapper.countDocLinksOut(workspaceId, docId) - r.getVisible().size()));
+        int size = r.getVisible() == null ? 0 : r.getVisible().size();
+        r.setTotal(size);
+        r.setOffset(0);
+        r.setLimit(size);
+        r.setHasMore(false);
         return r;
     }
 
@@ -1358,6 +1441,55 @@ public class RequirementDocService {
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         r.setVisible(docMapper.selectDocLinksBack(workspaceId, docId, userId, viewerId));
         r.setHiddenCount(Math.max(0, docMapper.countDocLinksBack(workspaceId, docId) - r.getVisible().size()));
+        int size = r.getVisible() == null ? 0 : r.getVisible().size();
+        r.setTotal(size);
+        r.setOffset(0);
+        r.setLimit(size);
+        r.setHasMore(false);
+        return r;
+    }
+
+    /** 出链（分页）：total 为可见总数，hiddenCount 为全部引用中不可见的数量。 */
+    public com.hourglass.dto.DocLinksResponse linksOfPage(String workspaceId, String userId, String docId,
+                                                          Integer offset, Integer limit) {
+        getVisible(workspaceId, userId, docId);
+        com.hourglass.dto.DocLinksResponse r = new com.hourglass.dto.DocLinksResponse();
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
+        int hiddenPool = docMapper.countDocLinksOut(workspaceId, docId);
+        int visibleTotal = docMapper.countDocLinksOutVisible(workspaceId, docId, userId, viewerId);
+        java.util.List<com.hourglass.dto.DocLinkView> items = visibleTotal == 0 || off >= visibleTotal
+                ? new java.util.ArrayList<com.hourglass.dto.DocLinkView>()
+                : docMapper.selectDocLinksOutPage(workspaceId, docId, userId, viewerId, off, lim);
+        r.setVisible(items);
+        r.setTotal(visibleTotal);
+        r.setOffset(off);
+        r.setLimit(lim);
+        r.setHasMore(off + items.size() < visibleTotal);
+        r.setHiddenCount(Math.max(0, hiddenPool - visibleTotal));
+        return r;
+    }
+
+    /** 反链（分页）：口径与出链一致 */
+    public com.hourglass.dto.DocLinksResponse backlinksToPage(String workspaceId, String userId, String docId,
+                                                               Integer offset, Integer limit) {
+        getVisible(workspaceId, userId, docId);
+        com.hourglass.dto.DocLinksResponse r = new com.hourglass.dto.DocLinksResponse();
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        int off = com.hourglass.common.Paging.offset(offset);
+        int lim = com.hourglass.common.Paging.limit(limit);
+        int hiddenPool = docMapper.countDocLinksBack(workspaceId, docId);
+        int visibleTotal = docMapper.countDocLinksBackVisible(workspaceId, docId, userId, viewerId);
+        java.util.List<com.hourglass.dto.DocLinkView> items = visibleTotal == 0 || off >= visibleTotal
+                ? new java.util.ArrayList<com.hourglass.dto.DocLinkView>()
+                : docMapper.selectDocLinksBackPage(workspaceId, docId, userId, viewerId, off, lim);
+        r.setVisible(items);
+        r.setTotal(visibleTotal);
+        r.setOffset(off);
+        r.setLimit(lim);
+        r.setHasMore(off + items.size() < visibleTotal);
+        r.setHiddenCount(Math.max(0, hiddenPool - visibleTotal));
         return r;
     }
 
@@ -1396,7 +1528,7 @@ public class RequirementDocService {
         if (h == null || !docId.equals(h.getDocId()) || !workspaceId.equals(h.getWorkspaceId())) {
             throw AppException.notFound("历史版本不存在：" + historyId);
         }
-        snapshot(userId, d);
+        snapshot(userId, d, "restore");
         d.setTitle(h.getTitle());
         d.setContent(h.getContent());
         d.setSheetContent(h.getSheetContent());
@@ -1806,23 +1938,37 @@ public class RequirementDocService {
         return v.length() <= max ? v : v.substring(0, max);
     }
 
-    /** 把当前正文留一版快照（恢复历史版本前调用） */
-    private void snapshot(String userId, RequirementDoc d) {
-        snapshot(userId, d, d.getTitle(), d.getContent(), d.getSheetContent(), d.getFormat());
+    /** 把当前状态留一版快照（恢复历史版本前调用） */
+    private void snapshot(String userId, RequirementDoc d, String reason) {
+        String vis = Texts.trimToNull(d.getVisibility());
+        snapshot(userId, d, d.getTitle(), d.getContent(), d.getSheetContent(), d.getFormat(),
+                vis == null ? VIS_TEAM : vis, d.getPublishedAt() != null, reason);
     }
 
-    /** 保存指定正文快照，并把每文档保留版数截断到 HISTORY_KEEP */
+    /**
+     * 保存指定状态快照，并把每文档保留版数截断到 HISTORY_KEEP。
+     * 快照记录「保存前」的正文与属性（visibility / published），并顺带算好相对上一版的
+     * 变更摘要（summary JSON），供历史列表与阅读态摘要条直接展示。
+     */
     private void snapshot(String userId, RequirementDoc d, String title, String content,
-                          String sheetContent, String format) {
+                          String sheetContent, String format, String visibility, boolean published,
+                          String reason) {
         RequirementDocHistory h = new RequirementDocHistory();
         h.setId(Ids.gen("DH"));
         h.setDocId(d.getId());
         h.setWorkspaceId(d.getWorkspaceId());
-        h.setVersionNo(historyMapper.maxVersionNo(d.getId()) + 1);
+        int nextNo = historyMapper.maxVersionNo(d.getId()) + 1;
+        h.setVersionNo(nextNo);
         h.setTitle(title);
         h.setContent(content);
         h.setSheetContent(sheetContent);
         h.setFormat(format);
+        h.setVisibility(visibility);
+        h.setPublished(published);
+        RequirementDocHistory prev = nextNo > 1
+                ? historyMapper.selectLatest(d.getWorkspaceId(), d.getId()) : null;
+        h.setSummary(DocHistorySummary.build(prev, title, content, sheetContent, format,
+                visibility, published, reason));
         AppUser me = userMapper.selectById(userId);
         h.setSavedBy(me == null ? null : Texts.cut(me.getDisplayName(), 32));
         h.setSavedByUserId(userId);
@@ -2678,6 +2824,12 @@ public class RequirementDocService {
             AppUser me = userMapper.selectById(userId);
             d.setOwner(me == null ? null : Texts.cut(me.getDisplayName(), 32));
             d.setOwnerUserId(userId);
+        }
+        /* 来源留痕只在显式传入时写入；普通编辑不传则沿用原值，避免把人工文档的来源冲掉 */
+        String sourceKind = Texts.trimToNull(req.getSourceKind());
+        if (sourceKind != null) {
+            d.setSourceKind(Texts.cut(sourceKind, 24));
+            d.setSourceFiles(Texts.cut(Texts.trimToNull(req.getSourceFiles()), 2000));
         }
         String currentVisibility = Texts.trimToNull(d.getVisibility());
         String visibility = visOf(Texts.trimToNull(req.getVisibility()) != null

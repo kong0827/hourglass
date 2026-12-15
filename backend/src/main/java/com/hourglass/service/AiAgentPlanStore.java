@@ -282,6 +282,14 @@ public class AiAgentPlanStore {
         return mapper.selectRecentRuns(workspaceId, userId, limit);
     }
 
+    public int countRecentRuns(String workspaceId, String userId) {
+        return mapper.countRecentRuns(workspaceId, userId);
+    }
+
+    public List<AiAgentRun> recentRunsPage(String workspaceId, String userId, int offset, int limit) {
+        return mapper.selectRecentRunsPage(workspaceId, userId, offset, limit);
+    }
+
     public int purgeBefore(LocalDateTime cutoff, int limit) {
         return mapper.deleteOldRuns(cutoff, limit);
     }
