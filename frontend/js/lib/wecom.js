@@ -138,7 +138,12 @@ function renderSpacePanel() {
     var html = "";
     if (data && data.canManage) {
       if (!all.length) {
-        html += '<p class="set-hint" style="margin-top:0">还没有登记任何企业。请平台管理员先在下方「企业登记（平台管理员）」里添加企业微信企业。</p>';
+        var isPlatformAdmin = !!(rt.currentUser && rt.currentUser.role === "admin");
+        html += '<p class="set-hint" style="margin-top:0">'
+          + (isPlatformAdmin
+            ? "还没有登记任何企业。请在下方「企业登记（平台管理员）」里添加企业微信企业。"
+            : "还没有登记任何企业。请联系平台管理员在平台侧登记企业微信企业后再回来启用。")
+          + "</p>";
       } else {
         html += '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>启用</th><th>企业</th><th>CorpID</th><th>状态</th></tr></thead><tbody>'
           + all.map(function (c) {
