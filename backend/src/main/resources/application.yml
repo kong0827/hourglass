@@ -23,10 +23,10 @@ spring:
     name: hourglass
   servlet:
     multipart:
-      # 与 app.upload.max-bytes 共用 UPLOAD_MAX_BYTES；调大单文件上限时，
-      # 若超过 12MB 还需同时调大 UPLOAD_MAX_REQUEST_BYTES（multipart 总请求上限）
-      max-file-size: ${UPLOAD_MAX_BYTES:10485760}
-      max-request-size: ${UPLOAD_MAX_REQUEST_BYTES:12582912}
+      # 与 app.upload.max-bytes 共用 UPLOAD_MAX_BYTES；max-request-size 需大于 max-file-size，
+      # 调大单文件上限时一并调大 UPLOAD_MAX_REQUEST_BYTES（multipart 总请求上限）
+      max-file-size: ${UPLOAD_MAX_BYTES:52428800}
+      max-request-size: ${UPLOAD_MAX_REQUEST_BYTES:62914560}
   # 登录会话存 MySQL（SPRING_SESSION / SPRING_SESSION_ATTRIBUTES，见 sql/184）：
   # 后端重启、升级、被强杀后登录态都保留；超时沿用上面的 server.servlet.session.timeout，
   # Cookie 名与 SameSite 等仍由 server.servlet.session.cookie 控制。
@@ -78,7 +78,7 @@ app:
   # 上传口径：同时约束附件、评论附件、Word 导入与 Spring multipart；改这里前后端同时生效
   upload:
     # 单文件上限（字节）；与上面的 spring.servlet.multipart.max-file-size 共用 UPLOAD_MAX_BYTES
-    max-bytes: ${UPLOAD_MAX_BYTES:10485760}
+    max-bytes: ${UPLOAD_MAX_BYTES:52428800}
     # 附件框一次最多选几个文件
     max-files: ${UPLOAD_MAX_FILES:20}
     # 工作项评论附件一次最多几个（需求池评论沿用 max-files）

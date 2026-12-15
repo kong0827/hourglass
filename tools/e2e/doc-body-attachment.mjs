@@ -338,7 +338,7 @@ try{
     out.zip = await dl(${JSON.stringify(link.href)});
     out.list = await API.get("/api/req-docs/${DOC}/attachments", { limit: 100 });
     out.badExt = await up("e2e脚本.exe", "MZ e2e", "application/octet-stream");
-    out.tooBig = await up("e2e超大.zip", new Uint8Array(10 * 1024 * 1024 + 2), "application/zip");
+    out.tooBig = await up("e2e超大.zip", new Uint8Array(50 * 1024 * 1024 + 2), "application/zip");
     out.crossWs = await dl(API.url("/api/attachments/" + ${JSON.stringify(zipId)} + "/download?workspace=NoSuchWs"));
     out.anon = await dl(API.url("/api/attachments/" + ${JSON.stringify(zipId)} + "/download"), { credentials: "omit", cache: "no-store" });
     return out;
@@ -371,7 +371,7 @@ try{
   assert(apiCheck.badExt && apiCheck.badExt.code !== 0 && /不支持的文件类型/.test(apiCheck.badExt.message),
     "不支持的类型被拒（" + (apiCheck.badExt && apiCheck.badExt.message) + "）");
   assert(apiCheck.tooBig && apiCheck.tooBig.code !== 0 && /不能超过/.test(apiCheck.tooBig.message),
-    "超过 10MB 被拒（" + (apiCheck.tooBig && apiCheck.tooBig.message) + "）");
+    "超过 50MB 被拒（" + (apiCheck.tooBig && apiCheck.tooBig.message) + "）");
   assert(apiCheck.crossWs && apiCheck.crossWs.status >= 400, "换一个空间拿不到附件（HTTP " + (apiCheck.crossWs && apiCheck.crossWs.status) + "）");
   assert(apiCheck.anon && (apiCheck.anon.status === 401 || apiCheck.anon.redirected),
     "未登录下载被拦截（HTTP " + (apiCheck.anon && apiCheck.anon.status) + (apiCheck.anon && apiCheck.anon.redirected ? " 重定向" : "") + "）");

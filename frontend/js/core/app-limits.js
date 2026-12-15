@@ -1,4 +1,4 @@
-/* core/app-limits · 运行时限制：登录后从 /api/meta 取一次，前端不再写死 10MB / 30 天。
+/* core/app-limits · 运行时限制：登录后从 /api/meta 取一次，前端不写死文件上限 / 保留天数。
  *
  * 默认值与后端 AppLimits 保持一致，接口失败时回退默认值，功能不因 meta 失败而不可用。
  * 静态模板里的占位用 data-file-max / data-file-max-title 标记，load 后统一改写。
@@ -6,7 +6,7 @@
 import { API } from "./api.js";
 
 export var APP_LIMITS = {
-  uploadMaxBytes: 10 * 1024 * 1024,
+  uploadMaxBytes: 50 * 1024 * 1024,
   uploadMaxFiles: 20,
   commentMaxFiles: 5,
   attachAllowedExt: ["jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "md", "html", "htm", "zip",
@@ -57,12 +57,12 @@ export function fmtBytes(n) {
   return (n / 1024 / 1024).toFixed(1) + " MB";
 }
 
-/** 与后端 AppLimits.sizeLabel 一致：10MB / 12.5MB / 512KB / 123B（无空格） */
+/** 与后端 AppLimits.sizeLabel 一致：50MB / 12.5MB / 512KB / 123B（无空格） */
 export function sizeLabel(n) {
   return fmtBytes(n).replace(/\.0 /, " ").replace(/\s+/g, "");
 }
 
-/** 文件上限的可读标签，如 10MB */
+/** 文件上限的可读标签，如 50MB */
 export function maxSizeLabel() {
   return sizeLabel(APP_LIMITS.uploadMaxBytes);
 }
@@ -97,7 +97,7 @@ export function selectShareDays(sel) {
   sel.value = String(days);
 }
 
-/** 把静态模板里的 10MB / 30 天占位改成当前配置值 */
+/** 把静态模板里的文件上限 / 30 天占位改成当前配置值 */
 export function applyDynamicLabels(root) {
   var scope = root || document;
   var size = maxSizeLabel();
