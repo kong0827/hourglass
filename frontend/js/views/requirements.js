@@ -3938,6 +3938,7 @@ function mountRrdChrome(box){
   setRspTab(rspHasToc() ? rspTabPref() : "tree", false);
 }
 function unmountRrdChrome(){
+  rrdQuickReset();
   docLeaseStop(true);
   document.body.classList.remove("doc-reader-open");
   var bar = $("rrdBar");
@@ -5150,6 +5151,406 @@ function updateRrdDocStats(fragment){
   el.textContent = "全文约 " + count.toLocaleString("zh-CN") + " 字 · 阅读约 " + minutes + " 分钟";
   el.hidden = false;
 }
+/* ---------- AI 读前速览卡（波 2-3） ----------
+   打开文档且正文达到 300 字时，复用现有摘要接口在正文上方自动生成一段读前速览。
+   仅前端：结果按账号 + 空间缓存在 localStorage（最多 30 篇），刷新看过的文档不再花额度；
+   文档内容变了旧缓存失效并标「可能已过期」；自动生成每天 3 次，其余由用户点「生成 / 重新生成」；
+   失败保留旧摘要并给重试；能力不可用且没有旧缓存时整块隐藏。AI 只读，不写正文。 */
+var RRD_QUICK_MIN_CHARS = 300;
+var RRD_QUICK_AUTO_PER_DAY = 3;
+var RRD_QUICK_CACHE_MAX = 30;
+var RRD_QUICK_KEY = "ds.rrdQuick.v1:";
+var rrdQuick = null;
+
+function rrdQuickStoreKey(){
+  var uid = (rt.currentUser && rt.currentUser.id) ? rt.currentUser.id : "anon";
+  var ws = window.CURRENT_WORKSPACE || "ws";
+  return RRD_QUICK_KEY + ws + ":" + uid;
+}
+function rrdQuickStoreLoad(){
+  try{
+    var raw = localStorage.getItem(rrdQuickStoreKey());
+    var obj = raw ? JSON.parse(raw) : null;
+    return {
+      docs: (obj && obj.docs) || {},
+      auto: (obj && obj.auto) || { day: "", count: 0 },
+      dismiss: (obj && obj.dismiss) || {}
+    };
+  }catch(e){ return { docs:{}, auto:{ day:"", count:0 }, dismiss:{} }; }
+}
+function rrdQuickStoreSave(store){
+  try{ localStorage.setItem(rrdQuickStoreKey(), JSON.stringify(store)); }catch(e){ /* 隐私模式忽略 */ }
+}
+function rrdQuickToday(){
+  var d = new Date();
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+}
+function rrdQuickAutoTake(store){
+  var today = rrdQuickToday();
+  if(!store.auto || store.auto.day !== today) store.auto = { day: today, count: 0 };
+  var used = Number(store.auto.count) || 0;
+  if(used >= RRD_QUICK_AUTO_PER_DAY) return false;
+  store.auto.count = used + 1;
+  return true;
+}
+function rrdQuickCachePut(store, docId, entry){
+  if(!store.docs) store.docs = {};
+  store.docs[String(docId)] = entry;
+  var ids = Object.keys(store.docs);
+  if(ids.length > RRD_QUICK_CACHE_MAX){
+    ids.sort(function(a, b){ return (store.docs[a].ts || 0) - (store.docs[b].ts || 0); });
+    while(ids.length > RRD_QUICK_CACHE_MAX) delete store.docs[ids.shift()];
+  }
+}
+function rrdQuickCacheDrop(store, docId){
+  if(store && store.docs) delete store.docs[String(docId)];
+}
+function rrdQuickSig(doc){
+  var src = (doc.title || "") + "\n" + (doc.format || "") + "\n" + (doc.content == null ? "" : String(doc.content));
+  var h = 0x811c9dc5;
+  for(var i = 0; i < src.length; i++){
+    h ^= src.charCodeAt(i);
+    h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+  }
+  return src.length.toString(36) + "-" + h.toString(36);
+}
+function rrdQuickWordCount(text){
+  text = String(text || "").replace(/\s+/g, " ").trim();
+  if(!text) return 0;
+  var cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
+  var words = (text.replace(/[\u3400-\u9fff]/g, " ").match(/[A-Za-z0-9][A-Za-z0-9'’_-]*/g) || []).length;
+  return cjk + words;
+}
+function rrdQuickRenderKeepPos(){
+  var wrap = $("rrdQuickWrap");
+  var root = rrdScrollRoot();
+  var before = wrap ? wrap.offsetHeight : 0;
+  var topBefore = root ? root.scrollTop : (window.pageYOffset || 0);
+  renderRrdQuick();
+  var after = wrap ? wrap.offsetHeight : 0;
+  var diff = after - before;
+  if(!diff || topBefore <= 40) return;
+  if(root) root.scrollTop = Math.max(0, topBefore + diff);
+  else window.scrollTo(0, Math.max(0, topBefore + diff));
+}
+function rrdQuickReset(){
+  if(rrdQuick){
+    if(rrdQuick.timer){ clearInterval(rrdQuick.timer); rrdQuick.timer = null; }
+    if(rrdQuick.ctrl){ try{ rrdQuick.ctrl.abort(); }catch(e){ /* 已结束 */ } rrdQuick.ctrl = null; }
+  }
+  rrdQuick = null;
+  var wrap = $("rrdQuickWrap");
+  if(wrap){ wrap.innerHTML = ""; wrap.hidden = true; }
+}
+function rrdQuickTick(st){
+  var el = $("rrdQuickElapsed");
+  if(!el || rrdQuick !== st) return;
+  el.textContent = Math.max(0, Math.round((Date.now() - st.startedAt) / 1000)) + "s";
+}
+function rrdQuickCapBlocked(){
+  /* 注册表已到达且明确不可用时才拦；取不到注册表时交给接口报真实错误 */
+  if(!aiCapsSnapshot()) return "";
+  var cap = aiCapability("reqdoc.summary");
+  if(cap && cap.available === false) return cap.unavailableReason || "AI 速览当前不可用";
+  return "";
+}
+function rrdQuickRequest(){
+  var st = rrdQuick;
+  if(!st || st.loading) return;
+  var reqSig = st.sig;
+  var docId = st.id;
+  st.loading = true;
+  st.error = "";
+  st.startedAt = Date.now();
+  st.card = true;
+  st.pillVisible = false;
+  if(st.timer) clearInterval(st.timer);
+  st.timer = setInterval(function(){ rrdQuickTick(st); }, 1000);
+  renderRrdQuick();
+  var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  st.ctrl = ctrl;
+  API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(docId) + "/summary", {}, ctrl ? ctrl.signal : undefined)
+    .then(function(d){
+      if(rrdQuick !== st) return;
+      st.loading = false;
+      if(st.timer){ clearInterval(st.timer); st.timer = null; }
+      st.ctrl = null;
+      var changed = st.sig !== reqSig;
+      var entry = {
+        sig: reqSig,
+        summary: (d && d.summary) || "",
+        sections: (d && d.sections) || [],
+        truncated: !!(d && d.truncated),
+        usage: (d && d.usage) || null,
+        ts: Date.now()
+      };
+      st.data = entry;
+      st.dataSig = reqSig;
+      st.fromCache = false;
+      st.stale = changed;
+      st.error = "";
+      var store = rrdQuickStoreLoad();
+      if(!changed){ rrdQuickCachePut(store, docId, entry); rrdQuickStoreSave(store); }
+      st.store = store;
+      rrdQuickRenderKeepPos();
+    })
+    .catch(function(ex){
+      if(rrdQuick !== st) return;
+      if(ex && ex.aborted) return;
+      st.loading = false;
+      st.ctrl = null;
+      if(st.timer){ clearInterval(st.timer); st.timer = null; }
+      st.error = aiErrMsg(ex && ex.message ? ex.message : ex) || "生成速览失败";
+      rrdQuickRenderKeepPos();
+    });
+}
+function rrdQuickInit(doc, renderSeq, plainText){
+  rrdQuickReset();
+  if(!doc || doc.format === "sheet") return;
+  var count = rrdQuickWordCount(plainText);
+  if(count < RRD_QUICK_MIN_CHARS) return;
+  var store = rrdQuickStoreLoad();
+  var sig = rrdQuickSig(doc);
+  var entry = (store.docs && store.docs[String(doc.id)]) || null;
+  if(entry && !entry.summary) entry = null;
+  var fresh = !!(entry && entry.sig === sig);
+  var dismissed = !!(store.dismiss && store.dismiss[String(doc.id)] === sig);
+  var st = {
+    id: doc.id, title: doc.title || "", count: count, sig: sig, renderSeq: renderSeq,
+    store: store, data: entry || null, dataSig: entry ? entry.sig : "", fromCache: fresh,
+    stale: !!(entry && !fresh), loading: false, error: "", card: false, pillVisible: false,
+    closed: dismissed, timer: null, startedAt: 0, ctrl: null
+  };
+  rrdQuick = st;
+  if(fresh){
+    if(dismissed) st.pillVisible = true;
+    else st.card = true;
+    renderRrdQuick();
+    return;
+  }
+  var decide = function(){
+    if(rrdQuick !== st || splitDocId !== doc.id || rrdRenderSeq !== renderSeq) return;
+    if(st.closed){
+      st.card = false; st.pillVisible = true;
+      renderRrdQuick();
+      return;
+    }
+    if(rrdQuickCapBlocked()){
+      if(st.data){ st.card = true; renderRrdQuick(); }
+      else { st.card = false; st.pillVisible = false; renderRrdQuick(); }
+      return;
+    }
+    var store2 = rrdQuickStoreLoad();
+    if(rrdQuickAutoTake(store2)){
+      rrdQuickStoreSave(store2);
+      st.store = store2;
+      st.card = true; st.pillVisible = false;
+      rrdQuickRequest();
+    }else{
+      if(st.data){ st.card = true; st.pillVisible = false; }
+      else { st.card = false; st.pillVisible = true; }
+      renderRrdQuick();
+    }
+  };
+  if(aiCapsSnapshot()) decide();
+  else aiCapsReady(decide);
+}
+function rrdQuickClose(){
+  var st = rrdQuick;
+  if(!st) return;
+  if(st.ctrl){ try{ st.ctrl.abort(); }catch(e){ /* 已结束 */ } st.ctrl = null; }
+  if(st.timer){ clearInterval(st.timer); st.timer = null; }
+  st.loading = false;
+  st.error = "";
+  st.card = false;
+  st.closed = true;
+  st.pillVisible = true;
+  var store = rrdQuickStoreLoad();
+  if(!store.dismiss) store.dismiss = {};
+  store.dismiss[String(st.id)] = st.sig;
+  rrdQuickStoreSave(store);
+  st.store = store;
+  renderRrdQuick();
+}
+function rrdQuickOpen(){
+  var st = rrdQuick;
+  if(!st) return;
+  st.closed = false;
+  var store = rrdQuickStoreLoad();
+  if(store.dismiss && store.dismiss[String(st.id)]){ delete store.dismiss[String(st.id)]; rrdQuickStoreSave(store); }
+  st.store = store;
+  if(st.data && st.dataSig === st.sig && !st.stale){
+    st.card = true; st.pillVisible = false;
+    renderRrdQuick();
+    return;
+  }
+  var blocked = rrdQuickCapBlocked();
+  if(blocked){
+    if(st.data){ st.card = true; st.pillVisible = false; renderRrdQuick(); }
+    else{
+      toast(blocked, "warn");
+      st.card = false; st.pillVisible = true; renderRrdQuick();
+    }
+    return;
+  }
+  st.card = true; st.pillVisible = false;
+  rrdQuickRequest();
+}
+function rrdQuickRegen(){
+  var st = rrdQuick;
+  if(!st || st.loading) return;
+  var blocked = rrdQuickCapBlocked();
+  if(blocked){ toast(blocked, "warn"); return; }
+  rrdQuickRequest();
+}
+function rrdQuickJump(head){
+  var idx = parseInt(head, 10);
+  if(isNaN(idx) || idx < 0 || idx >= rrdTocItems.length) return;
+  var t = rrdTocItems[idx];
+  if(!t) return;
+  scrollToRrdToc(t.anchor);
+  flashRrdHeading(t.anchor);
+  updateRrdScrollUI();
+}
+function rrdQuickOnSaved(doc){
+  var st = rrdQuick;
+  if(!st || !doc || splitDocId !== doc.id) return;
+  var sig = rrdQuickSig(doc);
+  if(sig === st.sig) return;
+  var store = rrdQuickStoreLoad();
+  rrdQuickCacheDrop(store, st.id);
+  if(store.dismiss && store.dismiss[String(st.id)]) delete store.dismiss[String(st.id)];
+  rrdQuickStoreSave(store);
+  st.store = store;
+  st.sig = sig;
+  st.closed = false;
+  if(st.data){
+    st.stale = true;
+    st.card = true;
+    st.pillVisible = false;
+  }else if(st.card){
+    st.stale = true;
+  }else{
+    st.pillVisible = true;
+  }
+  renderRrdQuick();
+}
+function rrdQuickMarkdownHTML(text){
+  var lines = String(text || "").replace(/\r/g, "").split("\n");
+  var html = "";
+  var listBuf = [];
+  var paraBuf = [];
+  function flushList(){
+    if(!listBuf.length) return;
+    html += "<ul>" + listBuf.map(function(li){ return "<li>" + li + "</li>"; }).join("") + "</ul>";
+    listBuf = [];
+  }
+  function flushPara(){
+    if(!paraBuf.length) return;
+    html += "<p>" + paraBuf.join("<br>") + "</p>";
+    paraBuf = [];
+  }
+  lines.forEach(function(raw){
+    var line = raw.trim();
+    if(!line){ flushList(); flushPara(); return; }
+    var m = line.match(/^(?:[-*•]|\d+[.、)])\s+(.+)$/);
+    if(m){ flushPara(); listBuf.push(esc(m[1])); return; }
+    flushList();
+    paraBuf.push(esc(line.replace(/^#{1,6}\s+/, "").replace(/\*\*([^*]+)\*\*/g, "$1")));
+  });
+  flushList();
+  flushPara();
+  return html || '<p class="rrd-quick-empty">—</p>';
+}
+function rrdQuickTime(ts){
+  var d = new Date(ts || Date.now());
+  return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+function rrdQuickMetaHTML(st){
+  if(st.loading){
+    var sec = Math.max(0, Math.round((Date.now() - (st.startedAt || Date.now())) / 1000));
+    return '<span class="rrd-quick-live">正在生成…</span><span class="rrd-quick-el" id="rrdQuickElapsed">' + sec + 's</span>';
+  }
+  var parts = [];
+  if(st.stale) parts.push('<span class="rrd-quick-stale-tag">内容已更新，速览可能已过期</span>');
+  else if(st.fromCache) parts.push("本机缓存 · " + esc(rrdQuickTime(st.data && st.data.ts)));
+  else if(st.data && st.data.ts) parts.push("生成于 " + esc(rrdQuickTime(st.data.ts)));
+  if(st.data && st.data.truncated) parts.push("正文较长，仅覆盖前几节");
+  return parts.join(" · ");
+}
+function rrdQuickSectionsHTML(st){
+  var secs = (st.data && st.data.sections) || [];
+  var items = secs.filter(function(s){ return s && s.head != null && Number(s.head) >= 0; });
+  if(!items.length) return "";
+  return '<div class="rrd-quick-secs">' + items.map(function(s){
+    return '<button class="rrd-quick-sec" type="button" data-rrd-quick-jump="' + Number(s.head) + '" title="跳到「'
+      + esc(s.heading || "章节") + '」">' + esc(s.heading || "章节") + '</button>';
+  }).join("") + '</div>';
+}
+function rrdQuickCardHTML(st){
+  var html = '<section class="rrd-quick-card' + (st.loading ? " loading" : "") + (st.error && !st.loading ? " error" : "")
+    + (st.stale ? " stale" : "") + '" aria-label="AI 读前速览">'
+    + '<div class="rrd-quick-head">'
+      + '<span class="rrd-quick-ico" aria-hidden="true">✦</span>'
+      + '<div class="rrd-quick-ht"><div class="rrd-quick-title">AI 读前速览</div>'
+      + '<div class="rrd-quick-meta">' + rrdQuickMetaHTML(st) + '</div></div>'
+      + '<span class="rrd-quick-sp"></span>'
+      + '<button class="rrd-quick-x" type="button" data-rrd-quick="close" title="收起速览（正文上方保留胶囊可再打开）" aria-label="收起速览">×</button>'
+    + '</div>';
+  if(st.loading){
+    html += '<div class="rrd-quick-sk" aria-hidden="true"><i></i><i></i><i></i></div>'
+      + '<div class="rrd-quick-loading"><span class="rrd-quick-spin" aria-hidden="true"></span>'
+      + '<span>正在阅读全文，提炼结论与要点…</span></div>';
+  }else{
+    if(st.error){
+      html += '<div class="rrd-quick-error" role="alert"><span>' + esc(st.error) + '</span>'
+        + '<span class="acts"><button type="button" data-rrd-quick="retry">重试</button>'
+        + (st.data ? '<button type="button" data-rrd-quick="close">收起</button>' : "") + '</span></div>';
+    }
+    if(st.data && st.data.summary){
+      html += '<div class="rrd-quick-body">' + rrdQuickMarkdownHTML(st.data.summary) + '</div>'
+        + rrdQuickSectionsHTML(st);
+    }
+  }
+  html += '<div class="rrd-quick-foot">'
+    + '<span class="src">AI 只读草稿，不写正文'
+      + (st.data && st.data.usage ? " · " + esc(aiUsageText(st.data.usage)) : "") + '</span>'
+    + '<span class="acts">'
+      + (st.data && st.data.summary ? '<button type="button" data-rrd-quick="copy">复制</button>' : '')
+      + '<button type="button" data-rrd-quick="regen"' + (st.loading ? ' disabled' : '') + '>'
+      + (st.data ? "重新生成" : "生成速览") + '</button>'
+    + '</span>'
+    + '</div>'
+    + '</section>';
+  return html;
+}
+function rrdQuickPillHTML(st){
+  var label = st.stale ? "AI 速览 · 内容已更新" : (st.error ? "AI 速览 · 生成失败，点此重试" : "AI 速览");
+  var why = st.closed
+    ? "你收起了速览，点此重新展开"
+    : "自动速览今日已用完（每天 " + RRD_QUICK_AUTO_PER_DAY + " 次），点此手动生成";
+  return '<div class="rrd-quick-pillrow">'
+    + '<button class="rrd-quick-pill" type="button" data-rrd-quick="open" title="' + esc(why) + '">'
+    + '<span class="rrd-quick-ico sm" aria-hidden="true">✦</span>' + esc(label)
+    + (st.data ? '<span class="rrd-quick-dot" aria-hidden="true"></span>' : '')
+    + '</button></div>';
+}
+function renderRrdQuick(){
+  var wrap = $("rrdQuickWrap");
+  if(!wrap) return;
+  var st = rrdQuick;
+  if(!st){ wrap.innerHTML = ""; wrap.hidden = true; return; }
+  if(st.card){
+    wrap.hidden = false;
+    wrap.innerHTML = rrdQuickCardHTML(st);
+  }else if(st.pillVisible){
+    wrap.hidden = false;
+    wrap.innerHTML = rrdQuickPillHTML(st);
+  }else{
+    wrap.innerHTML = "";
+    wrap.hidden = true;
+  }
+}
 /* 阅读页正文之后的只读关联区（排在上一篇/下一篇下方）：需求 / 工作项 / 附件，点行直接开详情，不切编辑页。
    这块在长文末尾，打开文档时通常还看不见，所以进视口才取数，
    免得在左树里连着翻文档时每次点选都刷三个分页请求。 */
@@ -5583,6 +5984,7 @@ function renderReqDocReader(doc){
   }
   /* 上一份新阅读实例随正文一起换掉：Vditor 需要显式销毁，不能只清 DOM */
   disposeRrdVditorRead();
+  rrdQuickReset();
   /* 换文档/重绘：上一份预热实例作废，正文渲染完再按当前文档重新预热 */
   rrdInlineWarmStop();
   var renderSeq = ++rrdRenderSeq;
@@ -5761,6 +6163,7 @@ function renderReqDocReader(doc){
         '<button class="btn sm ghost rrd-find-replbtn" type="button" data-rrd-find="replall" hidden>全部替换</button>' +
         '<button class="icon-btn sm" type="button" data-rrd-find="close" aria-label="关闭查找" title="关闭（Esc）">' + icon("close", 13) + '</button>' +
       '</div>') +
+    '<div class="rrd-quick-wrap" id="rrdQuickWrap" hidden></div>' +
     '<div class="rrd-docwrap">' +
       '<div class="rrd-body markdown-body" id="reqDocReaderBody"></div>' +
       (doc.format === "sheet" ? '' :
@@ -5944,6 +6347,7 @@ function renderReqDocReader(doc){
       return mounted.then(function(view){
         if(splitDocId !== id || rrdRenderSeq !== renderSeq) return;
         if(rrdInline && rrdInline.id === id && !rrdInline.live) return;
+        var rrdQuickPlain = "";
         if(vdRead){
           if(empty){
             body.innerHTML = rrdEmptyBodyHtml(doc);
@@ -5954,17 +6358,21 @@ function renderReqDocReader(doc){
             /* 可编辑正文里不插锚点按钮：DOM 注入会被 Vditor 序列化进 Markdown */
             collectRrdToc(contentEl, live);
             updateRrdDocStats(contentEl);
+            rrdQuickPlain = contentEl ? String(contentEl.textContent || "") : "";
             if(live){
               rrdLiveAttach(doc, view);
               rrdInlineBindInlineBubble();
             }
           }
+        }else if(!empty && prepared.fragment){
+          rrdQuickPlain = String(prepared.fragment.textContent || "");
         }
         /* 空文档只有一个主操作：正文空态「开始写正文」保留 primary，标题行「编辑」降为次级 */
         if(readerBox) readerBox.classList.toggle("is-empty-doc", !!empty);
         var headEdit = readerBox && readerBox.querySelector(".rrd-edit-cta");
         if(headEdit && !headEdit.disabled) headEdit.classList.toggle("primary", !empty);
         UI.wireTooltips(body);
+        rrdQuickInit(doc, renderSeq, rrdQuickPlain);
         /* 大纲与阅读位置依赖最终布局，放到正文绘制后的下一帧，避免和首次正文渲染抢主线程 */
         scheduleRrdAfterPaint(id, renderSeq, function(){
           renderRrdToc();
@@ -7120,6 +7528,7 @@ function rrdInlineSave(isAuto, isFinal, override){
       doc.content = content;
       doc.format = override ? (override.format || doc.format || "univer") : (st.format || "univer");
       doc.updatedAt = st.updatedAt;
+      rrdQuickOnSaved(doc);
     }
     if(override){
       /* 基线已回写：标题输入框同步回基线，脏标记与草稿一并清掉，避免随后自动保存又写回用户内容 */
@@ -22628,6 +23037,19 @@ function populateReqDocSelect(keep){
       if(e.target.closest("#rrdCommentsX")){ toggleRrdComments(false); return; }
       if(e.target.closest("#rrdExpandBtn")){ rrdToggleCommentWidth(); return; }
       if(e.target.closest("#rrdAiSummaryBtn")){ runCmtAiSummary("reader"); return; }
+      var rq = e.target.closest("[data-rrd-quick]");
+      if(rq){
+        var rqAct = rq.getAttribute("data-rrd-quick");
+        if(rqAct === "close") rrdQuickClose();
+        else if(rqAct === "open") rrdQuickOpen();
+        else if(rqAct === "regen" || rqAct === "retry") rrdQuickRegen();
+        else if(rqAct === "copy" && rrdQuick && rrdQuick.data && rrdQuick.data.summary){
+          copyText(rrdQuick.data.summary, "已复制速览");
+        }
+        return;
+      }
+      var rqj = e.target.closest("[data-rrd-quick-jump]");
+      if(rqj){ e.preventDefault(); rrdQuickJump(rqj.getAttribute("data-rrd-quick-jump")); return; }
       var aiEl = e.target.closest("[data-cmtai-scope]");
       if(aiEl && cmtAiHandleAction(aiEl)) return;
       var cf = e.target.closest("[data-rrd-cfilter]");
