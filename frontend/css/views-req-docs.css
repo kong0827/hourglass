@@ -2391,7 +2391,9 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 .hg-color-glyph{position:relative;font-weight:700;font-size:13px;line-height:1;}
 .hg-color-glyph::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;
   border-radius:1px;background:var(--hg-color,#D92D20);}
-/* 工具条的二级菜单（字号 / 文字颜色）：挂在 body 上，不受工具条横向滚动影响 */
+.hg-hl-glyph{display:inline-block;padding:0 2px;border-radius:3px;font-weight:700;font-size:13px;line-height:1.15;
+  background:var(--hg-hl,#FEF0C7);}
+/* 工具条的二级菜单（字号 / 文字颜色 / 背景高亮）：挂在 body 上，不受工具条横向滚动影响 */
 .rde-toolpop{position:fixed;z-index:1220;min-width:132px;padding:4px;
   border:1px solid var(--border);border-radius:9px;background:var(--surface);
   box-shadow:0 12px 32px rgba(16,24,40,.16),0 2px 6px rgba(16,24,40,.08);}
@@ -2408,6 +2410,13 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 .rde-toolpop button.rde-swatch.is-none{position:relative;background:var(--surface);}
 .rde-toolpop button.rde-swatch.is-none::after{content:"";position:absolute;left:4px;right:4px;top:50%;height:1px;
   background:#D92D20;transform:rotate(-45deg);}
+/* 高亮块类型选择：与斜杠菜单同源定位的二级 popover */
+.rde-toolpop.is-callout{min-width:196px;padding:4px;}
+.rde-toolpop.is-callout button{display:flex;align-items:center;gap:8px;padding:6px 8px;white-space:normal;}
+.rde-callout-dot{flex:none;width:14px;height:14px;border-radius:4px;border:1px solid var(--border);}
+.rde-callout-txt{display:flex;flex-direction:column;line-height:1.25;}
+.rde-callout-txt b{font-size:13px;font-weight:600;}
+.rde-callout-txt small{font-size:11px;color:var(--text-3);}
 
 /* 阅读页文末关联区（在上一篇/下一篇之后）：需求 / 工作项只读清单，点行开详情；附件可预览下载，能评论即可上传、可写才可删 */
 .rrd-rel{display:flex;flex-direction:column;gap:14px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);}
