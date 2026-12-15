@@ -695,6 +695,8 @@ function vdBindCodeBar(root, getEl, canEdit, onChange, opt) {
       + '<button type="button" class="hg-vd-cbar-btn" data-cb-act="more" aria-label="更多" title="更多">' + icon("more", 14) + '</button>'
       + '</span>';
     document.body.appendChild(el);
+    /* 悬停块手柄认领用：标题栏挂在 body 上，不在正文 DOM 里 */
+    el.__hgBlock = block;
     rec = {
       el: el,
       langBtn: el.querySelector(".hg-vd-cbar-lang"),
@@ -1081,6 +1083,267 @@ function vdBlockOffset(block, nodes) {
     }
   });
   return offset;
+}
+
+/* ---------- 顶层块：块手柄 / 块菜单的块识别、转换与光标恢复 ---------- */
+function vdTopBlocks(el) {
+  if (!el) return [];
+  return Array.prototype.slice.call(el.children).filter(function(n) {
+    if (!n || n.nodeType !== 1) return false;
+    if (n.hasAttribute("data-block")) return true;
+    return /^(P|H[1-6]|UL|OL|BLOCKQUOTE|PRE|TABLE|HR|DIV)$/.test(n.tagName);
+  });
+}
+function vdTopBlockOf(el, node) {
+  if (!el || !node) return null;
+  let cur = node.nodeType === 1 ? node : node.parentElement;
+  if (!cur || cur === el || !el.contains(cur)) return null;
+  while (cur.parentNode && cur.parentNode !== el) cur = cur.parentNode;
+  if (cur.parentNode !== el) return null;
+  return cur;
+}
+function vdDirectLis(list) {
+  return Array.prototype.slice.call(list ? list.children : []).filter(function(n) {
+    return n.tagName === "LI";
+  });
+}
+/* 表格 / 代码块 / 高亮块只认外壳，不参与「转为」；嵌套列表归到最外层列表块 */
+function vdBlockKind(block) {
+  if (!block || block.nodeType !== 1) return "";
+  const tag = block.tagName;
+  if (/^H[1-6]$/.test(tag)) return tag.toLowerCase();
+  if (tag === "P") return "p";
+  if (tag === "BLOCKQUOTE") return block.getAttribute("data-type") === "callout" ? "callout" : "quote";
+  if (tag === "UL" || tag === "OL") {
+    const lis = vdDirectLis(block);
+    const allTask = lis.length && lis.every(function(li) { return li.classList.contains("vditor-task"); });
+    if (allTask) return "todo";
+    return tag === "UL" ? "ul" : "ol";
+  }
+  if (tag === "DIV") return block.getAttribute("data-type") || "block";
+  if (tag === "TABLE") return "table";
+  if (tag === "HR") return "hr";
+  if (tag === "PRE") return "code";
+  return tag.toLowerCase();
+}
+function vdBlockConvertTargets(kind) {
+  if (kind === "p" || /^h[1-6]$/.test(kind) || kind === "quote") return ["p", "h1", "h2", "h3"];
+  if (kind === "ul" || kind === "ol" || kind === "todo") return ["p", "ul", "ol", "todo"];
+  return [];
+}
+function vdMakeEmptyBlock(tag) {
+  const nb = document.createElement(tag || "p");
+  nb.setAttribute("data-block", "0");
+  if (tag && /^h[1-6]$/.test(tag)) nb.setAttribute("data-marker", "#");
+  if (tag !== "hr") nb.innerHTML = "<br>";
+  return nb;
+}
+/* 转为：正文 ↔ 标题 / 引用，列表 ↔ 正文 / 无序 / 有序 / 待办。
+   只接受顶层块；表格 / 代码块 / 高亮块没有可转目标，返回 null */
+function vdConvertBlock(block, target) {
+  if (!block || !block.parentNode) return null;
+  const parent = block.parentNode;
+  const srcKind = vdBlockKind(block);
+  const targets = vdBlockConvertTargets(srcKind);
+  if (targets.indexOf(target) < 0) return null;
+  if (target === srcKind) return block;
+  /* 段落 / 标题 / 引用 -> 段落或标题 */
+  if (srcKind === "p" || /^h[1-6]$/.test(srcKind) || srcKind === "quote") {
+    let groups;
+    if (srcKind === "quote") {
+      const ps = Array.prototype.slice.call(block.children).filter(function(n) { return n.tagName === "P"; });
+      groups = ps.length ? ps.map(function(p) { return Array.prototype.slice.call(p.childNodes); })
+        : [Array.prototype.slice.call(block.childNodes)];
+    } else {
+      groups = [Array.prototype.slice.call(block.childNodes)];
+    }
+    const make = function(nodes) {
+      const nb = document.createElement(target === "p" ? "p" : target);
+      nb.setAttribute("data-block", "0");
+      if (target !== "p") nb.setAttribute("data-marker", "#");
+      nodes.forEach(function(n) { nb.appendChild(n); });
+      if (!nb.childNodes.length) nb.innerHTML = "<br>";
+      return nb;
+    };
+    if (srcKind === "quote") {
+      /* 引用里按段落展开；列表等其他子块原样移到外面，避免转换丢内容 */
+      let first = null;
+      Array.prototype.slice.call(block.childNodes).forEach(function(n) {
+        if (n.nodeType === 1 && n.tagName === "P") {
+          const nb = make(Array.prototype.slice.call(n.childNodes));
+          parent.insertBefore(nb, block);
+          if (!first) first = nb;
+        } else if (n.nodeType === 1) {
+          parent.insertBefore(n, block);
+          if (!first) first = n;
+        } else if (n.nodeType === 3 && n.nodeValue.trim()) {
+          const nb = make([n]);
+          parent.insertBefore(nb, block);
+          if (!first) first = nb;
+        }
+      });
+      if (!first) {
+        first = make([]);
+        parent.insertBefore(first, block);
+      }
+      parent.removeChild(block);
+      return first;
+    }
+    const nb = make(groups[0] || []);
+    parent.replaceChild(nb, block);
+    return nb;
+  }
+  /* 列表 -> 正文：每条顶层项拆成独立段落，嵌套子列表按原顺序跟在所属段落后面 */
+  if ((srcKind === "ul" || srcKind === "ol" || srcKind === "todo") && target === "p") {
+    const lis = vdDirectLis(block);
+    if (!lis.length) {
+      const nb = vdMakeEmptyBlock("p");
+      parent.replaceChild(nb, block);
+      return nb;
+    }
+    const after = block.nextSibling;
+    let first = null;
+    lis.forEach(function(li) {
+      const p = document.createElement("p");
+      p.setAttribute("data-block", "0");
+      const nested = [];
+      Array.prototype.slice.call(li.childNodes).forEach(function(n) {
+        if (n.nodeType === 1 && (n.tagName === "UL" || n.tagName === "OL")) { nested.push(n); return; }
+        if (n.nodeType === 1 && n.tagName === "INPUT" && String(n.getAttribute("type") || "").toLowerCase() === "checkbox") return;
+        p.appendChild(n);
+      });
+      if (p.firstChild && p.firstChild.nodeType === 3 && /^ /.test(p.firstChild.nodeValue)) {
+        p.firstChild.nodeValue = p.firstChild.nodeValue.replace(/^ /, "");
+      }
+      if (!p.childNodes.length) p.innerHTML = "<br>";
+      parent.insertBefore(p, after);
+      if (!first) first = p;
+      nested.forEach(function(nl) { parent.insertBefore(nl, after); });
+    });
+    parent.removeChild(block);
+    return first;
+  }
+  /* 列表之间互转：换外壳、直接子项打标记 / 增删待办勾选框，嵌套子列表保持不动 */
+  if (srcKind === "ul" || srcKind === "ol" || srcKind === "todo") {
+    const tag = target === "ol" ? "OL" : "UL";
+    let list = block;
+    if (list.tagName !== tag) {
+      const nb = document.createElement(tag);
+      Array.prototype.slice.call(list.attributes).forEach(function(a) { nb.setAttribute(a.name, a.value); });
+      nb.setAttribute("data-marker", target === "ol" ? "1." : "-");
+      while (list.firstChild) nb.appendChild(list.firstChild);
+      parent.replaceChild(nb, list);
+      list = nb;
+    }
+    vdDirectLis(list).forEach(function(li, idx) {
+      const hadInput = Array.prototype.slice.call(li.children).some(function(c) {
+        return c.tagName === "INPUT" && String(c.getAttribute("type") || "").toLowerCase() === "checkbox";
+      });
+      if (target !== "todo" && hadInput) {
+        Array.prototype.slice.call(li.children).forEach(function(c) {
+          if (!(c.tagName === "INPUT" && String(c.getAttribute("type") || "").toLowerCase() === "checkbox")) return;
+          const next = c.nextSibling;
+          li.removeChild(c);
+          if (next && next.nodeType === 3 && /^ /.test(next.nodeValue)) next.nodeValue = next.nodeValue.replace(/^ /, "");
+        });
+      }
+      li.setAttribute("data-marker", target === "ol" ? (idx + 1) + "." : "-");
+      li.classList.toggle("vditor-task", target === "todo");
+      if (target === "todo" && !hadInput) {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        li.insertBefore(cb, li.firstChild);
+        li.insertBefore(document.createTextNode(" "), cb.nextSibling);
+      }
+    });
+    return list;
+  }
+  return null;
+}
+/* 选区快照：记下起止顶层块与块内相对偏移；块移动 / 转换 / 删除后按块元素重新落回去 */
+function vdSelSnapshot(el) {
+  if (!el) return null;
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  if (!el.contains(range.commonAncestorContainer)) return null;
+  const nodes = textNodes(el);
+  const s = offsetAt(nodes, range.startContainer, range.startOffset);
+  const e = offsetAt(nodes, range.endContainer, range.endOffset);
+  if (s < 0 || e < 0) return null;
+  let st = s, en = e;
+  let sb = vdTopBlockOf(el, range.startContainer);
+  let eb = vdTopBlockOf(el, range.endContainer);
+  if (st > en) {
+    const t = st; st = en; en = t;
+    const b = sb; sb = eb; eb = b;
+  }
+  const sr = sb ? vdBlockRange(sb, nodes) : null;
+  const er = eb ? vdBlockRange(eb, nodes) : null;
+  return {
+    startBlock: sb,
+    endBlock: eb,
+    startRel: sr && sr.start >= 0 ? st - sr.start : null,
+    endRel: er && er.start >= 0 ? en - er.start : null,
+    collapsed: range.collapsed
+  };
+}
+function vdFocusCaretIn(el, block, rel, side) {
+  if (!el || !block || !el.contains(block)) return false;
+  try { if (el.focus) el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍按选区恢复 */ }
+  const nodes = textNodes(el);
+  const r = vdBlockRange(block, nodes);
+  if (r.start >= 0 && r.end >= r.start) {
+    let at;
+    if (typeof rel === "number") at = r.start + Math.max(0, Math.min(rel, r.end - r.start));
+    else at = side === "start" ? r.start : r.end;
+    const pt = pointAt(nodes, at);
+    if (pt) {
+      try {
+        const range = document.createRange();
+        range.setStart(pt.node, pt.offset);
+        range.collapse(true);
+        const s = window.getSelection();
+        if (s) { s.removeAllRanges(); s.addRange(range); }
+        return true;
+      } catch (e) { /* 落到块内兜底 */ }
+    }
+  }
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    range.collapse(side !== "end");
+    const s = window.getSelection();
+    if (s) { s.removeAllRanges(); s.addRange(range); }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+function vdRestoreSel(el, snap, fallbackBlock) {
+  if (!el) return false;
+  if (!snap) return fallbackBlock ? vdFocusCaretIn(el, fallbackBlock, null, "end") : false;
+  const sb = snap.startBlock && el.contains(snap.startBlock) ? snap.startBlock : null;
+  const eb = snap.endBlock && el.contains(snap.endBlock) ? snap.endBlock : null;
+  if (!sb) return fallbackBlock ? vdFocusCaretIn(el, fallbackBlock, null, "end") : false;
+  const nodes = textNodes(el);
+  const sr = vdBlockRange(sb, nodes);
+  if (sr.start < 0) return vdFocusCaretIn(el, sb, null, "start");
+  const start = sr.start + Math.min(snap.startRel == null ? 0 : snap.startRel, Math.max(0, sr.end - sr.start));
+  let end = start;
+  if (!snap.collapsed && eb) {
+    const er = vdBlockRange(eb, nodes);
+    if (er.start >= 0) end = er.start + Math.min(snap.endRel == null ? 0 : snap.endRel, Math.max(0, er.end - er.start));
+  }
+  const range = rangeAt(nodes, Math.min(start, end), Math.max(start, end));
+  if (!range) return false;
+  try {
+    const s = window.getSelection();
+    if (s) { s.removeAllRanges(); s.addRange(range); }
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 /* ---------- 段落内容按芯片对切组：组内是普通文字或一段样式 ---------- */
@@ -3512,6 +3775,102 @@ export async function openVditorDocView(opts) {
       });
     },
     openTableMenu: function() { return tableTools ? tableTools.openAtCaret() : false; },
+    /* 顶层块信息：悬停手柄 / 段首 ⋮ 共用；表格、代码块、高亮块只给移动/复制/删除 */
+    getBlockInfo: function(block) {
+      if (readOnly) return null;
+      const el = contentEl();
+      if (!el) return null;
+      const top = vdTopBlockOf(el, block);
+      if (!top) return null;
+      const blocks = vdTopBlocks(el);
+      const idx = blocks.indexOf(top);
+      if (idx < 0) return null;
+      const kind = vdBlockKind(top);
+      return {
+        block: top,
+        kind: kind,
+        index: idx,
+        count: blocks.length,
+        canUp: idx > 0,
+        canDown: idx < blocks.length - 1,
+        converts: vdBlockConvertTargets(kind)
+      };
+    },
+    /* 块操作：上移 / 下移 / 复制 / 删除 / 转为。改完同步显示层、记撤销栈并把光标落回去 */
+    runBlockAction: function(block, action, value) {
+      if (readOnly) return false;
+      const el = contentEl();
+      if (!el) return false;
+      const top = vdTopBlockOf(el, block);
+      if (!top) return false;
+      const blocks = vdTopBlocks(el);
+      const idx = blocks.indexOf(top);
+      if (idx < 0) return false;
+      const snap = vdSelSnapshot(el);
+      const inside = function() {
+        return !!(snap && snap.startBlock && (snap.startBlock === top || top.contains(snap.startBlock)));
+      };
+      if (action === "up" || action === "down") {
+        const other = action === "up" ? blocks[idx - 1] : blocks[idx + 1];
+        if (!other) return false;
+        if (action === "up") top.parentNode.insertBefore(top, other);
+        else top.parentNode.insertBefore(top, other.nextSibling);
+        try { el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍恢复选区 */ }
+        if (!vdRestoreSel(el, snap, top)) vdFocusCaretIn(el, top, null, "start");
+      } else if (action === "dup") {
+        const copy = top.cloneNode(true);
+        copy.removeAttribute("id");
+        Array.prototype.slice.call(copy.querySelectorAll("[id]")).forEach(function(n) { n.removeAttribute("id"); });
+        /* 待办勾选态是 DOM 属性，cloneNode 不一定带上，逐项按原勾选态写回 */
+        const srcChecks = top.querySelectorAll('input[type="checkbox"]');
+        const copyChecks = copy.querySelectorAll('input[type="checkbox"]');
+        Array.prototype.slice.call(srcChecks).forEach(function(inp, i) {
+          const ci = copyChecks[i];
+          if (!ci) return;
+          if (inp.checked) ci.setAttribute("checked", "");
+          else ci.removeAttribute("checked");
+        });
+        top.parentNode.insertBefore(copy, top.nextSibling);
+        try { el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍恢复选区 */ }
+        if (!vdRestoreSel(el, snap, top)) vdFocusCaretIn(el, top, null, "end");
+      } else if (action === "del") {
+        const next = blocks[idx + 1] || null;
+        const prev = blocks[idx - 1] || null;
+        const selInside = inside();
+        top.parentNode.removeChild(top);
+        let rest = vdTopBlocks(el);
+        if (!rest.length) {
+          const blank = vdMakeEmptyBlock("p");
+          el.appendChild(blank);
+          rest = [blank];
+        }
+        try { el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍恢复选区 */ }
+        if (!selInside && snap && vdRestoreSel(el, snap, null)) {
+          /* 光标不在被删块里：留在原处 */
+        } else {
+          const hasNext = !!(next && next.isConnected);
+          const target = hasNext ? next : (prev && prev.isConnected ? prev : rest[0]);
+          vdFocusCaretIn(el, target, null, hasNext ? "start" : "end");
+        }
+      } else if (action === "convert") {
+        const selInside = inside();
+        const newBlock = vdConvertBlock(top, String(value || ""));
+        if (!newBlock) return false;
+        try { el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍恢复选区 */ }
+        if (selInside) vdFocusCaretIn(el, newBlock, snap ? snap.startRel : null, "end");
+        else if (!vdRestoreSel(el, snap, newBlock)) vdFocusCaretIn(el, newBlock, null, "end");
+      } else {
+        return false;
+      }
+      try { vdSyncLayers(true); } catch (e) { /* 显示层同步失败不丢已完成的块操作 */ }
+      try {
+        if (vd.vditor && vd.vditor.undo && typeof vd.vditor.undo.addToUndoStack === "function") {
+          vd.vditor.undo.addToUndoStack(vd.vditor);
+        }
+      } catch (e) { /* 旧版无撤销接口时仍保留块操作 */ }
+      if (opts.onDirty) opts.onDirty();
+      return true;
+    },
     setReadOnly: function(on) {
       readOnly = !!on;
       if (tableTools) tableTools.setEditable(!on);

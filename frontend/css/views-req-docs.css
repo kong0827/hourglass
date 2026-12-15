@@ -1629,6 +1629,18 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
   background:none;color:var(--text-3);cursor:pointer;
 }
 .rde-rail button:hover{background:var(--surface-hover);color:var(--text);}
+/* ---- 块手柄：Vditor 顶层块左侧悬停把手，点开块操作菜单（上移/下移/复制/删除/转为） ---- */
+.rde-block-handle{
+  position:fixed;z-index:1090;display:grid;place-items:center;width:24px;height:26px;padding:0;
+  border:1px solid transparent;border-radius:var(--r-sm);background:transparent;color:var(--text-3);
+  cursor:grab;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+.rde-block-handle[hidden]{display:none;}
+.rde-block-handle:hover{background:var(--surface);border-color:var(--border);color:var(--text);box-shadow:var(--shadow-sm);}
+.rde-block-handle:active{cursor:grabbing;}
+.rde-block-menu{min-width:208px;}
+@media (max-width:640px){.rde-block-handle{display:none !important;}}
 /* 块菜单把「转为 / 对齐 / 列表」压成一行，条目与右键菜单完全共用 */
 .rde-ctx{min-width:236px;}
 .rde-cm-sec{padding:2px 2px 4px;}

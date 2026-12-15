@@ -245,6 +245,7 @@ function applyReqDocReadOnly(on){
     setReqDocSaveState("readonly");
     closeReqDocSlash();
     reqDocRailHide();
+    reqDocVdBlockChromeHide();
   }
   syncReqDocAiVisibility();
   syncReqDocInsertMenu();
@@ -847,6 +848,7 @@ function disposeReqUniver(){
   if(reqDocCanvasMenu){ reqDocCanvasMenu.classList.remove("open"); reqDocCanvasMenu.hidden = true; }
   closeReqDocSlash();
   reqDocRailHide();
+  reqDocVdBlockChromeHide();
   if(reqUniverView){
     try{ reqUniverView.dispose(); }catch(e){ /* 已销毁 */ }
     reqUniverView = null;
@@ -7452,6 +7454,7 @@ function rrdInlineExit(reload, keepLease){
   reqDocSelHide();
   reqDocSelAiClose();
   reqDocRailHide();
+  reqDocVdBlockChromeHide();
   closeReqDocSlash();
   rrdVdToolPopClose();
   rrdInlineSeq++;
@@ -8011,22 +8014,31 @@ function bindRrdVditorTools(){
     if(reqDocSelAiEl && !reqDocSelAiEl.hidden && !reqDocSelAiEl.contains(e.target)) reqDocSelAiClose();
     if(reqDocSlashEl && !reqDocSlashEl.hidden && !reqDocSlashEl.contains(e.target)) closeReqDocSlash();
     if(reqDocRailEl && !reqDocRailEl.hidden && !reqDocRailEl.contains(e.target)) reqDocRailHide();
+    if(reqDocVdBlockMenuEl && !reqDocVdBlockMenuEl.hidden && !reqDocVdBlockMenuEl.contains(e.target)) closeReqDocVdBlockMenu();
+    if(reqDocVdHandleEl && !reqDocVdHandleEl.hidden && !reqDocVdHandleEl.contains(e.target)) reqDocVdHandleHide();
     if(rrdVdToolPop && !rrdVdToolPop.hidden && !rrdVdToolPop.contains(e.target)) rrdVdToolPopClose();
   });
+  document.addEventListener("mousemove", reqDocVdHoverMove, { passive: true });
   document.addEventListener("selectionchange", function(){
     if(!vditorInlineRailable()) return;
     clearTimeout(rrdVdSelTimer);
     rrdVdSelTimer = setTimeout(function(){
       if(!vditorInlineRailable()) return;
+      reqDocVdHandleHide();
       reqDocRailSyncVditor();
       rrdVdToolbarSync(rrdInline && rrdInline.view);
     }, 60);
   });
-  window.addEventListener("resize", function(){ if(vditorInlineRailable()) reqDocRailHide(); });
+  window.addEventListener("resize", function(){
+    if(!vditorInlineRailable()) return;
+    reqDocRailHide();
+    reqDocVdBlockChromeHide();
+  });
   var viewBox = $("view-requirements");
   if(viewBox) viewBox.addEventListener("scroll", function(){
     if(!vditorInlineRailable()) return;
     reqDocRailHide();
+    reqDocVdBlockChromeHide();
     rrdVdToolPopClose();
     if(reqDocSlashOpen) closeReqDocSlash();
   }, { passive: true });
@@ -16743,6 +16755,15 @@ function ensureReqDocRail(){
       reqDocRailHide();
       return;
     }
+    if(kind === "menu" && reqDocRailSurface === "vditor"){
+      var vblk = caret && caret.block;
+      var vv = rrdInline && rrdInline.view;
+      if(vblk && vblk.isConnected && vv && typeof vv.getBlockInfo === "function"){
+        openReqDocVdBlockMenu(vblk, r.right + 6, r.top - 4);
+      }
+      reqDocRailHide();
+      return;
+    }
     if(reqDocRailSurface === "vditor") rrdInlineFocusBody();
     else reqDocEditorFocus();
     if(kind === "insert"){
@@ -16806,8 +16827,8 @@ function reqDocRailSyncVditor(){
 function reqDocRailPlace(start, rect, block){
   var el = ensureReqDocRail();
   var menuBtn = el.querySelector('[data-rde-rail="menu"]');
-  /* Vditor 没有 Univer 那套块菜单：只留「+」，避免点开空白菜单 */
-  if(menuBtn) menuBtn.style.display = reqDocRailSurface === "vditor" ? "none" : "";
+  /* 新阅读与画布都能开块菜单：Vditor 的 ⋮ 打开上移/下移/复制/删除/转为 */
+  if(menuBtn) menuBtn.style.display = "";
   reqDocRailCaret = { start: start, block: block || null };
   el.hidden = false;
   el.style.visibility = "hidden";
@@ -16820,6 +16841,221 @@ function reqDocRailPlace(start, rect, block){
   el.style.left = Math.round(left) + "px";
   el.style.top = Math.round(top) + "px";
   el.style.visibility = "";
+}
+/* ---------- 块手柄：Vditor 顶层块左侧悬停把手 + 块菜单 ----------
+   Vditor 顶层块有真实 DOM；表格 / 代码块 / 高亮块只移动、复制、删除，嵌套列表按最外层块整体操作 */
+var reqDocVdHandleEl = null;
+var reqDocVdHandleBlock = null;
+var reqDocVdHoverPt = null;
+var reqDocVdHoverRaf = 0;
+var reqDocVdBlockMenuEl = null;
+var reqDocVdBlockMenuBlock = null;
+function reqDocVdContentEl(){
+  var st = rrdInline;
+  if(!st || !st.view || st.view.kind !== "vditor" || !st.view.el) return null;
+  return st.view.el.querySelector(".vditor-wysiwyg .vditor-reset")
+    || st.view.el.querySelector(".vditor-reset");
+}
+function reqDocVdBlockChromeHide(){
+  reqDocVdHandleHide();
+  closeReqDocVdBlockMenu();
+}
+function reqDocVdHandleHide(){
+  if(reqDocVdHandleEl) reqDocVdHandleEl.hidden = true;
+  reqDocVdHandleBlock = null;
+}
+function ensureReqDocVdHandle(){
+  if(reqDocVdHandleEl) return reqDocVdHandleEl;
+  var el = document.createElement("button");
+  el.type = "button";
+  el.className = "rde-block-handle";
+  el.id = "rdeBlockHandle";
+  el.hidden = true;
+  el.setAttribute("aria-label", "块操作");
+  el.setAttribute("title", "块操作");
+  el.innerHTML = icon("grip", 16);
+  /* 按下不抢正文焦点；块操作由 adapter 按块恢复光标 */
+  el.addEventListener("mousedown", function(e){ e.preventDefault(); });
+  el.addEventListener("click", function(e){
+    e.preventDefault();
+    e.stopPropagation();
+    var block = reqDocVdHandleBlock;
+    if(!block || !block.isConnected) return;
+    var r = el.getBoundingClientRect();
+    openReqDocVdBlockMenu(block, r.right + 6, r.top - 4);
+  });
+  document.body.appendChild(el);
+  reqDocVdHandleEl = el;
+  return el;
+}
+function reqDocVdHandleShow(block){
+  if(!block || !block.isConnected){ reqDocVdHandleHide(); return; }
+  var el = ensureReqDocVdHandle();
+  reqDocVdHandleBlock = block;
+  el.hidden = false;
+  el.style.visibility = "hidden";
+  var w = el.offsetWidth || 24, h = el.offsetHeight || 26;
+  var rect = block.getBoundingClientRect();
+  var vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+  var content = reqDocVdContentEl();
+  var cr = content ? content.getBoundingClientRect() : null;
+  if(rect.width < 1 || rect.height < 1 || (cr && (rect.bottom < cr.top || rect.top > cr.bottom))){
+    reqDocVdHandleHide();
+    return;
+  }
+  var left = rect.left - w - 6;
+  if(left < 6) left = 6;
+  if(left + w > vw - 8) left = vw - w - 8;
+  var top = rect.top + 1;
+  if(cr) top = Math.max(cr.top + 2, top);
+  top = Math.max(6, Math.min(top, vh - h - 8));
+  /* 光标行已有段落条（+ / ⋮）时不和它叠在一起 */
+  if(reqDocRailEl && !reqDocRailEl.hidden){
+    var rr = reqDocRailEl.getBoundingClientRect();
+    var overlap = !(left + w <= rr.left || left >= rr.right || top + h <= rr.top || top >= rr.bottom);
+    if(overlap){ reqDocVdHandleHide(); return; }
+  }
+  el.style.left = Math.round(left) + "px";
+  el.style.top = Math.round(top) + "px";
+  el.style.visibility = "";
+}
+function reqDocVdHoverMove(e){
+  if(!vditorInlineRailable()){ reqDocVdHandleHide(); return; }
+  reqDocVdHoverPt = { x: e.clientX, y: e.clientY };
+  if(reqDocVdHoverRaf) return;
+  reqDocVdHoverRaf = requestAnimationFrame(function(){
+    reqDocVdHoverRaf = 0;
+    var p = reqDocVdHoverPt;
+    if(p) reqDocVdHoverApply(p.x, p.y);
+  });
+}
+function reqDocVdHoverApply(x, y){
+  if(!vditorInlineRailable() || reqDocSlashOpen){ reqDocVdHandleHide(); return; }
+  if(reqDocVdBlockMenuEl && !reqDocVdBlockMenuEl.hidden) return;
+  if((window.innerWidth || 1200) < 640){ reqDocVdHandleHide(); return; }
+  var handle = reqDocVdHandleEl;
+  if(handle && !handle.hidden){
+    var hr = handle.getBoundingClientRect();
+    if(x >= hr.left && x <= hr.right && y >= hr.top && y <= hr.bottom) return;
+  }
+  if(reqDocRailEl && !reqDocRailEl.hidden){
+    var rr = reqDocRailEl.getBoundingClientRect();
+    if(x >= rr.left && x <= rr.right && y >= rr.top && y <= rr.bottom){ reqDocVdHandleHide(); return; }
+  }
+  if(reqDocSelbar && !reqDocSelbar.hidden){ reqDocVdHandleHide(); return; }
+  var content = reqDocVdContentEl();
+  if(!content){ reqDocVdHandleHide(); return; }
+  var block = null;
+  var hit = document.elementFromPoint(x, y);
+  if(hit && handle && (hit === handle || handle.contains(hit))) return;
+  if(hit && content.contains(hit)){
+    block = hit;
+  }else if(hit && hit.closest){
+    /* 代码块标题栏挂在 body 上，悬停它也算悬停代码块 */
+    var cbar = hit.closest(".hg-vd-cbar");
+    if(cbar && cbar.__hgBlock && content.contains(cbar.__hgBlock)) block = cbar.__hgBlock;
+  }
+  if(!block){
+    /* 鼠标在左侧页边空白也认块：向右探一下命中正文或代码块标题栏 */
+    var probe = document.elementFromPoint(Math.min((window.innerWidth || 1200) - 4, x + 30), y);
+    if(probe && content.contains(probe)) block = probe;
+    else if(probe && probe.closest){
+      var pbar = probe.closest(".hg-vd-cbar");
+      if(pbar && pbar.__hgBlock && content.contains(pbar.__hgBlock)) block = pbar.__hgBlock;
+    }
+  }
+  if(block && block.nodeType !== 1) block = block.parentElement;
+  while(block && block.parentNode && block.parentNode !== content) block = block.parentNode;
+  if(!block || block === content || block.parentNode !== content){ reqDocVdHandleHide(); return; }
+  reqDocVdHandleShow(block);
+}
+function reqDocVdConvertLabel(kind){
+  return { p: "正文", h1: "标题 1", h2: "标题 2", h3: "标题 3", ul: "无序", ol: "有序", todo: "待办" }[kind] || kind;
+}
+function reqDocVdBlockMenuHTML(info){
+  var html = "";
+  if(info && info.converts && info.converts.length){
+    html += '<div class="rde-cm-sec"><div class="rde-cm-label">转为</div><div class="rde-cm-row">';
+    info.converts.forEach(function(k){
+      var on = k === info.kind;
+      html += '<button type="button" role="menuitemradio" data-rde-bm="conv:' + k + '" aria-checked="'
+        + (on ? "true" : "false") + '"' + (on ? ' class="is-on"' : "") + '>' + reqDocVdConvertLabel(k) + '</button>';
+    });
+    html += '</div></div><div class="sep"></div>';
+  }
+  var item = function(act, ico, label, disabled, danger){
+    return '<button type="button" role="menuitem" data-rde-bm="' + act + '"' + (disabled ? " disabled" : "")
+      + (danger ? ' class="danger"' : "") + '><span class="ic">' + icon(ico, 14) + '</span>' + label + '</button>';
+  };
+  html += item("up", "up", "上移", !info || !info.canUp)
+    + item("down", "down", "下移", !info || !info.canDown)
+    + item("dup", "copy", "复制本块", false)
+    + item("del", "trash", "删除本块", false, true);
+  return html;
+}
+function ensureReqDocVdBlockMenu(){
+  if(reqDocVdBlockMenuEl) return reqDocVdBlockMenuEl;
+  var el = document.createElement("div");
+  el.className = "reqdoc-ctx rde-ctx rde-block-menu";
+  el.id = "rdeBlockMenu";
+  el.hidden = true;
+  el.setAttribute("role", "menu");
+  el.setAttribute("aria-label", "块操作");
+  el.addEventListener("mousedown", function(e){ e.preventDefault(); });
+  el.addEventListener("click", function(e){
+    var btn = e.target.closest("[data-rde-bm]");
+    if(!btn || btn.disabled) return;
+    var act = btn.getAttribute("data-rde-bm");
+    var block = reqDocVdBlockMenuBlock;
+    closeReqDocVdBlockMenu();
+    if(!block || !block.isConnected) return;
+    var view = rrdInline && rrdInline.view;
+    if(!view || typeof view.runBlockAction !== "function") return;
+    var ok = act.indexOf("conv:") === 0
+      ? view.runBlockAction(block, "convert", act.slice(5))
+      : view.runBlockAction(block, act);
+    if(ok){
+      rrdVdToolbarSync(view);
+      setTimeout(function(){ if(vditorInlineRailable()) reqDocRailSyncVditor(); }, 60);
+    }else{
+      toast("块操作失败，请重试", "warn");
+    }
+  });
+  document.body.appendChild(el);
+  reqDocVdBlockMenuEl = el;
+  return el;
+}
+function reqDocVdBlockMenuPlace(el){
+  if(!el) return;
+  var w = el.offsetWidth || 200, h = el.offsetHeight || 160;
+  var vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+  var x = Number(el.dataset.x) || 0, y = Number(el.dataset.y) || 0;
+  el.style.left = Math.max(8, Math.min(x, vw - w - 8)) + "px";
+  el.style.top = Math.max(8, Math.min(y, vh - h - 8)) + "px";
+}
+function openReqDocVdBlockMenu(block, x, y){
+  if(!vditorInlineRailable()) return;
+  var view = rrdInline && rrdInline.view;
+  if(!view || typeof view.getBlockInfo !== "function") return;
+  var info = null;
+  try{ info = view.getBlockInfo(block); }catch(e){ info = null; }
+  if(!info || !info.block) return;
+  var el = ensureReqDocVdBlockMenu();
+  reqDocVdBlockMenuBlock = info.block;
+  el.innerHTML = reqDocVdBlockMenuHTML(info);
+  el.hidden = false;
+  el.classList.add("open");
+  el.dataset.x = String(Math.round(x));
+  el.dataset.y = String(Math.round(y));
+  reqDocVdBlockMenuPlace(el);
+  reqDocVdHandleHide();
+  reqDocRailHide();
+}
+function closeReqDocVdBlockMenu(){
+  if(!reqDocVdBlockMenuEl) return;
+  reqDocVdBlockMenuEl.classList.remove("open");
+  reqDocVdBlockMenuEl.hidden = true;
+  reqDocVdBlockMenuBlock = null;
 }
 /* 表格右键的数量面板：插入多行 / 多列，与 Word、飞书一致在菜单里填数量 */
 function reqDocTblPanelHTML(){
@@ -17872,6 +18108,12 @@ function onReqDocSlashKey(e){
   var uniActive = isUniverDoc() && !!reqDocCanvasHost();
   var vdActive = vditorInlineRailable();
   if(!uniActive && !vdActive) return;
+  if(reqDocVdBlockMenuEl && !reqDocVdBlockMenuEl.hidden && e.key === "Escape"){
+    e.preventDefault();
+    e.stopPropagation();
+    closeReqDocVdBlockMenu();
+    return;
+  }
   if(reqDocSlashOpen){
     /* 输入法组词中的 Enter / 方向键交给输入法 */
     if(e.isComposing || e.keyCode === 229) return;
