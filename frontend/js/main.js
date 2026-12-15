@@ -60,6 +60,7 @@ function boot(){
   renderTagChips();
   UI.wireTooltips(document);
 
+  $("sideUserBtn").addEventListener("click", function(){ showView("profile"); });
   $("btnLogout").addEventListener("click", function(){
     UI.showConfirm({ title:"退出登录", msg:"确定退出当前账号？", okText:"退出", danger:false }).then(function(ok){
       if(!ok) return;

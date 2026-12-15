@@ -478,7 +478,6 @@ function wireMeAnchor(){
   }
   spy();
 }
-$("sideUserBtn").addEventListener("click", function(){ showView("profile"); });
 $("meNameSave") && $("meNameSave").addEventListener("click", function(){
   var name = $("meNameInput").value.trim();
   var email = $("meEmail") ? $("meEmail").value.trim() : "";
