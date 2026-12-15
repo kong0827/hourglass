@@ -5570,7 +5570,7 @@
         <div class="field">
           <div class="demand-lbl"><label for="dAccept">验收标准</label><span class="demand-opt" id="dAcceptOpt">建议填写</span><span class="demand-count" id="dAcceptCount" aria-live="polite">0/2000</span></div>
           <textarea id="dAccept" maxlength="2000" placeholder="做到什么程度算完成…&#10;例如：1. 项目设置可开启覆盖，并显示当前继承来源&#10;2. 覆盖只影响该项目，其他项目仍按空间设置"></textarea>
-          <span class="hint">写得可验收，评审、排期和测试都会直接引用；留空时提交前体检会提醒。</span>
+          <span class="hint">写得可验收，评审、排期和测试都会直接引用；留空也能提交，提交时会提醒。</span>
         </div>
         <div class="field" id="fDemandAtts">
           <div class="demand-lbl"><label>附件</label><span class="demand-opt">选填</span></div>
@@ -5657,7 +5657,7 @@
       </section>
     </div>
     <div class="demand-foot">
-      <p class="foot-note" id="demandFootNote">提交后进入待评审。提交前体检只提示不拦截。</p>
+      <p class="foot-note" id="demandFootNote">提交后进入待评审。缺验收标准、描述过短或相似需求只做提醒，仍会继续提交。</p>
       <button class="link-btn" type="button" id="demandCheckResume" hidden title="重新开启提交前体检">恢复体检</button>
       <button class="btn" type="button" id="btnCancelDemand">取消</button>
       <button class="btn primary" type="button" id="btnSaveDemand">提交评审</button>

@@ -5349,7 +5349,7 @@ function openDemandDialog(d){
     footNote.hidden = false;
     footNote.textContent = d
       ? "保存后只更新内容，不改变当前状态。"
-      : "提交后进入待评审。提交前体检（缺验收、描述过短、相似需求）只提示不拦截。";
+      : "提交后进入待评审。缺验收标准、描述过短或相似需求只做提醒，仍会继续提交。";
   }
   demandUpdateTitleCount();
   demandUpdateAcceptCount();
@@ -5438,7 +5438,7 @@ function saveDemand(){
   }
   doSaveDemand(body);
 }
-function doSaveDemand(body){
+function doSaveDemand(body, checkTip){
   var title = body.title;
   btnSaveDemand.disabled = true;
   var seq = demandFormSeq, wasEdit = !!editingDemandId;
@@ -5456,6 +5456,7 @@ function doSaveDemand(body){
     toast((!wasEdit ? "已提交评审「" + title + "」"
       : moved ? "已移至「" + reqNameById(body.reqId) + "」并保存"
       : "已更新需求「" + title + "」") + (attText ? "，" + attText : ""), "fs");
+    if(checkTip) toast(checkTip, "warn");
     /* 弹窗已被关闭或换成了另一条需求：只刷新列表，不动当前表单 */
     if(seq === demandFormSeq){
       closeDemandDialog();
@@ -5577,7 +5578,7 @@ function doSaveDemand(body){
 
 /* ---------- 提交前体检 ----------
    只读检查，不调用 AI、不改内容：缺验收标准、描述过短、P0/P1 缺期望交付、同项目相似需求。
-   任何一项都只提示，用户仍可「仍然提交」；关闭后可在表单底部「恢复体检」。 */
+   全部只做提示，不拦截提交；提示随保存结果一起以 toast 展示。 */
 var DEMAND_CHECK_OFF_KEY = "hg.demandCheckOff";
 var demandCheckCtx = null;
 function demandCheckOff(){
@@ -5593,6 +5594,16 @@ function setDemandCheckOff(on){
     else localStorage.removeItem(DEMAND_CHECK_OFF_KEY);
   }catch(e){ /* 隐私模式写不了就只影响本次会话 */ }
   updateDemandCheckResume();
+}
+function demandCheckTip(res){
+  var issues = (res && res.issues) || [], similar = (res && res.similar) || [];
+  var parts = [];
+  if(issues.length){
+    parts.push(issues.slice(0, 3).map(function(it){ return String(it.title || "有可补充项"); }).join("、")
+      + (issues.length > 3 ? " 等 " + issues.length + " 项" : ""));
+  }
+  if(similar.length) parts.push("发现 " + similar.length + " 条相似需求");
+  return parts.length ? "提交前体检提醒：" + parts.join("；") : "";
 }
 function runDemandCheck(body){
   var seq = demandFormSeq;
@@ -5610,9 +5621,7 @@ function runDemandCheck(body){
   }).then(function(res){
     if(seq !== demandFormSeq) return;
     btnSaveDemand.disabled = false;
-    var issues = (res && res.issues) || [], similar = (res && res.similar) || [];
-    if(!issues.length && !similar.length){ doSaveDemand(body); return; }
-    openDemandCheck(res, body);
+    doSaveDemand(body, demandCheckTip(res));
   }).catch(function(ex){
     if(seq !== demandFormSeq) return;
     btnSaveDemand.disabled = false;
