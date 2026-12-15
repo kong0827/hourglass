@@ -143,7 +143,10 @@ const LAZY_VIEWS = ["gantt", "projects", "requirements", "review", "analysis", "
      全局筛选状态整个被换掉（列表页读 state.owners 直接抛错） */
   "set-versions",
   /* release-feed 顶层也有 state / versions / seq 等通用名，且由 router 的 loadView 懒加载 */
-  "release-feed"];
+  "release-feed",
+  /* 以下是 router.lazyEnter 懒加载视图，必须包一层作用域并注册到 __HG_MODULES__；
+     health 顶层有 function bodyEl()，与 core/sheet-viewer 的 var bodyEl 同名，平铺后调用变非函数 */
+  "health", "plan-wizard", "riskregister", "reminders"];
 const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js"; })
   .concat(["core/list-preferences.js", "core/activity-ui.js", "views/manager-shared.js",
     /* view-loader 的 const cache 与 transitions.js 的 var cache 同名：
@@ -193,7 +196,17 @@ const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js
        用例页顶层的 apply(...) 实际调用到别的函数（root 不是元素）而抛错。真实 ESM 独立作用域 */
     "core/ai-actions.js",
     /* 删除确认的 openDialog 与 core/ui 同名：平铺后会被后者覆盖，删除弹窗打不开 */
-    "core/delete-task-dialog.js"]));
+    "core/delete-task-dialog.js",
+    /* AI 信任层 / 阶段 1 新增模块顶层有 state、$、render、loadBoard、onDocClick、
+       seq、close、open、run、inject 等通用名，平铺后会覆盖 core/state 的全局状态、
+       core/dom 的 $、views/board 的 render/loadBoard，首屏直接抛错或看板空白；
+       真实 ESM 各文件独立作用域 */
+    "core/governance.js", "core/demand-link-hint.js", "core/doc-formats.js",
+    "core/ai-trust.js", "core/ai-stage1.js", "core/ai-progress.js", "core/ai-field.js",
+    "core/ai-tour.js",
+    /* lib/plan-doc 与 core/reminders 顶层也有 function typeName（分别是「工作项」「对象类型」版），
+       平铺后会覆盖 lib/format 的 typeName，卡片上的「缺陷」徽标会错显成「工作项」 */
+    "lib/plan-doc.js", "core/reminders.js"]));
 
 /** 收集模块的导出表：外部名 → 本地标识符（export { open as openSearchPalette }） */
 function collectExports(code) {
@@ -281,6 +294,10 @@ function transformModule(name, code, idx) {
     const target = resolve(name, spec);
     return WRAPPED.has(target) ? "Promise.resolve(__NS[" + JSON.stringify(target) + "])" : m;
   });
+  /* 单文件预览是普通 <script>，import.meta.url 直接跑会抛 SyntaxError；
+     按模块在 frontend/js 下的相对路径换算回预览页面的绝对地址（预览位于 docs/preview/） */
+  code = code.replace(/\bimport\.meta\.url\b/g, "new URL(" +
+    JSON.stringify("../../frontend/js/" + name) + ", document.baseURI).href");
   return { code: code, exported: exported };
 }
 
