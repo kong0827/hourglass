@@ -60,6 +60,15 @@ function boot(){
   renderTagChips();
   UI.wireTooltips(document);
 
+  $("btnLogout").addEventListener("click", function(){
+    UI.showConfirm({ title:"退出登录", msg:"确定退出当前账号？", okText:"退出", danger:false }).then(function(ok){
+      if(!ok) return;
+      API.post("/api/auth/logout", {}).then(function(){
+        window.location.href = API.loginUrl;
+      }).catch(function(){ window.location.href = API.loginUrl; });
+    });
+  });
+
   var deepTaskId = hashParam("task");   // 必须在任何 hash 改写之前抓取（O-3）
   /* 空 hash 固定落「我的工作」；有 hash 说明是刷新、收藏或分享链接，尊重原视图 */
   var startView = viewFromHash();

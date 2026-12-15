@@ -1128,14 +1128,6 @@ $("mePwdSave") && $("mePwdSave").addEventListener("click", function(){
     toast(ex.message || "修改失败", "bad");
   });
 });
-$("btnLogout").addEventListener("click", function(){
-  UI.showConfirm({ title:"退出登录", msg:"确定退出当前账号？", okText:"退出", danger:false }).then(function(ok){
-    if(!ok) return;
-    API.post("/api/auth/logout", {}).then(function(){
-      window.location.href = API.loginUrl;
-    }).catch(function(){ window.location.href = API.loginUrl; });
-  });
-});
 
 /* 手机端「我的」页承接桌面侧栏的入口：切换空间 / 设置 / 主题 / 帮助 / 退出 */
 function openSpacePicker(anchor){
