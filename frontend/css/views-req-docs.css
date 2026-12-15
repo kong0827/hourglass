@@ -2409,13 +2409,20 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 .rde-toolpop button.rde-swatch.is-none::after{content:"";position:absolute;left:4px;right:4px;top:50%;height:1px;
   background:#D92D20;transform:rotate(-45deg);}
 
-/* 阅读页文末关联区（在上一篇/下一篇之后）：需求 / 工作项 / 附件只读清单，点行开详情、附件可预览下载；上传与删除留编辑页 */
+/* 阅读页文末关联区（在上一篇/下一篇之后）：需求 / 工作项只读清单，点行开详情；附件可预览下载，能评论即可上传、可写才可删 */
 .rrd-rel{display:flex;flex-direction:column;gap:14px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);}
 /* 分页与关联区跟正文同一列：版心宽 + 左右 24，文字列与正文对齐 */
 .rrd-pager,.rrd-rel{max-width:var(--doc-w, 908px);margin-left:auto;margin-right:auto;padding-left:24px;padding-right:24px;}
 .rrd-rel-sec{min-width:0;}
 .rrd-rel-title{display:flex;align-items:center;gap:4px;margin:0 0 4px;font-size:13px;font-weight:650;color:var(--text-2);}
 .rrd-rel-cnt{font-size:12px;font-weight:500;color:var(--text-3);}
+/* 关联区标题右侧的操作（目前只有「上传附件」），压在标题行的灰字里也要有可点击感 */
+.rrd-rel-act{margin-left:auto;display:inline-flex;align-items:center;}
+.rrd-rel-add{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 8px;
+  border:1px solid var(--primary-border);border-radius:6px;background:var(--primary-soft);
+  color:var(--primary);font-size:12px;font-weight:600;cursor:pointer;}
+.rrd-rel-add:hover{border-color:var(--primary);}
+.rrd-rel-add:focus-visible{outline:2px solid var(--primary-border);outline-offset:1px;}
 .rrd-rel-none{padding:2px 0 4px;font-size:12px;color:var(--text-3);}
 .rrd-rel-none .link-btn{font-size:12px;}
 .rrd-rel .req-expand-doc{padding-left:6px;padding-right:6px;}

@@ -1,10 +1,12 @@
 /* 新阅读正文附件端到端验证：
- * A 工具条出现「上传附件」入口；
+ * A 顶部工具条出现可见的「上传附件到正文」入口；
  * B 选择非图片附件后，按光标位置插入「附件：文件名」链接；
  * C 链接指向文档附件下载地址，下载内容与上传一致；
  * D 自动保存后正文存的是站内相对地址，重新打开仍可读；
  * E 文末附件区同步出现该附件；
- * G 多类型上传/下载头信息、类型与大小限额、跨空间与未登录拦截。
+ * G 多类型上传/下载头信息、类型与大小限额、跨空间与未登录拦截；
+ * H 一次选择多个文件；
+ * I 从剪贴板直接粘贴文件。
  * 数据：E2Ews01 + e2eowner，文档 ID 固定、按 ID 清理。
  * 运行前需 8081 预览 + 8080 后端在线（deploy/local/stack.sh）。 */
 import { spawn, spawnSync } from "node:child_process";
@@ -164,12 +166,22 @@ try{
       return !!(b && (b.classList.contains("rrd-live") || b.classList.contains("rrd-vditor-edit"))); })()`, "正文可编辑", 25000);
     await sleep(400);
   };
-  const toolbarButton = () => evaluate(`(() => {
-    const b = document.querySelector('#reqDocReaderBody .vditor-toolbar [data-hg-tool="hg-attach"] button');
+  const attachButtonExpr = `(() => {
+    /* 阅读工具条在页面级 #rrdBar 里（mountRrdChrome 会把 .rrd-acts 搬过去） */
+    const b = document.querySelector('#rrdBar .rrd-acts [data-rrd-attach-body], #reqDocReader .rrd-acts [data-rrd-attach-body]');
     if(!b) return null;
     const r = b.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, visible: r.width > 0 && r.height > 0 };
-  })()`);
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2,
+      visible: r.width > 0 && r.height > 0,
+      label: b.getAttribute("aria-label") || b.getAttribute("data-tip") || "" };
+  })()`;
+  const clickAttachButton = async () => {
+    const b = await evaluate(attachButtonExpr);
+    if(!b || !b.visible) throw new Error("附件入口不可见");
+    await call("Input.dispatchMouseEvent", { type: "mousePressed", x: b.x, y: b.y, button: "left", buttons: 1, clickCount: 1 });
+    await call("Input.dispatchMouseEvent", { type: "mouseReleased", x: b.x, y: b.y, button: "left", buttons: 0, clickCount: 1 });
+    return b;
+  };
   const apiDoc = () => evaluate(`import("./js/core/api.js").then(m => m.API.get("/api/req-docs/${DOC}"))`);
 
   console.log("新阅读正文附件端到端验证\n  地址：" + BASE);
@@ -178,16 +190,10 @@ try{
   await sleep(500);
   await openReader();
 
-  console.log("\n[A] 工具条入口与光标位置");
-  /* live 模式下工具条藏在 DOM 里不占可视区（选中文字才浮出），按钮 rect 可能为 0：
-     入口存在性看 DOM，触发动作直接派发同一组鼠标事件 */
-  const tbBtn = await waitFor(`(() => {
-    const b = document.querySelector('#reqDocReaderBody .vditor-toolbar [data-hg-tool="hg-attach"] button');
-    if(!b) return null;
-    const r = b.getBoundingClientRect();
-    return { label: b.getAttribute("aria-label") || "", visible: r.width > 0 && r.height > 0 };
-  })()`, "附件工具条按钮", 8000);
-  assert(/附件/.test(tbBtn.label), "工具条出现「上传附件」按钮（" + tbBtn.label + "）");
+  console.log("\n[A] 顶部可见入口与光标位置");
+  const tbBtn = await waitFor(attachButtonExpr, "正文附件入口", 8000);
+  assert(tbBtn.visible, "顶部工具条出现可见的「上传附件到正文」入口");
+  assert(/附件/.test(tbBtn.label), "入口文案说明用途（" + tbBtn.label + "）");
   const caretOk = await evaluate(`(() => {
     const el = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
     const p = el ? el.querySelector("p") : null;
@@ -213,12 +219,7 @@ try{
   assert(caretText.indexOf("第一段文字") === 0, "光标落在第一段（" + caretText + "）");
 
   console.log("\n[B] 非图片附件上传并插入正文");
-  await evaluate(`(() => {
-    const b = document.querySelector('#reqDocReaderBody .vditor-toolbar [data-hg-tool="hg-attach"] button');
-    ["mousedown", "mouseup", "click"].forEach(type => b.dispatchEvent(new MouseEvent(type, {
-      bubbles: true, cancelable: true, button: 0, buttons: type === "mousedown" ? 1 : 0 })));
-    return true;
-  })()`);
+  await clickAttachButton();
   await sleep(200);
   const picked = await evaluate(`(() => {
     const input = document.querySelector("input.rrd-attach-file");
@@ -380,13 +381,8 @@ try{
   console.log("\n[H] 一次选择多个文件");
   const before = await evaluate(`Array.from(document.querySelectorAll('#reqDocReaderBody .rrd-vditor .vditor-reset a[href*="/api/attachments/"]'), a => a.getAttribute("href"))`);
   const multiPayload = { a: "e2e multi zip 2026-12-13", b: "e2e multi text 2026-12-13" };
-  /* 先点工具条入口，让会话记住当前文档与落点 */
-  await evaluate(`(() => {
-    const b = document.querySelector('#reqDocReaderBody .vditor-toolbar [data-hg-tool="hg-attach"] button');
-    ["mousedown", "mouseup", "click"].forEach(type => b.dispatchEvent(new MouseEvent(type, {
-      bubbles: true, cancelable: true, button: 0, buttons: type === "mousedown" ? 1 : 0 })));
-    return true;
-  })()`);
+  /* 先点顶部可见入口，让会话记住当前文档与落点 */
+  await clickAttachButton();
   await sleep(200);
   const pickedMulti = await evaluate(`(() => {
     const input = document.querySelector("input.rrd-attach-file");

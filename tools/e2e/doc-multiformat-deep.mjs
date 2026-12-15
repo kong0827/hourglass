@@ -1645,7 +1645,7 @@ try{
       console.log("  INFO 空白右键菜单：" + JSON.stringify(mBlk));
       assert(!!mBlk && !mBlk.hidden, "空白处右击弹出站内菜单");
       const bActs = (mBlk && mBlk.items || []).map(i => i.split(":")[0]);
-      ["paste", "paste-plain", "ins-table", "ins-code", "ins-image", "ins-hr", "ins-ul", "ins-ol",
+      ["paste", "paste-plain", "ins-table", "ins-code", "ins-image", "ins-attach", "ins-hr", "ins-ul", "ins-ol",
         "ins-h1", "ins-h2", "ins-h3", "find", "print"].forEach(a => {
         assert(bActs.indexOf(a) >= 0, "空白菜单有「" + a + "」");
       });

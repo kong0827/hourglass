@@ -3585,7 +3585,8 @@ export async function openVditorDocView(opts) {
       }
       if (start < 0 || end < 0) return null;
       caretBlock = block;
-      return { start: Math.min(start, end), end: Math.max(start, end), collapsed: start === end };
+      /* block 随光标带出去：段尾偏移与下一段段首相同，只靠偏移插入会落错段 */
+      return { start: Math.min(start, end), end: Math.max(start, end), collapsed: start === end, block: block };
     },
     /* 右击落点：浏览器不一定把光标挪到右键处，按鼠标位置反查正文偏移 */
     caretAtPoint: function(x, y) {
@@ -4100,6 +4101,80 @@ export async function openVditorDocView(opts) {
     ev.preventDefault();
     ev.stopPropagation();
     openImageElementPreview(img, opts.container);
+  }, true);
+  /* 正文拖入文件：图片仍走内联上传；非图片附件交给宿主上传并插入下载链接。
+     捕获阶段拦下来，避免 Vditor 原生 drop 把 zip / pdf 也当成图片上传 */
+  function vdDropHasFiles(dt) {
+    if (!dt) return false;
+    if (dt.files && dt.files.length) return true;
+    const types = dt.types ? Array.prototype.slice.call(dt.types) : [];
+    if (types.indexOf("Files") >= 0) return true;
+    const items = dt.items ? Array.prototype.slice.call(dt.items) : [];
+    return items.some(function(it) { return it.kind === "file"; });
+  }
+  function vdDropPoint(el, x, y) {
+    let range = null;
+    try {
+      if (typeof document.caretRangeFromPoint === "function") {
+        range = document.caretRangeFromPoint(x, y);
+      } else if (typeof document.caretPositionFromPoint === "function") {
+        const pos = document.caretPositionFromPoint(x, y);
+        if (pos) {
+          range = document.createRange();
+          range.setStart(pos.offsetNode, pos.offset);
+          range.collapse(true);
+        }
+      }
+    } catch (err) { range = null; }
+    if (!range || !el.contains(range.startContainer)) return null;
+    const nodes = textNodes(el);
+    let at = offsetAt(nodes, range.startContainer, range.startOffset);
+    const block = vdBlockOf(range.startContainer, el);
+    if (at < 0 && block) at = vdBlockOffset(block, nodes);
+    return { at: at < 0 ? null : at, block: block && el.contains(block) ? block : null };
+  }
+  root.addEventListener("dragover", function(e) {
+    if (readOnly) return;
+    const el = contentEl();
+    const dt = e.dataTransfer;
+    if (!el || !dt || !el.contains(e.target)) return;
+    if (!vdDropHasFiles(dt)) return;
+    if (typeof opts.onUpload !== "function"
+      && typeof opts.onPasteAttachments !== "function"
+      && typeof opts.onDropAttachments !== "function") return;
+    e.preventDefault();
+    e.stopPropagation();
+    try { dt.dropEffect = "copy"; } catch (err) { /* 忽略 */ }
+  }, true);
+  root.addEventListener("drop", function(e) {
+    if (readOnly) return;
+    const el = contentEl();
+    const dt = e.dataTransfer;
+    if (!el || !dt || !el.contains(e.target)) return;
+    const files = dt.files ? Array.prototype.slice.call(dt.files) : [];
+    if (!files.length) return;
+    const imageFiles = files.filter(vdIsImageFile);
+    const attachFiles = files.filter(function(f) { return !vdIsImageFile(f); });
+    if (imageFiles.length && typeof opts.onUpload !== "function") return;
+    if (attachFiles.length
+      && typeof opts.onDropAttachments !== "function"
+      && typeof opts.onPasteAttachments !== "function") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pt = vdDropPoint(el, e.clientX, e.clientY);
+    if (pt && pt.at != null && typeof view.setCaretAt === "function") view.setCaretAt(pt.at);
+    Promise.resolve().then(function() {
+      return imageFiles.length ? vdInsertPastedFiles(imageFiles) : null;
+    }).then(function() {
+      if (!attachFiles.length) return null;
+      return typeof opts.onDropAttachments === "function"
+        ? opts.onDropAttachments(attachFiles, pt ? pt.at : null, pt ? pt.block : null)
+        : opts.onPasteAttachments(attachFiles);
+    }).catch(function() { /* 单个文件失败由上传方提示 */ }).then(function() {
+      if (!root.isConnected) return;
+      vdSyncLayers(true);
+      if (opts.onDirty) opts.onDirty();
+    });
   }, true);
   return view;
 }
