@@ -44,6 +44,10 @@ public final class AiIntents {
     public static final String BUG_TRIAGE = "feature:bug_triage";
     /** 跨文档检索：在可见文档里按关键词检索并带章节引用 */
     public static final String DOC_SEARCH = "feature:doc_search";
+    /** 语义检索：跨文档/需求/工作项/用例的本地混合检索 */
+    public static final String KNOWLEDGE_SEARCH = "feature:knowledge_search";
+    /** 知识库问答：检索可见资料后带引用作答（未配模型时退回本地摘要） */
+    public static final String KNOWLEDGE_ASK = "feature:knowledge_ask";
     /** 发布记录 / 工作台被校验拦住时，按报错与候选清单给出可确认的字段修正 */
     public static final String RELEASE_FIX = "feature:release_fix";
     public static final String DRAFT_ACCEPTANCE = "draft:acceptance";

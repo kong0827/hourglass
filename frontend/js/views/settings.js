@@ -568,6 +568,8 @@ function setSettingsTab(tab){
   if($("set-mail")) $("set-mail").hidden = tab !== "integration" || !isAdmin;
   if($("set-team-ai")) $("set-team-ai").hidden = tab !== "integration" || !isAdmin;
   if($("set-ai-usage")) $("set-ai-usage").hidden = tab !== "integration" || !isAdmin;
+  if($("set-ai-automation")) $("set-ai-automation").hidden = tab !== "integration";
+  if($("set-ai-quality")) $("set-ai-quality").hidden = tab !== "integration" || !isAdmin;
   /* 文档页签全空间配置只在共享空间出现：个人空间没有「其他人」可统一 */
   if($("set-doctabs")) $("set-doctabs").hidden = tab !== "space" || isPersonal;
   if(tab === "governance") enterGovernance();
@@ -576,9 +578,10 @@ function setSettingsTab(tab){
   if(prevTab !== tab && (prevTab === "members" || tab === "members")) resetMemberPicker();
   if(tab === "visibility" && isManager && !isPersonal){ loadProjectAccess(); loadAccessCapCfg(); }
   if(tab === "integration") loadAutomation();
+  if(tab === "integration") loadAiAutomation();
   if(tab === "integration") renderWeComSpace();
   if(tab === "integration") loadCodeRepos();
-  if(tab === "integration" && isAdmin){ loadMailSettings(); loadTeamAiSettings(); loadAiUsage(); }
+  if(tab === "integration" && isAdmin){ loadMailSettings(); loadTeamAiSettings(); loadAiUsage(); loadAiQuality(); }
   if(tab === "platform" && isAdmin) setPlatformTab(platformTab);
   if(tab === "workflow") setWorkflowTab(wfTab);
   syncSettingsPageHead();
@@ -6089,6 +6092,8 @@ var AI_USAGE_LABELS = {
   "feature:weekly": "AI 周报",
   "feature:investment": "投入总结",
   "feature:release_summary": "发布摘要生成",
+  "feature:knowledge_search": "语义检索",
+  "feature:knowledge_ask": "知识库问答",
   "draft:acceptance": "验收标准生成",
   "draft:task_done": "完成标准生成",
   "draft:form": "表单 AI 补全",
@@ -6227,6 +6232,370 @@ function loadAiUsage(){
     if($("aiUsageDaily")){
       $("aiUsageDaily").innerHTML = '<p class="ai-usage-empty">' + esc(ex.message || "未知错误") + "</p>";
     }
+  });
+}
+
+/* ===== AI 自动化规则（阶段 3） ===== */
+var aiAutoData = null;
+var aiAutoEditingId = null;
+var aiAutoPreview = null;
+var aiAutoProjects = null;
+function aiAutoTemplates(){
+  return (aiAutoData && aiAutoData.templates) || [];
+}
+function aiAutoTemplate(key){
+  return aiAutoTemplates().filter(function(t){ return t.key === key; })[0] || null;
+}
+function aiAutoEditingRule(){
+  var rules = (aiAutoData && aiAutoData.rules) || [];
+  return aiAutoEditingId ? (rules.filter(function(r){ return r.id === aiAutoEditingId; })[0] || null) : null;
+}
+function loadAiAutoProjects(){
+  if(aiAutoProjects) return Promise.resolve(aiAutoProjects);
+  return API.getAllPages("/api/reqs").then(function(list){
+    aiAutoProjects = (list || []).filter(function(r){ return r && r.id; })
+      .map(function(r){ return { id: r.id, name: r.name || r.id }; });
+    var sel = $("aiAutoProject");
+    if(sel){
+      var cur = sel.value;
+      sel.innerHTML = '<option value="">全部可见项目</option>' + aiAutoProjects.map(function(p){
+        return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>";
+      }).join("");
+      sel.value = cur || "";
+    }
+  }).catch(function(){ aiAutoProjects = []; });
+}
+function loadAiAutomation(opts){
+  if(!$("set-ai-automation")) return;
+  if(!(opts && opts.silent)) $("aiAutoRules").innerHTML = UI.skeletonRows(2);
+  Promise.all([API.get("/api/ai/automation/rules"), loadAiAutoProjects()]).then(function(res){
+    aiAutoData = res[0] || {};
+    if(aiAutoEditingId && !aiAutoEditingRule()) aiAutoEditingId = null;
+    renderAiAutoForm(true);
+    renderAiAutoRules();
+  }).catch(function(ex){
+    aiAutoData = null;
+    $("aiAutoRules").innerHTML = UI.errorState(ex.message);
+    bindRetry($("aiAutoRules"), function(){ loadAiAutomation(); });
+    $("aiAutoHint").textContent = "无法读取";
+  });
+}
+function fillAiAutoParams(template, values){
+  var box = $("aiAutoParams");
+  if(!box) return;
+  var can = !!(aiAutoData && aiAutoData.canManage);
+  if(!template){ box.innerHTML = '<span class="tiny">请选择模板</span>'; return; }
+  box.innerHTML = (template.params || []).map(function(p){
+    var v = values && values[p.key] != null ? values[p.key] : p.default;
+    return '<div class="field ai-auto-param"><label for="aiAutoParam_' + esc(p.key) + '">' + esc(p.label) + '</label>'
+      + '<div class="ai-auto-param-row"><input id="aiAutoParam_' + esc(p.key) + '" data-param-key="' + esc(p.key)
+      + '" type="number" min="' + esc(p.min) + '" max="' + esc(p.max) + '" step="1" value="' + esc(v) + '"'
+      + (can ? "" : " disabled") + ' /><span class="tiny">' + esc(p.unit || "") + "</span></div></div>";
+  }).join("");
+  if($("aiAutoTemplateDesc")) $("aiAutoTemplateDesc").textContent = template.description || "";
+}
+function renderAiAutoForm(resetValues){
+  var sel = $("aiAutoTemplate");
+  if(!sel || !aiAutoData) return;
+  var templates = aiAutoTemplates();
+  if(!templates.length) return;
+  var can = !!aiAutoData.canManage;
+  var rule = aiAutoEditingRule();
+  var curKey = resetValues ? (rule ? rule.templateKey : (sel.value || templates[0].key))
+    : (sel.value || templates[0].key);
+  sel.innerHTML = templates.map(function(t){
+    return '<option value="' + esc(t.key) + '">' + esc(t.name) + "</option>";
+  }).join("");
+  sel.value = curKey;
+  sel.disabled = !can;
+  var disabled = can ? "" : " disabled";
+  if($("aiAutoProject")){ $("aiAutoProject").disabled = !can; if(resetValues) $("aiAutoProject").value = rule && rule.projectId ? rule.projectId : ""; }
+  if($("aiAutoName")){ $("aiAutoName").disabled = !can; if(resetValues) $("aiAutoName").value = rule ? (rule.name || "") : ""; }
+  if($("aiAutoNl")){ $("aiAutoNl").disabled = !can; if(resetValues) $("aiAutoNl").value = rule ? (rule.nlText || "") : ""; }
+  if($("aiAutoParse")) $("aiAutoParse").disabled = !can;
+  if($("aiAutoSave")) $("aiAutoSave").disabled = !can;
+  if($("aiAutoReset")) $("aiAutoReset").hidden = !rule;
+  if($("aiAutoState")) $("aiAutoState").textContent = rule ? ("正在编辑：" + (rule.name || "")) : "";
+  if(resetValues && $("aiAutoParseHint")) $("aiAutoParseHint").textContent = "";
+  fillAiAutoParams(aiAutoTemplate(sel.value), rule && rule.templateKey === sel.value ? rule.params : null);
+  if($("aiAutoHint")) $("aiAutoHint").textContent = can ? "空间主或管理员可保存、试运行与启用" : "只有空间主或管理员可配置，当前为只读";
+}
+function aiAutoParamValues(){
+  var out = {}, err = "";
+  document.querySelectorAll("#aiAutoParams [data-param-key]").forEach(function(inp){
+    if(err) return;
+    var raw = String(inp.value || "").trim();
+    var v = Number(raw);
+    if(!raw || !isFinite(v) || Math.floor(v) !== v){ err = "参数需要填写整数"; return; }
+    var min = Number(inp.getAttribute("min")), max = Number(inp.getAttribute("max"));
+    if(v < min || v > max){ err = "参数需要在 " + min + "–" + max + " 之间"; return; }
+    out[inp.getAttribute("data-param-key")] = v;
+  });
+  if(err){ toast(err, "warn"); return null; }
+  return out;
+}
+function renderAiAutoRules(){
+  var box = $("aiAutoRules");
+  if(!box) return;
+  var can = !!(aiAutoData && aiAutoData.canManage);
+  var rules = (aiAutoData && aiAutoData.rules) || [];
+  if(!rules.length){
+    box.innerHTML = '<p class="ai-usage-empty">还没有 AI 自动化规则，选个模板或用一句话描述创建第一条。</p>';
+    renderAiAutoPreview();
+    return;
+  }
+  box.innerHTML = rules.map(function(r){
+    var tpl = aiAutoTemplate(r.templateKey);
+    var pSummary = tpl ? (tpl.params || []).map(function(p){
+      var val = r.params && r.params[p.key] != null ? r.params[p.key] : p.default;
+      return p.label + " " + val + (p.unit || "");
+    }).join(" · ") : "";
+    var status = r.enabled ? '<span class="tag tag-success">已启用</span>' : '<span class="tag">未启用</span>';
+    var ops = "";
+    if(can){
+      ops += '<button class="btn soft sm" type="button" data-ai-auto-act="dry" data-ai-auto-id="' + esc(r.id) + '">试运行</button>';
+      ops += r.enabled
+        ? '<button class="btn soft sm" type="button" data-ai-auto-act="disable" data-ai-auto-id="' + esc(r.id) + '">停用</button>'
+          + '<button class="btn soft sm" type="button" data-ai-auto-act="run" data-ai-auto-id="' + esc(r.id) + '">立即执行</button>'
+        : '<button class="btn soft sm" type="button" data-ai-auto-act="enable" data-ai-auto-id="' + esc(r.id) + '">启用</button>';
+      ops += '<button class="btn soft sm" type="button" data-ai-auto-act="edit" data-ai-auto-id="' + esc(r.id) + '">编辑</button>';
+      ops += '<button class="btn soft sm" type="button" data-ai-auto-act="del" data-ai-auto-id="' + esc(r.id) + '">删除</button>';
+    }
+    return '<div class="auto-rule ai-auto-rule" data-ai-auto-rule="' + esc(r.id) + '">'
+      + '<div class="ai-auto-rule-top"><b>' + esc(r.name || r.templateName) + '</b>' + status + '</div>'
+      + '<span class="tiny">' + esc(r.templateName || r.templateKey) + ' · 项目：' + esc(r.projectName || "全部可见项目") + '</span>'
+      + (pSummary ? '<span class="tiny">参数：' + esc(pSummary) + '</span>' : '')
+      + (r.nlText ? '<span class="tiny">描述：' + esc(r.nlText) + '</span>' : '')
+      + '<span class="auto-last">试运行：' + esc(r.lastDryRunSummary || "还没试运行过")
+      + (r.lastDryRunAt ? "（" + esc(fmtTs(r.lastDryRunAt)) + "）" : "") + '</span>'
+      + (r.lastRunAt ? '<span class="auto-last">上次执行：' + esc(fmtTs(r.lastRunAt))
+        + (r.lastStatus ? " · " + esc(r.lastStatus) : "") + (r.lastSummary ? " · " + esc(r.lastSummary) : "") + '</span>' : "")
+      + (ops ? '<div class="ai-auto-ops">' + ops + '</div>' : "")
+      + '</div>';
+  }).join("");
+  renderAiAutoPreview();
+}
+function renderAiAutoPreview(){
+  var box = $("aiAutoPreview");
+  if(!box) return;
+  var p = aiAutoPreview;
+  if(!p){ box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  var recipients = (p.recipients || []).map(function(x){
+    return esc(x.name || x.userId) + "（" + esc(x.count) + " 项）";
+  }).join("、");
+  var items = (p.items || []).map(function(it){
+    return '<li><span class="ai-auto-item-title">' + esc(it.title || "未命名") + '</span>'
+      + '<span class="tiny">' + esc(it.detail || "") + (it.projectName ? " · " + esc(it.projectName) : "")
+      + (it.recipientName ? " → " + esc(it.recipientName) : "") + '</span></li>';
+  }).join("");
+  box.innerHTML = '<div class="panel-head"><h3>试运行预览：' + esc(p.name || "") + '</h3>'
+    + '<button class="btn soft sm" type="button" data-ai-auto-preview-close>关闭</button></div>'
+    + '<p class="release-text">' + esc(p.summary || "") + '</p>'
+    + '<p class="hint">' + esc(p.actionText || "") + '</p>'
+    + (recipients ? '<p class="hint">接收人：' + recipients + '</p>' : "")
+    + (items ? '<ul class="ai-auto-items">' + items + '</ul>' : "")
+    + (p.hasMore ? '<p class="hint">仅展示前 ' + (p.items || []).length + ' 项，共 ' + esc(p.matchedCount) + ' 项</p>' : "")
+    + '<p class="hint">试运行不发送任何通知，也不会改动业务数据。</p>';
+}
+function aiAutoAction(act, id, btn){
+  if(!id) return;
+  var rule = ((aiAutoData && aiAutoData.rules) || []).filter(function(r){ return r.id === id; })[0];
+  var base = "/api/ai/automation/rules/" + encodeURIComponent(id);
+  if(act === "edit"){
+    aiAutoEditingId = id;
+    aiAutoPreview = null;
+    renderAiAutoPreview();
+    renderAiAutoForm(true);
+    try{ $("aiAutoNl").focus(); }catch(e){ /* noop */ }
+    return;
+  }
+  if(act === "del"){
+    if(!window.confirm("删除规则「" + ((rule && rule.name) || id) + "」？删除后不再自动检查。")) return;
+    API.del(base).then(function(){
+      if(aiAutoEditingId === id) aiAutoEditingId = null;
+      if(aiAutoPreview && aiAutoPreview.ruleId === id) aiAutoPreview = null;
+      toast("规则已删除", "fs");
+      loadAiAutomation({silent:true});
+    }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
+    return;
+  }
+  if(btn) btn.disabled = true;
+  var req;
+  if(act === "dry") req = API.post(base + "/dry-run").then(function(d){
+    aiAutoPreview = d || null;
+    renderAiAutoPreview();
+    return loadAiAutomation({silent:true});
+  }).then(function(){ toast("试运行完成（未发送通知）", "fs"); });
+  else if(act === "enable") req = API.post(base + "/enable").then(function(){
+    toast("规则已启用，将按小时检查并在命中时提醒", "fs");
+    return loadAiAutomation({silent:true});
+  });
+  else if(act === "disable") req = API.post(base + "/disable").then(function(){
+    toast("规则已停用", "fs");
+    return loadAiAutomation({silent:true});
+  });
+  else if(act === "run") req = API.post(base + "/run").then(function(d){
+    toast((d && d.summary) || "已执行", d && d.status === "failed" ? "warn" : "fs");
+    return loadAiAutomation({silent:true});
+  });
+  if(!req) return;
+  req.catch(function(ex){ toast(ex.message || "操作失败", "bad"); }).then(function(){ if(btn) btn.disabled = false; });
+}
+$("aiAutoTemplate") && $("aiAutoTemplate").addEventListener("change", function(){
+  var tpl = aiAutoTemplate($("aiAutoTemplate").value);
+  fillAiAutoParams(tpl, null);
+});
+$("aiAutoParse") && $("aiAutoParse").addEventListener("click", function(){
+  var text = String(($("aiAutoNl") && $("aiAutoNl").value) || "").trim();
+  if(!text){ toast("先用一句话描述规则", "warn"); return; }
+  if($("aiAutoParseHint")) $("aiAutoParseHint").textContent = "识别中…";
+  API.post("/api/ai/automation/rules/parse", { text: text }).then(function(d){
+    if($("aiAutoTemplate")) $("aiAutoTemplate").value = d.templateKey;
+    fillAiAutoParams(aiAutoTemplate(d.templateKey), d.params);
+    if($("aiAutoName") && !String($("aiAutoName").value || "").trim()) $("aiAutoName").value = d.suggestedName || "";
+    if($("aiAutoParseHint")) $("aiAutoParseHint").textContent = "已识别为「" + (d.templateName || d.templateKey) + "」并填入参数，可继续调整后保存。";
+  }).catch(function(ex){
+    if($("aiAutoParseHint")) $("aiAutoParseHint").textContent = ex.message || "识别失败，请直接选择模板";
+  });
+});
+$("aiAutoReset") && $("aiAutoReset").addEventListener("click", function(){
+  aiAutoEditingId = null;
+  aiAutoPreview = null;
+  renderAiAutoPreview();
+  renderAiAutoForm(true);
+});
+$("aiAutoSave") && $("aiAutoSave").addEventListener("click", function(){
+  if(!aiAutoData || !aiAutoData.canManage){ toast("只有空间主或管理员可保存规则", "warn"); return; }
+  var params = aiAutoParamValues();
+  if(!params) return;
+  var body = {
+    templateKey: $("aiAutoTemplate") ? $("aiAutoTemplate").value : "",
+    projectId: $("aiAutoProject") && $("aiAutoProject").value ? $("aiAutoProject").value : null,
+    name: $("aiAutoName") && String($("aiAutoName").value || "").trim() ? String($("aiAutoName").value).trim() : null,
+    nlText: $("aiAutoNl") && String($("aiAutoNl").value || "").trim() ? String($("aiAutoNl").value).trim() : null,
+    params: params
+  };
+  if($("aiAutoState")) $("aiAutoState").textContent = "保存中…";
+  var req = aiAutoEditingId
+    ? API.put("/api/ai/automation/rules/" + encodeURIComponent(aiAutoEditingId), body)
+    : API.post("/api/ai/automation/rules", body);
+  req.then(function(){
+    toast(aiAutoEditingId ? "规则已更新，请重新试运行后再启用" : "规则已保存，请先试运行确认范围", "fs");
+    aiAutoEditingId = null;
+    aiAutoPreview = null;
+    renderAiAutoPreview();
+    return loadAiAutomation({silent:true});
+  }).catch(function(ex){
+    if($("aiAutoState")) $("aiAutoState").textContent = "";
+    toast(ex.message || "保存失败", "bad");
+  });
+});
+$("set-ai-automation") && $("set-ai-automation").addEventListener("click", function(e){
+  if(e.target.closest("[data-ai-auto-preview-close]")){
+    aiAutoPreview = null;
+    renderAiAutoPreview();
+    return;
+  }
+  var btn = e.target.closest("[data-ai-auto-act]");
+  if(!btn) return;
+  aiAutoAction(btn.getAttribute("data-ai-auto-act"), btn.getAttribute("data-ai-auto-id"), btn);
+});
+
+/* ===== AI 质量看板（平台管理员） ===== */
+function ensureAiQualityCard(){
+  if($("set-ai-quality")) return $("set-ai-quality");
+  var anchor = $("set-ai-usage") || $("set-team-ai");
+  if(!anchor || !anchor.parentNode) return null;
+  var card = document.createElement("div");
+  card.className = "panel";
+  card.id = "set-ai-quality";
+  card.dataset.setPane = "integration";
+  card.hidden = true;
+  card.innerHTML = '<div class="panel-head"><h3>AI 质量看板</h3><span class="meta-right muted" id="aiQualityState">—</span></div>'
+    + '<p class="set-hint">按当前空间统计最近 14 天的 AI 使用质量：调用失败率、草稿采纳与点踩原因、写操作台账改动幅度、自动化规则状态；只读聚合，不含原文与密钥。</p>'
+    + '<div class="ai-usage-kpis" id="aiQualityKpis"></div>'
+    + '<div class="ai-usage-cols">'
+    + '<div class="ai-usage-col"><div class="ai-usage-h">点踩原因（最近反馈）</div><ul class="ai-usage-top" id="aiQualityReasons"></ul></div>'
+    + '<div class="ai-usage-col"><div class="ai-usage-h">高频 AI 写操作</div><ul class="ai-usage-top" id="aiQualityActions"></ul></div>'
+    + '</div>'
+    + '<p class="foot-note" id="aiQualityFoot"></p>';
+  anchor.parentNode.insertBefore(card, anchor.nextSibling);
+  return card;
+}
+function aiQualityPct(v){ return v == null ? "—" : v + "%"; }
+function fillAiQualityList(el, rows, emptyText, nameKey, tailFn){
+  if(!el) return;
+  el.innerHTML = "";
+  if(!rows.length){ el.innerHTML = '<li class="ai-usage-empty">' + esc(emptyText) + '</li>'; return; }
+  rows.forEach(function(r){
+    var li = document.createElement("li");
+    var name = document.createElement("span");
+    name.className = "ai-usage-name";
+    name.textContent = r[nameKey] || "—";
+    var count = document.createElement("span");
+    count.className = "ai-usage-count";
+    count.textContent = tailFn(r);
+    li.appendChild(name);
+    li.appendChild(count);
+    el.appendChild(li);
+  });
+}
+function renderAiQuality(d){
+  var kpis = $("aiQualityKpis");
+  if(!kpis) return;
+  var u = (d && d.usage) || {}, dr = (d && d.drafts) || {}, lg = (d && d.ledger) || {}, au = (d && d.automation) || {};
+  kpis.innerHTML = "";
+  [
+    ["调用次数", aiUsageNum(u.calls)],
+    ["调用失败率", aiQualityPct(u.failureRatePct)],
+    ["草稿采纳率", aiQualityPct(dr.adoptionRatePct)],
+    ["点踩数", aiUsageNum(dr.unhelpful)],
+    ["AI 写操作", aiUsageNum(lg.total) + (Number(lg.failed) ? " · 失败 " + aiUsageNum(lg.failed) : "")],
+    ["平均改动字段", lg.avgFieldsPerWrite == null ? "—" : lg.avgFieldsPerWrite + " 个"],
+    ["可撤销比例", aiQualityPct(lg.undoableRatePct)],
+    ["启用规则", aiUsageNum(au.enabledRules) + " / " + aiUsageNum(au.rules)]
+  ].forEach(function(pair){
+    var cell = document.createElement("div");
+    cell.className = "ai-usage-kpi";
+    var k = document.createElement("span");
+    k.className = "ai-usage-k";
+    k.textContent = pair[0];
+    var v = document.createElement("strong");
+    v.className = "ai-usage-v";
+    v.textContent = pair[1];
+    cell.appendChild(k);
+    cell.appendChild(v);
+    kpis.appendChild(cell);
+  });
+  fillAiQualityList($("aiQualityReasons"), (d && d.draftReasons) || [], "最近没有点踩记录", "reason", function(r){
+    return aiUsageNum(r.count) + " 次";
+  });
+  fillAiQualityList($("aiQualityActions"), (d && d.ledgerActions) || [], "最近没有 AI 写操作", "actionName", function(r){
+    return aiUsageNum(r.count) + " 次" + (Number(r.failed) ? " · 失败 " + aiUsageNum(r.failed) : "");
+  });
+  if($("aiQualityState")){
+    $("aiQualityState").textContent = "最近 " + ((d && d.days) || 14) + " 天";
+    $("aiQualityState").className = "meta-right muted";
+  }
+  if($("aiQualityFoot")){
+    var kn = (d && d.knowledge) || {};
+    $("aiQualityFoot").textContent = (d && d.from ? "统计起始 " + d.from + "；" : "")
+      + "失败率 = 调用失败 / 调用次数；平均改动字段取写操作台账的变更字段数。"
+      + "语义索引：" + (kn.status || "idle") + "，" + aiUsageNum(kn.sourceCount) + " 个对象 / " + aiUsageNum(kn.chunkCount) + " 分块"
+      + (kn.lastBuiltAt ? "（" + kn.lastBuiltAt + "）" : "");
+  }
+}
+function loadAiQuality(){
+  var card = ensureAiQualityCard();
+  if(!card) return;
+  card.hidden = false;
+  API.get("/api/admin/ai-quality", { days: 14 }).then(renderAiQuality).catch(function(ex){
+    if($("aiQualityState")){
+      $("aiQualityState").textContent = "加载失败";
+      $("aiQualityState").className = "meta-right bad";
+    }
+    if($("aiQualityReasons")) $("aiQualityReasons").innerHTML = '<li class="ai-usage-empty">' + esc(ex.message || "未知错误") + "</li>";
   });
 }
 

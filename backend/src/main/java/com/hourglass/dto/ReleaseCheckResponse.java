@@ -64,5 +64,14 @@ public class ReleaseCheckResponse {
      */
     private List<java.util.Map<String, Object>> caseSets = new ArrayList<java.util.Map<String, Object>>();
 
+    /** CI / 自动化测试回传汇总：只取每个套件的最近一次结果，不参与阻断判定，仅呈现在发布证据里 */
+    private Integer ciSuiteCount;
+    private Integer ciTestTotal;
+    private Integer ciTestPassed;
+    private Integer ciTestFailed;
+    private Integer ciTestSkipped;
+    private String ciLatestAt;
+    private List<java.util.Map<String, Object>> ciSuites = new ArrayList<java.util.Map<String, Object>>();
+
     private LocalDateTime checkedAt;
 }

@@ -54,7 +54,8 @@ public final class AiDomains {
                 "report.investment", "report.portfolio", "project.digest", "report.review_chat");
         put(map, ATTRIBUTION, "reqdoc.audit", "reqdoc.ask", "reqdoc.comment_summary", "case.audit",
                 "plan.audit", "demand.comment_summary", "task.comment_summary",
-                "access.explain", "bug.triage", "doc.search", "defect.assign");
+                "access.explain", "bug.triage", "doc.search", "defect.assign",
+                "knowledge.search", "knowledge.ask");
         put(map, GOVERNANCE, "governance.attribute");
         CAPABILITY_DOMAIN = Collections.unmodifiableMap(map);
     }

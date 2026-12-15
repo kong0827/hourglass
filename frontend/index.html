@@ -3960,6 +3960,48 @@
               </div>
             </div>
 
+            <div class="panel" data-set-pane="integration" id="set-ai-automation" hidden>
+              <div class="panel-head">
+                <h3>AI 自动化规则</h3>
+                <span class="meta-right" id="aiAutoHint">读取中…</span>
+              </div>
+              <p class="set-hint">用一句话描述要自动检查的事，或直接选模板调参数；保存后先试运行查看命中范围与接收人，确认后再启用。规则只发提醒，不改动任何业务数据。</p>
+              <div class="set-grid">
+                <div class="field ai-field-wide">
+                  <label for="aiAutoNl">用一句话描述（可选）</label>
+                  <div class="ai-auto-nl">
+                    <input id="aiAutoNl" type="text" maxlength="1000" autocomplete="off" placeholder="例如：当工作项逾期超过 3 天还没完成时，提醒负责人" />
+                    <button class="btn soft" type="button" id="aiAutoParse">识别模板</button>
+                  </div>
+                  <span class="hint" id="aiAutoParseHint"></span>
+                </div>
+                <div class="field">
+                  <label for="aiAutoTemplate">规则模板</label>
+                  <select id="aiAutoTemplate"></select>
+                  <span class="hint" id="aiAutoTemplateDesc"></span>
+                </div>
+                <div class="field">
+                  <label for="aiAutoProject">限定项目（可选）</label>
+                  <select id="aiAutoProject"><option value="">全部可见项目</option></select>
+                </div>
+                <div class="field ai-field-wide">
+                  <label for="aiAutoName">规则名称（可选，留空自动生成）</label>
+                  <input id="aiAutoName" type="text" maxlength="120" autocomplete="off" />
+                </div>
+                <div class="field ai-field-wide">
+                  <label>规则参数</label>
+                  <div class="ai-auto-params" id="aiAutoParams"></div>
+                </div>
+              </div>
+              <div class="set-actions">
+                <button class="btn soft" type="button" id="aiAutoReset" hidden>取消编辑</button>
+                <button class="btn primary" type="button" id="aiAutoSave">保存规则</button>
+                <span class="foot-note" id="aiAutoState"></span>
+              </div>
+              <div class="ai-auto-preview" id="aiAutoPreview" hidden></div>
+              <div class="auto-rules ai-auto-rules" id="aiAutoRules"></div>
+            </div>
+
             <div class="panel" data-set-pane="integration" id="set-reports" hidden>
               <div class="panel-head">
                 <h3>定时报告</h3>

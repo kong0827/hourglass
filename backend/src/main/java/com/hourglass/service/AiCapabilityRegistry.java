@@ -449,6 +449,19 @@ public class AiCapabilityRegistry {
                 AiIntents.DOC_SEARCH, false, false, false, 8,
                 params(AiCapabilityParam.of("question", true, "要检索的问题或关键词"))));
 
+        /* 语义检索 / 知识库问答：本地分块索引 + 关键词与向量无关的混合打分，权限按当前用户实时过滤 */
+        list.add(spec("knowledge.search", "语义检索", "在可见的文档、需求、工作项与用例里做本地语义检索，返回相关片段与出处，只读",
+                "doc", Arrays.asList(CTX_GLOBAL, CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "search",
+                "/api/ai/knowledge/search", null,
+                AiIntents.KNOWLEDGE_SEARCH, false, false, false, 8,
+                params(AiCapabilityParam.of("q", true, "检索问题或关键词"))));
+
+        list.add(spec("knowledge.ask", "知识库问答", "先按语义检索可见资料，再带引用回答；未配置模型时退回本地检索摘要，只读",
+                "doc", Arrays.asList(CTX_GLOBAL), "text",
+                "/api/ai/knowledge/ask", null,
+                AiIntents.KNOWLEDGE_ASK, false, false, false, 20,
+                params(AiCapabilityParam.of("q", true, "要回答的问题"))));
+
         list.add(spec("release.fix", "AI 修正发布表单", "校验拦住时按报错与候选清单给出可确认的字段修正，只回填表单不自动保存",
                 "release", Arrays.asList(CTX_RELEASE_DETAIL), "field_changes",
                 "/api/ai/release-fix", null,

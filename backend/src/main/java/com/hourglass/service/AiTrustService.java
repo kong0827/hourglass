@@ -407,7 +407,7 @@ public class AiTrustService {
         Integer total = count("select count(*) from ai_draft_item" + where, args.toArray());
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "select id, group_key, object_type, object_id, project_id, field, title, content, source, model, "
-                        + "version, status, adopted, feedback, created_at, updated_at from ai_draft_item"
+                        + "version, status, adopted, feedback, feedback_reason, created_at, updated_at from ai_draft_item"
                         + where + " order by updated_at desc, id desc limit ? offset ?",
                 append(args, lim, off));
         List<Map<String, Object>> items = new ArrayList<Map<String, Object>>();
@@ -429,6 +429,7 @@ public class AiTrustService {
             m.put("status", str(r.get("status")));
             m.put("adopted", toInt(r.get("adopted")) != null && toInt(r.get("adopted")) == 1);
             m.put("feedback", str(r.get("feedback")));
+            m.put("feedbackReason", str(r.get("feedback_reason")));
             m.put("createdAt", timeText(r.get("created_at")));
             m.put("updatedAt", timeText(r.get("updated_at")));
             items.add(m);
@@ -489,6 +490,7 @@ public class AiTrustService {
         m.put("status", str(r.get("status")));
         m.put("adopted", toInt(r.get("adopted")) != null && toInt(r.get("adopted")) == 1);
         m.put("feedback", str(r.get("feedback")));
+        m.put("feedbackReason", str(r.get("feedback_reason")));
         m.put("meta", parseJsonMap(str(r.get("meta_json"))));
         m.put("durationMs", toInt(r.get("duration_ms")));
         m.put("promptTokens", toInt(r.get("prompt_tokens")));
@@ -552,6 +554,11 @@ public class AiTrustService {
         }
         Object adopted = body == null ? null : body.get("adopted");
         String feedback = body == null ? null : trim(str(body.get("feedback")));
+        String reason = body == null ? null : trim(str(body.get("reason")));
+        if (reason == null && body != null) {
+            reason = trim(str(body.get("feedbackReason")));
+        }
+        reason = reason == null ? null : (reason.length() > 200 ? reason.substring(0, 200) : reason);
         if (adopted != null) {
             jdbc.update("update ai_draft_item set adopted = ?, updated_at = now() where id = ?",
                     Boolean.TRUE.equals(adopted) || "1".equals(String.valueOf(adopted)) || "true".equals(String.valueOf(adopted)) ? 1 : 0, id);
@@ -560,7 +567,10 @@ public class AiTrustService {
             if (!"helpful".equals(feedback) && !"unhelpful".equals(feedback)) {
                 throw AppException.badRequest("反馈取值不合法");
             }
-            jdbc.update("update ai_draft_item set feedback = ?, updated_at = now() where id = ?", feedback, id);
+            jdbc.update("update ai_draft_item set feedback = ?, feedback_reason = ?, updated_at = now() where id = ?",
+                    feedback, reason, id);
+        } else if (reason != null) {
+            jdbc.update("update ai_draft_item set feedback_reason = ?, updated_at = now() where id = ?", reason, id);
         }
         return shelfDetail(userId, workspaceId, id);
     }
