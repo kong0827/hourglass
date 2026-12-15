@@ -556,6 +556,7 @@
 
   <select id="countGroupByFacets" resultType="map">
     SELECT d.priority AS pri, d.item_kind AS kind, d.category_id AS cat, d.created_by AS creator, COUNT(*) AS cnt FROM demand d
+    <include refid="conditionalDeliveryEvidenceJoins"/>
     <include refid="pageWhere"/>
     GROUP BY d.priority, d.item_kind, d.category_id, d.created_by
   </select>
@@ -713,6 +714,7 @@
 
   <select id="countGroupByReqScoped" resultType="map">
     SELECT COALESCE(d.req_id, '__none') AS reqId, COUNT(*) AS cnt FROM demand d
+    <include refid="conditionalDeliveryEvidenceJoins"/>
     <include refid="pageWhere"/>
     GROUP BY COALESCE(d.req_id, '__none')
   </select>
