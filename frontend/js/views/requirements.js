@@ -16126,19 +16126,25 @@ function toggleReqDocSelPop(kind, anchorBtn){
   closeReqDocSelPops();
   if(!show) return;
   target.hidden = false;
+  target.classList.remove("is-up");
+  var vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
   var barRect = b.getBoundingClientRect();
   var btnRect = anchorBtn.getBoundingClientRect();
-  var left = Math.max(8, Math.min(btnRect.left, window.innerWidth - target.offsetWidth - 8));
-  target.style.left = Math.round(left - barRect.left) + "px";
-  /* 先按「下方更宽裕」优先；上下都放不下时贴最近一侧并限高滚动，避免顶到视口外 */
+  /* 弹层是视口固定定位：窄屏浮条可横滑（overflow:auto），绝对定位挂在浮条里会被裁掉 */
   target.style.maxHeight = "";
+  var pw = target.offsetWidth || 116;
+  target.style.left = Math.round(Math.max(8, Math.min(btnRect.left, vw - pw - 8))) + "px";
+  /* 先按「下方更宽裕」优先；上下都放不下时贴最近一侧并限高滚动，避免顶到视口外 */
   var h = target.offsetHeight;
-  var below = window.innerHeight - barRect.bottom - 10;
+  var below = vh - barRect.bottom - 10;
   var above = barRect.top - 10;
   var up = below < h && above >= below;
+  var avail = up ? above : below;
+  var mh = Math.min(h, Math.max(96, avail));
+  if(mh < h) target.style.maxHeight = mh + "px";
+  var top = up ? Math.max(8, barRect.top - 6 - mh) : Math.min(vh - mh - 8, barRect.bottom + 6);
+  target.style.top = Math.round(Math.max(8, top)) + "px";
   target.classList.toggle("is-up", up);
-  if(up && above < h) target.style.maxHeight = Math.max(96, above) + "px";
-  else if(!up && below < h) target.style.maxHeight = Math.max(96, below) + "px";
 }
 function reqDocSelApply(kind, value){
   var snap = reqDocSelSnap;
