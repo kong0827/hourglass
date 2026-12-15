@@ -43,6 +43,7 @@ import { normalizeImportedHtml, decodeHtmlBytes } from "../core/html-import.js";
 import { htmlToMarkdown, htmlToMarkdownRich, toStandaloneHtml } from "../lib/doc-markdown.js";
 import { syncDocTitle } from "../core/notifications.js";
 import { docTabLabel, docTabVisible, resolveDocTab } from "../core/doc-tabs.js";
+import { docCreatableFormats, docFormatEnabled } from "../core/doc-formats.js";
 
 /* 编辑器、行内阅读、AI 助手约 900KB（含各自子依赖）：目录树、列表、看板都用不到，
    只有打开文档或点 AI 才需要。静态引入会让「进文档视图」等整张依赖图下载编译完才出目录，
@@ -12339,13 +12340,38 @@ function syncReqDocCatDefaultHint(){
 }
 var NEW_DOC_FORMAT_HINTS = {
   markdown: "Markdown：保存为 .md，阅读与老阅读都能直接编辑。",
-  univer: "富文本：像 Word 一样所见即所得，支持标题、列表、表格与图片。",
-  sheet: "表格：像 Excel 一样编辑，支持多工作表与单元格批注。"
+  sheet: "表格：像 Excel 一样编辑，支持多工作表与单元格批注。",
+  univer: "富文本：旧版 Univer 编辑器，仅在需要兼容旧格式时使用。"
 };
 /* 正文格式各有什么能干什么不能干，在选择处一行说清，不额外开说明弹窗 */
 function syncNewReqDocFormatHint(){
   var sel = $("newReqDocFormat"), hint = $("newReqDocFormatHint");
   if(sel && hint) hint.textContent = NEW_DOC_FORMAT_HINTS[sel.value] || "";
+}
+/* 新建入口的格式选项跟随空间设置：关闭的格式不出现，富文本默认关闭 */
+function syncNewReqDocFormatOptions(){
+  var sel = $("newReqDocFormat");
+  if(!sel) return [];
+  var prev = sel.value;
+  var allowed = docCreatableFormats();
+  sel.disabled = !allowed.length;
+  sel.innerHTML = allowed.map(function(f){
+    /* 显示名称由空间设置决定（设置 → 新建文档格式），关闭的格式不出现 */
+    return '<option value="' + f.key + '">' + esc(f.label || f.key) + '</option>';
+  }).join("");
+  if(!allowed.length) return allowed;
+  var keep = prev && allowed.some(function(f){ return f.key === prev; });
+  sel.value = keep ? prev : allowed[0].key;
+  return allowed;
+}
+/* 所有格式都被关闭时，入口直接给出可执行的下一步，而不是让点提交才报错 */
+function lockNewReqDocCreateIfNoFormat(){
+  var sel = $("newReqDocFormat");
+  var none = !sel || !sel.value || !docCreatableFormats().length;
+  var ok = $("dlgNewReqDocOk");
+  if(ok) ok.disabled = !!none;
+  var hint = $("newReqDocFormatHint");
+  if(none && hint) hint.textContent = "当前空间已在「设置 → 新建文档格式」关闭全部格式，请联系空间管理员开启。";
 }
 var newDocTemplateWanted = "";
 function openNewReqDocDialog(reqId, opts){
@@ -12362,7 +12388,7 @@ function openNewReqDocDialog(reqId, opts){
   showNewReqDocError(false);
   if($("newReqDocTitle")) $("newReqDocTitle").value = "";
   syncNewReqDocTitleCount();
-  if($("newReqDocFormat")) $("newReqDocFormat").value = "markdown";
+  syncNewReqDocFormatOptions();
   syncNewReqDocFormatHint();
   resetNewReqDocPreview();
   setNewReqDocSource("blank");
@@ -12383,6 +12409,7 @@ function openNewReqDocDialog(reqId, opts){
     });
   }
   setNewReqDocBusy(null);
+  lockNewReqDocCreateIfNoFormat();
   ensureNewReqDocVisUI();
   resetNewReqDocVis();
   applyDocCatDefaultToNewDoc();
@@ -12434,6 +12461,7 @@ function canManageDocTpl(){
   return role === "owner" || role === "admin";
 }
 var docTplEditingId = null;
+var docTplFillSeq = 0;
 function openDocTplDialog(){
   resetDocTplForm();
   if($("docTplSearch")) $("docTplSearch").value = "";
@@ -12443,13 +12471,52 @@ function openDocTplDialog(){
 }
 function resetDocTplForm(){
   docTplEditingId = null;
+  docTplFillSeq += 1;
   fillDocTypeSelect("docTplNewType", "requirement");
   if($("docTplNewName")) $("docTplNewName").value = "";
   if($("docTplNewFormat")) $("docTplNewFormat").value = "markdown";
-  if($("docTplNewContent")) $("docTplNewContent").value = "";
+  if($("docTplNewContent")){
+    $("docTplNewContent").value = "";
+    $("docTplNewContent").disabled = false;
+  }
   if($("docTplFormTitle")) $("docTplFormTitle").textContent = "新建自定义模板";
   if($("docTplCancelEdit")) $("docTplCancelEdit").hidden = true;
   resetDocTplAddBtn();
+}
+function restoreDocTplAddBtn(){
+  var btn = $("docTplAddBtn");
+  if(!btn) return;
+  btn.disabled = false;
+  btn.textContent = docTplEditingId ? "保存修改" : "新建模板";
+}
+/* 存量富文本模板先转成 Markdown 再进编辑框，避免把 HTML 当 Markdown 存回去 */
+function fillDocTplSkeleton(t){
+  var seq = ++docTplFillSeq;
+  var ta = $("docTplNewContent");
+  if(!ta) return;
+  if(t.format !== "html"){
+    ta.value = t.content || "";
+    ta.disabled = false;
+    restoreDocTplAddBtn();
+    return;
+  }
+  ta.value = "正在把存量富文本模板转成 Markdown…";
+  ta.disabled = true;
+  var btn = $("docTplAddBtn");
+  if(btn){ btn.disabled = true; btn.textContent = "转换中…"; }
+  htmlToMarkdownRich(t.content || "").then(function(md){
+    if(seq !== docTplFillSeq) return;
+    ta.value = md;
+    ta.disabled = false;
+    restoreDocTplAddBtn();
+    toast("富文本模板已转为 Markdown，字体、颜色等样式按 Markdown 降级", "info");
+  }).catch(function(){
+    if(seq !== docTplFillSeq) return;
+    ta.value = t.content || "";
+    ta.disabled = false;
+    restoreDocTplAddBtn();
+    toast("富文本模板转换失败，请重试或改为手工整理正文", "warn");
+  });
 }
 function loadDocTplManage(){
   var list = $("docTplList");
@@ -12492,7 +12559,7 @@ function renderDocTplManage(){
     if(t.deletable) acts += '<button class="btn sm danger" type="button" data-doc-tpl-del>删除</button>';
     return '<div class="cfg-row doc-tpl-row" data-doc-tpl="' + esc(t.id) + '">' +
       '<span class="doc-tpl-name">' + esc(t.name) + (t.builtin ? '<span class="tag">内置</span>' : '') + '</span>' +
-      '<span class="doc-tpl-meta">' + esc(docTypeName(t.docType)) + ' · ' + (t.format === "html" ? "富文本" : "Markdown") + '</span>' +
+      '<span class="doc-tpl-meta">' + esc(docTypeName(t.docType)) + ' · ' + (t.format === "html" ? "富文本（套用时转 Markdown）" : "Markdown") + '</span>' +
       '<span class="doc-tpl-acts">' + acts + '</span>' +
       '</div>' +
       '<pre class="doc-tpl-skel" hidden>' + esc(t.content || "（空模板）") + '</pre>';
@@ -12513,13 +12580,10 @@ function editDocTpl(id){
   docTplEditingId = id;
   if($("docTplNewName")) $("docTplNewName").value = t.name || "";
   fillDocTypeSelect("docTplNewType", t.docType || "requirement");
-  if($("docTplNewFormat")) $("docTplNewFormat").value = t.format === "html" ? "html" : "markdown";
-  if($("docTplNewContent")) $("docTplNewContent").value = t.content || "";
+  if($("docTplNewFormat")) $("docTplNewFormat").value = "markdown";
+  fillDocTplSkeleton(t);
   if($("docTplFormTitle")) $("docTplFormTitle").textContent = "编辑模板「" + t.name + "」";
   if($("docTplCancelEdit")) $("docTplCancelEdit").hidden = false;
-  resetDocTplAddBtn();
-  var btn = $("docTplAddBtn");
-  if(btn) btn.textContent = "保存修改";
   if($("docTplAddBox")) $("docTplAddBox").hidden = false;
   if($("docTplAddBox")) $("docTplAddBox").scrollIntoView({ block: "nearest" });
 }
@@ -12531,11 +12595,12 @@ function copyDocTpl(id){
   if(name.length > 20) name = name.slice(0, 20);
   if($("docTplNewName")) $("docTplNewName").value = name;
   fillDocTypeSelect("docTplNewType", t.docType || "requirement");
-  if($("docTplNewFormat")) $("docTplNewFormat").value = t.format === "html" ? "html" : "markdown";
-  if($("docTplNewContent")) $("docTplNewContent").value = t.content || "";
+  if($("docTplNewFormat")) $("docTplNewFormat").value = "markdown";
+  fillDocTplSkeleton(t);
   if($("docTplFormTitle")) $("docTplFormTitle").textContent = "新建自定义模板（复制自「" + t.name + "」）";
   if($("docTplCancelEdit")) $("docTplCancelEdit").hidden = false;
-  resetDocTplAddBtn();
+  /* 富文本模板正在转换时保留「转换中…」与禁用，别在这里抢回按钮态 */
+  if(!$("docTplNewContent") || !$("docTplNewContent").disabled) resetDocTplAddBtn();
   if($("docTplAddBox")) $("docTplAddBox").hidden = false;
   if($("docTplNewName")) $("docTplNewName").focus();
 }
@@ -12554,6 +12619,7 @@ function resetDocTplAddBtn(){
 }
 function saveDocTpl(){
   if(!canManageDocTpl()){ toast("只有空间主 / 管理员可以维护模板", "warn"); return; }
+  if($("docTplNewContent").disabled){ toast("正文还在转换成 Markdown，稍等一下再保存", "warn"); return; }
   var name = ($("docTplNewName").value || "").trim();
   if(!name){ toast("请填写模板名称", "warn"); $("docTplNewName").focus(); return; }
   var content = $("docTplNewContent").value || "";
@@ -12562,7 +12628,7 @@ function saveDocTpl(){
   var body = {
     name: name,
     docType: $("docTplNewType").value || "other",
-    format: $("docTplNewFormat").value || "markdown",
+    format: "markdown",
     content: content
   };
   var editing = docTplEditingId;
@@ -12622,10 +12688,8 @@ function applyDocTemplateToNewDoc(){
   var tpl = docTemplatesCache.filter(function(t){ return t.id === sel.value; })[0];
   if(!tpl) return;
   if(tpl.docType && $("newReqDocType")) $("newReqDocType").value = tpl.docType;
-  /* 模板正文（HTML / Markdown）按原格式新建：Markdown 保持 Markdown，HTML 再转快照 */
-  if(tpl.format && $("newReqDocFormat")){
-    $("newReqDocFormat").value = tpl.format === "sheet" ? "sheet" : (tpl.format === "markdown" ? "markdown" : "univer");
-  }
+  /* 模板统一按 Markdown 新建：存量富文本模板在提交时转成 Markdown */
+  if($("newReqDocFormat")) $("newReqDocFormat").value = "markdown";
   syncNewReqDocFormatHint();
   syncNewReqDocMoreSum();
 }
@@ -12683,7 +12747,7 @@ function countDocImages(html){
   var m = String(html || "").match(/<img\b/gi);
   return m ? m.length : 0;
 }
-function docImportMetaText(file, label, html){
+function docImportMetaText(file, label, html, extra){
   var imgs = countDocImages(html);
   var parts = [file.name, label, imgs ? ("含 " + imgs + " 张图片") : "无内嵌图片"];
   if(reqDocFileExt(file.name) === "doc"){
@@ -12691,6 +12755,7 @@ function docImportMetaText(file, label, html){
   }else if(reqDocFileExt(file.name) === "html" || reqDocFileExt(file.name) === "htm"){
     parts.push("脚本、外链样式与相对路径资源不会导入，交互需作为 HTML 附件预览");
   }
+  if(extra) parts.push(extra);
   return parts.join(" · ");
 }
 /* Word 由服务端转 HTML（内嵌图片已转 data URL），返回清洗后的正文 */
@@ -12752,9 +12817,13 @@ function parseNewReqDocFile(file){
       if(stale()) return;
       var html = data.content || "";
       if(!html) throw new Error("文档内容为空或无法识别");
-      newReqDocParsed = { file: file, kind: kind, content: html, format: "html" };
-      showNewReqDocPreview(docImportMetaText(file, "Word → 富文本"
-        + (data.warnings ? " · " + data.warnings : ""), html), html);
+      return htmlToMarkdownRich(html).then(function(md){
+        if(stale()) return;
+        newReqDocParsed = { file: file, kind: kind, content: md, format: "markdown" };
+        showNewReqDocPreview(docImportMetaText(file, "Word → Markdown"
+          + (data.warnings ? " · " + data.warnings : ""), html,
+          "表格与图片保留，字体、颜色等样式按 Markdown 降级"), html);
+      });
     });
   }
   var read = kind === "html" ? readHtmlFile(file) : readTextFile(file);
@@ -12765,8 +12834,12 @@ function parseNewReqDocFile(file){
         return normalizeImportedHtml(text).then(function(html){
           if(stale()) return;
           var safe = window.DOMPurify.sanitize(html);
-          newReqDocParsed = { file: file, kind: kind, content: html, format: "html" };
-          showNewReqDocPreview(docImportMetaText(file, "HTML", safe), safe);
+          return htmlToMarkdownRich(html).then(function(md){
+            if(stale()) return;
+            newReqDocParsed = { file: file, kind: kind, content: md, format: "markdown" };
+            showNewReqDocPreview(docImportMetaText(file, "HTML → Markdown", safe,
+              "表格与图片保留，样式按 Markdown 降级"), safe);
+          });
         });
       });
     }
@@ -12961,15 +13034,17 @@ function submitNewReqDoc(keepList){
   }
   var format = $("newReqDocFormat") ? $("newReqDocFormat").value : "markdown";
   var content = "";
+  var tpl = null;
   if(isFile){
     /* 预览时已经转换/清洗过，这里直接写入同一份内容，保证所见即所得 */
     format = newReqDocParsed.format;
     content = newReqDocParsed.content;
   }else if(isTemplate && $("newReqDocTemplate") && $("newReqDocTemplate").value && docTemplatesCache){
     var tplId = $("newReqDocTemplate").value;
-    var tpl = docTemplatesCache.filter(function(t){ return t.id === tplId; })[0];
+    tpl = docTemplatesCache.filter(function(t){ return t.id === tplId; })[0];
     if(tpl){ content = tpl.content || ""; format = tpl.format || format; }
-  }  var parentId = $("newReqDocParent") ? $("newReqDocParent").value : "";
+  }
+  var parentId = $("newReqDocParent") ? $("newReqDocParent").value : "";
   var visibility = newReqDocVisValue();
   var memberIds = visibility === "members" ? Object.keys(docVisPickerState("newDoc").sel) : [];
   if(visibility === "members" && !memberIds.length){
@@ -12978,10 +13053,29 @@ function submitNewReqDoc(keepList){
     return;
   }
   setNewReqDocBusy(isFile ? "导入文档…" : "新建文档…");
-  /* Markdown 原样落库（新阅读/旧阅读都能编辑）；只有 HTML / Word 转成 Univer 快照 */
-  var prepare = contentToDocSnapshot(content, format).then(function(res){
-    content = res.content;
-    format = res.format;
+  /* 存量富文本模板在新建时转成 Markdown，不再新建出旧格式；再把最终格式交给新建接口 */
+  var prepare = Promise.resolve();
+  if(isTemplate && tpl && format === "html"){
+    prepare = htmlToMarkdownRich(content).then(function(md){
+      content = md;
+      format = "markdown";
+    });
+  }
+  prepare = prepare.then(function(){
+    if(format !== "markdown" && format !== "sheet" && format !== "univer"){
+      throw new Error("请选择正文格式");
+    }
+    if(!docFormatEnabled(format)){
+      throw new Error(format === "markdown"
+        ? "当前空间已关闭 Markdown 文档新建，请在「设置 → 新建文档格式」中开启或改用其他格式"
+        : format === "sheet"
+          ? "当前空间已关闭表格新建，请在「设置 → 新建文档格式」中开启或改用其他格式"
+          : "当前空间已关闭富文本新建，请在「设置 → 新建文档格式」中开启或改用其他格式");
+    }
+    return contentToDocSnapshot(content, format).then(function(res){
+      content = res.content;
+      format = res.format;
+    });
   });
   prepare.then(function(){
     /* Univer 快照通常比 HTML 更大：转换后再检查，避免白等一次失败请求 */
@@ -19609,20 +19703,18 @@ function applyImportedText(name, text, format){
       .catch(function(ex){ toast(ex.message || "编辑器加载失败", "bad"); });
     return;
   }
-  /* 当前是 Markdown 文档：切到富文本再灌入 HTML */
-  editingMeta.format = "html";
-  setDocFormatUI("html");
-  var apply = function(){
-    if(!reqEditor) return;
-    setReqEditorContents(text);
+  /* 当前是 Markdown 文档：HTML 按 Markdown 降级写入，不再把文档切成旧富文本 */
+  var importedDocId = editingDocId;
+  htmlToMarkdownRich(text).then(function(md){
+    if(editingDocId !== importedDocId || !isMarkdownDoc()) return;
+    if(!$("reqDocMdCanvas")) return;
+    $("reqDocMdCanvas").value = md;
     markReqDocDirty();
+    renderMarkdownPreview();
     rebuildToc();
     updateReqDocCount();
-    toast("已导入「" + name + "」，已切换为富文本，可直接编辑", "fs");
-  };
-  if(reqEditor){ apply(); return; }
-  ensureEditor().then(function(ed){ if(ed && editingMeta.format === "html") apply(); })
-    .catch(function(ex){ toast(ex.message || "编辑器加载失败", "bad"); });
+    toast("已导入「" + name + "」，表格与图片保留，样式按 Markdown 降级", "fs");
+  }).catch(function(ex){ toast(ex.message || "导入失败", "bad"); });
 }
 function applyImportedHtml(name, html){
   var inlineView = rrdInlineVditorView();
@@ -19635,6 +19727,16 @@ function applyImportedHtml(name, html){
   }
   if(isUniverDoc()){
     importUniverHtml(name, html);
+    return;
+  }
+  if(isMarkdownDoc()){
+    /* 整页编辑页的 Markdown 文档同样统一转 Markdown，不切回旧富文本 */
+    var importedDocId = editingDocId;
+    htmlToMarkdownRich(html).then(function(md){
+      if(editingDocId !== importedDocId || !isMarkdownDoc()) return;
+      applyImportedText(name, md, "markdown");
+      toast("已导入「" + name + "」，表格与图片保留，样式按 Markdown 降级", "fs");
+    }).catch(function(ex){ toast(ex.message || "导入失败", "bad"); });
     return;
   }
   if(editingMeta.format !== "html"){
@@ -21863,6 +21965,16 @@ function populateReqDocSelect(keep){
     })(srcBtns[si]);
   }
   if($("newReqDocTemplate")) $("newReqDocTemplate").addEventListener("change", applyDocTemplateToNewDoc);
+  /* 空间格式配置异步到货 / 他处改完：新建弹窗开着就按最新可选重排 */
+  window.addEventListener("ds:docformats", function(){
+    var dlg = $("dlgNewReqDoc");
+    if(dlg && dlg.classList.contains("open")){
+      syncNewReqDocFormatOptions();
+      syncNewReqDocFormatHint();
+      syncNewReqDocMoreSum();
+      lockNewReqDocCreateIfNoFormat();
+    }
+  });
   if($("newReqDocType")) $("newReqDocType").addEventListener("change", syncNewReqDocMoreSum);
   if($("newReqDocFile")) $("newReqDocFile").addEventListener("change", function(){
     var f = this.files && this.files[0];

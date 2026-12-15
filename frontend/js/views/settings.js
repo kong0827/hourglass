@@ -6,6 +6,7 @@ import { invalidateRules, loadRules } from "../core/transitions.js";
 import { loadCategories, loadWorkspaces } from "../core/app.js";
 import { attachCombo } from "../core/combo.js";
 import { mountSpaceDocTabSettings } from "../core/doc-tabs.js";
+import { mountSpaceDocFormatSettings } from "../core/doc-formats.js";
 import { $, actCount, actExportBtn, actExportMenu, actFilterBadge, actFilterBtn, actFilterPop, actList, actTypes, btnNotifySave, channelCards, notifyStatus, notifyStatusText, searchInput, searchWrap, wsWebhookHint, wsWebhookLabel } from "../core/dom.js";
 import { navTelemetryCsv } from "../core/nav-telemetry.js";
 import { routeNotificationLink } from "../core/notifications.js";
@@ -507,6 +508,7 @@ function enterSettingsView(){
   loadNotifyStatus();
   loadActivity();
   mountSpaceDocTabSettings();
+  mountSpaceDocFormatSettings();
   initSetTabs();
   initPlatformTabs();
   initWorkflowTabs();

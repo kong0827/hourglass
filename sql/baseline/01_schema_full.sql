@@ -1808,6 +1808,7 @@ CREATE TABLE `workspace` (
   `bug_close_access_scope` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'owner,admin,project_test' COMMENT '可把缺陷（item_type=bug）移到已完成的身份：owner,admin,project_test',
   `access_policy` varchar(1024) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '项目权限档位能力覆盖（JSON：tier → capability 数组；空=默认）',
   `doc_tabs_json` varchar(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '全空间文档页签显示与名称（JSON；空=全部显示并用默认名）',
+  `doc_formats_json` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '新建文档可选的正文格式与名称（JSON；空=默认名，Markdown/表格开、富文本关）',
   `gov_scan_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '关联治理周扫开关：1=开，0=关',
   `gov_scan_next_at` datetime DEFAULT NULL COMMENT '关联治理周扫下次执行时间；NULL=尚未排期',
   `gov_scan_last_at` datetime DEFAULT NULL COMMENT '关联治理周扫上次完成时间',

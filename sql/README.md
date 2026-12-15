@@ -252,3 +252,5 @@ python3 tools/check_baseline_drift.py
 `204_task_log_actor_type.sql` 给 `task_log` 增 `actor_type`（`user` / `ai` / `system`，默认 `user`）：工作项编辑写结构化 `change_data`（标题、描述、负责人、日期、标签等核心字段的变更前后值）时一并记录写入来源，AI 助手、需求拆分与文档生成任务的写入标为 `ai`，系统任务标为 `system`，人工操作保持 `user`。只增列、不回填历史、可重复执行，执行后仍为 148 张表。
 
 `206_ai_trust_stage1.sql` 新增 AI 信任层与阶段 1 四表：`ai_draft_item`（AI 结果草稿架：按 `workspace_id + user_id + group_key + version` 保存正文、来源动作、关联对象与采纳标记，删除为软标记并保留版本历史）、`ai_assistant_session`（助手会话服务端备份，按用户与空间隔离，支持换设备恢复）、`ai_action_ledger`（AI 写操作台账：动作、对象、写入前后字段快照、字段 diff、状态 applied/undone/failed、可撤销与原因、来源与错误信息）、`version_test_draft`（提测单草稿历史：版本范围、收件人、说明/重点/回归、来源 ai/manual）；同时给 `app_user` 之外不新增列。只建表、不回填，表数由 148 增至 152。
+
+`207_workspace_doc_formats.sql` 给 `workspace` 增加可空列 `doc_formats_json`，保存空间级新建文档格式启停与显示名称；默认开启 Markdown 和表格、关闭旧富文本（Univer），导入与模板统一落 Markdown。只影响新建入口，不改存量文档，不新增表，执行后仍为 152 张表；存在性守卫可重复执行，必须先于包含该功能的新版 jar 启动。

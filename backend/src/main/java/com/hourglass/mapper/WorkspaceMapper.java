@@ -49,6 +49,11 @@ public interface WorkspaceMapper {
 
     int updateDocTabs(@Param("id") String id, @Param("json") String json);
 
+    /** 新建文档可选格式（JSON；NULL=Markdown/表格开、富文本关） */
+    String selectDocFormats(@Param("id") String id);
+
+    int updateDocFormats(@Param("id") String id, @Param("json") String json);
+
     /** 更新周扫开关与下次执行时间（关：nextAt 传 null） */
     int updateGovScan(@Param("id") String id, @Param("enabled") boolean enabled,
                       @Param("nextAt") java.time.LocalDateTime nextAt);

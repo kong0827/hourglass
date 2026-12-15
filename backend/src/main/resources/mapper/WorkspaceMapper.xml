@@ -99,6 +99,14 @@
     UPDATE workspace SET doc_tabs_json = #{json}, updated_at = NOW() WHERE id = #{id}
   </update>
 
+  <!-- 新建文档可选格式（JSON；NULL=Markdown/表格开、富文本关） -->
+  <select id="selectDocFormats" resultType="string">
+    SELECT doc_formats_json FROM workspace WHERE id = #{id}
+  </select>
+  <update id="updateDocFormats">
+    UPDATE workspace SET doc_formats_json = #{json}, updated_at = NOW() WHERE id = #{id}
+  </update>
+
   <!-- 关联治理周扫：开关与下一次执行时间 -->
   <update id="updateGovScan">
     UPDATE workspace

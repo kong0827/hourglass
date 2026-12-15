@@ -33,8 +33,9 @@ function loadWorkspaces(meUser){
       rt.currentWs = target;
       window.CURRENT_WORKSPACE = target.id;
       loadPriorities();
-      /* 文档页签的空间统一配置：读不到就回落到内置默认，不阻塞首屏 */
+      /* 文档页签与新建格式的空间统一配置：读不到就回落到内置默认，不阻塞首屏 */
       import("./doc-tabs.js").then(function(m){ m.loadDocTabsGlobal().catch(function(){}); }).catch(function(){});
+      import("./doc-formats.js").then(function(m){ m.loadDocFormats().catch(function(){}); }).catch(function(){});
       var nameEl = $("wsName");
       if(nameEl) nameEl.textContent = target.name;
       var av = $("wsAvatar");
