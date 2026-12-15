@@ -549,6 +549,7 @@ function loadDemands(opts){
   Promise.all([
     API.get("/api/demands/board", {
       reqId: boardScope.reqId, reqs: reqs, limit: DEMAND_BOARD_PAGE,
+      sort: demBoardServerSort(),
       q: demSmart.q || null,
       pris: demSmart.pris.join(","),
       kinds: demSmart.kinds.join(","),
@@ -815,6 +816,7 @@ function loadMoreDemandColumn(status){
     reqId: scope.reqId, status: status, offset: col.items.length + extra.length,
     reqs: scope.reqs.join(","),
     limit: DEMAND_BOARD_PAGE,
+    sort: demBoardServerSort(),
     q: demSmart.q || null,
     pris: demSmart.pris.join(","),
     kinds: demSmart.kinds.join(","),
@@ -2648,6 +2650,10 @@ var DEM_GROUPS = ["none","status","priority","set","project","kind"];
 var DEM_SORTS = ["default","rank","priority","expect","wsjf","created"];
 var DEM_GROUP_LABELS = { none:"不分组", status:"按状态", priority:"按优先级", set:"按项目集", project:"按项目", kind:"按类型" };
 var DEM_SORT_LABELS = { default:"默认排序", rank:"手动排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
+/* 看板默认排序等价于手动顺序（sort_rank 未排过时回落优先级/创建时间），整列排序下推服务端 */
+function demBoardServerSort(){
+  return demSmart.sort === "default" ? "rank" : demSmart.sort;
+}
 var DEM_STATE_KEY = "ds.demandView.v2";
 var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", watching:false, collapsed:{} };
 /* 各状态条数由服务端聚合（忽略状态条件，其余筛选生效），列表/甘特首屏与翻页时更新 */

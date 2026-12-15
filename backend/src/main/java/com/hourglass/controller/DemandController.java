@@ -93,12 +93,13 @@ public class DemandController {
                                                 @RequestParam(required = false) String kinds,
                                                 @RequestParam(required = false) String cats,
                                                 @RequestParam(required = false) String creators,
+                                                @RequestParam(required = false) String sort,
                                                 @RequestParam(required = false) String deliveryStage,
                                                 @RequestParam(required = false) Boolean held,
                                                 @RequestParam(required = false) Boolean watching,
                                                 @RequestParam(required = false) Integer limit,
                                                 @CurrentWorkspace WorkspaceCtx ctx) {
-        DemandQuery query = query(reqId, null, q, pris, kinds, cats, reqs, null, 0, limit);
+        DemandQuery query = query(reqId, null, q, pris, kinds, cats, reqs, sort, 0, limit);
         query.setCreators(csv(creators));
         query.setDeliveryStage(deliveryStage);
         query.setHeld(Boolean.TRUE.equals(held));

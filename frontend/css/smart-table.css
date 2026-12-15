@@ -9,9 +9,10 @@ body[data-view="list"] .filterbar{border-radius:11px 11px 0 0;border-bottom-colo
   margin-top:0;border-radius:0 0 11px 11px;border-top:1px solid var(--border);
 }
 /* 列表智能表格：视图、分组与排序（任务列表 + 需求池列表共用） */
+/* 浮层菜单（显示 / 二级·排序）挂在本条内，overflow:hidden 会把菜单整体裁掉 */
 #view-list .smart-list-bar,
 #view-demands .smart-list-bar{
-  display:flex;flex-direction:column;flex:0 0 auto;margin-bottom:10px;overflow:hidden;
+  display:flex;flex-direction:column;flex:0 0 auto;margin-bottom:10px;overflow:visible;
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
 }
 /* 拼在上方卡片下方：只留下圆角；需求池还要吃掉 .view-page 的 12px 行距 */

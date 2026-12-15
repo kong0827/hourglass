@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -163,6 +164,27 @@ class DemandServiceListTest {
         assertEquals(0, scope.getPris().size());
         assertEquals(0, scope.getKinds().size());
         assertEquals(1, query.getPris().size(), "看板列查询仍按所选优先级过滤");
+    }
+
+    @Test
+    void boardSortsEachColumnByRequestedKeyAndDefaultsToRank() {
+        Requirement req = new Requirement();
+        req.setId("R1");
+        req.setWorkspaceId("W1");
+        when(reqs.selectById("R1")).thenReturn(req);
+        when(demands.countGroupByStatus(any(DemandQuery.class)))
+                .thenReturn(Collections.singletonList(countRow("review", 1L)));
+        when(demands.selectPage(any(DemandQuery.class))).thenReturn(Collections.singletonList(demand()));
+
+        DemandQuery byCreated = query("R1");
+        byCreated.setSort("created");
+        service.board("W1", "U1", byCreated);
+        service.board("W1", "U1", query("R1"));
+
+        ArgumentCaptor<DemandQuery> captor = ArgumentCaptor.forClass(DemandQuery.class);
+        verify(demands, times(2)).selectPage(captor.capture());
+        assertEquals("created", captor.getAllValues().get(0).getSort());
+        assertEquals("rank", captor.getAllValues().get(1).getSort());
     }
 
     @Test
