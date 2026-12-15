@@ -890,13 +890,8 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .cf-more-meta{margin-left:auto;font-size:11px;font-weight:400;color:var(--text-3);}
 .cf-more-body{display:flex;flex-direction:column;gap:14px;padding:2px 12px 14px;}
 
-/* 提交错误汇总 + 页脚（取消 / 保存） */
-.cf-errsum{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--danger-border);border-radius:var(--r-md);background:var(--danger-soft);}
-.cf-errsum .cf-ei{flex:none;width:18px;height:18px;border-radius:50%;background:var(--danger);color:#FFF;font:700 11px/18px var(--font-sans);text-align:center;}
-.cf-errsum b{display:block;font-size:13px;line-height:18px;color:var(--danger-fg);}
-.cf-errlinks{display:flex;flex-wrap:wrap;gap:14px;margin-top:3px;}
-.cf-errlinks button{border:0;background:none;padding:0;border-radius:var(--r-micro);font:inherit;font-size:12px;line-height:18px;color:var(--danger-fg);text-decoration:underline;cursor:pointer;}
-.cf-errlinks button:focus-visible{outline:none;box-shadow:0 0 0 2px #FFF,0 0 0 4px var(--danger);}
+/* 提交错误汇总（.cf-errsum / .cf-ei / .cf-errlinks）已迁入 components.css：
+   工作项抽屉（task-drawer）与用例表单共用，不能只在用例视图按需样式里 */
 .cf-foot{display:flex;align-items:center;gap:var(--space-2);}
 .cf-foot-grow{flex:1 1 auto;}
 

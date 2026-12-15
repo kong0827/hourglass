@@ -722,6 +722,32 @@ html[data-theme="dark"] .tag.tag-cat{
   font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;
 }
 
+/* MiniTag：跨视图公共徽标（类型 / 严重度 / 到期 / 状态），看板、列表、工作列、抽屉共用 */
+.mini-tag{display:inline-block;padding:1px 8px;border-radius:var(--r-pill);font-size:12px;font-weight:550;}
+.mini-tag.ok{background:var(--success-soft);color:var(--success-fg);}
+.mini-tag.warn{background:var(--warning-soft);color:var(--warning-fg);}
+.mini-tag.over{background:var(--danger-soft);color:var(--danger-fg);}
+.mini-tag.mute{background:var(--surface-sunken);color:var(--text-3);}
+.mini-tag.type-story,.mini-tag.type-bug,.mini-tag.type-epic{
+  display:inline-flex;align-items:center;gap:var(--space-1);border:1px solid transparent;
+}
+.mini-tag.type-story{background:var(--primary-soft);color:var(--primary-fg);border-color:var(--primary-border);}
+.mini-tag.type-bug{background:var(--danger-soft);color:var(--danger-fg);border-color:var(--danger-border);}
+.mini-tag.type-epic{background:var(--plum-soft);color:var(--plum-fg);border-color:var(--plum-border);}
+.mini-tag.type-story::before,.mini-tag.type-bug::before,.mini-tag.type-epic::before{
+  content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 auto;
+}
+/* 缺陷严重度：与类型徽标并排，颜色按阻断/严重/一般/轻微递减。
+   阻断用实心深红、严重用浅红底，避免两级同色分不出；图例圆点与选择器同口径 */
+.mini-tag.sev-blocker{background:var(--danger-solid);color:#fff;border:1px solid var(--danger-solid);}
+.mini-tag.sev-critical{background:var(--danger-soft);color:var(--danger-fg);border:1px solid var(--danger-border);}
+.mini-tag.sev-major{background:var(--warning-soft);color:var(--warning-fg);border:1px solid var(--warning-border);}
+.mini-tag.sev-minor{background:var(--surface-sunken);color:var(--text-2);border:1px solid var(--border);}
+.mini-tag.sev-custom{background:var(--surface-sunken);color:var(--text-2);border:1px solid var(--border-strong);}
+.card-title .mini-tag,.lr-t .mini-tag{margin-right:4px;vertical-align:0;font-size:11px;padding:0 6px;line-height:17px;}
+/* 列表行：徽标去掉边框，只留浅底与圆点，避免和标题抢视觉 */
+.lr-t .mini-tag{border-color:transparent;}
+
 /* PriorityDot */
 .pdot{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;flex:0 0 auto;
   color:color-mix(in srgb, var(--p-c, var(--text-2)) 62%, var(--text));}
@@ -811,6 +837,23 @@ html[data-theme="dark"] .avatar{box-shadow:0 0 0 1px rgba(255,255,255,.1);}
 }
 .card-foot{display:flex;align-items:center;gap:var(--space-2);margin-top:12px;}
 .card-foot .progress{flex:1 1 auto;}
+/* 看板密度：标题 / 类型徽标 / 描述统一收紧，避免用户故事卡被类型徽标撑高 */
+.card{padding:10px 10px 10px 13px;}
+.card-head{gap:6px;}
+.card-desc{margin-top:3px;font-size:12px;line-height:17px;}
+.card-tags,.card-meta{margin-top:6px;}
+.card-note{margin-top:6px;}
+.card-foot{margin-top:8px;}
+/* 测试交接：卡片测试条（待领取 / 测试负责人 / 已测时长） */
+.card-test{display:flex;align-items:center;gap:6px;margin-top:7px;padding-top:7px;border-top:1px dashed var(--border);font-size:11px;min-height:19px;color:var(--text-3);min-width:0;overflow:hidden;}
+.card-test .ct-lbl{flex:none;color:var(--text-3);}
+.card-test .ct-who{display:inline-flex;align-items:center;gap:var(--space-1);color:var(--text-2);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.card-test .avatar{width:17px;height:17px;font-size:var(--fs-micro);}
+.card-test .ct-wait{height:18px;padding:0 6px;border-radius:var(--r-xs);border:1px solid var(--warning-border);background:var(--warning-soft);color:var(--warning-fg);font-weight:600;white-space:nowrap;}
+.card-test .ct-wait.hot{border-color:var(--danger-border);background:var(--danger-soft);color:var(--danger-fg);}
+.card-test .ct-tag{height:18px;padding:0 6px;border-radius:var(--r-xs);border:1px solid var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-weight:600;white-space:nowrap;}
+.card-test .ct-claim{margin-left:auto;border:0;background:none;color:var(--primary-fg);font-size:11px;font-weight:600;cursor:pointer;padding:0;flex:none;}
+.card-test .ct-since{margin-left:auto;color:var(--text-3);white-space:nowrap;flex:none;}
 
 /* 卡片悬浮操作（O-5 改期 / O-21 常驻「⋯」 / O-17 删除收敛进菜单） */
 .card-acts{
@@ -843,7 +886,7 @@ html[data-theme="dark"] .avatar{box-shadow:0 0 0 1px rgba(255,255,255,.1);}
 
 /* 卡片级完成：优先级圆点位置 hover 浮现勾选圈（§7.2 主张方案，零新增按钮位） */
 /* 优先级标记：圆点（勾选圈载体）+ 独立的 P0 文字，避免文字被 14px 容器挤到标题上 */
-.pri-mark{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;margin-top:4px;}
+.pri-mark{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;margin-top:3px;}
 .card-tickwrap{position:relative;flex:0 0 auto;display:inline-grid;place-items:center;width:14px;height:14px;}
 .card-tick{
   position:absolute;inset:-3px;border-radius:50%;
@@ -1237,6 +1280,14 @@ body.dragging-active{cursor:grabbing;user-select:none;}
 .title-kbd{display:inline-flex;align-items:center;gap:2px;font-size:11px;color:var(--text-3);white-space:nowrap;}
 .kbd{display:inline-flex;align-items:center;height:16px;padding:0 4px;border:1px solid var(--border);border-bottom-width:2px;border-radius:var(--r-micro);background:var(--surface);font:500 10px/1 var(--font-mono);color:var(--text-2);}
 .task-errsum{margin-bottom:11px;}
+/* 抽屉 / 用例表单共用的字段校验错误汇总 */
+.cf-errsum{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--danger-border);border-radius:var(--r-md);background:var(--danger-soft);}
+.cf-errsum .cf-ei{flex:none;width:18px;height:18px;border-radius:50%;background:var(--danger);color:#FFF;font:700 11px/18px var(--font-sans);text-align:center;}
+.cf-errsum b{display:block;font-size:13px;line-height:18px;color:var(--danger-fg);}
+.cf-errlinks{display:flex;flex-wrap:wrap;gap:14px;margin-top:3px;}
+.cf-errlinks button{border:0;background:none;padding:0;border-radius:var(--r-micro);font:inherit;font-size:12px;line-height:18px;color:var(--danger-fg);text-decoration:underline;cursor:pointer;}
+.cf-errlinks button:focus-visible{outline:none;box-shadow:0 0 0 2px #FFF,0 0 0 4px var(--danger);}
+.plan-ver-err{color:var(--danger-fg);}
 .counter{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;margin-left:auto;}
 .counter.near{color:var(--danger-fg);font-weight:650;}
 

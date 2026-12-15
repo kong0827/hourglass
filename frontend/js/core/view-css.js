@@ -60,6 +60,7 @@ const VIEW_CSS = {
   "plan-wizard": ["css/plan-wizard.css", "css/views-phase-demands.css"],
   delivery: ["css/delivery.css", "css/views-phase-demands.css", "css/version.css"],
   projects: ["css/views-projects-settings.css"],
+  branches: ["css/manager.css"],
   settings: ["css/views-projects-settings.css"],
   profile: ["css/views-projects-settings.css"],
   trash: ["css/views-projects-settings.css"],

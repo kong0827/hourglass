@@ -591,3 +591,7 @@
 /* 评论 AI：工作项评论标题右侧入口；按钮点击不能带动整段折叠 */
 #taskDrawer .drawer-sect-head .cmtai-summary-btn{margin-left:auto;height:24px;padding:0 7px;}
 #taskDrawer .drawer-sect-head .cmtai-summary-btn + .caret{margin-left:6px;}
+
+/* 工作项抽屉：项目投入时间区的行内属性与补充说明（原先只写在文档视图按需样式里） */
+.time-attr{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-height:34px;font-size:13px;color:var(--text);}
+.time-attr-note{font-size:12px;color:var(--text-3);}
