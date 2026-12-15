@@ -880,19 +880,20 @@ button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:
 .bkl-more:hover{background:var(--surface);color:var(--primary-fg);border-color:var(--primary-border);}
 .dem-more-row td{padding:10px;text-align:center;}
 .dem-more-row .btn{min-width:220px;}
-/* 需求池列表：操作列固定在右侧，横向滚动时仍可达；组头行不参与固定 */
+/* 需求池列表：操作列固定在右侧，横向滚动时仍可达；组头行不参与固定。
+   固定列底色跟随所在行（白面 / 表头 / hover），避免页面出现独立白条 */
 .dem-pool-wrap{position:relative;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;}
-.dem-pool-table tbody tr:not(.dem-group-row) > td:last-child,
+.dem-pool-table tbody tr:not(.dem-group-row):not(.dem-subgroup-row) > td:last-child,
 .dem-pool-table thead th:last-child{
   position:sticky;right:0;z-index:1;background:var(--surface);
-  box-shadow:-8px 0 10px -8px rgba(15,23,42,.22);
+  box-shadow:-8px 0 10px -8px rgba(15,23,42,.16);
 }
 .dem-pool-table thead th:last-child{background:var(--tbl-head);z-index:3;}
-.dem-pool-table tbody tr:hover > td:last-child{background:var(--surface-hover);}
-.dem-pool-table tbody tr:not(.dem-group-row) > td:first-child,
+.dem-pool-table tbody tr:not(.dem-group-row):not(.dem-subgroup-row) > td:first-child,
 .dem-pool-table thead th:first-child{position:sticky;left:0;z-index:1;background:var(--surface);}
 .dem-pool-table thead th:first-child{background:var(--tbl-head);z-index:3;}
-.dem-pool-table tbody tr:hover > td:first-child{background:var(--surface-hover);}
+#view-demands .dem-pool-table thead th{border-bottom-color:var(--head-border);}
+.dem-pool-table tbody tr:not(.dem-group-row):not(.dem-subgroup-row):hover > td{background:var(--surface-hover);}
 .dem-tbl-hint{padding:6px 2px 0;font-size:12px;color:var(--text-3);}
 /* 列表列保底宽度：表格是自动布局，日期/编号这类短内容会被挤到只剩表头宽度，
    文本被 ellipsis 截成「2026-12-2…」。按列类型给 min-width，1440 下默认 9 列仍能放下（P2-1） */

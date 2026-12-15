@@ -49,7 +49,8 @@ const VIEW_CSS = {
   requirements: ["css/views-req-docs.css"],
   dochistory: ["css/views-req-docs.css"],
   testcases: ["css/views-testcases.css"],
-  demands: ["css/views-phase-demands.css", "css/stage-hours.css"],
+  /* 需求池列表用到 manager-panel/manager-tbl 以及 #demandBody 的勾选列/标题列规则 */
+  demands: ["css/views-projects-settings.css", "css/views-phase-demands.css", "css/stage-hours.css", "css/manager.css"],
   phase: ["css/views-phase-demands.css", "css/stage-hours.css"],
   version: ["css/version.css", "css/views-phase-demands.css", "css/delivery.css", "css/stage-hours.css"],
   "set-versions": ["css/set-versions.css", "css/version.css", "css/delivery.css", "css/views-phase-demands.css"],
