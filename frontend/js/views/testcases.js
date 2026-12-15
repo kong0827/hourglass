@@ -8298,8 +8298,8 @@ function loadCaseDetailModules(reqId){
     if(caseDetailModules.reqId !== reqId) return caseDetailModules.list;
     caseDetailModules.list = nodes || [];
     caseDetailModules.loading = null;
-    /* 分类名以目录树为准：加载完成后补一次渲染，免得先显示「未归类」 */
-    if(caseDetailId && !$("caseDetailView").hidden) renderCaseDetail();
+    /* 分类名以目录树为准：加载完成后补一次渲染，免得先显示「未归类」；正在就地输入时别踢掉焦点 */
+    if(caseDetailId && !$("caseDetailView").hidden && !caseInlineEdit && !caseViewBusyTyping()) renderCaseDetail();
     return caseDetailModules.list;
   }).catch(function(){
     caseDetailModules.loading = null;
@@ -8321,14 +8321,14 @@ function loadCaseDetailSets(c, force){
     if(my !== caseDetailSets.seq) return caseDetailSets.list;
     caseDetailSets.list = list || [];
     caseDetailSets.loading = null;
-    if(caseDetailId === id) renderCaseDetail();
+    if(caseDetailId === id && !caseInlineEdit && !caseViewBusyTyping()) renderCaseDetail();
     return caseDetailSets.list;
   }).catch(function(ex){
     if(my !== caseDetailSets.seq) return caseDetailSets.list;
     caseDetailSets.loading = null;
     /* 分组读失败不影响抽屉其余内容：归属行给出失败态，不弹全局错误 */
     caseDetailSets.error = ex.message || "分组加载失败";
-    if(caseDetailId === id) renderCaseDetail();
+    if(caseDetailId === id && !caseInlineEdit && !caseViewBusyTyping()) renderCaseDetail();
     return caseDetailSets.list;
   });
   caseDetailSets.loading = p;
@@ -8432,25 +8432,34 @@ function applyCaseBody(c, body, patch){
 }
 /* 保存串行化：连点两个格子时，后一次提交要等前一次的返回值落到本地对象上再拼 body */
 var casePatchChain = Promise.resolve();
+/* 正在就地输入的控件、或在编辑态表单里填值：异步返回时别整块重绘把焦点踢掉 */
+function caseViewBusyTyping(){
+  var box = $("caseDetailView");
+  var a = document.activeElement;
+  if(!box || !a || !box.contains(a)) return false;
+  return a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+}
 function saveCasePatch(c, patch, okMsg, ed){
   if(!c || !caseWritable(c)) return Promise.resolve(false);
   var id = c.id;
   function run(){
     var cur = caseById(id);
     if(!cur) return false;
-    var body = caseBodyOf(cur, patch);
+    /* patch 允许传函数：排队到真正执行时再基于最新 cur 计算，避免基于旧快照覆盖前一次保存 */
+    var p = typeof patch === "function" ? patch(cur) : patch;
+    var body = caseBodyOf(cur, p);
     return API.put("/api/test-cases/" + encodeURIComponent(id), body).then(function(){
       /* 列表可能已被刷新替换成新对象，就地更新抽屉当前引用的那一条 */
-      applyCaseBody(caseById(id) || cur, body, patch);
+      applyCaseBody(caseById(id) || cur, body, p);
       /* 请求期间用户可能已经在改别的字段：只清理本次提交对应的就地编辑 */
       if(!ed || caseInlineEdit === ed){ caseInlineEdit = null; caseInlineNewStep = null; }
       toast(okMsg || "已保存");
-      renderCaseDetail();
+      if(!caseInlineEdit && !caseViewBusyTyping()) renderCaseDetail();
       loadCasesKeepingScroll();
       return true;
     }).catch(function(ex){
       toast(ex.message || "保存失败", "bad");
-      renderCaseDetail();
+      if(!caseInlineEdit && !caseViewBusyTyping()) renderCaseDetail();
       return false;
     });
   }
@@ -8501,7 +8510,7 @@ function insertCaseStepRow(after){
 function commitCaseInlineEdit(el){
   var ed = caseInlineEdit;
   var c = caseById(caseDetailId);
-  if(!ed || !c) return;
+  if(!ed || !c || ed.committing) return;
   if(ed.kind === "step"){
     var steps = caseStepsView(c);
     var row = steps[ed.i];
@@ -8509,7 +8518,8 @@ function commitCaseInlineEdit(el){
     row[ed.k] = (ed.text || "").trim();
     if(!row.action && row.expected){
       toast("请先填写操作步骤", "warn");
-      if(el) el.focus();
+      var ta = el || ($("caseDetailView") && $("caseDetailView").querySelector("[data-case-step-edit]"));
+      if(ta) ta.focus();
       return;
     }
     if(caseInlineNewStep !== null && !row.action && !row.expected){
@@ -8518,6 +8528,7 @@ function commitCaseInlineEdit(el){
       return;
     }
     steps = steps.filter(function(s){ return s.action || s.expected; });
+    ed.committing = true;
     saveCasePatch(c, { steps: steps }, "步骤已更新", ed);
     return;
   }
@@ -8526,14 +8537,17 @@ function commitCaseInlineEdit(el){
   if(val === old){ cancelCaseInlineEdit(); return; }
   var patch = {};
   patch[ed.kind] = val || null;
+  ed.committing = true;
   saveCasePatch(c, patch, "已更新", ed);
 }
 function mutateCaseSteps(fn, msg){
   var c = caseById(caseDetailId);
   if(!c || !caseWritable(c)) return;
-  var steps = (c.steps || []).map(function(s){ return { action: s.action || "", expected: s.expected || "" }; });
-  fn(steps);
-  saveCasePatch(c, { steps: steps.slice(0, 30) }, msg);
+  saveCasePatch(c, function(cur){
+    var steps = (cur.steps || []).map(function(s){ return { action: s.action || "", expected: s.expected || "" }; });
+    fn(steps);
+    return { steps: steps.slice(0, 30) };
+  }, msg);
 }
 
 /* ---------- 字段浮层：优先级 / 分类 / 关联需求 / 验证工作项 ---------- */
@@ -16875,8 +16889,21 @@ UI.setModalSubmit($("dlgCase"), function(){
 });
 /* 阅读态 + 编辑态：页签、字段就地改、编辑、执行、关联跳转与标题都在同一个容器里委派 */
 $("caseDetailView").addEventListener("click", function(e){
+  /* 焦点移到本视图内其他控件时失焦收尾被延后到了这里：先收尾当前就地编辑，再执行按钮动作 */
+  if(caseInlineEdit && !caseInlineEdit.committing){
+    var box = $("caseDetailView");
+    var ae = document.activeElement;
+    var stillEditing = ae && box && box.contains(ae)
+      && (ae.hasAttribute("data-case-block-edit") || ae.hasAttribute("data-case-step-edit"));
+    if(!stillEditing) commitCaseInlineEdit(null);
+  }
   var hint = e.target.closest("[data-case-hint]");
-  if(hint){ e.stopPropagation(); openCaseHint(hint.getAttribute("data-case-hint"), hint); return; }
+  if(hint){
+    e.stopPropagation();
+    if(!document.contains(hint)) hint = $("caseDetailView").querySelector('[data-case-hint="' + hint.getAttribute("data-case-hint") + '"]') || hint;
+    openCaseHint(hint.getAttribute("data-case-hint"), hint);
+    return;
+  }
   var tab = e.target.closest("[data-case-tab]");
   if(tab){ caseDetailTab = tab.dataset.caseTab; caseInlineEdit = null; caseInlineNewStep = null; renderCaseDetail(); return; }
   var dictAdd = e.target.closest("[data-case-dict-add]");
@@ -16952,6 +16979,14 @@ $("caseDetailView").addEventListener("click", function(e){
   var actEl = e.target.closest("[data-case-act]");
   if(actEl){
     var act = actEl.getAttribute("data-case-act");
+    /* 取消未改的就地编辑会同步重绘，被点按钮可能已脱离文档；按动作+行号重新找锚点 */
+    if(!document.contains(actEl)){
+      var sel = '[data-case-act="' + act + '"]';
+      var iAttr = actEl.getAttribute("data-i");
+      if(iAttr !== null) sel += '[data-i="' + iAttr + '"]';
+      var freshAct = $("caseDetailView").querySelector(sel);
+      if(freshAct) actEl = freshAct;
+    }
     var anchor = actEl;
     if(act === "edit-demand-clear"){
       if(!caseDetailDraft) return;
@@ -17023,6 +17058,7 @@ $("caseDetailView").addEventListener("click", function(e){
     }
   }
   var title = e.target.closest("[data-case-title-edit]");
+  if(title && !document.contains(title)) title = $("caseDetailView").querySelector("[data-case-title-edit]");
   if(title) startCaseTitleEdit(title);
 });
 $("caseDetailView").addEventListener("input", function(e){
@@ -17108,7 +17144,11 @@ $("caseDetailView").addEventListener("keydown", function(e){
 $("caseDetailView").addEventListener("focusout", function(e){
   var t = e.target;
   if(t.hasAttribute("data-case-block-edit") || t.hasAttribute("data-case-step-edit")){
-    if(caseInlineEdit) commitCaseInlineEdit(t);
+    if(!caseInlineEdit) return;
+    /* 点本视图里的其他控件：不在失焦瞬间整块重绘，否则被点按钮先被移出 DOM，首次点击落空 */
+    var box = $("caseDetailView");
+    if(e.relatedTarget && box && box.contains(e.relatedTarget)) return;
+    commitCaseInlineEdit(t);
     return;
   }
   var el = t.closest("[data-case-title-edit]");

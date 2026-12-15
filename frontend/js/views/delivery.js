@@ -22,6 +22,7 @@ var versionId = null;
 var planId = null;
 var loadSeq = 0;
 var editMode = false, editingField = null;
+var deferredDocRender = false;
 var risksExpanded = false;
 var dirty = false, saving = false, saveQueued = false, saveTimer = null, savePromise = null;
 var saveState = "idle";
@@ -43,7 +44,7 @@ function base() {
   return "/api/versions/" + encodeURIComponent(versionId) + "/delivery-note";
 }
 function resetDocState() {
-  editMode = false; editingField = null; dirty = false; saveState = "idle"; risksExpanded = false;
+  editMode = false; editingField = null; deferredDocRender = false; dirty = false; saveState = "idle"; risksExpanded = false;
   saveQueued = false; savePromise = null;
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
 }
@@ -582,6 +583,7 @@ function secnavHTML() {
 }
 
 function renderDoc() {
+  deferredDocRender = false;
   if (!data) return;
   var doc = D();
   var sheetHost = document.getElementById("dlSheetHost");
@@ -1008,16 +1010,36 @@ function onFocusOut(e) {
   if (field !== "internal" && field !== "note") confirmField(field);
   editingField = null;
   markDirty();
+  /* 焦点移到会被 renderDoc 替换的正文/目录控件：先不重绘，等 click 处理完再补，
+     否则 mousedown 失焦即重绘会把被点按钮移出 DOM，首次点击落空 */
+  if (focusMovingIntoReplaced(e.relatedTarget)) { deferredDocRender = true; return; }
   renderDoc();
 }
 
+function focusMovingIntoReplaced(el) {
+  if (!el || !el.closest) return false;
+  var sheetHost = document.getElementById("dlSheetHost");
+  var nav = document.getElementById("dlSecnav");
+  var banner = document.getElementById("dlBanner");
+  return !!((sheetHost && sheetHost.contains(el))
+    || (nav && nav.contains(el))
+    || (banner && banner.contains(el)));
+}
+
 function onClick(e) {
+  try { handleClick(e); } finally {
+    if (deferredDocRender) renderDoc();
+  }
+}
+
+function handleClick(e) {
   var open = e.target.closest("[data-dl-open]");
   if (open) { load(open.dataset.dlOpen); return; }
   var openPlan = e.target.closest("[data-dl-open-plan]");
   if (openPlan) { openPlanDeliveryNote(openPlan.dataset.dlOpenPlan); return; }
   var jump = e.target.closest("[data-dl-jump]");
   if (jump) {
+    if (deferredDocRender) renderDoc();
     var sec = document.getElementById("dl-sec-" + jump.dataset.dlJump);
     if (sec) sec.scrollIntoView({ block: "start", behavior: "smooth" });
     return;

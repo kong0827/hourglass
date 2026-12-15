@@ -1064,12 +1064,16 @@ function startMemberDeptEdit(btn){
   input.setAttribute("list", "memberDeptOptions");
   input.title = "输入部门名称；回车保存、Esc 取消；清空后保存表示移除";
   var done = false;
+  /* 取消/未改/失败时只还原本格：整表重绘会替换被点中的其他行按钮，失焦触发的首次点击会落空 */
+  function restoreCell(){
+    if (input.parentNode) input.parentNode.replaceChild(btn, input);
+  }
   function finish(commit){
     if(done) return;
     done = true;
     var value = input.value.trim();
-    if(!commit || value === (m.department || "").trim()){ renderMemberRows(); return; }
-    if(value.length > 32){ toast("部门最多 32 个字符", "warn"); renderMemberRows(); return; }
+    if(!commit || value === (m.department || "").trim()){ restoreCell(); return; }
+    if(value.length > 32){ toast("部门最多 32 个字符", "warn"); restoreCell(); return; }
     input.disabled = true;
     API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/members/" + encodeURIComponent(userId) + "/department", { department: value })
       .then(function(){
@@ -1078,7 +1082,7 @@ function startMemberDeptEdit(btn){
         renderMemberRows();
         toast(value ? "已设置部门「" + value + "」" : "已清除部门", "fs");
       }).catch(function(ex){
-        renderMemberRows();
+        restoreCell();
         toast(ex.message || "保存失败", "bad");
       });
   }
