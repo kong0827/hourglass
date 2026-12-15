@@ -26,7 +26,9 @@ var unitIdx = null, unitIdxWait = null, openingNew = false;
 var nv = null;
 var emptyOpen = false, revealVersionId = "";
 var pendingTaskMap = {}, pendingSeq = 0;
-var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "created_desc", chip: "all" };
+var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "created", sortDir: "desc", chip: "all" };
+var SV_SORT_DEFAULT_DIR = { created: "desc", recent: "desc", target: "asc", name: "asc", readiness: "desc", blocked: "desc", smart: "asc" };
+function svSortDir(){ return state.sortDir === "asc" || state.sortDir === "desc" ? state.sortDir : (SV_SORT_DEFAULT_DIR[state.sort] || "asc"); }
 var TAB_KEYS = ["versions", "plans", "records"];
 
 function pad(n){ return (n < 10 ? "0" : "") + n; }
@@ -696,8 +698,8 @@ function drillKpi(kind){
   state.tab = "versions";
   state.project = "all";
   state.q = "";
-  if(kind === "active"){ state.chip = "active"; state.sort = "created_desc"; }
-  else { state.chip = "attention"; state.sort = "target"; }
+  if(kind === "active"){ state.chip = "active"; state.sort = "created"; state.sortDir = "desc"; }
+  else { state.chip = "attention"; state.sort = "target"; state.sortDir = "asc"; }
   try{ history.replaceState(null, "", routeHash()); }
   catch(e){ /* 忽略 */ }
   render();
@@ -791,12 +793,16 @@ function planStatusOptionsHTML(){
 }
 function sortOptionsHTML(){
   var options = [
-    ["created_desc", "排序：创建时间（新→旧）"], ["created_asc", "排序：创建时间（旧→新）"],
-    ["recent", "排序：最近发布优先"], ["target", "排序：计划发布日（近→远）"], ["name", "排序：名称"]
+    ["created", "排序：创建时间"], ["recent", "排序：最近发布"],
+    ["target", "排序：计划发布日"], ["name", "排序：名称"]
   ];
+  var dir = svSortDir();
   return '<select class="mini-select" data-sv-filter="sort" aria-label="排序方式">'
     + options.map(function(o){ return '<option value="' + o[0] + '"' + (state.sort === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("")
-    + '</select>';
+    + '</select>'
+    + '<button class="btn sm ghost smart-sort-dir" type="button" data-sv-sortdir aria-label="切换排序方向" title="'
+    + (dir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">'
+    + (dir === "desc" ? "↓" : "↑") + '</button>';
 }
 function envOptionsHTML(){
   var options = [["all", "全部环境"], ["production", "生产"], ["staging", "预发布"], ["test", "测试"]];
@@ -832,42 +838,47 @@ function filteredVersions(){
   });
   var byUpdated = function(a, b){ return String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")); };
   var byName = function(a, b){ return String(a.versionName || "").localeCompare(String(b.versionName || ""), "zh-Hans-CN"); };
+  var sdir = svSortDir();
+  var sign = sdir === "desc" ? -1 : 1;
+  var dirCmp = function(x, y){ return x === y ? 0 : (x < y ? -1 : 1) * sign; };
   if(state.sort === "recent"){
     rows.sort(function(a, b){
       var pa = latestProd(a), pb = latestProd(b);
-      if(!!pa !== !!pb) return pa ? -1 : 1;
-      if(pa && pb){
-        var d = String(pb.occurredAt || "").localeCompare(String(pa.occurredAt || ""));
-        if(d) return d;
-      }
+      if(!pa && !pb) return byUpdated(a, b) || byName(a, b);
+      if(!pa) return 1;
+      if(!pb) return -1;
+      var d = dirCmp(String(pa.occurredAt || ""), String(pb.occurredAt || ""));
+      if(d) return d;
       return byUpdated(a, b) || byName(a, b);
     });
   }else if(state.sort === "name"){
-    rows.sort(function(a, b){ return byName(a, b) || byUpdated(a, b); });
+    rows.sort(function(a, b){
+      var na = String(a.versionName || ""), nb = String(b.versionName || "");
+      if(!na && nb) return 1;
+      if(na && !nb) return -1;
+      return dirCmp(na.localeCompare(nb, "zh-Hans-CN"), 0) || byUpdated(a, b);
+    });
   }else if(state.sort === "target"){
-    rows.sort(function(a, b){ return cmpDueAsc(a, b) || byUpdated(a, b); });
-  }else if(state.sort === "created_desc" || state.sort === "created_asc"){
+    rows.sort(function(a, b){ return cmpVersionDue(a, b, sdir) || byUpdated(a, b); });
+  }else if(state.sort === "created"){
     /* 创建时间排序：版本编辑不改变位置，顺序稳定 */
-    var cdir = state.sort === "created_desc" ? -1 : 1;
     rows.sort(function(a, b){
       var ca = String(a.createdAt || ""), cb = String(b.createdAt || "");
-      if(ca !== cb) return ca < cb ? -cdir : cdir;
+      if(ca !== cb) return dirCmp(ca, cb);
       return String(b.versionId || "").localeCompare(String(a.versionId || ""));
     });
-  }else if(state.sort === "target_desc" || state.sort === "target_asc"){
-    var dir = state.sort === "target_desc" ? "desc" : "asc";
-    rows.sort(function(a, b){ return cmpVersionDue(a, b, dir) || byUpdated(a, b); });
   }else if(state.sort === "readiness"){
-    rows.sort(function(a, b){ return notReadyCount(b) - notReadyCount(a) || cmpDueAsc(a, b) || byUpdated(a, b); });
+    rows.sort(function(a, b){ return dirCmp(notReadyCount(a), notReadyCount(b)) || cmpDueAsc(a, b) || byUpdated(a, b); });
   }else if(state.sort === "blocked"){
-    rows.sort(function(a, b){ return covBlockedCount(b) - covBlockedCount(a) || cmpDueAsc(a, b) || byUpdated(a, b); });
+    rows.sort(function(a, b){ return dirCmp(covBlockedCount(a), covBlockedCount(b)) || cmpDueAsc(a, b) || byUpdated(a, b); });
   }else{
     /* 智能：先看得推进的，同类里计划发布日近的在前，方便决定先后顺序 */
     var order = { active:0, partial:1, planned:2, released:3, closed:4, canceled:5 };
     rows.sort(function(a, b){
-      var d = (order[statusKey(a)] == null ? 9 : order[statusKey(a)]) - (order[statusKey(b)] == null ? 9 : order[statusKey(b)]);
+      var oa = order[statusKey(a)], ob = order[statusKey(b)];
+      var d = dirCmp(oa == null ? 9 : oa, ob == null ? 9 : ob);
       if(d) return d;
-      return cmpDueAsc(a, b) || byUpdated(a, b);
+      return cmpVersionDue(a, b, sdir) || byUpdated(a, b);
     });
   }
   return rows;
@@ -1279,7 +1290,7 @@ function startNewVersionInSet(setId){
   if(state.setId !== setId){
     state.setId = setId;
     state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
-    state.chip = "all"; state.sort = "created_desc";
+    state.chip = "all"; state.sort = "created"; state.sortDir = "desc";
     try{ history.pushState(null, "", routeHash()); }
     catch(e){ window.location.hash = routeHash(); }
     loadSet(true);
@@ -1443,7 +1454,7 @@ function saveNewVersion(){
     if(v && v.id){
       state.tab = "versions";
       state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
-      state.chip = "all"; state.sort = "created_desc";
+      state.chip = "all"; state.sort = "created"; state.sortDir = "desc";
       emptyOpen = true;
       revealVersionId = v.id;
       try{ history.replaceState(null, "", routeHash()); }catch(ex){ /* 忽略 */ }
@@ -1821,7 +1832,7 @@ function goSet(id){
   if(next && !validSetId(next)) next = "";
   state.setId = next;
   state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
-  state.chip = "all"; state.sort = "created_desc";
+  state.chip = "all"; state.sort = "created"; state.sortDir = "desc";
   try{ history.pushState(null, "", routeHash()); }
   catch(e){ window.location.hash = routeHash(); }
   loadSet(false);
@@ -1968,6 +1979,11 @@ function onHostClick(e){
   if(e.target.closest("[data-sv-ai-summary]")){ aiSummaryPrompt(); return; }
   var chip = e.target.closest("[data-sv-chip]");
   if(chip){ state.chip = chip.dataset.svChip; render(); return; }
+  if(e.target.closest("[data-sv-sortdir]")){
+    state.sortDir = svSortDir() === "desc" ? "asc" : "desc";
+    render();
+    return;
+  }
   var tab = e.target.closest("[data-sv-tab]");
   if(tab){ setTab(tab.dataset.svTab); return; }
   if(e.target.closest("[data-sv-refresh]")){ loadSet(true); return; }
@@ -1975,7 +1991,7 @@ function onHostClick(e){
   if(e.target.closest("[data-sv-new-plan]")){ openNewPlan(); return; }
   if(e.target.closest("[data-sv-reset]")){
     state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
-    state.chip = "all"; state.sort = "created_desc";
+    state.chip = "all"; state.sort = "created"; state.sortDir = "desc";
     render(); return;
   }
   var detailBtn = e.target.closest("[data-sv-detail]");
@@ -2011,6 +2027,7 @@ function onHostChange(e){
   var f = e.target.closest("[data-sv-filter]");
   if(f){
     state[f.dataset.svFilter] = f.value;
+    if(f.dataset.svFilter === "sort") state.sortDir = SV_SORT_DEFAULT_DIR[f.value] || "asc";
     render();
   }
 }

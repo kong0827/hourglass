@@ -290,6 +290,7 @@ public class DemandExportService {
         q.setExpectTo(src.getExpectTo());
         q.setHeld(src.isHeld());
         q.setSort(src.getSort());
+        q.setSortDir(src.getSortDir());
         q.setLite(src.isLite());
         return q;
     }

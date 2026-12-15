@@ -1418,17 +1418,40 @@
     ORDER BY
     <choose>
       <when test="sort == 'completed'">
-        (t.completed_at IS NULL), t.completed_at DESC, t.id DESC
+        (t.completed_at IS NULL), t.completed_at
+        <choose>
+          <when test="sortDir == 'asc'">ASC</when>
+          <otherwise>DESC</otherwise>
+        </choose>
+        , t.id DESC
       </when>
       <when test="sort == 'priority'">
-        CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 9 END,
-        (t.due_date IS NULL), t.due_date, t.sort_order, t.id
+        <choose>
+          <when test="sortDir == 'desc'">CASE t.priority WHEN 'P3' THEN 0 WHEN 'P2' THEN 1 WHEN 'P1' THEN 2 WHEN 'P0' THEN 3 ELSE 9 END</when>
+          <otherwise>CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 9 END</otherwise>
+        </choose>,
+        (t.due_date IS NULL), t.due_date
+        <choose>
+          <when test="sortDir == 'desc'">DESC</when>
+          <otherwise>ASC</otherwise>
+        </choose>
+        , t.sort_order, t.id
       </when>
       <when test="sort == 'updated'">
-        t.updated_at DESC, t.id DESC
+        t.updated_at
+        <choose>
+          <when test="sortDir == 'asc'">ASC</when>
+          <otherwise>DESC</otherwise>
+        </choose>
+        , t.id DESC
       </when>
       <otherwise>
-        (t.due_date IS NULL), t.due_date,
+        (t.due_date IS NULL), t.due_date
+        <choose>
+          <when test="sortDir == 'desc'">DESC</when>
+          <otherwise>ASC</otherwise>
+        </choose>
+        ,
         CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 9 END,
         t.sort_order, t.id
       </otherwise>
@@ -1480,20 +1503,36 @@
     ORDER BY
     <choose>
       <when test="sort == 'due'">
-        (t.due_date IS NULL), t.due_date, t.board_column, t.sort_order, t.id
+        (t.due_date IS NULL), t.due_date
+        <choose>
+          <when test="sortDir == 'desc'">DESC</when>
+          <otherwise>ASC</otherwise>
+        </choose>
+        , t.board_column, t.sort_order, t.id
       </when>
       <when test="sort == 'priority'">
-        CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 9 END,
+        <choose>
+          <when test="sortDir == 'desc'">CASE t.priority WHEN 'P3' THEN 0 WHEN 'P2' THEN 1 WHEN 'P1' THEN 2 WHEN 'P0' THEN 3 ELSE 9 END</when>
+          <otherwise>CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 9 END</otherwise>
+        </choose>,
         t.board_column, t.sort_order, t.id
       </when>
       <when test="sort == 'updated'">
-        t.updated_at DESC, t.board_column, t.sort_order, t.id
+        t.updated_at
+        <choose>
+          <when test="sortDir == 'asc'">ASC</when>
+          <otherwise>DESC</otherwise>
+        </choose>
+        , t.board_column, t.sort_order, t.id
       </when>
       <otherwise>
         CASE t.board_column
         <foreach collection="columnIds" item="cid" index="ci">WHEN #{cid} THEN ${ci}</foreach>
-        ELSE 999 END,
-        t.sort_order, t.board_column, t.id
+        <choose>
+          <when test="sortDir == 'desc'">ELSE NULL END DESC</when>
+          <otherwise>ELSE 999 END</otherwise>
+        </choose>
+        , t.sort_order, t.board_column, t.id
       </otherwise>
     </choose>
     LIMIT #{limit} OFFSET #{offset}

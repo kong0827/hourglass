@@ -61,7 +61,7 @@ var PHASE_SCOPE = {
   overview: { name:"投入总览", desc:"项目级的首版 / 迭代投入与风险总览" }
 };
 /* 版本列表范围：全部项目（默认）/ 项目集 / 单项目；分析口径从同一个范围菜单进入 */
-var listUi = { scopeType:"all", scopeId:"", status:"all", sort:"smart", q:"", watching:false };
+var listUi = { scopeType:"all", scopeId:"", status:"all", sort:"smart", sortDir:"asc", q:"", watching:false };
 function phaseModeFromHash(){
   var raw = String(window.location.hash || "").replace(/^#\/?/, "");
   var qi = raw.indexOf("?");
@@ -77,7 +77,14 @@ function syncPhaseModeHash(mode){
   catch(e){ /* file:// 等受限环境：模式仍生效，只是不写地址栏 */ }
 }
 /* 版本列表：筛选 / 排序 / 行内编辑互不干扰；编辑草稿只存在内存，失焦不自动提交 */
-var verListUi = { sort:"smart", q:"", riskOnly:false };
+var verListUi = { sort:"smart", sortDir:"asc", q:"", riskOnly:false };
+var VLIST_SORT_DEFAULT_DIR = { smart:"asc", target:"asc", release:"desc", updated:"desc", name:"asc" };
+var VERLIST_SORT_DEFAULT_DIR = { smart:"asc", target:"asc", name:"asc" };
+function phaseCmpDir(x, y, dir){
+  if(x === y) return 0;
+  return (x < y ? -1 : 1) * (dir === "desc" ? -1 : 1);
+}
+function vlistSortDir(){ return listUi.sortDir === "desc" ? "desc" : "asc"; }
 /* 队列按状态分组：进行中 / 计划中 / 已发布默认展开，已关闭与已取消默认收 3 行 */
 var verGroupUi = { open:{ released:true, closed:false, canceled:false } };
 var verInline = null;              /* { id, field:"name"|"dates", busy } */
@@ -518,20 +525,21 @@ function vlistStatusName(key){
 }
 /* 计划发布日：与集页一致，优先下一计划时间，其次目标日期 */
 function vlistDue(r){ return String((r && (r.nextPlanAt || r.targetDate)) || "").slice(0, 10); }
-function vlistCmpDue(a, b){
+function vlistCmpDue(a, b, dir){
   var da = vlistDue(a), db = vlistDue(b);
   if(!da && !db) return 0;
   if(!da) return 1;
   if(!db) return -1;
-  return da < db ? -1 : (da > db ? 1 : 0);
+  return phaseCmpDir(da, db, dir);
 }
 /* 待处理优先：进行中 → 部分发布 → 计划中 → 已发布 → 已关闭/取消，同一档按计划发布日近的在前 */
 var VLIST_STATUS_ORDER = { active:0, partial:1, planned:2, released:3, closed:4, canceled:5 };
-function vlistCmpSmart(a, b){
-  var d = (VLIST_STATUS_ORDER[vlistStatusKey(a)] == null ? 9 : VLIST_STATUS_ORDER[vlistStatusKey(a)])
-    - (VLIST_STATUS_ORDER[vlistStatusKey(b)] == null ? 9 : VLIST_STATUS_ORDER[vlistStatusKey(b)]);
+function vlistCmpSmart(a, b, dir){
+  var ra = VLIST_STATUS_ORDER[vlistStatusKey(a)], rb = VLIST_STATUS_ORDER[vlistStatusKey(b)];
+  var xa = ra == null ? 9 : ra, xb = rb == null ? 9 : rb;
+  var d = xa === xb ? 0 : phaseCmpDir(xa, xb, dir);
   if(d) return d;
-  return vlistCmpDue(a, b) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+  return vlistCmpDue(a, b, dir) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
 }
 function vlistFiltered(rows){
   var q = String(listUi.q || "").trim().toLowerCase();
@@ -539,20 +547,28 @@ function vlistFiltered(rows){
   if(listUi.watching) out = out.filter(function(r){ return !!r.watching; });
   if(listUi.status !== "all") out = out.filter(function(r){ return vlistStatusKey(r) === listUi.status; });
   if(q) out = out.filter(function(r){ return String(r.versionName || "").toLowerCase().indexOf(q) !== -1; });
+  var dir = vlistSortDir();
   out.sort(function(a, b){
-    if(listUi.sort === "name") return String(a.versionName || "").localeCompare(String(b.versionName || ""), "zh");
-    if(listUi.sort === "target") return vlistCmpDue(a, b) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    if(listUi.sort === "name") return phaseCmpDir(String(a.versionName || "").localeCompare(String(b.versionName || ""), "zh"), 0, dir);
+    if(listUi.sort === "target") return vlistCmpDue(a, b, dir) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
     if(listUi.sort === "release"){
       var pa = Number(a.productionSuccessCount) > 0 ? 1 : 0;
       var pb = Number(b.productionSuccessCount) > 0 ? 1 : 0;
-      if(pa !== pb) return pb - pa;
+      if(pa !== pb) return phaseCmpDir(pa, pb, dir);
       var da = String(a.latestReleaseDate || a.releasedAt || "");
       var db = String(b.latestReleaseDate || b.releasedAt || "");
-      if(da !== db) return db.localeCompare(da);
+      if(!da && db) return 1;
+      if(da && !db) return -1;
+      if(da !== db) return phaseCmpDir(da.localeCompare(db), 0, dir);
       return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
     }
-    if(listUi.sort === "updated") return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
-    return vlistCmpSmart(a, b);
+    if(listUi.sort === "updated"){
+      var ua = String(a.updatedAt || ""), ub = String(b.updatedAt || "");
+      if(!ua && ub) return 1;
+      if(ua && !ub) return -1;
+      return phaseCmpDir(ua.localeCompare(ub), 0, dir);
+    }
+    return vlistCmpSmart(a, b, dir);
   });
   return out;
 }
@@ -679,6 +695,9 @@ function vlistToolbarHTML(){
       return '<option value="' + s[0] + '"' + (listUi.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
     }).join("")
     + '</select></label>'
+    + '<button class="btn sm ghost smart-sort-dir" type="button" data-vlist-sortdir aria-label="切换排序方向" title="' +
+      (vlistSortDir() === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' +
+      (vlistSortDir() === "desc" ? "↓" : "↑") + '</button>'
     + (isAssistantEnabled() ? '<button class="link-btn vlist-ai" type="button" data-vlist-ai>✦ AI 汇总</button>' : '')
     + '<div class="vlist-search">' + icon("search", 14)
     + '<input type="search" data-vlist-q value="' + esc(listUi.q) + '" placeholder="搜索版本名称" aria-label="搜索版本名称" autocomplete="off"></div>'
@@ -1067,7 +1086,16 @@ function wireVersionList(){
     renderVersionList();
   });
   var sort = phaseBody.querySelector("[data-vlist-sort]");
-  if(sort) sort.addEventListener("change", function(){ listUi.sort = sort.value; renderVersionList(); });
+  if(sort) sort.addEventListener("change", function(){
+    listUi.sort = sort.value;
+    listUi.sortDir = VLIST_SORT_DEFAULT_DIR[sort.value] || "asc";
+    renderVersionList();
+  });
+  var sortDirBtn = phaseBody.querySelector("[data-vlist-sortdir]");
+  if(sortDirBtn) sortDirBtn.addEventListener("click", function(){
+    listUi.sortDir = vlistSortDir() === "desc" ? "asc" : "desc";
+    renderVersionList();
+  });
   var q = phaseBody.querySelector("[data-vlist-q]");
   if(q) q.addEventListener("input", function(){
     listUi.q = q.value;
@@ -1995,21 +2023,26 @@ function versionListRows(){
     return (v.name || "").toLowerCase().indexOf(q) !== -1
       || (v.description || "").toLowerCase().indexOf(q) !== -1;
   });
-  function targetKey(v){ return v.targetDate || "9999-12-31"; }
+  function targetKey(v){ return v.targetDate || ""; }
   var ended = function(v){ return v.status === "released" || v.status === "closed" || v.status === "canceled"; };
+  var dir = verListUi.sortDir === "desc" ? "desc" : "asc";
   if(verListUi.sort === "name"){
-    rows.sort(function(a, b){ return String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN"); });
+    rows.sort(function(a, b){ return phaseCmpDir(String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN"), 0, dir); });
   }else if(verListUi.sort === "target"){
     rows.sort(function(a, b){
       var x = targetKey(a), y = targetKey(b);
-      return x === y ? String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN") : (x < y ? -1 : 1);
+      if(!x && y) return 1;
+      if(x && !y) return -1;
+      return phaseCmpDir(x === y ? 0 : (x < y ? -1 : 1), 0, dir) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
     });
   }else{
     /* 分组标题已承载状态，组内只按时序：未结束按最早到期在前，已结束按最近在前 */
     rows.sort(function(a, b){
       var x = targetKey(a), y = targetKey(b);
-      if(x === y) return String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
-      return (x < y ? -1 : 1) * (ended(a) ? -1 : 1);
+      if(!x && y) return 1;
+      if(x && !y) return -1;
+      var base = x === y ? 0 : (x < y ? -1 : 1) * (ended(a) ? -1 : 1);
+      return phaseCmpDir(base, 0, dir) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
     });
   }
   return rows;
@@ -2349,6 +2382,9 @@ function versionListShellHTML(){
     + '<option value="target"' + (verListUi.sort === "target" ? " selected" : "") + '>目标日期</option>'
     + '<option value="name"' + (verListUi.sort === "name" ? " selected" : "") + '>名称</option>'
     + '</select></label>'
+    + '<button class="btn sm ghost smart-sort-dir" type="button" data-ver-sortdir aria-label="切换排序方向" title="' +
+      ((verListUi.sortDir === "desc") ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' +
+      ((verListUi.sortDir === "desc") ? "↓" : "↑") + '</button>'
     + '</div></div>'
     + '<div class="vl-stage-sum" data-ver-stage>' + versionStageSummaryHTML(versionListRows()) + '</div>'
     + '<div class="vl-head" aria-hidden="true"><span>版本</span><span>时间</span><span>进度</span><span class="vl-stage-head">阶段构成 · 点色块下钻</span><span>最近发布</span><span></span></div>'
@@ -8257,7 +8293,17 @@ if(phaseBody) phaseBody.addEventListener("change", function(e){
   var vr = e.target.closest("[data-ver-risk]");
   if(vr){ verListUi.riskOnly = !!vr.checked; paintVersionList(); return; }
   var vs = e.target.closest("[data-ver-sort]");
-  if(vs){ verListUi.sort = vs.value; paintVersionList(); return; }
+  if(vs){
+    verListUi.sort = vs.value;
+    verListUi.sortDir = VERLIST_SORT_DEFAULT_DIR[vs.value] || "asc";
+    paintVersionList();
+    return;
+  }
+  if(e.target.closest("[data-ver-sortdir]")){
+    verListUi.sortDir = verListUi.sortDir === "desc" ? "asc" : "desc";
+    paintVersionList();
+    return;
+  }
   var rv = e.target.closest("[data-rollup-ver]");
   if(rv){
     rollupUi.verId = rv.value;

@@ -81,6 +81,7 @@ var ganttState = {
   zoomDayW: 28,           // 「日」刻度下的像素宽度
   scale: "day",           // day | week | month
   sortBy: "start",        // start | due | priority | owner | progress
+  sortDir: "asc",         // asc | desc
   groupBy2: "none",       // 第二级分组
   cols: { project: true, owner: true, dates: true, work: true, subtask: true, tags: false, comments: false },
   deps: [], depById: {},
@@ -119,6 +120,7 @@ function loadGanttPrefs(){
   ganttState.groupBy = "none";
   ganttState.groupBy2 = "none";
   ganttState.sortBy = "start";
+  ganttState.sortDir = "asc";
   ganttState.collapsed = {};
   ganttState.scale = "day";
   ganttState.cols = {};
@@ -144,6 +146,7 @@ function loadGanttPrefs(){
   if(["none", "project", "owner", "status", "set", "priority"].indexOf(saved.groupBy2) !== -1) ganttState.groupBy2 = saved.groupBy2;
   if(saved.sortBy === "start" || saved.sortBy === "due" || saved.sortBy === "priority"
     || saved.sortBy === "owner" || saved.sortBy === "progress") ganttState.sortBy = saved.sortBy;
+  if(saved.sortDir === "asc" || saved.sortDir === "desc") ganttState.sortDir = saved.sortDir;
   if(saved.collapsed && typeof saved.collapsed === "object") ganttState.collapsed = saved.collapsed;
   /* 一级不分组 = 平铺：忽略历史遗留的二级分组偏好 */
   if(ganttState.groupBy === "none") ganttState.groupBy2 = "none";
@@ -173,6 +176,7 @@ function saveGanttPrefs(){
       groupBy: ganttState.groupBy,
       groupBy2: ganttState.groupBy2,
       sortBy: ganttState.sortBy,
+      sortDir: ganttState.sortDir,
       collapsed: ganttState.collapsed,
       cols: ganttState.cols,
       baselineOn: ganttState.baselineOn,
@@ -621,13 +625,32 @@ function ganttBuildGroups(rows){
 }
 function ganttSortRows(rows){
   var by = ganttState.sortBy;
+  var sign = ganttState.sortDir === "desc" ? -1 : 1;
   rows.sort(function(a, b){
     var c = 0;
-    if(by === "due") c = (a.e - b.e) || (a.s - b.s);
-    else if(by === "priority") c = PRIORITIES.indexOf(a.t.priority) - PRIORITIES.indexOf(b.t.priority);
-    else if(by === "owner") c = String(a.t.owner || "").localeCompare(String(b.t.owner || ""), "zh");
-    else if(by === "progress") c = progressOf(a.t) - progressOf(b.t);
-    else c = (a.s - b.s) || (a.e - b.e);
+    if(by === "due"){
+      c = (a.e - b.e) || (a.s - b.s);
+      c = c < 0 ? -1 : (c > 0 ? 1 : 0);
+    }else if(by === "priority"){
+      var pa = PRIORITIES.indexOf(a.t.priority), pb = PRIORITIES.indexOf(b.t.priority);
+      var ra = pa < 0 ? 99 : pa, rb = pb < 0 ? 99 : pb;
+      if(ra === 99 && rb === 99) c = 0;
+      else if(ra === 99) c = 1;
+      else if(rb === 99) c = -1;
+      else c = ra === rb ? 0 : (ra < rb ? -1 : 1) * sign;
+    }else if(by === "owner"){
+      var oa = String(a.t.owner || ""), ob = String(b.t.owner || "");
+      if(!oa && ob) c = 1;
+      else if(oa && !ob) c = -1;
+      else c = oa.localeCompare(ob, "zh") * sign;
+    }else if(by === "progress"){
+      var ga = progressOf(a.t), gb = progressOf(b.t);
+      c = ga === gb ? 0 : (ga < gb ? -1 : 1) * sign;
+    }else{
+      c = (a.s - b.s) || (a.e - b.e);
+      c = c < 0 ? -1 : (c > 0 ? 1 : 0);
+      c = c * sign;
+    }
     if(c) return c;
     return (a.s - b.s) || (a.e - b.e) || String(a.t.id).localeCompare(String(b.t.id));
   });
@@ -2182,7 +2205,11 @@ function renderGanttViewsMenu(){
   html += '<div class="menu-title">排序</div><div class="menu-field"><div class="row row-gap" style="flex-wrap:wrap;gap:6px">' +
     [["start", "开始"], ["due", "截止"], ["priority", "优先级"], ["owner", "负责人"], ["progress", "进度"]].map(function(o){
       return ganttFilterChip("data-gantt-sort", o[0], o[1], ganttState.sortBy === o[0]);
-    }).join("") + '</div></div>';
+    }).join("") +
+    '<button class="chip" type="button" data-gantt-sortdir aria-label="切换排序方向" title="' +
+      (ganttState.sortDir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' +
+      (ganttState.sortDir === "desc" ? "↓ 降序" : "↑ 升序") + '</button>' +
+    '</div></div>';
   html += '<div class="menu-title">左列字段</div><div class="menu-field"><div class="row row-gap" style="flex-wrap:wrap;gap:6px">' +
     [["project", "项目"], ["owner", "负责人"], ["dates", "日期"], ["work", "工时"], ["subtask", "子任务"], ["tags", "标签"], ["comments", "评论"]].map(function(o){
       return ganttFilterChip("data-gantt-col", o[0], o[1], !!ganttState.cols[o[0]]);
@@ -2197,6 +2224,7 @@ function ganttViewParams(){
   for(var k in GANTT_DEFAULT_COLS) if(ganttState.cols[k]) cols.push(k);
   return {
     ganttSort: ganttState.sortBy,
+    ganttSortDir: ganttState.sortDir,
     ganttGroup: ganttState.groupBy,
     ganttGroup2: ganttState.groupBy2,
     ganttCols: cols,
@@ -2212,6 +2240,9 @@ function applyGanttViewParams(p){
   var changed = false;
   if(GANTT_VIEW_SORTS.indexOf(p.ganttSort) !== -1 && ganttState.sortBy !== p.ganttSort){
     ganttState.sortBy = p.ganttSort; changed = true;
+  }
+  if((p.ganttSortDir === "asc" || p.ganttSortDir === "desc") && ganttState.sortDir !== p.ganttSortDir){
+    ganttState.sortDir = p.ganttSortDir; changed = true;
   }
   if(GANTT_VIEW_GROUPS.indexOf(p.ganttGroup) !== -1 && ganttState.groupBy !== p.ganttGroup){
     ganttState.groupBy = p.ganttGroup; changed = true;
@@ -3033,7 +3064,16 @@ if(ganttViewsMenu){
     if(e.target.closest("[data-gantt-view-save]")){ UI.closeAllPops(); promptSaveView(); return; }
     var sortEl = e.target.closest("[data-gantt-sort]");
     if(sortEl){
-      ganttState.sortBy = sortEl.getAttribute("data-gantt-sort");
+      var nextSort = sortEl.getAttribute("data-gantt-sort");
+      if(nextSort === ganttState.sortBy) ganttState.sortDir = ganttState.sortDir === "desc" ? "asc" : "desc";
+      else { ganttState.sortBy = nextSort; ganttState.sortDir = "asc"; }
+      saveGanttPrefs();
+      renderGantt();
+      renderGanttViewsMenu();
+      return;
+    }
+    if(e.target.closest("[data-gantt-sortdir]")){
+      ganttState.sortDir = ganttState.sortDir === "desc" ? "asc" : "desc";
       saveGanttPrefs();
       renderGantt();
       renderGanttViewsMenu();

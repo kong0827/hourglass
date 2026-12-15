@@ -88,6 +88,7 @@ public interface TaskMapper {
     List<Task> selectWorkPage(@Param("workspaceId") String workspaceId,
                               @Param("q") com.hourglass.dto.WorkColumnQuery q,
                               @Param("query") GanttQuery query, @Param("sort") String sort,
+                              @Param("sortDir") String sortDir,
                               @Param("offset") int offset, @Param("limit") int limit);
 
     /** 工作页指标：条件聚合成一行，不返回明细 */
@@ -117,6 +118,7 @@ public interface TaskMapper {
     /** 列表视图分页：筛选 + 排序 + LIMIT 都在 SQL 完成 */
     List<Task> selectTaskList(@Param("workspaceId") String workspaceId, @Param("query") GanttQuery query,
                               @Param("columnIds") List<String> columnIds, @Param("sort") String sort,
+                              @Param("sortDir") String sortDir,
                               @Param("limit") int limit, @Param("offset") int offset);
 
     /** 日历：与月份区间有交集的候选任务（due_date 收敛区间，精确判定仍在 Java） */

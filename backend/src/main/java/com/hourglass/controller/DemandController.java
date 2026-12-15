@@ -94,12 +94,13 @@ public class DemandController {
                                                 @RequestParam(required = false) String cats,
                                                 @RequestParam(required = false) String creators,
                                                 @RequestParam(required = false) String sort,
+                                                @RequestParam(required = false) String sortDir,
                                                 @RequestParam(required = false) String deliveryStage,
                                                 @RequestParam(required = false) Boolean held,
                                                 @RequestParam(required = false) Boolean watching,
                                                 @RequestParam(required = false) Integer limit,
                                                 @CurrentWorkspace WorkspaceCtx ctx) {
-        DemandQuery query = query(reqId, null, q, pris, kinds, cats, reqs, sort, 0, limit);
+        DemandQuery query = query(reqId, null, q, pris, kinds, cats, reqs, sort, sortDir, 0, limit);
         query.setCreators(csv(creators));
         query.setDeliveryStage(deliveryStage);
         query.setHeld(Boolean.TRUE.equals(held));
@@ -128,6 +129,7 @@ public class DemandController {
                                       @RequestParam(required = false) String reqs,
                                       @RequestParam(required = false) String creators,
                                       @RequestParam(required = false) String sort,
+                                      @RequestParam(required = false) String sortDir,
                                       @RequestParam(required = false) String deliveryStage,
                                       @RequestParam(required = false) String versionId,
                                       @RequestParam(required = false) String closeReason,
@@ -141,7 +143,7 @@ public class DemandController {
                                       @RequestParam(required = false) Integer offset,
                                       @RequestParam(required = false) Integer limit,
                                       @CurrentWorkspace WorkspaceCtx ctx) {
-        DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit);
+        DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, sortDir, offset, limit);
         query.setStatuses(csv(statuses));
         query.setCreators(csv(creators));
         query.setConfirmReason(confirmReason);
@@ -173,6 +175,7 @@ public class DemandController {
                                             @RequestParam(required = false) String reqs,
                                             @RequestParam(required = false) String creators,
                                             @RequestParam(required = false) String sort,
+                                            @RequestParam(required = false) String sortDir,
                                             @RequestParam(required = false) String deliveryStage,
                                             @RequestParam(required = false) String versionId,
                                             @RequestParam(required = false) String closeReason,
@@ -183,7 +186,7 @@ public class DemandController {
                                             @RequestParam(required = false) Integer offset,
                                             @RequestParam(required = false) Integer limit,
                                             @CurrentWorkspace WorkspaceCtx ctx) {
-        DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit);
+        DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, sortDir, offset, limit);
         query.setStatuses(csv(statuses));
         query.setCreators(csv(creators));
         query.setHeld(Boolean.TRUE.equals(held));
@@ -202,6 +205,7 @@ public class DemandController {
             @RequestParam(required = false) String cats,
             @RequestParam(required = false) String reqs,
             @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String sortDir,
             @RequestParam(required = false) String deliveryStage,
             @RequestParam(required = false) String versionId,
             @RequestParam(required = false) String closeReason,
@@ -211,7 +215,7 @@ public class DemandController {
             @RequestParam(required = false) Integer offset,
             @RequestParam(required = false) Integer limit,
             @CurrentWorkspace WorkspaceCtx ctx) {
-        DemandQuery query = extended(query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit),
+        DemandQuery query = extended(query(reqId, status, q, pris, kinds, cats, reqs, sort, sortDir, offset, limit),
                 deliveryStage, versionId, closeReason, closeStage, focus);
         query.setWatchingOnly(Boolean.TRUE.equals(watching));
         return ApiResult.ok(demandService.workpage(ctx.getWsId(), ctx.getUserId(), query));
@@ -292,7 +296,8 @@ public class DemandController {
     }
 
     private static DemandQuery query(String reqId, String status, String q, String pris, String kinds,
-                                     String cats, String reqs, String sort, Integer offset, Integer limit) {
+                                     String cats, String reqs, String sort, String sortDir,
+                                     Integer offset, Integer limit) {
         DemandQuery query = new DemandQuery();
         query.setReqId(reqId == null || reqId.trim().isEmpty() ? null : reqId.trim());
         query.setStatus(status);
@@ -302,6 +307,8 @@ public class DemandController {
         query.setCats(csv(cats));
         query.setReqs(csv(reqs));
         query.setSort(sort);
+        String dir = sortDir == null ? null : sortDir.trim();
+        query.setSortDir("asc".equals(dir) || "desc".equals(dir) ? dir : null);
         query.setOffset(offset == null ? 0 : offset);
         query.setLimit(limit == null ? 50 : limit);
         return query;

@@ -133,7 +133,12 @@ window.addEventListener("ds:delivery-changed", function(e){
 });
 var projectWorkspaceId = "", memberFilter = { companyName:"", department:"", roleTitle:"" };
 function workspaceId(){ return rt.currentWs && rt.currentWs.id || ""; }
-var effectiveMode = null, drillSort = "default", drillOnlyRisk = false, drillInitialized = false;
+var effectiveMode = null, drillSort = "default", drillSortDir = "asc", drillOnlyRisk = false, drillInitialized = false;
+var DRILL_SORT_DEFAULT_DIR = { overdue: "desc", progress: "asc" };
+function drillSortDirOf(){
+  if(drillSort === "default") return "asc";
+  return drillSortDir === "asc" || drillSortDir === "desc" ? drillSortDir : (DRILL_SORT_DEFAULT_DIR[drillSort] || "asc");
+}
 var DRILL_PAGE = 20, drillLimits = {};
 function drillLimit(key){ return drillLimits[key] || DRILL_PAGE; }
 /* 页面标题承载项目名：面包屑只表示所在位置（项目 / 驾驶舱） */
@@ -2363,10 +2368,12 @@ function drillProjectRow(p){
 function sortedProjects(){
   var list = ((pfCache && pfCache.projects) || []).slice();
   if(drillOnlyRisk) list = list.filter(function(p){ return p.health !== "green"; });
+  var sign = drillSortDirOf() === "desc" ? -1 : 1;
+  function dirCmp(x, y){ return x === y ? 0 : (x < y ? -1 : 1) * sign; }
   if(drillSort === "overdue") list.sort(function(a, b){
-    return (b.overdue || 0) - (a.overdue || 0) || (a.progressPct || 0) - (b.progressPct || 0);
+    return dirCmp(a.overdue || 0, b.overdue || 0) || (a.progressPct || 0) - (b.progressPct || 0);
   });
-  if(drillSort === "progress") list.sort(function(a, b){ return (a.progressPct || 0) - (b.progressPct || 0); });
+  if(drillSort === "progress") list.sort(function(a, b){ return dirCmp(a.progressPct || 0, b.progressPct || 0); });
   return list;
 }
 /* 只按当前可见项目判断：被「只看需关注」过滤掉的项目留有展开态，不应让按钮显示「全部收起」 */
@@ -2377,8 +2384,14 @@ function drillControls(){
   function opt(v, label){
     return '<option value="' + v + '"' + (drillSort === v ? " selected" : "") + '>' + label + '</option>';
   }
+  var sd = drillSortDirOf();
   return '<select id="drillSort" class="mini-select" aria-label="项目排序">'
-    + opt("default", "默认排序") + opt("overdue", "逾期优先") + opt("progress", "进度最低") + '</select>'
+    + opt("default", "默认排序") + opt("overdue", "按逾期数") + opt("progress", "按进度") + '</select>'
+    + (drillSort !== "default"
+      ? '<button class="btn sm ghost smart-sort-dir" type="button" data-drill-sortdir aria-label="切换排序方向" title="'
+        + (sd === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">'
+        + (sd === "desc" ? "↓" : "↑") + '</button>'
+      : '')
     + '<button class="btn sm" type="button" data-drill-risk aria-pressed="' + drillOnlyRisk + '">只看需关注</button>'
     + '<button class="btn sm" type="button" data-drill-expand-toggle>' + (anyDrillExpanded() ? "全部收起" : "全部展开") + '</button>'
     + '<button class="btn sm" type="button" data-drill-export>导出</button>';
@@ -2608,6 +2621,11 @@ function onClick(e){
       renderDrill();
       return;
     }
+    if(e.target.closest("[data-drill-sortdir]")){
+      drillSortDir = drillSortDirOf() === "desc" ? "asc" : "desc";
+      renderDrill();
+      return;
+    }
     if(e.target.closest("[data-drill-expand-toggle]")){
       if(anyDrillExpanded()) collapseAllDrill(); else expandAllDrill();
       return;
@@ -2671,7 +2689,11 @@ function renderAfterModeSwitch(){
   else loadProject();
 }
 function onChange(e){
-  if(e.target.id === "drillSort"){ drillSort = e.target.value; renderDrill(); }
+  if(e.target.id === "drillSort"){
+    drillSort = e.target.value;
+    drillSortDir = DRILL_SORT_DEFAULT_DIR[drillSort] || "asc";
+    renderDrill();
+  }
   var pcSizeSel = e.target.closest("[data-pc-size]");
   if(pcSizeSel){
     var size = Number(pcSizeSel.value);

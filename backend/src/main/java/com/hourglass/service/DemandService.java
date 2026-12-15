@@ -1133,6 +1133,7 @@ public class DemandService {
         q.setWatchingOnly(src.isWatchingOnly());
         q.setLite(src.isLite());
         q.setSort(src.getSort());
+        q.setSortDir(src.getSortDir());
         q.setOffset(src.getOffset());
         q.setLimit(src.getLimit());
         q.setViewerId(src.getViewerId());

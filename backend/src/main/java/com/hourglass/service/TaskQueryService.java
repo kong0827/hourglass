@@ -466,7 +466,7 @@ public class TaskQueryService {
      * 收敛到近 90 天（metricRange=quarter），避免大空间全表统计。
      */
     public TaskWorkpageResponse workpage(String workspaceId, String userId, BoardQuery query,
-                                         String column, String range, String sort,
+                                         String column, String range, String sort, String sortDir,
                                          int offset, int limit) {
         LocalDate today = LocalDate.now();
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
@@ -539,7 +539,7 @@ public class TaskQueryService {
         int safeLimit = limit <= 0 ? Consts.WORKPAGE_MAX_LIMIT : Math.min(limit, Consts.WORKPAGE_MAX_LIMIT);
         List<Task> items = matched <= safeOffset ? new ArrayList<Task>()
                 : taskMapper.selectWorkPage(workspaceId, cq, gq, normalizeWorkSort(sort, done),
-                        safeOffset, safeLimit);
+                        normalizeSortDir(sortDir), safeOffset, safeLimit);
         mergeTaskExtras(workspaceId, items);
 
         /* 指标与工时只在首屏聚合；追加页沿用首屏结果，避免翻页重复统计 */
@@ -595,6 +595,11 @@ public class TaskQueryService {
         return null;
     }
 
+    private static String normalizeSortDir(String sortDir) {
+        String value = Texts.trimToNull(sortDir);
+        return "asc".equals(value) || "desc".equals(value) ? value : null;
+    }
+
     private static String normalizeWorkSort(String sort, boolean done) {
         String value = Texts.trimToNull(sort);
         if ("due".equals(value) || "priority".equals(value) || "updated".equals(value)
@@ -615,16 +620,21 @@ public class TaskQueryService {
 
     /** 列表视图：筛选与 LIMIT 下推 SQL（上限 100），sort: due/priority/updated/column */
     public TaskListResponse list(String workspaceId, String userId, BoardQuery query, String sort) {
-        return list(workspaceId, userId, query, sort, 0, LIST_LIMIT);
+        return list(workspaceId, userId, query, sort, null, 0, LIST_LIMIT, true);
     }
 
     public TaskListResponse list(String workspaceId, String userId, BoardQuery query, String sort,
                                  int offset, int limit) {
-        return list(workspaceId, userId, query, sort, offset, limit, true);
+        return list(workspaceId, userId, query, sort, null, offset, limit, true);
     }
 
     public TaskListResponse list(String workspaceId, String userId, BoardQuery query, String sort,
                                  int offset, int limit, boolean includeDone) {
+        return list(workspaceId, userId, query, sort, null, offset, limit, includeDone);
+    }
+
+    public TaskListResponse list(String workspaceId, String userId, BoardQuery query, String sort,
+                                 String sortDir, int offset, int limit, boolean includeDone) {
         LocalDate today = LocalDate.now();
         GanttQuery gq = GanttQuery.from(query, today, null, null, includeDone);
         gq.setViewerId(projectAccess.viewerScope(workspaceId, userId));
@@ -633,7 +643,8 @@ public class TaskQueryService {
         int safeLimit = limit <= 0 ? LIST_LIMIT : Math.min(limit, LIST_LIMIT);
         int total = taskMapper.countTaskList(workspaceId, gq);
         List<Task> items = total <= safeOffset || total == 0 ? new ArrayList<Task>()
-                : taskMapper.selectTaskList(workspaceId, gq, columnOrder(workspaceId), s, safeLimit, safeOffset);
+                : taskMapper.selectTaskList(workspaceId, gq, columnOrder(workspaceId), s,
+                        normalizeSortDir(sortDir), safeLimit, safeOffset);
         mergeTaskExtras(workspaceId, items);
         annotateSearch(items, query.getQ());
         permissions.markJudgeable(userId, workspaceId, items);

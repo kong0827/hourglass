@@ -12,7 +12,9 @@ import { icon } from "../core/icons.js";
 import { daysBetween, downloadCsv, fmtDate } from "./manager-shared.js";
 
 var cache = null, seq = 0, sending = false;
-var filter = { scope:"all", owner:"", q:"", sort:"urgent" };
+var filter = { scope:"all", owner:"", q:"", sort:"urgent", sortDir:"desc" };
+var RISK_SORT_DEFAULT_DIR = { urgent:"desc", due:"asc" };
+function riskSortDir(){ return filter.sortDir === "asc" || filter.sortDir === "desc" ? filter.sortDir : (RISK_SORT_DEFAULT_DIR[filter.sort] || "asc"); }
 var KIND_META = {
   overdue: { title:"逾期", cls:"overdue" },
   blocked: { title:"被阻塞", cls:"blocked" },
@@ -63,6 +65,8 @@ function meName(){
 function rowsOf(kind){
   var today = cache.today;
   var mine = meName();
+  var sign = riskSortDir() === "desc" ? -1 : 1;
+  function dirCmp(x, y){ return x === y ? 0 : (x < y ? -1 : 1) * sign; }
   return (cache[kind] || []).filter(function(t){
     if(filter.scope === "mine" && (!mine || t.owner !== mine)) return false;
     if(filter.owner && t.owner !== filter.owner) return false;
@@ -70,10 +74,13 @@ function rowsOf(kind){
     return true;
   }).sort(function(a, b){
     if(filter.sort === "due"){
-      var da = a.dueDate ? String(a.dueDate).slice(0, 10) : "9999", db = b.dueDate ? String(b.dueDate).slice(0, 10) : "9999";
-      if(da !== db) return da < db ? -1 : 1;
+      var da = a.dueDate ? String(a.dueDate).slice(0, 10) : "", db = b.dueDate ? String(b.dueDate).slice(0, 10) : "";
+      if(!da && db) return 1;
+      if(da && !db) return -1;
+      if(da !== db) return dirCmp(da, db);
+      return severity(b, kind, today) - severity(a, kind, today);
     }
-    return severity(b, kind, today) - severity(a, kind, today);
+    return dirCmp(severity(a, kind, today), severity(b, kind, today));
   });
 }
 function groupMeta(kind, rows){
@@ -158,6 +165,17 @@ function syncFilterUi(){
   var allBtn = $("riskScopeAll"), mineBtn = $("riskScopeMine");
   if(allBtn){ allBtn.textContent = "全部项目 " + over; allBtn.setAttribute("aria-pressed", filter.scope === "all" ? "true" : "false"); }
   if(mineBtn){ mineBtn.textContent = "我负责 " + mine; mineBtn.setAttribute("aria-pressed", filter.scope === "mine" ? "true" : "false"); }
+  var body = $("risksBody");
+  if(body){
+    var sortSel = body.querySelector("[data-risk-sort]");
+    if(sortSel && sortSel.value !== filter.sort) sortSel.value = filter.sort;
+    var dirBtn = body.querySelector("[data-risk-sortdir]");
+    if(dirBtn){
+      var dir = riskSortDir();
+      dirBtn.textContent = dir === "desc" ? "↓" : "↑";
+      dirBtn.title = dir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序";
+    }
+  }
 }
 function renderRisks(){
   var today = cache.today, over = cache.overloaded || [];
@@ -193,9 +211,10 @@ function renderRisks(){
       '</select>' +
       '<label class="risk-search">' + icon("search", 13) + '<input type="search" data-risk-q placeholder="搜索工作项标题" aria-label="搜索工作项标题"></label>' +
       '<select class="mini-select" data-risk-sort aria-label="排序">' +
-        '<option value="urgent">按紧迫度排序</option>' +
-        '<option value="due">按截止日期排序</option>' +
+        '<option value="urgent"' + (filter.sort === "urgent" ? ' selected' : '') + '>按紧迫度排序</option>' +
+        '<option value="due"' + (filter.sort === "due" ? ' selected' : '') + '>按截止日期排序</option>' +
       '</select>' +
+      '<button class="btn sm ghost smart-sort-dir" type="button" data-risk-sortdir aria-label="切换排序方向" title="' + (riskSortDir() === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' + (riskSortDir() === "desc" ? "↓" : "↑") + '</button>' +
     '</div>' +
     '<div class="risk-layout"><div id="riskMain"></div><div id="riskRail"></div></div>';
   syncFilterUi();
@@ -261,6 +280,7 @@ if($("risksBody"))$("risksBody").addEventListener("click",function(e){
   if(e.target.closest("[data-risk-export]")){exportRisks();return;}
   var scope=e.target.closest("[data-risk-scope]");
   if(scope){filter.scope=scope.dataset.riskScope;renderRiskLists();return;}
+  if(e.target.closest("[data-risk-sortdir]")){filter.sortDir=riskSortDir()==="desc"?"asc":"desc";renderRiskLists();return;}
   if(e.target.closest("[data-nudge-all]")){
     var ids=(cache.overdue||[]).map(function(t){return t.id;});
     UI.showConfirm({title:"催办逾期",msg:"将向这些逾期工作项的负责人发送站内通知，共 <b>"+ids.length+"</b> 项。是否继续？",okText:"发送催办",danger:false}).then(function(ok){if(ok)nudge(ids);});return;
@@ -271,7 +291,7 @@ if($("risksBody"))$("risksBody").addEventListener("change",function(e){
   var owner=e.target.closest("[data-risk-owner]");
   if(owner){filter.owner=owner.value;renderRiskLists();return;}
   var sort=e.target.closest("[data-risk-sort]");
-  if(sort){filter.sort=sort.value;renderRiskLists();}
+  if(sort){filter.sort=sort.value;filter.sortDir=RISK_SORT_DEFAULT_DIR[filter.sort]||"asc";renderRiskLists();}
 });
 if($("risksBody"))$("risksBody").addEventListener("input",function(e){
   var q=e.target.closest("[data-risk-q]");

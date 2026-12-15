@@ -332,6 +332,10 @@ function listRequestParams(offset, limit){
   var requestSort = smart.sort === "default" ? serverSort : smart.sort;
   if(requestSort === "estimate" || requestSort === "actual") requestSort = serverSort;
   var extra = {sort:requestSort, offset:offset || 0, limit:limit || LIST_PAGE_SIZE};
+  /* 方向下推服务端，翻页时各页按同一方向截取，不会出现首屏是升序、本地倒排后顺序错位 */
+  if(requestSort === smart.sort && (requestSort === "due" || requestSort === "priority" || requestSort === "updated")){
+    extra.sortDir = smart.sortDir;
+  }
   /* 能下推的预置条件下推，避免 500 条上限截断后本地预置结果偏少。 */
   if(smart.preset === "mine" && !state.owners.length && rt.currentUser){
     var myName = rt.currentUser.displayName || rt.currentUser.username;

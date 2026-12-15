@@ -77,6 +77,7 @@ var st = {
   range:DEFAULT_RANGE,
   group:"none",
   sort:"due",
+  sortDir:"asc",
   scope:emptyScope(),
   tabs:null,
   data:null,
@@ -107,6 +108,10 @@ function normalizeSort(col, v){
   var list = SORTS[isDone(col) ? "done" : "open"];
   return list.indexOf(v) !== -1 ? v : defaultSort(col);
 }
+/* 各排序列的默认方向（完成/更新倒序，截止/优先级正序），方向按钮与表头都可翻转 */
+var WC_SORT_DIR = { completed:"desc", updated:"desc", priority:"asc", due:"asc" };
+function wcDefaultDir(sort){ return WC_SORT_DIR[sort] || "asc"; }
+function normalizeSortDir(dir, sort){ return dir === "asc" || dir === "desc" ? dir : wcDefaultDir(sort); }
 function dueLabel(v){
   for(var i = 0; i < DUE_OPTIONS.length; i++) if(DUE_OPTIONS[i][0] === v) return DUE_OPTIONS[i][1];
   return v || "";
@@ -182,6 +187,7 @@ function routeHash(){
   if(isDone(st.col) && st.range !== defaultRange(st.col)) h += "&range=" + encodeURIComponent(st.range);
   if(st.group !== "none") h += "&group=" + encodeURIComponent(st.group);
   if(st.sort !== defaultSort(st.col)) h += "&sort=" + encodeURIComponent(st.sort);
+  if(st.sortDir !== wcDefaultDir(st.sort)) h += "&sortDir=" + encodeURIComponent(st.sortDir);
   var scope = scopeQuery(st.scope);
   if(scope) h += "&" + scope;
   return h;
@@ -191,7 +197,7 @@ function parseRoute(){
   var qi = raw.indexOf("?");
   if((qi >= 0 ? raw.substring(0, qi) : raw) !== "workcolumn") return null;
   var params = new URLSearchParams(qi >= 0 ? raw.substring(qi + 1) : "");
-  return { col: params.get("col") || "", range: params.get("range") || "", group: params.get("group") || "", sort: params.get("sort") || "", scope: parseScope(params) };
+  return { col: params.get("col") || "", range: params.get("range") || "", group: params.get("group") || "", sort: params.get("sort") || "", sortDir: params.get("sortDir") || "", scope: parseScope(params) };
 }
 function syncRoute(push){
   var h = routeHash();
@@ -207,6 +213,7 @@ function queryParams(offset){
     col: st.col,
     range: isDone(st.col) ? st.range : null,
     sort: st.sort,
+    sortDir: st.sortDir,
     offset: offset,
     limit: PAGE_SIZE
   };
@@ -252,8 +259,10 @@ function load(reset, quiet){
     var resolved = data.column || st.col;
     var colChanged = resolved !== st.col;
     if(colChanged){
+      var prevSort = st.sort;
       st.col = resolved;
       st.sort = normalizeSort(resolved, st.sort);
+      st.sortDir = st.sort === prevSort ? normalizeSortDir(st.sortDir, st.sort) : wcDefaultDir(st.sort);
       UI.closeAllPops();
     }
     if(isDone(resolved) && data.range) st.range = normalizeRange(data.range, resolved);
@@ -299,6 +308,7 @@ function enterWorkColumn(){
   st.range = normalizeRange(route.range, st.col);
   st.group = normalizeGroup(route.group);
   st.sort = normalizeSort(st.col, route.sort);
+  st.sortDir = normalizeSortDir(route.sortDir, st.sort);
   st.scope = route.scope;
   st.data = null;
   st.rows = [];
@@ -322,16 +332,18 @@ function refreshFromHash(){
     range: normalizeRange(route.range, col),
     group: normalizeGroup(route.group),
     sort: normalizeSort(col, route.sort),
+    sortDir: normalizeSortDir(route.sortDir, normalizeSort(col, route.sort)),
     scope: route.scope
   };
   var sameQuery = next.col === st.col && next.range === st.range &&
-    next.sort === st.sort && scopeSig(next.scope) === scopeSig(st.scope);
+    next.sort === st.sort && next.sortDir === st.sortDir && scopeSig(next.scope) === scopeSig(st.scope);
   var sameView = sameQuery && next.group === st.group;
   if(sameView) return;
   st.col = next.col;
   st.range = next.range;
   st.group = next.group;
   st.sort = next.sort;
+  st.sortDir = next.sortDir;
   st.scope = next.scope;
   st.moreOpen = false;
   /* 只改了分组：数据一样，重排即可，不重新请求 */
@@ -800,6 +812,9 @@ function filtersHTML(){
       '<span class="wc-viewopts">' +
         (done ? '<label class="wc-inline"><span>完成时间</span><select data-wc-filter="range">' + rangeSelectHTML() + '</select></label>' : "") +
         '<label class="wc-inline"><span>排序</span><select data-wc-filter="sort">' + sortSelectHTML() + '</select></label>' +
+        '<button class="btn sm ghost smart-sort-dir" type="button" data-wc-sortdir aria-label="切换排序方向" title="' +
+          (st.sortDir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' +
+          (st.sortDir === "desc" ? "↓" : "↑") + '</button>' +
         '<label class="wc-inline"><span>分组</span><select data-wc-filter="group">' + groupOptionsHTML(GROUP_OPTIONS, st.group) + '</select></label>' +
       '</span>' +
     '</div>' +
@@ -907,8 +922,7 @@ var WC_COL_DEFS = {
   risk:{ label:"风险", w:"84px", min:84 },
   tag:{ label:"标签", w:"104px", min:104 }
 };
-/* 排序方向由服务端 SQL 固定（完成/更新倒序，截止/优先级正序），表头只切列、不翻转方向 */
-var WC_SORT_DIR = { completed:"desc", updated:"desc", priority:"asc", due:"asc" };
+/* 排序方向可选：各排序列默认方向见 WC_SORT_DIR，表头与筛选行方向按钮都可翻转 */
 var WC_LIST_COLS = {
   open:["title","type","priority","owner","due","work","risk","tag"],
   done:["title","type","priority","owner","completed","cycle","work","risk","tag"]
@@ -930,10 +944,10 @@ function wcHeadCellHTML(c, cs){
   var cls = c.align === "right" ? ' class="ta-r"' : '';
   if(!c.sort) return '<span' + cls + '>' + esc(c.label) + '</span>';
   var active = cs.sort === c.sort;
-  var desc = WC_SORT_DIR[c.sort] === "desc";
+  var desc = active && cs.sortDir === "desc";
   return '<span aria-sort="' + (active ? (desc ? "descending" : "ascending") : "none") + '"' + cls + '>' +
     '<button class="lh-sort' + (active ? " on" : "") + '" type="button" data-wc-sort="' + c.sort + '"' +
-      ' title="按「' + esc(c.label) + '」排序">' + esc(c.label) +
+      ' title="按「' + esc(c.label) + '」' + (active ? (desc ? "降序，点击切换升序" : "升序，点击切换降序") : "排序") + '">' + esc(c.label) +
       '<i class="lh-ind" aria-hidden="true">' + (active ? (desc ? "↓" : "↑") : "") + '</i></button></span>';
 }
 function wcRowHTML(t, done, mode, cols){
@@ -1291,7 +1305,9 @@ function switchCol(col){
   if(!col || col === st.col) return;
   st.col = col;
   st.range = normalizeRange(st.range, col);
+  var prevSort = st.sort;
   st.sort = normalizeSort(col, st.sort);
+  st.sortDir = st.sort === prevSort ? normalizeSortDir(st.sortDir, st.sort) : wcDefaultDir(st.sort);
   /* 已完成列不累计逾期，截止期与「今日聚焦」这两个维度带过去只会得到空结果 */
   if(isDone(col)){ st.scope.due = ""; st.scope.focus = false; }
   st.data = null;
@@ -1363,12 +1379,23 @@ if(bodyEl){
     }
     var sortBtn = e.target.closest("[data-wc-sort]");
     if(sortBtn){
-      if(st.sort !== sortBtn.dataset.wcSort){
-        st.sort = normalizeSort(st.col, sortBtn.dataset.wcSort);
-        st.offset = 0;
-        syncRoute(false);
-        load(true, true);
+      var wcKey = sortBtn.dataset.wcSort;
+      if(st.sort === wcKey){
+        st.sortDir = st.sortDir === "desc" ? "asc" : "desc";
+      }else{
+        st.sort = normalizeSort(st.col, wcKey);
+        st.sortDir = wcDefaultDir(st.sort);
       }
+      st.offset = 0;
+      syncRoute(false);
+      load(true, true);
+      return;
+    }
+    if(e.target.closest("[data-wc-sortdir]")){
+      st.sortDir = st.sortDir === "desc" ? "asc" : "desc";
+      st.offset = 0;
+      syncRoute(false);
+      load(true, true);
       return;
     }
     var layout = e.target.closest("[data-wc-layout]");
@@ -1416,6 +1443,7 @@ if(bodyEl){
     }
     if(key === "sort"){
       st.sort = normalizeSort(st.col, el.value);
+      st.sortDir = wcDefaultDir(st.sort);
       st.offset = 0;
       syncRoute(false);
       load(true, true);

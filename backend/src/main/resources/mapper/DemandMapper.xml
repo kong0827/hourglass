@@ -413,23 +413,52 @@
   <sql id="pageOrder">
     <choose>
       <when test="q.sort == 'priority'">
-        ORDER BY FIELD(d.priority, 'P0', 'P1', 'P2', 'P3'), d.created_at DESC, d.id
+        ORDER BY
+        <choose>
+          <when test="q.sortDir == 'desc'">FIELD(d.priority, 'P3', 'P2', 'P1', 'P0'), d.created_at DESC, d.id</when>
+          <otherwise>FIELD(d.priority, 'P0', 'P1', 'P2', 'P3'), d.created_at DESC, d.id</otherwise>
+        </choose>
       </when>
       <when test="q.sort == 'expect'">
-        ORDER BY d.expect_date IS NULL, d.expect_date, d.created_at DESC, d.id
+        ORDER BY d.expect_date IS NULL,
+        <choose>
+          <when test="q.sortDir == 'desc'">d.expect_date DESC</when>
+          <otherwise>d.expect_date ASC</otherwise>
+        </choose>
+        , d.created_at DESC, d.id
       </when>
       <when test="q.sort == 'wsjf'">
         ORDER BY (d.wsjf_business + d.wsjf_urgency + d.wsjf_risk) * 10 / d.wsjf_effort IS NULL,
-                 (d.wsjf_business + d.wsjf_urgency + d.wsjf_risk) * 10 / d.wsjf_effort DESC, d.id
+                 (d.wsjf_business + d.wsjf_urgency + d.wsjf_risk) * 10 / d.wsjf_effort
+        <choose>
+          <when test="q.sortDir == 'asc'">ASC</when>
+          <otherwise>DESC</otherwise>
+        </choose>
+        , d.id
       </when>
       <when test="q.sort == 'created'">
-        ORDER BY d.created_at DESC, d.id
+        ORDER BY d.created_at
+        <choose>
+          <when test="q.sortDir == 'asc'">ASC</when>
+          <otherwise>DESC</otherwise>
+        </choose>
+        , d.id
       </when>
       <when test="q.sort == 'updated'">
-        ORDER BY d.updated_at DESC, d.id
+        ORDER BY d.updated_at
+        <choose>
+          <when test="q.sortDir == 'asc'">ASC</when>
+          <otherwise>DESC</otherwise>
+        </choose>
+        , d.id
       </when>
       <when test="q.sort == 'rank'">
-        ORDER BY d.sort_rank = 0, d.sort_rank, FIELD(d.priority, 'P0', 'P1', 'P2', 'P3'), d.created_at DESC, d.id
+        ORDER BY d.sort_rank = 0, d.sort_rank
+        <choose>
+          <when test="q.sortDir == 'desc'">DESC</when>
+          <otherwise>ASC</otherwise>
+        </choose>
+        , FIELD(d.priority, 'P0', 'P1', 'P2', 'P3'), d.created_at DESC, d.id
       </when>
       <otherwise>
         ORDER BY FIELD(d.status, 'review', 'pass', 'plan', 'done', 'closed', 'rej', 'canceled'),
