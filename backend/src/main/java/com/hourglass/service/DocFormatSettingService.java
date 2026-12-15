@@ -39,7 +39,7 @@ public class DocFormatSettingService {
         KEYS = Collections.unmodifiableList(keys);
 
         Map<String, String> labels = new LinkedHashMap<String, String>();
-        labels.put("markdown", "Markdown 文档");
+        labels.put("markdown", "文档");
         labels.put("sheet", "表格（Excel）");
         labels.put("univer", "富文本（Univer，旧格式）");
         LABELS = Collections.unmodifiableMap(labels);

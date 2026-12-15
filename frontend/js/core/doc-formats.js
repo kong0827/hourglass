@@ -11,7 +11,7 @@ import { rt } from "./state.js";
 var EVENT = "ds:docformats";
 
 export var DOC_FORMATS = [
-  { key: "markdown", label: "Markdown 文档", hint: "保存为 .md，阅读与老阅读都能直接编辑", defaultEnabled: true },
+  { key: "markdown", label: "文档", hint: "保存为 .md，阅读与老阅读都能直接编辑", defaultEnabled: true },
   { key: "sheet", label: "表格（Excel）", hint: "像 Excel 一样编辑，支持多工作表与单元格批注", defaultEnabled: true },
   { key: "univer", label: "富文本（Univer，旧格式）", hint: "旧版富文本编辑器；只为兼容存量开启，新建不建议使用", defaultEnabled: false }
 ];
