@@ -309,6 +309,7 @@ class Browser {
       /* 新账号登录时默认工作空间尚不存在产生的 404 属环境预置噪声，切换后清掉 */
       this.netErrors.length = 0;
     }
+    await this.evaluate(`import("./js/core/state.js").then(({rt}) => rt.reqsLoaded ? true : import("./js/views/board.js").then(m => { m.loadReqs(); return true; }))`);
     await this.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.currentWs.id === ${JSON.stringify(WS)} && rt.reqsLoaded)`, "应用初始化", 25000)
       .catch(async e => {
         const st = await this.evaluate(`import("./js/core/state.js").then(s => ({u:!!s.rt.currentUser, ws:s.rt.currentWs && s.rt.currentWs.id, loaded:s.rt.reqsLoaded, loading:s.rt.reqsLoading, err:s.rt.reqsError, path:location.pathname, view:document.body.dataset.view}))`).catch(() => null);
@@ -320,6 +321,8 @@ class Browser {
   }
   async reloadApp(){
     await this.call("Page.navigate", { url: BASE + "/" });
+    await this.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "应用重载", 25000);
+    await this.evaluate(`import("./js/core/state.js").then(({rt}) => rt.reqsLoaded ? true : import("./js/views/board.js").then(m => { m.loadReqs(); return true; }))`);
     await this.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用重载", 25000);
     await this.evaluate(`(() => {
       Object.keys(localStorage).filter(k => k.indexOf("hg.docInlineDraft:") === 0).forEach(k => localStorage.removeItem(k));
