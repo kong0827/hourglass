@@ -128,7 +128,7 @@ public class DemandService {
         this.demandWatch = demandWatch;
     }
 
-    /** 列表模式分页：筛选/排序/分页全在 SQL，counts 忽略 status 与列内阶段条件 */
+    /** 列表模式分页：筛选/排序/分页全在 SQL，counts 忽略 status、保留交付阶段，stageCounts 反之 */
     public DemandPage page(String workspaceId, String userId, DemandQuery query) {
         long startedAt = System.currentTimeMillis();
         prepare(workspaceId, userId, query);
@@ -180,6 +180,7 @@ public class DemandService {
         page.setItems(items);
         page.setHasMore(query.getOffset() + items.size() < total);
         page.setCounts(counts);
+        page.setStageCounts(pageStageCounts(query));
         page.setFacets(filterFacets(query, true));
         page.setReqCounts(reqCounts(query));
         page.setTook(System.currentTimeMillis() - startedAt);
@@ -447,6 +448,7 @@ public class DemandService {
         out.setLimit(page.getLimit());
         out.setHasMore(page.isHasMore());
         out.setCounts(page.getCounts());
+        out.setStageCounts(page.getStageCounts());
         out.setFacets(page.getFacets());
 
         List<Demand> demands = page.getItems();
@@ -997,6 +999,30 @@ public class DemandService {
         return false;
     }
 
+    private Map<String, Integer> pageStageCounts(DemandQuery query) {
+        DemandQuery scope = copyOf(query);
+        scope.setDeliveryStage(null);
+        Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
+        for (String stage : DELIVERY_STAGES) {
+            counts.put(stage, 0);
+        }
+        List<Map<String, Object>> rows = demandMapper.countGroupByDeliveryStage(scope);
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                Object stage = row.get("stage");
+                if (stage != null && counts.containsKey(String.valueOf(stage))) {
+                    counts.put(String.valueOf(stage), intValue(row.get("cnt")));
+                }
+            }
+        }
+        int all = 0;
+        for (String stage : DELIVERY_STAGES) {
+            all += countOf(counts, stage);
+        }
+        counts.put("all", all);
+        return counts;
+    }
+
     private Map<String, Integer> deliveryStageCounts(DemandQuery query, String status) {        DemandQuery scope = copyOf(query);
         scope.setStatus(status);
         scope.setDeliveryStage(null);
@@ -1089,11 +1115,11 @@ public class DemandService {
         bucket.put(k, (old == null ? 0 : old) + n);
     }
 
+    /** 各状态条数：忽略 status/statuses，保留交付阶段条件（调用方需要时自行清掉） */
     private Map<String, Integer> countByStatus(DemandQuery query) {
         DemandQuery countsQuery = copyOf(query);
         countsQuery.setStatus(null);
         countsQuery.setStatuses(new ArrayList<String>());
-        countsQuery.setDeliveryStage(null);
         Map<String, Integer> counts = new java.util.LinkedHashMap<String, Integer>();
         for (String status : DEMAND_STATUSES) {
             counts.put(status, 0);

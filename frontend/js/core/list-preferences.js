@@ -46,8 +46,8 @@ var DEFS = {
     mode: "board",
     modes: ["board", "table", "gantt"],
     required: "title",
-    labels: { title:"需求", no:"编号", kind:"类型", category:"分类", priority:"优先级", status:"状态", project:"项目", version:"目标版本", expectDate:"期望交付", proposedDate:"业务提出", wsjf:"WSJF", source:"来源", reviewer:"评审人", createdAt:"提交时间" },
-    defaults: ["title","no","kind","priority","status","project","version","expectDate","wsjf"]
+    labels: { title:"需求", no:"编号", kind:"类型", category:"分类", priority:"优先级", status:"状态", stage:"交付阶段", project:"项目", version:"目标版本", expectDate:"期望交付", proposedDate:"业务提出", wsjf:"WSJF", source:"来源", reviewer:"评审人", createdAt:"提交时间" },
+    defaults: ["title","no","kind","priority","status","stage","project","version","expectDate","wsjf"]
   }
 };
 var cache = {};
@@ -60,6 +60,14 @@ function repoColMigrated(key){
 }
 function markRepoColMigrated(key){
   try{ localStorage.setItem(REPO_COL_KEY + key, "1"); }catch(e){ /* 隐私模式等场景忽略 */ }
+}
+/* 「交付阶段」同属后加列：老偏好没有就补在状态后，用户删掉保存后不再补回 */
+var STAGE_COL_KEY = "hg.listPref.stageCol.v1:";
+function stageColMigrated(key){
+  try{ return localStorage.getItem(STAGE_COL_KEY + key) === "1"; }catch(e){ return false; }
+}
+function markStageColMigrated(key){
+  try{ localStorage.setItem(STAGE_COL_KEY + key, "1"); }catch(e){ /* 隐私模式等场景忽略 */ }
 }
 function wsKey(viewKey){ return ((rt.currentWs && rt.currentWs.id) || "none") + ":" + viewKey; }
 function defaults(viewKey){ return DEFS[viewKey].defaults.slice(); }
@@ -93,6 +101,10 @@ function load(viewKey){
       current.columns.splice(ownerAt === -1 ? 1 : ownerAt + 1, 0, "repo");
       markRepoColMigrated(key);
     }
+    if(DEFS[viewKey].labels.stage && current.columns.indexOf("stage") === -1 && !stageColMigrated(key)){
+      var statusAt = current.columns.indexOf("status");
+      current.columns.splice(statusAt === -1 ? 1 : statusAt + 1, 0, "stage");
+    }
     /* 服务端偏好晚到不能覆盖本次会话里用户已经选过的视图：
        否则先点「列表」再收到「看板」的返回，界面会停在骨架屏上 */
     if(d && !current.modeTouched && DEFS[viewKey].modes.indexOf(d.viewMode) !== -1) current.viewMode = d.viewMode;
@@ -117,6 +129,7 @@ function save(viewKey, next){
     modeTouched: !!(old && old.modeTouched) };
   return API.put("/api/list-preferences/" + viewKey, { viewMode: next.viewMode, columns: cache[key].columns }).then(function(d){
     if(d && Array.isArray(d.columns)) cache[key].columns = sanitize(viewKey, d.columns);
+    if(DEFS[viewKey].labels.stage) markStageColMigrated(key);
     return cache[key];
   }).catch(function(ex){
     if(old) cache[key] = old;

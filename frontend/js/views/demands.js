@@ -142,6 +142,7 @@ function priRank(p){ return PRI_ORDER[p] === undefined ? 9 : PRI_ORDER[p]; }
 var demands = [];
 var demandBoard = null;        /* 看板：{status: {items, matched, hasMore}, counts, stageCounts, doneStageCounts, totalAll} */
 var demandFacets = null;       /* 列表/甘特：筛选项计数（优先级/类型/分类/提出人） */
+var demandStageCounts = null;  /* 列表/甘特：交付阶段计数（忽略阶段条件本身，保留状态与其他筛选） */
 var demandTook = 0;            /* 最近一次分页查询耗时（毫秒），搜索时显示 */
 var demandColExtra = {};       /* 看板列已滚动加载的追加条目 */
 /* 三种形态查询口径不同，切回来时先用上次结果顶上，再静默补差，避免闪骨架 */
@@ -604,7 +605,7 @@ function demandCacheSig(mode){
     demSmart.kinds.join(","), demSmart.cats.join(","), demSmart.creators.join(","), demSmart.reqs.join(","),
     demSmart.sort, demSmart.sortDir,
     demSmart.watching ? "watch" : "",
-    mode === "board" ? demBoardStage : ""
+    mode === "board" ? demBoardStage : demSmart.stage
   ]);
 }
 function saveDemandCache(mode){
@@ -618,6 +619,7 @@ function saveDemandCache(mode){
     colExtra: demandColExtra,
     total: demandTotal,
     statusCounts: demStatusCounts,
+    stageCounts: demandStageCounts,
     hasMore: demandHasMore,
     serverFiltered: demandServerFiltered
   };
@@ -634,6 +636,7 @@ function applyDemandCache(mode){
   demandColExtra = c.colExtra;
   demandTotal = c.total;
   demStatusCounts = c.statusCounts || null;
+  demandStageCounts = c.stageCounts || null;
   demandHasMore = c.hasMore;
   demandServerFiltered = c.serverFiltered;
   demandLoadSeq++;   /* 切换前还没回来的请求不再覆盖当前形态 */
@@ -707,6 +710,7 @@ function demandPageParams(offset, limit){
     cats: demSmart.cats.join(","),
     creators: demSmart.creators.join(","),
     reqs: demSmart.reqs.join(","),
+    deliveryStage: demSmart.stage === "all" ? null : demSmart.stage,
     sort: demSmart.sort,
     watching: demSmart.watching ? 1 : null,
     sortDir: demSmart.sort === "default" ? null : demSmart.sortDir,
@@ -739,6 +743,7 @@ function loadAllDemands(silent){
     demands = (page.items || []).slice();
     demandTotal = page.total || 0;
     demStatusCounts = page.counts || null;
+    demandStageCounts = page.stageCounts || null;
     demandFacets = page.facets || null;
     demandTook = page.took == null ? demandTook : page.took;
     demandHasMore = !!page.hasMore;
@@ -772,6 +777,7 @@ function refreshDemandsInline(){
       acc = acc.concat(page.items || []);
       demandTotal = page.total || 0;
       demStatusCounts = page.counts || demStatusCounts;
+      demandStageCounts = page.stageCounts || demandStageCounts;
       demandFacets = page.facets || demandFacets;
       demandTook = page.took == null ? demandTook : page.took;
       demandHasMore = !!page.hasMore;
@@ -802,6 +808,7 @@ function loadMoreDemandTable(){
     mergeLoadedDemands(page.items);
     demandTotal = page.total || demandTotal;
     demStatusCounts = page.counts || demStatusCounts;
+    demandStageCounts = page.stageCounts || demandStageCounts;
     demandFacets = page.facets || demandFacets;
     demandTook = page.took == null ? demandTook : page.took;
     demandHasMore = !!page.hasMore;
@@ -887,6 +894,7 @@ function loadDemandGantt(silent){
     mergeGanttItems(page.items);
     demandTotal = page.total || 0;
     demStatusCounts = page.counts || null;
+    demandStageCounts = page.stageCounts || null;
     demandFacets = page.facets || null;
     demandTook = page.took == null ? demandTook : page.took;
     demandHasMore = !!page.hasMore;
@@ -910,6 +918,7 @@ function loadMoreDemandGantt(){
     mergeGanttItems(page.items);
     demandTotal = page.total || demandTotal;
     demStatusCounts = page.counts || demStatusCounts;
+    demandStageCounts = page.stageCounts || demandStageCounts;
     demandFacets = page.facets || demandFacets;
     demandTook = page.took == null ? demandTook : page.took;
     demandHasMore = !!page.hasMore;
@@ -2056,6 +2065,7 @@ function demandCell(d, key){
   if(key === "category") return demCategoryCell(d);
   if(key === "priority") return demPriorityCell(d);
   if(key === "status") return demStatusCell(d);
+  if(key === "stage") return (d.status === "plan" || d.status === "done") ? (deliveryStageTag(d.deliveryStage, d.deliveryStageSource) || demEmptyCell()) : demEmptyCell();
   if(key === "project") return demProjectCell(d);
   if(key === "version") return demVersionCell(d);
   if(key === "expectDate") return demExpectCell(d);
@@ -2664,11 +2674,15 @@ function demBoardServerSort(){
   return demSmart.sort === "default" ? "rank" : demSmart.sort;
 }
 var DEM_STATE_KEY = "ds.demandView.v2";
-var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", sortDir:"asc", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", watching:false, collapsed:{} };
+var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", sortDir:"asc", stage:"all", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", watching:false, collapsed:{} };
 /* 各状态条数由服务端聚合（忽略状态条件，其余筛选生效），列表/甘特首屏与翻页时更新 */
 var demStatusCounts = null;
 function normalizeDemPreset(value){
   return value === "rej" || value === "canceled" || value === "cancelled" ? "closed" : value;
+}
+function normalizeDemStage(value){
+  if(value === "all") return "all";
+  return DELIVERY_STAGES.some(function(s){ return s[0] === value; }) ? value : "all";
 }
 function demStatusKeys(){
   return COLS.map(function(c){ return c[0]; });
@@ -2708,6 +2722,10 @@ function demBaseRows(){
   var statuses = demEffectiveStatuses();
   return demands.filter(function(d){
     if(statuses.length && statuses.indexOf(d.status) === -1) return false;
+    if(demSmart.stage !== "all"){
+      var stage = (d.status === "plan" || d.status === "done") ? d.deliveryStage : "";
+      if(stage !== demSmart.stage) return false;
+    }
     if(demSmart.pris.length && demSmart.pris.indexOf(d.priority || "P2") === -1) return false;
     if(demSmart.kinds.length && demSmart.kinds.indexOf(demandKindName(d.itemKind)) === -1) return false;
     if(demSmart.cats.length && demSmart.cats.indexOf(d.categoryId || "") === -1) return false;
@@ -2824,7 +2842,7 @@ function demViewRows(rowsSource){
   return demGroups(base).reduce(function(all, g){ return all.concat(g.rows); }, []);
 }
 function demFilterCount(){
-  return demSmart.statuses.length + demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.creators.length + demSmart.reqs.length + (demSmart.q ? 1 : 0);
+  return demSmart.statuses.length + demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.creators.length + demSmart.reqs.length + (demSmart.stage !== "all" ? 1 : 0) + (demSmart.q ? 1 : 0);
 }
 /* ---------- 看板紧凑搜索/筛选（聚焦项目搜该项目，「全部项目」搜整个空间；条件与列表共用） ---------- */
 function demBoardFilterCount(){
@@ -2996,6 +3014,7 @@ function renderDemActiveBar(){
   if(!box) return;
   var chips = [];
   demSmart.statuses.forEach(function(s){ chips.push(demActiveChipHTML("statuses", s, "状态 " + statusName(s), "状态" + statusName(s))); });
+  if(demSmart.stage !== "all") chips.push(demActiveChipHTML("stage", demSmart.stage, "交付阶段 " + deliveryStageName(demSmart.stage), "交付阶段" + deliveryStageName(demSmart.stage)));
   demSmart.pris.forEach(function(p){ chips.push(demActiveChipHTML("pris", p, "优先级 " + priName(p), "优先级" + priName(p))); });
   demSmart.kinds.forEach(function(k){ chips.push(demActiveChipHTML("kinds", k, "类型 " + k, "类型" + k)); });
   demSmart.reqs.forEach(function(id){
@@ -3022,6 +3041,8 @@ function removeDemActiveCondition(dim, value){
     clearDemSearchInputs();
   }else if(dim === "watching"){
     demSmart.watching = false;
+  }else if(dim === "stage"){
+    demSmart.stage = "all";
   }else{
     var arr = demSmart[dim];
     if(!arr) return;
@@ -3045,6 +3066,7 @@ function saveDemState(){
       view: {
         current: demSmart.current, preset: demSmart.preset, group: demSmart.group, subgroup: demSmart.subgroup, sort: demSmart.sort, sortDir: demSmart.sortDir,
         /* 关键词属于临时查询上下文，不跨会话恢复 */
+        stage: demSmart.stage,
         statuses: demSmart.statuses.slice(),
         pris: demSmart.pris.slice(), kinds: demSmart.kinds.slice(),
         cats: demSmart.cats.slice(), creators: demSmart.creators.slice(), reqs: demSmart.reqs.slice(), boardReq: demSmart.boardReq || "", boardStage: demBoardStage,
@@ -3085,6 +3107,7 @@ function restoreDemState(){
   demSmart.subgroup = (demSmart.group !== "none" && DEM_GROUPS.indexOf(v.subgroup) !== -1 && v.subgroup !== demSmart.group) ? v.subgroup : "none";
   demSmart.sort = DEM_SORTS.indexOf(v.sort) !== -1 ? v.sort : "default";
   demSmart.sortDir = v.sortDir === "desc" ? "desc" : (v.sortDir === "asc" ? "asc" : demDefaultSortDir(demSmart.sort));
+  demSmart.stage = normalizeDemStage(v.stage);
   demSmart.statuses = demSmart.preset === "all" ? normalizeDemStatuses(demStrArr(v.statuses)) : [];
   demSmart.pris = demStrArr(v.pris);
   demSmart.kinds = demStrArr(v.kinds);
@@ -3132,6 +3155,7 @@ function activateDemPreset(id){
   demSmart.subgroup = "none";
   demSmart.sort = "default";
   demSmart.sortDir = "asc";
+  demSmart.stage = "all";
   demSmart.statuses = [];
   demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = []; demSmart.q = "";
   demSmart.watching = false;
@@ -3151,6 +3175,7 @@ function applyDemView(v){
   demSmart.subgroup = (demSmart.group !== "none" && DEM_GROUPS.indexOf(p.subgroup) !== -1 && p.subgroup !== demSmart.group) ? p.subgroup : "none";
   demSmart.sort = DEM_SORTS.indexOf(p.sort) !== -1 ? p.sort : "default";
   demSmart.sortDir = p.sortDir === "desc" ? "desc" : (p.sortDir === "asc" ? "asc" : demDefaultSortDir(demSmart.sort));
+  demSmart.stage = normalizeDemStage(p.stage);
   demSmart.statuses = demSmart.preset === "all" ? normalizeDemStatuses(demStrArr(p.statuses)) : [];
   demSmart.pris = demStrArr(p.pris);
   demSmart.kinds = demStrArr(p.kinds);
@@ -3190,7 +3215,7 @@ function saveDemView(){
     var params = JSON.stringify({
       scope:"demand",
       preset:demSmart.preset, group:demSmart.group, subgroup:demSmart.subgroup, sort:demSmart.sort, sortDir:demSmart.sortDir,
-      q:demSmart.q, statuses:demSmart.statuses.slice(), pris:demSmart.pris.slice(), kinds:demSmart.kinds.slice(),
+      q:demSmart.q, stage:demSmart.stage, statuses:demSmart.statuses.slice(), pris:demSmart.pris.slice(), kinds:demSmart.kinds.slice(),
       cats:demSmart.cats.slice(), creators:demSmart.creators.slice(), reqs:demSmart.reqs.slice(), watching:!!demSmart.watching
     });
     API.post("/api/views", { name:name, params:params }).then(function(saved){
@@ -3370,6 +3395,7 @@ function demFilterMenuHTML(boardOnly, ui){
   var creatorInner = demFilterCreatorInner(counts, demCreatorLabelsFromRows());
   /* 状态多选只在列表/甘特出现：看板每一列就是一个状态，再筛状态没有意义 */
   var statusInner = "";
+  var stageInner = "";
   if(!boardOnly){
     var selected = demEffectiveStatuses();
     statusInner = COLS.map(function(c){
@@ -3379,9 +3405,17 @@ function demFilterMenuHTML(boardOnly, ui){
       return '<button class="chip" type="button" data-dem-status="' + esc(c[0]) + '" aria-pressed="' + on + '">'
         + esc(c[1]) + (n === null ? "" : ' <span class="n">' + n + '</span>') + '</button>';
     }).join("");
+    stageInner = DELIVERY_STAGES.map(function(s){
+      var on = demSmart.stage === s[0];
+      var n = demandStageCounts ? Number(demandStageCounts[s[0]] || 0) : null;
+      if(n === 0 && !on) return "";
+      return '<button class="chip" type="button" data-dem-fstage="' + esc(s[0]) + '" aria-pressed="' + on + '">'
+        + esc(s[1]) + (n === null ? "" : ' <span class="n">' + n + '</span>') + '</button>';
+    }).join("");
   }
   var html = '<div class="menu-title">筛选需求</div>'
     + demFilterChipSection("状态", statusInner)
+    + demFilterChipSection("交付阶段", stageInner)
     + demFilterChipSection("优先级", priInner)
     + demFilterChipSection("类型", kindInner)
     + demFilterChipSection("提出人", creatorInner);
@@ -3480,6 +3514,7 @@ function openDemFilterPop(anchor, boardOnly){
     }
     if(e.target.closest("[data-dem-f-reset]")){
       demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = [];
+      demSmart.stage = "all";
       demSmart.q = "";
       clearDemSearchInputs();
       ui.catNote = "";
@@ -3490,6 +3525,14 @@ function openDemFilterPop(anchor, boardOnly){
     var st = e.target.closest("[data-dem-status]");
     if(st){
       toggleDemStatusFilter(st.dataset.demStatus);
+      paintAll();
+      scheduleDemFilterApply();
+      return;
+    }
+    var fstage = e.target.closest("[data-dem-fstage]");
+    if(fstage){
+      var sk = fstage.dataset.demFstage;
+      demSmart.stage = demSmart.stage === sk ? "all" : sk;
       paintAll();
       scheduleDemFilterApply();
       return;
@@ -3561,6 +3604,7 @@ function demExportQueryBody(){
     base.status = demSmart.preset === "all" ? null : demSmart.preset;
     base.statuses = demSmart.preset === "all" ? demSmart.statuses.slice() : [];
     base.reqs = demSmart.reqs.slice();
+    base.deliveryStage = demSmart.stage === "all" ? null : demSmart.stage;
   }
   return base;
 }
@@ -3711,7 +3755,7 @@ function initDemSmartBar(){
     '<div class="smart-view-tools">' +
       '<span class="sv-seg-label">筛选</span>' +
       '<input class="input dem-search" type="search" data-dem-q placeholder="搜索全部需求…" title="在当前空间需求池中搜索需求 / 描述 / 来源 / 分类 / 编号" aria-label="搜索当前空间全部需求" />' +
-      '<button class="chip ghost" type="button" data-dem-filter aria-haspopup="true" aria-expanded="false" title="筛选需求（状态 / 优先级 / 类型 / 提出人 / 分类 / 项目）">更多筛选 <span class="n" data-dem-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
+      '<button class="chip ghost" type="button" data-dem-filter aria-haspopup="true" aria-expanded="false" title="筛选需求（状态 / 交付阶段 / 优先级 / 类型 / 提出人 / 分类 / 项目）">更多筛选 <span class="n" data-dem-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
       '<button class="chip ghost dem-watch-filter" type="button" data-dem-watching aria-pressed="false" title="只看我关注的需求">' + icon("star", 12) + ' 我关注的</button>' +
       '<span class="sv-seg-label sv-seg-end">显示</span>' +
       '<label class="smart-view-control"><span>分组</span><select class="mini-select" data-dem-group aria-label="分组方式">' +
@@ -3833,6 +3877,7 @@ function initDemSmartBar(){
     if(afx){ removeDemActiveCondition(afx.dataset.demAfRemove, afx.dataset.demAfv || ""); return; }
     if(e.target.closest("[data-dem-af-clear]")){
       demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = [];
+      demSmart.stage = "all";
       demSmart.watching = false;
       demSmart.q = "";
       clearDemSearchInputs();

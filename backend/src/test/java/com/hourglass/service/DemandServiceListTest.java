@@ -58,6 +58,32 @@ class DemandServiceListTest {
     }
 
     @Test
+    void listStageFilterScopesStatusCountsButStageFacetsIgnoreStageCondition() {
+        DemandQuery query = query(null);
+        query.setDeliveryStage("delivered");
+        when(demands.countGroupByStatus(any(DemandQuery.class)))
+                .thenReturn(Collections.singletonList(countRow("done", 2L)));
+        when(demands.countPage(any(DemandQuery.class))).thenReturn(2);
+        when(demands.selectPage(any(DemandQuery.class))).thenReturn(Arrays.asList(demand(), demand()));
+        when(demands.countGroupByDeliveryStage(any(DemandQuery.class)))
+                .thenReturn(Collections.singletonList(stageRow("delivered", 2L)));
+
+        DemandPage result = service.page("W1", "U1", query);
+
+        assertEquals(2, result.getTotal());
+        assertEquals(2, result.getCounts().get("done"));
+        assertEquals(0, result.getCounts().get("review"));
+        assertEquals(2, result.getStageCounts().get("delivered"));
+        assertEquals(0, result.getStageCounts().get("active"));
+        ArgumentCaptor<DemandQuery> statusCaptor = ArgumentCaptor.forClass(DemandQuery.class);
+        verify(demands).countGroupByStatus(statusCaptor.capture());
+        assertEquals("delivered", statusCaptor.getValue().getDeliveryStage());
+        ArgumentCaptor<DemandQuery> stageCaptor = ArgumentCaptor.forClass(DemandQuery.class);
+        verify(demands).countGroupByDeliveryStage(stageCaptor.capture());
+        assertNull(stageCaptor.getValue().getDeliveryStage());
+    }
+
+    @Test
     void legacyCanceledStatusNormalizesToClosed() {
         when(demands.countGroupByStatus(any(DemandQuery.class))).thenReturn(Arrays.asList(
                 countRow("review", 2L), countRow("closed", 1L)));

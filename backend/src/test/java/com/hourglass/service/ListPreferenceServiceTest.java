@@ -168,9 +168,9 @@ class ListPreferenceServiceTest {
         assertEquals(Arrays.asList("name", "health", "overdue", "weekWorkMinutes"), portfolio.getColumns());
 
         ListPreferenceResponse pool = service.save("U1", "W1", "demand-pool",
-                request("board", Arrays.asList("title", "status", "wsjf")));
+                request("board", Arrays.asList("title", "status", "stage", "wsjf")));
         assertEquals("board", pool.getViewMode());
-        assertEquals(Arrays.asList("title", "status", "wsjf"), pool.getColumns());
+        assertEquals(Arrays.asList("title", "status", "stage", "wsjf"), pool.getColumns());
     }
 
     @Test

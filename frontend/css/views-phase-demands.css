@@ -895,6 +895,7 @@ button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:
 .dem-pool-table .dem-col-category{min-width:84px;}
 .dem-pool-table .dem-col-priority{min-width:76px;}
 .dem-pool-table .dem-col-status{min-width:72px;}
+.dem-pool-table .dem-col-stage{min-width:104px;}
 .dem-pool-table .dem-col-project{min-width:96px;}
 .dem-pool-table .dem-col-version{min-width:88px;}
 .dem-pool-table .dem-col-expectDate{min-width:104px;}

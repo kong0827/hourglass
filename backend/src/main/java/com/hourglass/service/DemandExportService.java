@@ -245,10 +245,21 @@ public class DemandExportService {
         if (q.getStatus() != null) {
             sb.append(" · ").append(statusName(q.getStatus()));
         }
+        if (q.getDeliveryStage() != null) {
+            sb.append(" · ").append(deliveryStageName(q.getDeliveryStage()));
+        }
         if (q.isHeld()) {
             sb.append(" · 已冻结");
         }
         return sb.toString();
+    }
+
+    private static String deliveryStageName(String stage) {
+        if ("waiting".equals(stage)) return "待开工";
+        if ("active".equals(stage)) return "推进中";
+        if ("donePending".equals(stage)) return "待发布";
+        if ("delivered".equals(stage)) return "已交付";
+        return stage == null ? "" : stage;
     }
 
     private static String statusName(String status) {
