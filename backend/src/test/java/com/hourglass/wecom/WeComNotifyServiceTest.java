@@ -74,10 +74,34 @@ class WeComNotifyServiceTest {
         assertEquals(Integer.valueOf(0), saved.getAttempts());
         assertEquals("zhangsan", saved.getTouserText());
         assertEquals("100001", saved.getAgentId());
-        /* 企微卡片链接必须是绝对地址：相对路径按该企业回调根地址补全 */
+        /* 企微卡片链接先走免登入口：回调根地址 + /wecom/entry?c=短键&target=站内路径（URL 编码） */
         assertTrue(saved.getPayloadJson().contains(
-                "\"url\":\"https://pm.corp.com/hourglass/#/board?task=T1\""));
+                "\"url\":\"https://pm.corp.com/hourglass/wecom/entry?c=key0123456789ab&target=%2F%23%2Fboard%3Ftask%3DT1\""));
         assertEquals(saved.getId(), row.getId());
+    }
+
+    @Test
+    void corpWithoutKeyFallsBackToDirectLink() {
+        WeComCorp corp = corp();
+        corp.setCorpKey("  ");
+
+        WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",
+                "任务指派", "请处理", "/#/board?task=T1");
+
+        assertTrue(row.getPayloadJson().contains(
+                "\"url\":\"https://pm.corp.com/hourglass/#/board?task=T1\""));
+    }
+
+    @Test
+    void loginPathIsNotWrappedIntoEntry() {
+        WeComCorp corp = corp();
+
+        WeComMsgLog row = service.enqueue(corp, null, "zhangsan", "account_security",
+                "账号安全提醒", "请确认", "/login.html");
+
+        assertTrue(row.getPayloadJson().contains(
+                "\"url\":\"https://pm.corp.com/hourglass/login.html\""));
+        assertFalse(row.getPayloadJson().contains("/wecom/entry"));
     }
 
     @Test

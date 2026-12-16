@@ -349,6 +349,12 @@ public class WeComNotifyService {
             target = "/" + target;
         }
         String base = corp == null ? null : trimBaseUrl(corp.getCallbackBaseUrl());
+        if (base != null) {
+            String entry = entryUrl(base, corp, target);
+            if (entry != null) {
+                return entry;
+            }
+        }
         if (base == null) {
             base = trimBaseUrl(siteBaseUrl);
         }
@@ -356,6 +362,29 @@ public class WeComNotifyService {
             base = trimBaseUrl(mailBaseUrl);
         }
         return base == null ? null : base + target;
+    }
+
+    /**
+     * 开通免登的企业：消息卡片先走企微免登入口，授权后跳回原站内路径。
+     * /login* 等不能作为 target 的路径（如账号安全提醒）仍用直链。
+     */
+    private static String entryUrl(String base, WeComCorp corp, String target) {
+        if (corp == null || WeComCorpService.pushOnly(corp) || !WeComSafePath.allows(target)) {
+            return null;
+        }
+        String key = corp.getCorpKey() == null ? "" : corp.getCorpKey().trim();
+        if (key.isEmpty()) {
+            return null;
+        }
+        return base + "/wecom/entry?c=" + urlEncode(key) + "&target=" + urlEncode(target);
+    }
+
+    private static String urlEncode(String value) {
+        try {
+            return java.net.URLEncoder.encode(value, "UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private static String trimBaseUrl(String raw) {
