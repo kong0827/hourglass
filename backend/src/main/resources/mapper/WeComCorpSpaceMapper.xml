@@ -6,6 +6,10 @@
     SELECT corp_id FROM wecom_corp_space WHERE workspace_id = #{workspaceId}
   </select>
 
+  <select id="selectWorkspaceIdsByCorp" resultType="string">
+    SELECT workspace_id FROM wecom_corp_space WHERE corp_id = #{corpId} ORDER BY created_at
+  </select>
+
   <select id="selectByWorkspace" resultType="WeComCorpSpace">
     SELECT workspace_id, corp_id, created_by, created_at
     FROM wecom_corp_space WHERE workspace_id = #{workspaceId}

@@ -233,6 +233,105 @@ class WeComCorpServiceTest {
         verify(spaceMapper, never()).delete(anyString(), anyString());
     }
 
+    @Test
+    void adminApplyCorpToSpacesStoresRealCorpId() {
+        WeComCorp corp = new WeComCorp();
+        corp.setId("C1");
+        corp.setCorpId("ww123456");
+        corp.setCorpName("甲方");
+        corp.setStatus("active");
+        when(corpMapper.selectByCorpId("ww123456")).thenReturn(corp);
+        when(spaceMapper.selectWorkspaceIdsByCorp("ww123456")).thenReturn(Collections.<String>emptyList());
+        com.hourglass.entity.Workspace ws = new com.hourglass.entity.Workspace();
+        ws.setId("W1");
+        ws.setName("共享空间");
+        when(workspaceMapper.selectById("W1")).thenReturn(ws);
+
+        service.setCorpSpaces("ww123456", "A1", Collections.singletonList("W1"));
+
+        ArgumentCaptor<WeComCorpSpace> captor = ArgumentCaptor.forClass(WeComCorpSpace.class);
+        verify(spaceMapper).insert(captor.capture());
+        assertEquals("W1", captor.getValue().getWorkspaceId());
+        assertEquals("ww123456", captor.getValue().getCorpId());
+        assertEquals("A1", captor.getValue().getCreatedBy());
+    }
+
+    @Test
+    void adminApplyCorpToSpacesRemovesUnwantedSpace() {
+        WeComCorp corp = new WeComCorp();
+        corp.setId("C1");
+        corp.setCorpId("ww123456");
+        corp.setCorpName("甲方");
+        corp.setStatus("active");
+        when(corpMapper.selectByCorpId("ww123456")).thenReturn(corp);
+        when(spaceMapper.selectWorkspaceIdsByCorp("ww123456"))
+                .thenReturn(java.util.Arrays.asList("W1", "W2"));
+        com.hourglass.entity.Workspace ws = new com.hourglass.entity.Workspace();
+        ws.setId("W1");
+        ws.setName("共享空间");
+        when(workspaceMapper.selectById("W1")).thenReturn(ws);
+        when(groupRobotMapper.countByCorp("W2", "ww123456")).thenReturn(0);
+
+        service.setCorpSpaces("ww123456", "A1", Collections.singletonList("W1"));
+
+        verify(spaceMapper).delete("W2", "ww123456");
+        verify(spaceMapper, never()).insert(any(WeComCorpSpace.class));
+    }
+
+    @Test
+    void adminApplyCorpRejectsRemovingSpaceWithGroupRobot() {
+        WeComCorp corp = new WeComCorp();
+        corp.setId("C1");
+        corp.setCorpId("ww123456");
+        corp.setCorpName("甲方");
+        corp.setStatus("active");
+        when(corpMapper.selectByCorpId("ww123456")).thenReturn(corp);
+        when(spaceMapper.selectWorkspaceIdsByCorp("ww123456"))
+                .thenReturn(Collections.singletonList("W1"));
+        when(groupRobotMapper.countByCorp("W1", "ww123456")).thenReturn(1);
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.setCorpSpaces("ww123456", "A1", Collections.<String>emptyList()));
+        assertEquals(409, e.getCode());
+        verify(spaceMapper, never()).delete(anyString(), anyString());
+    }
+
+    @Test
+    void disabledCorpCannotBeAppliedToNewSpace() {
+        WeComCorp corp = new WeComCorp();
+        corp.setId("C1");
+        corp.setCorpId("ww123456");
+        corp.setCorpName("甲方");
+        corp.setStatus("disabled");
+        when(corpMapper.selectByCorpId("ww123456")).thenReturn(corp);
+        when(spaceMapper.selectWorkspaceIdsByCorp("ww123456")).thenReturn(Collections.<String>emptyList());
+        com.hourglass.entity.Workspace ws = new com.hourglass.entity.Workspace();
+        ws.setId("W1");
+        ws.setName("共享空间");
+        when(workspaceMapper.selectById("W1")).thenReturn(ws);
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.setCorpSpaces("ww123456", "A1", Collections.singletonList("W1")));
+        assertEquals(400, e.getCode());
+        verify(spaceMapper, never()).insert(any(WeComCorpSpace.class));
+    }
+
+    @Test
+    void adminApplyCorpRejectsUnknownWorkspace() {
+        WeComCorp corp = new WeComCorp();
+        corp.setId("C1");
+        corp.setCorpId("ww123456");
+        corp.setCorpName("甲方");
+        corp.setStatus("active");
+        when(corpMapper.selectByCorpId("ww123456")).thenReturn(corp);
+        when(workspaceMapper.selectById("W404")).thenReturn(null);
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.setCorpSpaces("ww123456", "A1", Collections.singletonList("W404")));
+        assertEquals(400, e.getCode());
+        verify(spaceMapper, never()).insert(any(WeComCorpSpace.class));
+    }
+
     private static WeComCorpRequest request() {
         WeComCorpRequest req = new WeComCorpRequest();
         req.setCorpId("ww123456");

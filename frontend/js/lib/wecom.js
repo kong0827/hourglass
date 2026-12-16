@@ -426,6 +426,8 @@ function wireGroupRobots(robots, enabled) {
 /* ---------------- 平台管理员：企业登记（只在集成页、管理员可见） ---------------- */
 var editingCorpId = null;
 var adminCorps = [];
+var bindBatchState = null;
+var pendingSpacesCorpId = null;
 function renderAdminBox() {
   var box = $("wecomAdminBox");
   if (!box) return;
@@ -490,6 +492,7 @@ function loadAdminCorps() {
           + (pushOnly ? "" : '<button class="btn link" type="button" data-wc-key="' + esc(c.id) + '">重置入口</button>')
           + '<button class="btn link" type="button" data-wc-status="' + esc(c.id) + '" data-wc-next="' + (c.status === "active" ? "disabled" : "active") + '">' + (c.status === "active" ? "停用" : "启用") + "</button>"
           + '<button class="btn link" type="button" data-wc-members="' + esc(c.id) + '">成员</button>'
+          + '<button class="btn link" type="button" data-wc-spaces="' + esc(c.id) + '">应用到空间</button>'
           + '<button class="btn link danger" type="button" data-wc-del="' + esc(c.id) + '">删除</button>'
           + "</td></tr>";
       }).join("") + "</tbody></table></div>" + '<div id="wecomBindPanel"></div>';
@@ -544,9 +547,79 @@ function loadAdminCorps() {
     box.querySelectorAll("[data-wc-members]").forEach(function (btn) {
       btn.addEventListener("click", function () { openCorpMembers(btn.getAttribute("data-wc-members")); });
     });
+    box.querySelectorAll("[data-wc-spaces]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var cid = btn.getAttribute("data-wc-spaces");
+        var targetCorp = null;
+        for (var ci = 0; ci < corps.length; ci++) if (corps[ci].id === cid) targetCorp = corps[ci];
+        if (targetCorp) openCorpSpaces(targetCorp);
+      });
+    });
+    if (pendingSpacesCorpId) {
+      var pendingId = pendingSpacesCorpId;
+      pendingSpacesCorpId = null;
+      for (var pi = 0; pi < corps.length; pi++) {
+        if (corps[pi].id === pendingId) { openCorpSpaces(corps[pi]); break; }
+      }
+    }
   }).catch(function (ex) {
     box.innerHTML = '<p class="set-hint">' + esc(ex.message || "加载失败") + "</p>";
   });
+}
+
+/* 平台管理员：把一家企业整组应用到空间（覆盖空间侧手工启用） */
+function openCorpSpaces(corp) {
+  var panel = $("wecomBindPanel");
+  if (!panel) return;
+  panel.innerHTML = '<p class="tiny">加载空间…</p>';
+  API.get("/api/admin/wecom/corps/" + encodeURIComponent(corp.id) + "/spaces").then(function (data) {
+    renderCorpSpaces(corp, data);
+  }).catch(function (ex) {
+    panel.innerHTML = '<p class="set-hint">' + esc(ex.message || "加载空间失败") + "</p>";
+  });
+}
+
+function renderCorpSpaces(corp, data) {
+  var panel = $("wecomBindPanel");
+  if (!panel) return;
+  var spaces = (data && data.workspaces) || [];
+  var enabledCount = data && typeof data.enabledCount === "number" ? data.enabledCount : 0;
+  var status = (data && data.status) || corp.status;
+  var rows = spaces.map(function (ws) {
+    var locked = status !== "active" && !ws.enabled;
+    return '<tr><td><input type="checkbox" data-wc-space="' + esc(ws.id) + '"'
+      + (ws.enabled ? " checked" : "") + (locked ? " disabled" : "") + " /></td>"
+      + "<td>" + esc(ws.name) + "</td>"
+      + "<td>" + (ws.type === "personal" ? "个人空间" : "共享空间") + "</td>"
+      + "<td>" + (ws.enabled ? "已应用" : "—") + "</td></tr>";
+  }).join("");
+  panel.innerHTML = '<div class="panel-head" style="margin-top:18px"><h3>' + esc(corp.corpName) + ' · 应用到空间</h3>'
+    + '<span class="meta-right">当前已应用 ' + enabledCount + ' 个空间</span></div>'
+    + '<p class="set-hint">勾选后这些空间立即启用该企业：空间里的成员才能绑定这家企业的企微账号并收到该企业的通知；取消勾选即从该空间停用（空间里还有这家企业的群机器人时需先删除群机器人）。保存会整组覆盖这些空间当前启用状态。'
+    + (status !== "active" ? "该企业已停用，只能从已有空间取消应用，不能新增。" : "") + "</p>"
+    + (spaces.length
+      ? '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>应用</th><th>空间</th><th>类型</th><th>状态</th></tr></thead><tbody>' + rows + "</tbody></table></div>"
+      : '<p class="set-hint">部署内还没有空间。</p>')
+    + '<div class="set-actions"><button class="btn primary" type="button" id="btnWeComSpacesSave">保存应用空间</button>'
+    + '<button class="btn" type="button" id="btnWeComSpacesMembers">查看成员</button>'
+    + '<span class="foot-note">应用后也可在成员面板继续批量绑定。</span></div>';
+  var save = $("btnWeComSpacesSave");
+  if (save) save.addEventListener("click", function () {
+    var ids = [];
+    panel.querySelectorAll("[data-wc-space]").forEach(function (cb) {
+      if (cb.checked) ids.push(cb.getAttribute("data-wc-space"));
+    });
+    save.disabled = true;
+    API.put("/api/admin/wecom/corps/" + encodeURIComponent(corp.id) + "/spaces", { workspaceIds: ids })
+      .then(function () {
+        toast("已应用该企业到 " + ids.length + " 个空间", "fs");
+        pendingSpacesCorpId = corp.id;
+        renderSpacePanel();
+      })
+      .catch(function (ex) { save.disabled = false; toast(ex.message || "保存失败", "warn"); });
+  });
+  var members = $("btnWeComSpacesMembers");
+  if (members) members.addEventListener("click", function () { openCorpMembers(corp.id); });
 }
 
 /* 按企业查看 / 添加 / 解绑成员：每家企业各自维护对照，互不影响 */
@@ -556,6 +629,7 @@ function openCorpMembers(id) {
   var corp = null;
   for (var i = 0; i < adminCorps.length; i++) if (adminCorps[i].id === id) corp = adminCorps[i];
   if (!corp) return;
+  if (bindBatchState && bindBatchState.corpId !== id) bindBatchState = null;
   panel.innerHTML = '<p class="tiny">加载成员…</p>';
   Promise.all([
     API.getAllPagesOf("/api/admin/wecom/corps/" + encodeURIComponent(id) + "/bindings", {}, "bindings"),
@@ -576,27 +650,89 @@ function renderCorpMembers(corp, binds, users) {
       }).join("") + "</select>"
     : '<input id="wcBindAccount" maxlength="32" autocomplete="off" placeholder="沙漏账号 ID" />';
   var rows = binds.map(function (b) {
+    var effective = b.effectiveSpaces || [];
+    var effectiveHtml = effective.length
+      ? effective.map(function (ws) { return esc(ws.name || ws.id); }).join("、")
+      : '<span class="tiny" title="该企业还没有应用到这位成员所在的空间，企微消息不会发到该成员">未生效</span>';
     return "<tr><td>" + esc(b.displayName || b.username || b.userId)
       + (b.username ? '<br><span class="tiny">@' + esc(b.username) + "</span>" : "") + "</td>"
       + "<td><code>" + esc(b.wecomUserid) + "</code></td>"
+      + "<td>" + effectiveHtml + "</td>"
       + "<td>" + (b.status === "active" ? "已绑定" : "已停用") + "</td>"
       + "<td>" + (b.lastLoginAt ? esc(String(b.lastLoginAt).replace("T", " ").slice(0, 16)) : "—") + "</td>"
       + '<td class="row-actions"><button class="btn link danger" type="button" data-wc-unbind="' + esc(b.id) + '">解绑</button></td></tr>';
   }).join("");
   var pushOnly = !!corp.pushOnly || !corp.callbackBaseUrl;
+  var batchHtml = "";
+  if (bindBatchState && bindBatchState.corpId === corp.id && bindBatchState.data) {
+    var bd = bindBatchState.data;
+    var batchFailed = (bd.results || []).filter(function (r) { return !r.ok; });
+    var batchNeedsSpaces = batchFailed.some(function (r) { return /应用到空间/.test(r.error || ""); });
+    batchHtml = '<div class="panel-head" style="margin-top:14px"><h3>最近一次批量结果</h3>'
+      + '<span class="meta-right">成功 ' + (bd.succeeded == null ? 0 : bd.succeeded) + ' · 失败 ' + (bd.failed == null ? 0 : bd.failed) + "</span></div>"
+      + (batchFailed.length
+        ? '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>行号</th><th>沙漏账号</th><th>企微 UserID</th><th>失败原因</th></tr></thead><tbody>'
+          + batchFailed.map(function (r) {
+            return "<tr><td>" + esc(r.line) + "</td><td>" + esc(r.account || "") + "</td>"
+              + "<td><code>" + esc(r.wecomUserid || "") + "</code></td><td>" + esc(r.error || "绑定失败") + "</td></tr>";
+          }).join("") + "</tbody></table></div>"
+          + (batchNeedsSpaces
+            ? '<div class="set-actions"><button class="btn" type="button" id="btnWeComBatchSpaces">去应用到空间</button>'
+              + '<span class="foot-note">把该企业应用到失败账号所在空间后，重新点击批量绑定即可；其余行不受影响。</span></div>'
+            : "")
+        : '<p class="set-hint">本次全部绑定成功。</p>');
+  }
   panel.innerHTML = '<div class="panel-head" style="margin-top:18px"><h3>' + esc(corp.corpName) + ' · 成员</h3>'
-    + '<span class="meta-right">按企业分别绑定</span></div>'
+    + '<span class="meta-right">按企业分别绑定 · <button class="btn link" type="button" id="btnWeComMembersSpaces">应用到空间</button></span></div>'
     + '<p class="set-hint">成员绑定到这家企业后，才会从这家企业的自建应用收到指派、测试计划指派与发布准备提醒；解绑只影响这家企业。'
-    + (pushOnly ? "该企业仅配置消息推送，成员本人无法自助绑定，请在下方直接录入企微 UserID。" : "") + "</p>"
+    + (pushOnly ? "该企业仅配置消息推送，成员本人无法自助绑定，请在下方直接录入企微 UserID。" : "")
+    + '</p>'
     + (binds.length
-      ? '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>沙漏账号</th><th>企微 UserID</th><th>状态</th><th>最近免登</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>"
+      ? '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>沙漏账号</th><th>企微 UserID</th><th>生效空间</th><th>状态</th><th>最近免登</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>"
       : '<p class="set-hint">这家企业还没有绑定成员。</p>')
+    + '<p class="set-hint">同一人可绑定多家企业；同一条绑定在企业已应用且成员所在的空间自动生效，无需在各空间重复录入。</p>'
     + '<div class="set-frows" style="margin-top:12px">'
     + '<div class="frow"><div class="lb">沙漏账号</div><div class="field">' + account + "</div></div>"
     + '<div class="frow"><div class="lb">企微 UserID</div><div class="field"><input id="wcBindUserid" maxlength="64" autocomplete="off" placeholder="该企业通讯录里的成员 UserID" /><span class="hint">需先加入这家企业通讯录，并在应用可见范围内。</span></div></div>'
     + "</div>"
     + '<div class="set-actions"><button class="btn primary" type="button" id="btnWeComBindAdd">绑定成员</button>'
-    + '<span class="foot-note">同一人可分别绑定多家企业；消息只发到成员对应的企业应用。</span></div>';
+    + '<span class="foot-note">同一人可分别绑定多家企业；消息只发到成员对应的企业应用。</span></div>'
+    + '<div id="wcBindSpaceHint"></div>'
+    + '<div class="panel-head" style="margin-top:18px"><h3>批量添加成员</h3>'
+    + '<span class="meta-right">每行一条 · 最多 200 条</span></div>'
+    + '<p class="set-hint">每行填「沙漏账号,企微UserID」，逗号、空格或分号分隔（可直接粘贴两列 Excel，表头行自动忽略）；沙漏账号填用户名（可带 @）或账号 ID。账号所在空间需已启用该企业，可先用上方「应用到空间」。</p>'
+    + '<textarea id="wcBindBatchText" rows="5" style="width:100%;box-sizing:border-box;font-family:monospace" placeholder="zhangsan,ZhangSan&#10;@lisi,LiSi"></textarea>'
+    + '<div class="set-actions"><button class="btn primary" type="button" id="btnWeComBindBatch">批量绑定</button>'
+    + '<span class="foot-note">逐行校验并绑定，部分失败不影响其他行；失败行会回填可修改后重试。</span></div>'
+    + batchHtml;
+  var batchSpacesBtn = $("btnWeComBatchSpaces");
+  if (batchSpacesBtn) batchSpacesBtn.addEventListener("click", function () { openCorpSpaces(corp); });
+  var batchTa = $("wcBindBatchText");
+  if (batchTa && bindBatchState && bindBatchState.corpId === corp.id && bindBatchState.failedText) {
+    batchTa.value = bindBatchState.failedText;
+  }
+  var membersSpacesBtn = $("btnWeComMembersSpaces");
+  if (membersSpacesBtn) membersSpacesBtn.addEventListener("click", function () { openCorpSpaces(corp); });
+  var batchBtn = $("btnWeComBindBatch");
+  if (batchBtn) batchBtn.addEventListener("click", function () {
+    var textEl = $("wcBindBatchText");
+    var text = textEl ? textEl.value : "";
+    if (!text.trim()) { toast("请粘贴要批量绑定的成员，每行「沙漏账号,企微UserID」", "warn"); return; }
+    batchBtn.disabled = true;
+    API.post("/api/admin/wecom/corps/" + encodeURIComponent(corp.id) + "/bindings/batch", { text: text })
+      .then(function (data) {
+        var ok = data && typeof data.succeeded === "number" ? data.succeeded : 0;
+        var fail = data && typeof data.failed === "number" ? data.failed : 0;
+        var failedLines = ((data && data.results) || []).filter(function (r) { return !r.ok; })
+          .map(function (r) { return (r.account || "") + "," + (r.wecomUserid || ""); });
+        bindBatchState = { corpId: corp.id, data: data, failedText: failedLines.join("\n") };
+        toast(fail
+          ? "批量绑定完成：成功 " + ok + " 条，失败 " + fail + " 条，失败行已回填可修改后重试"
+          : "已绑定 " + ok + " 条", fail ? "warn" : "fs");
+        refreshCorpMembers(corp.id);
+      })
+      .catch(function (ex) { batchBtn.disabled = false; toast(ex.message || "批量绑定失败", "warn"); });
+  });
   panel.querySelectorAll("[data-wc-unbind]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       if (!window.confirm("解绑后该成员不再从这家企业接收消息" + (pushOnly ? "" : "，也不能免密登录") + "；确认解绑？")) return;
@@ -617,8 +753,22 @@ function renderCorpMembers(corp, binds, users) {
     API.post("/api/admin/wecom/corps/" + encodeURIComponent(corp.id) + "/bindings",
       { userId: userId, wecomUserid: wecomUserid })
       .then(function () { toast("已绑定", "fs"); refreshCorpMembers(corp.id); })
-      .catch(function (ex) { add.disabled = false; toast(ex.message || "绑定失败", "warn"); });
+      .catch(function (ex) {
+        add.disabled = false;
+        if (ex && ex.code === 403) renderBindSpaceHint(corp, ex.message || "");
+        toast(ex.message || "绑定失败", "warn");
+      });
   });
+}
+
+function renderBindSpaceHint(corp, message) {
+  var box = $("wcBindSpaceHint");
+  if (!box) return;
+  box.innerHTML = '<div class="set-actions" style="margin-top:8px;align-items:center">'
+    + '<span class="hint" style="flex:1;color:var(--warning-fg)">' + esc(message || "该成员所在空间尚未启用该企业") + "</span>"
+    + '<button class="btn" type="button" id="btnWeComBindSpaceGo">去应用到空间</button></div>';
+  var btn = $("btnWeComBindSpaceGo");
+  if (btn) btn.addEventListener("click", function () { openCorpSpaces(corp); });
 }
 
 function refreshCorpMembers(id) {

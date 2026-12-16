@@ -11,6 +11,8 @@ public interface WeComCorpSpaceMapper {
 
     List<String> selectCorpIdsByWorkspace(String workspaceId);
 
+    List<String> selectWorkspaceIdsByCorp(String corpId);
+
     List<WeComCorpSpace> selectByWorkspace(String workspaceId);
 
     int insert(WeComCorpSpace row);

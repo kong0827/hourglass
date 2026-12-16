@@ -86,7 +86,7 @@ public class WeComBindingService {
             throw AppException.badRequest("该账号已停用，不能绑定企业微信");
         }
         if (!corpService.availableToUser(corpId, userId)) {
-            throw new AppException(403, "你不在启用该企业的空间里，不能绑定");
+            throw new AppException(403, outsideWorkspacesMessage(source, corpService.workspaceNamesOfUser(userId)));
         }
         WeComUserBind byWecom = mapper.selectByCorpUserid(corpId, wecomUserid);
         if (byWecom != null && !userId.equals(byWecom.getUserId())) {
@@ -140,6 +140,38 @@ public class WeComBindingService {
         } catch (Exception ignored) {
             /* 登录成功不应因为时间戳失败而回滚 */
         }
+    }
+
+    private static String outsideWorkspacesMessage(String source, List<String> workspaceNames) {
+        String where = joinNames(workspaceNames);
+        if ("admin".equals(source)) {
+            if (where.isEmpty()) {
+                return "所选账号还没有加入任何空间，不能绑定；请先将该账号加入空间，再把企业应用到该空间";
+            }
+            return "所选账号所在空间（" + where + "）都未启用该企业，不能绑定；请先在「企业登记 → 应用到空间」勾选："
+                    + where + "，再重试绑定";
+        }
+        if (where.isEmpty()) {
+            return "你还没有加入任何空间，不能绑定；请联系平台管理员将你加入空间";
+        }
+        return "你所在的空间（" + where + "）都未启用该企业，不能绑定；请联系平台管理员在「企业登记 → 应用到空间」勾选这些空间";
+    }
+
+    private static String joinNames(List<String> names) {
+        if (names == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String name : names) {
+            if (name == null || name.trim().isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append("、");
+            }
+            sb.append(name.trim());
+        }
+        return sb.toString();
     }
 
     private static String normalize(String value) {

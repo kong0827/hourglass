@@ -210,6 +210,67 @@ public class WeComCorpService {
         return corpId != null && corpSpaceMapper.selectCorpIdsByWorkspace(workspaceId).contains(corpId);
     }
 
+    /** 该企业（真实 CorpID）当前应用到哪些空间 */
+    public List<String> workspaceIdsOfCorp(String corpId) {
+        return corpSpaceMapper.selectWorkspaceIdsByCorp(corpId);
+    }
+
+    /** 平台管理员：把一家企业整组应用到多个空间；入参为真实 CorpID 与空间 ID 列表 */
+    @Transactional
+    public void setCorpSpaces(String realCorpId, String operatorId, List<String> workspaceIds) {
+        WeComCorp corp = realCorpId == null || realCorpId.trim().isEmpty()
+                ? null : corpMapper.selectByCorpId(realCorpId.trim());
+        if (corp == null) {
+            throw AppException.notFound("企业不存在");
+        }
+        List<String> wanted = new ArrayList<String>();
+        if (workspaceIds != null) {
+            for (String wid : workspaceIds) {
+                if (wid == null || wid.trim().isEmpty()) {
+                    continue;
+                }
+                String id = wid.trim();
+                if (workspaceMapper.selectById(id) == null) {
+                    throw AppException.badRequest("空间不存在");
+                }
+                if (!wanted.contains(id)) {
+                    wanted.add(id);
+                }
+            }
+        }
+        String corpId = corp.getCorpId();
+        List<String> current = corpSpaceMapper.selectWorkspaceIdsByCorp(corpId);
+        for (String wid : current) {
+            if (!wanted.contains(wid) && groupRobotMapper.countByCorp(wid, corpId) > 0) {
+                Workspace ws = workspaceMapper.selectById(wid);
+                throw AppException.conflict("该企业在空间「" + (ws == null ? wid : ws.getName())
+                        + "」还有群机器人，请先删除后再取消应用");
+            }
+        }
+        if (!"active".equals(corp.getStatus())) {
+            for (String wid : wanted) {
+                if (!current.contains(wid)) {
+                    throw AppException.badRequest("企业「" + corp.getCorpName() + "」已停用，不能应用到新空间");
+                }
+            }
+        }
+        for (String wid : current) {
+            if (!wanted.contains(wid)) {
+                corpSpaceMapper.delete(wid, corpId);
+            }
+        }
+        for (String wid : wanted) {
+            if (!current.contains(wid)) {
+                WeComCorpSpace row = new WeComCorpSpace();
+                row.setWorkspaceId(wid);
+                row.setCorpId(corpId);
+                row.setCreatedBy(operatorId);
+                row.setCreatedAt(LocalDateTime.now());
+                corpSpaceMapper.insert(row);
+            }
+        }
+    }
+
     /** 入参是接入配置的 ID；落库统一为真实 CorpID */
     @Transactional
     public void setWorkspaceCorps(String workspaceId, String operatorId, List<String> corpIds) {
@@ -257,6 +318,18 @@ public class WeComCorpService {
             }
         }
         return false;
+    }
+
+    /** 账号所在空间名称（绑定失败时用于指明缺哪个空间） */
+    public List<String> workspaceNamesOfUser(String userId) {
+        List<String> names = new ArrayList<String>();
+        for (Workspace ws : workspaceMapper.selectByUser(userId)) {
+            String name = ws.getName() == null || ws.getName().trim().isEmpty() ? ws.getId() : ws.getName();
+            if (name != null && !name.isEmpty()) {
+                names.add(name);
+            }
+        }
+        return names;
     }
 
     /** 当前账号可选的启用企业（按空间去重） */

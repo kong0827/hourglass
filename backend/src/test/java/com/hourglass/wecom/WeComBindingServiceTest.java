@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -92,9 +93,24 @@ class WeComBindingServiceTest {
     @Test
     void rejectsBindingOutsideEnabledWorkspaces() {
         when(corps.availableToUser("ww_b", "U1")).thenReturn(false);
+        when(corps.workspaceNamesOfUser("U1")).thenReturn(java.util.Arrays.asList("研发空间", "个人空间"));
         AppException e = assertThrows(AppException.class,
                 () -> service.bindSelf("U1", "ww_b", "zhangsan"));
         assertEquals(403, e.getCode());
+        assertTrue(e.getMessage().contains("研发空间、个人空间"));
+        assertTrue(e.getMessage().contains("应用到空间"));
+    }
+
+    @Test
+    void rejectsAdminBindingWhenAccountHasNoWorkspace() {
+        when(corps.availableToUser("ww_b", "U1")).thenReturn(false);
+        when(corps.workspaceNamesOfUser("U1")).thenReturn(java.util.Collections.emptyList());
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.bindByAdmin("U1", "ww_b", "zhangsan", "ADMIN"));
+
+        assertEquals(403, e.getCode());
+        assertTrue(e.getMessage().contains("还没有加入任何空间"));
     }
 
     @Test
