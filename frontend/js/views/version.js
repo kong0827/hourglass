@@ -1705,6 +1705,33 @@ function homeKpisHTML(){
     + homeCard("生产发布", esc(prod.length) + " 次成功", prodFoot,
       { help:"只统计成功且非回滚的生产发布记录，预发试跑不计入。" });
 }
+/* 覆盖项目发布状态：部分发布时把「5/8 项目已发布」落到具体项目，标出哪些已发布、哪些待补发。
+   数据口径与版本列表一致：coverageProjects[].released 由后端按成功的生产发布记录逐项目计算。 */
+function coverageReleasePanel(){
+  var v = st.version || {};
+  var cov = v.coverageProjects || [];
+  if(!cov.length || releaseScopeBlocked()) return "";
+  var released = cov.filter(function(c){ return c.released === true; }).length;
+  /* 还没开始发布时不占版面；已有项目发布（部分或全部）才需要看清具体项目 */
+  if(!released && v.status !== "released") return "";
+  var pending = cov.length - released;
+  var meta = released + " / " + cov.length + " 项目已发布" + (pending ? " · 待补发 " + pending + " 个" : "");
+  var body = cov.map(function(c){
+    var name = c.projectName || reqNameById(c.projectId) || c.projectId || "—";
+    var mainTag = c.projectId === v.reqId ? ' <span class="tag ghost">主项目</span>' : "";
+    var tasks = num(c.taskCount), done = num(c.doneCount);
+    var tag = c.released
+      ? '<span class="tag tag-success"' + (tasks ? '' : ' title="零工作项的覆盖项目视为已交付"') + '>已发布</span>'
+      : pending ? '<span class="tag tag-warning">待补发</span>' : '<span class="tag ghost">未发布</span>';
+    return '<tr>'
+      + '<td>' + esc(name) + mainTag + '</td>'
+      + '<td>' + tag + '</td>'
+      + '<td class="num">' + done + ' / ' + tasks + '</td>'
+      + '<td class="num">' + num(c.demandCount) + '</td></tr>';
+  }).join("");
+  return panel("覆盖项目发布", meta, tableWrap(
+    '<th>覆盖项目</th><th>发布状态</th><th class="num">工作项完成</th><th class="num">需求</th>', body));
+}
 /* 下一步：系统按当前状态排序，处理完自动消失；原型四类 + 覆盖率两类 */
 function homeNextSteps(){
   var list = [];
@@ -2179,7 +2206,7 @@ function homeHTML(){
     + (releaseScopeBlocked() ? releaseScopeNoteHTML() : "")
     + '<div class="pgrid vd-home-kpis">' + homeKpisHTML() + '</div>'
     + '<div class="vd-home-cols">'
-    + '<div class="vd-home-main">' + nextPanelHTML() + chainPanelHTML() + '</div>'
+    + '<div class="vd-home-main">' + nextPanelHTML() + chainPanelHTML() + coverageReleasePanel() + '</div>'
     + '<aside class="vd-home-side">' + feedPanelHTML() + infoPanelHTML() + '</aside>'
     + '</div></div>';
   /* 评论不再单独占页签：并入概览底部，空版本也能先读讨论 */
@@ -3428,6 +3455,7 @@ function releasesHTML(){
   return '<div class="vd-ready">' + releaseInsightHTML() + readyUpstreamHTML()
     + '<div class="vd-ready-grid"><div class="vd-ready-main">' + readyChecklistHTML() + '</div>'
     + '<aside class="vd-ready-side">' + readyVerdictHTML() + '</aside></div>'
+    + coverageReleasePanel()
     + '<div class="vd-rel-split">' + plansPanel() + recordsPanel() + '</div></div>';
 }
 
