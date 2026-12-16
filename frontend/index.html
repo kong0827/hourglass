@@ -1544,6 +1544,9 @@
                   <button class="menu-item" type="button" id="reqDocAiToc" data-ai-cap="reqdoc.toc" title="AI 读标题树，提出整块移动 / 升降级 / 合并建议；先预览，确认后才写入">
                     <span data-icon="ai"></span>AI 整理目录
                   </button>
+                  <button class="menu-item" type="button" id="reqDocAiFormat" data-ai-cap="reqdoc.format" title="统一全文的标题层级、列表、表格与段落版式；不改写事实与措辞，先预览，确认后才写入">
+                    <span data-icon="ai"></span>AI 全文格式化
+                  </button>
                 </div>
               </span>
               <button class="btn sm ghost" type="button" id="reqDocTocToggle" title="显示/隐藏大纲">
@@ -2176,6 +2179,32 @@
               <span class="tocp-acts">
                 <button class="btn ghost" type="button" id="dlgReqDocTocCancel">放弃</button>
                 <button class="btn primary" type="button" id="dlgReqDocTocApply">应用移动</button>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 全文格式化预览：只读草稿，确认后替换正文并保存 -->
+        <div class="modal-layer side" id="dlgReqDocFormat" role="dialog" aria-modal="true" aria-labelledby="dlgReqDocFormatTitle">
+          <div class="sheet ai-dlg reqdoc-toc-dlg reqdoc-format-dlg">
+            <div class="panel-head">
+              <h3 id="dlgReqDocFormatTitle">全文格式化预览</h3>
+              <button class="icon-btn sm" type="button" id="dlgReqDocFormatX" aria-label="关闭">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+              </button>
+            </div>
+            <p class="reqdoc-dlg-msg">AI 草稿 · 预览态，尚未写入；确认后替换正文并保存，可在历史版本恢复。</p>
+            <p class="tocp-stats" id="dlgReqDocFormatStats"></p>
+            <div class="tocp-previewwrap">
+              <h4>正文预览</h4>
+              <div class="tocp-preview markdown-body" id="dlgReqDocFormatPreview"></div>
+            </div>
+            <div class="ai-usage" id="dlgReqDocFormatUsage"></div>
+            <div class="reqdoc-dlg-foot">
+              <span class="tocp-note">不改写事实与措辞 · 保存后进历史版本 · 可撤销</span>
+              <span class="tocp-acts">
+                <button class="btn ghost" type="button" id="dlgReqDocFormatCancel">放弃</button>
+                <button class="btn primary" type="button" id="dlgReqDocFormatApply">应用格式化</button>
               </span>
             </div>
           </div>

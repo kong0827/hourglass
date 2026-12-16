@@ -1258,6 +1258,9 @@ public class AiAssistantService {
     }
 
     private static String readOnlyHint(AiCapability cap) {
+        if ("reqdoc.format".equals(cap.getId())) {
+            return "只统一版式、不改写内容；先出预览，确认前不会写入正文。";
+        }
         if (cap.isRequiresWrite()) {
             return "生成的是草稿，确认前不会写入。";
         }
@@ -1417,7 +1420,7 @@ public class AiAssistantService {
         if ("reqdoc.split".equals(id) || "reqdoc.audit".equals(id) || "reqdoc.testcases".equals(id)
                 || "reqdoc.summary".equals(id) || "reqdoc.ask".equals(id)
                 || "reqdoc.comment_summary".equals(id) || "reqdoc.toc".equals(id)
-                || "reqdoc.refresh".equals(id)) {
+                || "reqdoc.format".equals(id) || "reqdoc.refresh".equals(id)) {
             return docId(ctx) != null;
         }
         if ("field.task_done".equals(id)) {
@@ -1623,6 +1626,9 @@ public class AiAssistantService {
             }
             if (isDocTocRequest(s)) {
                 return "reqdoc.toc";
+            }
+            if (isDocFormatRequest(s)) {
+                return "reqdoc.format";
             }
             if (isDocRefreshRequest(s)) {
                 return "reqdoc.refresh";
@@ -1861,6 +1867,14 @@ public class AiAssistantService {
             return false;
         }
         return s.matches(".*(整理|调整|优化|重排|梳理|规范|检查|改|理|弄|排).*");
+    }
+
+    /** 全文格式化：统一标题 / 列表 / 表格 / 段落版式；「怎么格式化」这类咨询不转。 */
+    private static boolean isDocFormatRequest(String s) {
+        if (!s.matches(".*(格式化|排版|版式|格式规范|规范.{0,2}格式|格式整理|整理.{0,2}格式|格式统一|统一.{0,2}格式).*")) {
+            return false;
+        }
+        return !s.matches(".*(怎么|如何|怎样|在哪|模板|入口|手册|配置|设置|是什么|有哪些|意思).*");
     }
 
     /** 过时内容修订：关联对象变更后按最新事实改文档；普通「更新文档」交给写操作，不抢。 */
@@ -29020,8 +29034,8 @@ public class AiAssistantService {
                 + "3. 需要入口时只能从「允许的链接」里原样选择 href，不要自己拼链接。\n"
                 + "4. 你能发起以下操作，但都只整理草稿、绝不声称已执行：\n"
                 + indent(AiToolRegistry.promptWriteSection())
-                + "   - capability 页面能力：用户明确要求在当前页执行已注册能力（生成文档摘要、就文档提问、拆分文档为工作项、检查文档完成度、生成测试用例、总结文档评论、整理目录、修订过时内容、拆分需求为工作项、补工作项完成标准、补需求验收标准、生成用例执行步骤、检查用例完整性、生成需求文档草稿、生成发布说明、生成发布通知、润色周报、起草团队周回顾、生成投入总结、生成组合分析）时，"
-                + "intent 填 capability，capabilityId 取 reqdoc.summary|reqdoc.ask|reqdoc.split|reqdoc.audit|reqdoc.testcases|reqdoc.comment_summary|reqdoc.toc|reqdoc.refresh|demand.split|demand.comment_summary|task.comment_summary|field.task_done|field.acceptance|case.steps|case.audit|plan.audit|demand.prd|release.summary|release.notice|report.weekly|report.team_draft|report.investment|report.portfolio；"
+                + "   - capability 页面能力：用户明确要求在当前页执行已注册能力（生成文档摘要、就文档提问、拆分文档为工作项、检查文档完成度、生成测试用例、总结文档评论、整理目录、全文格式化、修订过时内容、拆分需求为工作项、补工作项完成标准、补需求验收标准、生成用例执行步骤、检查用例完整性、生成需求文档草稿、生成发布说明、生成发布通知、润色周报、起草团队周回顾、生成投入总结、生成组合分析）时，"
+                + "intent 填 capability，capabilityId 取 reqdoc.summary|reqdoc.ask|reqdoc.split|reqdoc.audit|reqdoc.testcases|reqdoc.comment_summary|reqdoc.toc|reqdoc.format|reqdoc.refresh|demand.split|demand.comment_summary|task.comment_summary|field.task_done|field.acceptance|case.steps|case.audit|plan.audit|demand.prd|release.summary|release.notice|report.weekly|report.team_draft|report.investment|report.portfolio；"
                 + "摘要与提问必须基于当前文档正文，看不到正文时不要自己编内容，也不要把文档链接当成答案；"
                 + "实际执行与权限由系统按当前页面再校验，你不要自己执行、也不要改写文档。\n"
                 + "   - plan 多步计划：一句话里有 2 个以上写操作（常见「然后 / 再 / 并 / 同时 / 顺便」）时，intent 填 plan，"

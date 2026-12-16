@@ -4701,7 +4701,7 @@ function rrdAiMenuHtml(canWrite, hasProject){
     actAttr: "data-rrd-ai-act",
     acts: { "reqdoc.summary": "summary", "reqdoc.ask": "ask",
       "reqdoc.split": "split", "reqdoc.audit": "audit", "reqdoc.testcases": "cases",
-      "reqdoc.toc": "toc", "reqdoc.comment_summary": "comment_summary",
+      "reqdoc.toc": "toc", "reqdoc.format": "format", "reqdoc.comment_summary": "comment_summary",
       "doc.search": "search" },
     canWrite: canWrite,
     hasProject: hasProject,
@@ -4712,6 +4712,7 @@ function rrdAiMenuHtml(canWrite, hasProject){
       "reqdoc.audit": "用 AI 检查文档里的功能点是否都有工作项覆盖",
       "reqdoc.testcases": "从当前文档生成测试用例草稿，勾选确认后才会创建",
       "reqdoc.toc": "读标题树提出移动 / 升降级 / 合并建议，预览确认后才写入正文",
+      "reqdoc.format": "统一全文的标题层级、列表、表格与段落版式，不改写事实与措辞；预览确认后才写入正文",
       "reqdoc.comment_summary": "总结文档评论的结论、未决问题与待办，只读不发表",
       "doc.search": "在所有可见文档里按关键词找章节，回答带文档与章节引用，只读不改"
     },
@@ -4730,6 +4731,8 @@ function rrdAiMenuHtml(canWrite, hasProject){
         title: "从当前文档生成测试用例草稿，勾选确认后才会创建" },
       { id: "reqdoc.toc", act: "toc", label: "整理目录", when: canWrite,
         title: "读标题树提出移动 / 升降级 / 合并建议，预览确认后才写入正文" },
+      { id: "reqdoc.format", act: "format", label: "全文格式化", when: canWrite,
+        title: "统一全文的标题层级、列表、表格与段落版式，不改写事实与措辞；预览确认后才写入正文" },
       { id: "reqdoc.comment_summary", act: "comment_summary", label: "总结评论",
         title: "总结文档评论的结论、未决问题与待办，只读不发表" }
     ]
@@ -16027,6 +16030,83 @@ function applyReqDocToc(){
     }, "fs", 10000);
   });
 }
+/* ==================== 全文格式化：AI 规范版式 → 预览 → 应用 / 撤销 ==================== */
+var reqDocFormatProposal = null;
+function renderReqDocFormat(d){
+  if(!$("dlgReqDocFormat")) return;
+  if($("dlgReqDocFormatStats")) $("dlgReqDocFormatStats").textContent =
+    "原 " + (d.beforeChars || 0) + " 字符 → 规范后 " + (d.afterChars || 0) + " 字符";
+  $("dlgReqDocFormatUsage").textContent = d.usage ? aiUsageText(d.usage) : "";
+  $("dlgReqDocFormatApply").disabled = !d.changed || !d.content;
+  var preview = $("dlgReqDocFormatPreview");
+  if(!preview) return;
+  if(d.format === "markdown"){
+    preview.textContent = "预览加载中…";
+    loadMarkdownLib().then(function(){
+      if(!reqDocFormatProposal || reqDocFormatProposal !== d) return;
+      var html = "";
+      try{ html = window.marked.parse(d.content || "", { gfm: true, breaks: false }); }catch(e){ html = ""; }
+      preview.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, REQ_DOC_SANITIZE_CFG) : "";
+    }).catch(function(){ preview.textContent = d.content || ""; });
+  }else{
+    preview.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(d.content || "", REQ_DOC_SANITIZE_CFG) : "";
+  }
+}
+function openReqDocFormat(){
+  if(aiBusy) return;
+  if(!editingDocId){ toast("先打开一份文档", "warn"); return; }
+  if(reqDocReadOnly){ toast("你对该文档没有编辑权限", "warn"); return; }
+  if(isUniverDoc() || isSheetDoc()){ toast("在线文档与表格暂不支持全文格式化", "warn"); return; }
+  var src = reqDocEditAiSrc();
+  var start = function(){
+    aiBusy = true;
+    aiBtnBusy($("reqDocAiBtn"), true, "格式化中…");
+    AIProgress.run({
+      title: "AI 全文格式化",
+      desc: "正在统一「" + (src.title || "当前文档") + "」的标题、列表、表格与段落版式…",
+      hint: "通常需要 15–40 秒；不改写内容，确认前不会写入正文",
+      errorText: aiErrMsg,
+      request: function(signal){
+        return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(src.docId) + "/format", {}, signal);
+      },
+      onSuccess: function(d){
+        if(!d || !d.content){ toast("AI 没有返回可用的格式化结果", "warn"); return; }
+        if(!d.changed){
+          toast("文档版式已经比较规范，没有需要调整的地方", "fs");
+          return;
+        }
+        if(editingDocId !== src.docId) return;
+        reqDocFormatProposal = d;
+        renderReqDocFormat(d);
+        UI.openModal($("dlgReqDocFormat"));
+      }
+    }).then(function(){
+      aiBusy = false;
+      aiBtnBusy($("reqDocAiBtn"), false);
+    });
+  };
+  ensureReqDocSaved(start);
+}
+function applyReqDocFormat(){
+  var d = reqDocFormatProposal;
+  if(!d || !d.content) return;
+  var docId = editingDocId;
+  var baseline = currentReqDocContent();
+  if(!setReqDocTocContent(d.content)){ toast("正文编辑器还没准备好，请稍后再试", "warn"); return; }
+  reqDocFormatProposal = null;
+  UI.closeModal($("dlgReqDocFormat"));
+  saveReqDoc({ silent: true }).then(function(doc){
+    if(!doc){ toast("全文格式化已应用，但自动保存失败，请手动保存", "warn"); return; }
+    if(editingDocId !== docId) return;
+    UI.toastAction("全文已格式化并保存", "撤销", function(){
+      if(editingDocId !== docId){ toast("已切换文档，没有撤销", "warn"); return; }
+      if(!setReqDocTocContent(baseline)) return;
+      saveReqDoc({ silent: true }).then(function(saved){
+        toast(saved ? "已撤销全文格式化" : "已恢复正文，但保存失败，请手动保存", saved ? "fs" : "warn");
+      });
+    }, "fs", 10000);
+  });
+}
 /* 用例归属文档所在项目：生成只读正文，创建时才校验项目写权限 */
 function runAiCaseGen(src){
   if(!src) src = reqDocEditAiSrc();
@@ -17291,6 +17371,10 @@ if($("reqDocAiSplit")){
   if($("dlgReqDocTocX")) $("dlgReqDocTocX").addEventListener("click", function(){ reqDocTocProposal = null; UI.closeModal($("dlgReqDocToc")); });
   if($("dlgReqDocTocCancel")) $("dlgReqDocTocCancel").addEventListener("click", function(){ reqDocTocProposal = null; UI.closeModal($("dlgReqDocToc")); });
   if($("dlgReqDocTocApply")) $("dlgReqDocTocApply").addEventListener("click", applyReqDocToc);
+  if($("reqDocAiFormat")) $("reqDocAiFormat").addEventListener("click", function(){ openReqDocFormat(); });
+  if($("dlgReqDocFormatX")) $("dlgReqDocFormatX").addEventListener("click", function(){ reqDocFormatProposal = null; UI.closeModal($("dlgReqDocFormat")); });
+  if($("dlgReqDocFormatCancel")) $("dlgReqDocFormatCancel").addEventListener("click", function(){ reqDocFormatProposal = null; UI.closeModal($("dlgReqDocFormat")); });
+  if($("dlgReqDocFormatApply")) $("dlgReqDocFormatApply").addEventListener("click", applyReqDocFormat);
   $("dlgAiSplitCancel").addEventListener("click", function(){ closeAiSplit(); });
   $("dlgAiSplitX").addEventListener("click", function(){ closeAiSplit(); });
   $("dlgAiSplitOk").addEventListener("click", applyAiSplit);
@@ -25126,6 +25210,7 @@ function populateReqDocSelect(keep){
         else if(aac.dataset.rrdAiAct === "split") runAiSplit(rsrc);
         else if(aac.dataset.rrdAiAct === "cases") runAiCaseGen(rsrc);
         else if(aac.dataset.rrdAiAct === "toc") runDocToc(rsrc);
+        else if(aac.dataset.rrdAiAct === "format") runDocFormat(rsrc);
         else if(aac.dataset.rrdAiAct === "comment_summary") runDocCommentSummary(rsrc);
         else runAiAudit(rsrc);
         return;
@@ -26820,6 +26905,19 @@ function runDocToc(src){
   openReqDocEditor(id);
   waitDocTocEditor(id, 0);
 }
+/* 全文格式化：只在编辑页可用；阅读态先切到编辑页，再复用原格式化流程与预览确认 */
+function waitDocFormatEditor(docId, attempt){
+  attempt = attempt || 0;
+  if(editingDocId === docId){ openReqDocFormat(); return; }
+  if(attempt < 30){ setTimeout(function(){ waitDocFormatEditor(docId, attempt + 1); }, 120); return; }
+  toast("文档还没准备好，请稍后再试", "warn");
+}
+function runDocFormat(src){
+  var id = src.docId;
+  if(editingDocId === id){ openReqDocFormat(); return; }
+  openReqDocEditor(id);
+  waitDocFormatEditor(id, 0);
+}
 /* 过时修订：点击阅读页已有的「AI 修订草稿」入口，勾选确认逻辑保持原样 */
 function pollDocStaleButton(docId, attempt){
   attempt = attempt || 0;
@@ -26878,6 +26976,7 @@ function runDocAiCapability(capId, docId, question){
   else if(capId === "reqdoc.audit") runAiAudit(src);
   else if(capId === "reqdoc.comment_summary") runDocCommentSummary(src);
   else if(capId === "reqdoc.toc") runDocToc(src);
+  else if(capId === "reqdoc.format") runDocFormat(src);
   else if(capId === "reqdoc.refresh") runDocRefreshAi(src);
   else runAiSplit(src);
   return true;

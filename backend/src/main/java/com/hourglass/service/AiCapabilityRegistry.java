@@ -537,6 +537,13 @@ public class AiCapabilityRegistry {
                 AiIntents.REQDOC_TOC, true, false, true, 30,
                 params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
 
+        /* 全文格式化：只统一版式，不改写事实与措辞；预览确认后才走原有保存 */
+        list.add(spec("reqdoc.format", "全文格式化", "统一全文的标题层级、列表、表格与段落版式，不改写事实与措辞；预览确认后才写入正文",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "markdown",
+                "/api/ai/reqdoc/{id}/format", null,
+                AiIntents.REQDOC_FORMAT, true, false, true, 40,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
+
         /* 工作项整理成文档：按模块聚章，预览确认后才建文档，可选反推需求草稿 */
         list.add(spec("reqdoc.compose", "整理成文档", "把勾选的工作项按模块聚成章节，预览确认后保存为文档草稿，可选反推需求草稿",
                 "task", Arrays.asList(CTX_TASK_LIST), "doc_draft",

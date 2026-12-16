@@ -3399,6 +3399,9 @@ class AiAssistantServiceTest {
         assertEquals("reqdoc.refresh", AiAssistantService.capabilityIdOf("按最新变更修订文档", doc));
         assertEquals("reqdoc.refresh", AiAssistantService.capabilityIdOf("文档内容过时了，帮我更新", doc));
         assertNull(AiAssistantService.capabilityIdOf("更新一下文档", doc), "普通更新交给写操作");
+        assertEquals("reqdoc.format", AiAssistantService.capabilityIdOf("把全文格式化一下", doc));
+        assertEquals("reqdoc.format", AiAssistantService.capabilityIdOf("统一一下文档排版", doc));
+        assertNull(AiAssistantService.capabilityIdOf("全文格式化怎么用", doc), "操作咨询不执行");
         assertNull(AiAssistantService.capabilityIdOf("整理一下目录", new AiAssistantContext()), "没有文档上下文不路由");
     }
 

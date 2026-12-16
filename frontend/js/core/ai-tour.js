@@ -19,7 +19,7 @@ import { loadView } from "./view-loader.js";
 var SEEN_PREFIX = "sl-ai-tour-v1:";
 var SOURCE_LABEL = { team: "团队 AI", workspace: "空间 AI", personal: "我的 API Key", none: "未启用" };
 
-var DOC_CAPS = ["reqdoc.split", "reqdoc.audit", "reqdoc.summary", "reqdoc.ask", "reqdoc.selection", "reqdoc.compose", "reqdoc.refresh", "reqdoc.toc"];
+var DOC_CAPS = ["reqdoc.split", "reqdoc.audit", "reqdoc.summary", "reqdoc.ask", "reqdoc.selection", "reqdoc.compose", "reqdoc.refresh", "reqdoc.toc", "reqdoc.format"];
 var CASE_CAPS = ["reqdoc.testcases", "case.intent", "case.steps"];
 
 var CARDS = [

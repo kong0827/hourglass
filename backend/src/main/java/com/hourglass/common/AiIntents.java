@@ -66,6 +66,8 @@ public final class AiIntents {
     public static final String DRAFT_ADJUST = "draft:adjust";
     public static final String GOVERNANCE_ATTRIBUTION = "feature:governance_attribution";
     public static final String REQDOC_TOC = "feature:reqdoc_toc";
+    /** 全文格式化：只统一标题 / 列表 / 表格 / 段落版式，不改写内容 */
+    public static final String REQDOC_FORMAT = "feature:reqdoc_format";
     public static final String REQDOC_COMPOSE = "feature:reqdoc_compose";
     public static final String REQDOC_REFRESH = "feature:reqdoc_refresh";
     public static final String DEMAND_PRD = "feature:demand_prd";

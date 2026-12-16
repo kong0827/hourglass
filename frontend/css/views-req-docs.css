@@ -2708,6 +2708,8 @@ body.doc-cmt-open .rrd-top{right:calc(24px + var(--rrd-cmt-w,340px) + 18px);}
 .reqdoc-toc-dlg .reqdoc-dlg-foot{justify-content:space-between;align-items:center;}
 .tocp-note{font-size:11px;color:var(--text-3);}
 .tocp-acts{display:flex;gap:8px;margin-left:auto;}
+.reqdoc-format-dlg .tocp-stats{margin:8px 18px 0;font-size:12px;color:var(--text-2);}
+.reqdoc-format-dlg .tocp-preview{max-height:340px;}
 @media (max-width:700px){
   .modal-layer.side .reqdoc-toc-dlg{width:100vw;}
   .tocp-compare{grid-template-columns:1fr;}

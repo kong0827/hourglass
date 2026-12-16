@@ -50,7 +50,7 @@ public final class AiDomains {
                 "version.desc", "case.steps", "describe.continue", "reqdoc.selection", "release.fix", "draft.adjust");
         put(map, COMPOSE, "demand.prd", "reqdoc.summary", "reqdoc.testcases", "reqdoc.split",
                 "reqdoc.selection_tasks", "demand.split", "reqdoc.toc", "reqdoc.compose",
-                "reqdoc.refresh", "reqdoc.comment_conclusion", "release.summary", "release.notice",
+                "reqdoc.refresh", "reqdoc.format", "reqdoc.comment_conclusion", "release.summary", "release.notice",
                 "report.weekly", "report.team_draft",
                 "report.investment", "report.portfolio", "project.digest", "report.review_chat");
         put(map, ATTRIBUTION, "reqdoc.audit", "reqdoc.ask", "reqdoc.comment_summary", "case.audit",

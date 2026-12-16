@@ -149,6 +149,20 @@ class AiCapabilityRegistryTest {
         assertTrue(AiCapabilityRegistry.find("reqdoc.selection").getSummary().contains("总结"));
     }
 
+    /** 全文格式化：阅读页与编辑页都出，只出预览不设 apply 端点，归成文域 */
+    @Test
+    void docFormatOffersReaderAndEditorAndComposes() {
+        AiCapability fmt = AiCapabilityRegistry.find("reqdoc.format");
+        assertNotNull(fmt);
+        assertTrue(fmt.getContexts().contains("reqdoc.reader"), "阅读页应能发起全文格式化");
+        assertTrue(fmt.getContexts().contains("reqdoc.editor"));
+        assertEquals("/api/ai/reqdoc/{id}/format", fmt.getGenerateEndpoint());
+        assertNull(fmt.getApplyEndpoint(), "确认后走原有文档保存，不设 apply 端点");
+        assertTrue(fmt.isRequiresWrite(), "写回正文需要编辑权限");
+        assertEquals(AiDomains.COMPOSE, fmt.getDomain());
+        assertEquals("feature:reqdoc_format", fmt.getUsageIntent());
+    }
+
     /** 用例清单的完整性检查：只读、按项目、与文档完成度同属归因域 */
     @Test
     void caseAuditIsReadOnlyProjectScoped() {
