@@ -417,7 +417,14 @@ export function mountCommentAi(root, opts){
       e.stopPropagation();
     }
   }, true);
-  aiCapsReady(syncBtn);
+  var capsRequested = false;
+  /* 工作项抽屉在工作台启动时就挂载：没有目标对象时不拉能力注册表，打开对象后再按需加载 */
+  function ensureCapability(){
+    if(capsRequested || !target()) return;
+    capsRequested = true;
+    aiCapsReady(syncBtn);
+  }
+  ensureCapability();
   syncBtn();
 
   var inst = {
@@ -427,10 +434,12 @@ export function mountCommentAi(root, opts){
       if(st.target === id && !st.error) { syncBtn(); return; }
       clear(id);
       render();
+      ensureCapability();
+      syncBtn();
     },
     reset: function(){ clear(target()); render(); },
     suggestionHtml: suggestionHtml,
-    refreshButton: syncBtn,
+    refreshButton: function(){ ensureCapability(); syncBtn(); },
     close: closeCard,
     isBusy: function(){ return !!st.loading; }
   };

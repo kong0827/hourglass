@@ -10,6 +10,7 @@ import { askSwitchWorkspace, wsNameById } from "../views/mine.js";
 import { openReminderModal } from "./reminders.js";
 import { priTagHTML } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
+import { ensureCss } from "./view-css.js";
 
 /* MSG-2：铃铛只显示最近 5 条、提及是未读子集这两条口径收进 ?，页头不再用长句解释 */
 initCaliberHelp();
@@ -177,6 +178,7 @@ function relTime(v){
   return s.substring(0, 10);
 }
 var unreadFetchedAt = 0;
+var unreadPrimed = false;
 function loadUnread(force){
   var now = Date.now();
   if(!force && now - unreadFetchedAt < 3000) return Promise.resolve();
@@ -187,6 +189,9 @@ function loadUnread(force){
     var n = (d && d.unread) || 0;
     var prev = notifyState.unread;
     var changed = n !== prev;
+    /* 首次只建立未读基线：启动不再为气泡额外拉通知列表，后续真正新增未读仍照常浮出 */
+    var first = !unreadPrimed;
+    unreadPrimed = true;
     notifyState.unread = n;
     renderBellBadge();
     updateBellTitle();
@@ -196,7 +201,7 @@ function loadUnread(force){
       var panel = $("alertPanel");
       var watching = !!panel && !panel.hidden;
       if(rt.alertTab === "notice" && (watching || document.body.dataset.view === "messages")) loadNoticeList();
-      if(n > prev) maybeUnreadBubble();
+      if(n > prev && !first) maybeUnreadBubble();
     }
   }).catch(function(){ /* 通知是增强能力：失败静默，不打扰用户 */ });
 }
@@ -584,7 +589,9 @@ function renderMessagesPage(){
   if(view) view.scrollTop = view.scrollTop || 0;
 }
 function refreshStage1Digest(){
-  import("./ai-stage1.js").then(function(m){
+  ensureCss(["css/ai-stage1.css", "css/ai-stage2.css"]).then(function(){
+    return import("./ai-stage1.js");
+  }).then(function(m){
     if(m && m.renderMessageDigest) m.renderMessageDigest();
   }).catch(function(){ /* 未读摘要是增强模块，失败不影响消息列表 */ });
 }

@@ -6,7 +6,8 @@
    4) CACHE_NAME 是否带版本号；
    5) 每个 ES Module 的语法是否可通过（CI 冒烟，不需要浏览器环境）；
    6) index.html 的 modulepreload 清单是否与 main.js 首屏 import 图一致；
-   7) 前端限制默认值（js/core/app-limits.js）是否与后端 AppLimits 常量一致。
+   7) 前端限制默认值（js/core/app-limits.js）是否与后端 AppLimits 常量一致；
+   8) 首屏静态传输体积是否在预算内（tools/perf-budget.js，超预算失败）。
    用法：node tools/check-assets.js */
 const fs = require("fs");
 const path = require("path");
@@ -115,6 +116,10 @@ if (syntaxErrors.length) fail("以下模块语法错误：\n" + syntaxErrors.joi
 
 const preload = spawnSync(process.execPath, [path.join(__dirname, "gen-modulepreload.js"), "--check"], { encoding: "utf8" });
 if (preload.status !== 0) fail(String(preload.stderr || preload.stdout || "modulepreload 校验失败").trim());
+/* 首屏体积预算：超出预算必须在检查流程里失败（明细见 tools/perf-budget.js） */
+const budget = spawnSync(process.execPath, [path.join(__dirname, "perf-budget.js"), "--check"], { encoding: "utf8" });
+if (budget.status !== 0) fail(String(budget.stderr || budget.stdout || "首屏体积预算校验失败").trim());
+console.log("PERF_BUDGET: " + String(budget.stdout || "").trim().split("\n").pop());
 checkLimitDefaults();
 console.log("APP_LIMITS: 与后端 AppLimits 默认值一致");
 console.log("OK：静态资源清单完整（含 ES Module import 图、语法与 modulepreload）");

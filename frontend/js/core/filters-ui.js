@@ -1781,11 +1781,17 @@ moreFilterMenu.addEventListener("keydown", function(e){
   btns[next].focus();
   mfSetDim(btns[next].dataset.mfDim);
 }, true);
+var viewsLoadedOnce = false;
 function loadViews(){
   return API.get("/api/views").then(function(list){
     rt.savedViews = list || [];
+    viewsLoadedOnce = true;
     renderViews();
   }).catch(function(){});
+}
+function ensureViewsLoaded(){
+  if(viewsLoadedOnce) return Promise.resolve();
+  return loadViews();
 }
 function parseViewParams(p){
   if(!p || typeof p !== "object" || Array.isArray(p)) return null;
@@ -2178,6 +2184,8 @@ document.addEventListener("keydown", function(e){
   list[next].focus();
 }, true);
 window.addEventListener("ds:view-change", function(){
+  /* 我的工作不展示保存视图：首个非我的工作视图进入时再拉一次 /api/views */
+  if(activeView !== "mine") ensureViewsLoaded();
   /* 视图切换后按新页面的口径重算「视图」入口与操作区：我的工作不保留工作项列表的视图 */
   renderViews();
   /* 平铺维度的可见性随视图变化（我的工作不展示负责人），切换后立即重排 */
@@ -2194,4 +2202,4 @@ window.addEventListener("ds:view-search", function(){
 });
 updateMobFilterSummary();
 
-export { applyView, clearFilters, deleteView, loadViews, markHumanSearchInput, openMobFilterSheet, pruneUnknownCats, promptSaveView, reloadFilteredViews, renderFilterChips, restoreViewState, saveViewState, savedViewsFor, syncDimButtons, toggleIn, updateMobFilterSummary };
+export { applyView, clearFilters, deleteView, ensureViewsLoaded, loadViews, markHumanSearchInput, openMobFilterSheet, pruneUnknownCats, promptSaveView, reloadFilteredViews, renderFilterChips, restoreViewState, saveViewState, savedViewsFor, syncDimButtons, toggleIn, updateMobFilterSummary };

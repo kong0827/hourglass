@@ -18,7 +18,6 @@ import { copyTask, moveTaskToColumn, openDuePopover, openOwnerMenu, openPriority
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
 import { openDocComposeDialog } from "../core/ai-doc-compose.js";
 import { apply as aiApplyCapabilities } from "../core/ai-actions.js";
-import { openTaskAttribution } from "../core/governance.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { taskVersionsText, taskVersionLinksHTML, assocLinkHTML, taskIsPublished, taskPublicationHTML, taskPublicationText, CAT_DEFAULT_COLOR, COLUMNS, PRIORITIES, avatarHTML, colMeta, colName, demandNoText, duePresetDate, fmtShortMD, fmtTs, itemNoText, parseDate, priName, priTagHTML, severityBadgeHTML, sameIds, spanText, typeBadgeHTML, typeName, versionStatusTagHTML } from "../lib/format.js";
@@ -1748,7 +1747,10 @@ listBody.addEventListener("click", function(e){
   if(mobTimer){ toggleTaskTimer(mobTimer.dataset.mobTimer); return; }
   var attrBtn = e.target.closest("[data-row-attr]");
   if(attrBtn){
-    openTaskAttribution(attrBtn.dataset.rowAttr, { onApplied: function(){ refreshListIfOpen(); } });
+    /* 关联归因面板低频：按需加载，别把它挂在首屏模块闭包里 */
+    import("../core/governance.js").then(function(m){
+      m.openTaskAttribution(attrBtn.dataset.rowAttr, { onApplied: function(){ refreshListIfOpen(); } });
+    }).catch(function(){ toast("关联治理面板加载失败，请重试", "bad"); });
     return;
   }
   var menuBtn = e.target.closest("[data-row-menu]");

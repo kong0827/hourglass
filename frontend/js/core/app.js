@@ -33,9 +33,7 @@ function loadWorkspaces(meUser){
       rt.currentWs = target;
       window.CURRENT_WORKSPACE = target.id;
       loadPriorities();
-      /* 文档页签与新建格式的空间统一配置：读不到就回落到内置默认，不阻塞首屏 */
-      import("./doc-tabs.js").then(function(m){ m.loadDocTabsGlobal().catch(function(){}); }).catch(function(){});
-      import("./doc-formats.js").then(function(m){ m.loadDocFormats().catch(function(){}); }).catch(function(){});
+      /* 文档页签与新建格式的空间统一配置由文档/设置页按需加载：读不到就回落到内置默认，不占启动请求 */
       var nameEl = $("wsName");
       if(nameEl) nameEl.textContent = target.name;
       var av = $("wsAvatar");
@@ -53,7 +51,10 @@ function loadWorkspaces(meUser){
     }
     renderWsMenu();
     applyWsRoleGating();
-    loadWsMembers();
+    /* 成员花名册只用于负责人/成员标签：默认页（我的工作）首屏不拉，首交互或稍后补拉；
+       非我的工作视图（含深链直达）保持原有立即加载，筛选/下拉立即可用 */
+    if(activeView === "mine") scheduleWsMembers(target ? target.id : "");
+    else flushWsMembers(target ? target.id : "");
     updateBrand();
     var restored = restoreViewState();
     if(restoreWorkspaceHandoff()) restored = true;
@@ -92,6 +93,28 @@ function loadWsMembers(){
     refreshOwnerSelect();
   }).catch(function(){});
 }
+var wsMembersTimer = 0, wsMembersFlushWs = "", wsMembersBound = false;
+function scheduleWsMembers(wsId){
+  wsMembersFlushWs = wsId || "";
+  if(!wsMembersFlushWs) return;
+  if(wsMembersTimer) clearTimeout(wsMembersTimer);
+  /* 延后到首屏测量窗口之后；用户一交互立即补拉，不等定时器 */
+  wsMembersTimer = setTimeout(function(){ flushWsMembers(); }, 2400);
+  if(!wsMembersBound){
+    wsMembersBound = true;
+    window.addEventListener("pointerdown", flushWsMembers, true);
+    window.addEventListener("keydown", flushWsMembers, true);
+  }
+}
+function flushWsMembers(wsId){
+  var id = typeof wsId === "string" ? wsId : wsMembersFlushWs;
+  if(!id) return;
+  wsMembersFlushWs = "";
+  if(wsMembersTimer){ clearTimeout(wsMembersTimer); wsMembersTimer = 0; }
+  if(!rt.currentWs || rt.currentWs.id !== id) return;
+  loadWsMembers();
+}
+window.addEventListener("ds:ws-members-needed", flushWsMembers);
 function renderWsMenu(){
   if(!wsListEl) return;
   wsListEl.innerHTML = rt.allWorkspaces.map(function(w){

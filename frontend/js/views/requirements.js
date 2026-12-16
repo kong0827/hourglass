@@ -39,8 +39,8 @@ import { loadReqs, render } from "./board.js";
 import { blankSnapshot, parseSnapshot, sheetSnapshotText, sheetSnapshotToHtml, snapshotToText } from "../lib/snapshot-text.js";
 import { htmlToMarkdown, htmlToMarkdownRich, toStandaloneHtml } from "../lib/doc-markdown.js";
 import { syncDocTitle } from "../core/notifications.js";
-import { docTabLabel, docTabVisible, resolveDocTab } from "../core/doc-tabs.js";
-import { docCreatableFormats, docFormatEnabled } from "../core/doc-formats.js";
+import { docTabLabel, docTabVisible, resolveDocTab, loadDocTabsGlobal } from "../core/doc-tabs.js";
+import { docCreatableFormats, docFormatEnabled, loadDocFormats } from "../core/doc-formats.js";
 
 /* 编辑器、行内阅读、AI 助手约 900KB（含各自子依赖）：目录树、列表、看板都用不到，
    只有打开文档或点 AI 才需要。静态引入会让「进文档视图」等整张依赖图下载编译完才出目录，
@@ -1171,6 +1171,9 @@ function loadReqDocs(force, opts){
   return promise;
 }
 function enterRequirementsView(){
+  /* 空间级文档页签/新建格式：进入文档视图再取，不占启动请求；读不到就沿用内置默认 */
+  loadDocTabsGlobal().catch(function(){});
+  loadDocFormats().catch(function(){});
   /* 全局「新建」菜单跨视图创建：#/requirements?new=1 进入即开新建文档弹窗（参数消费一次即清） */
   if(/[?&]new=1(&|$)/.test(String(window.location.hash || ""))){
     try{ window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/requirements"); }catch(e){ /* noop */ }
@@ -14881,6 +14884,7 @@ var newDocTemplateWanted = "";
 function openNewReqDocDialog(reqId, opts){
   var sel = $("newReqDocProject");
   if(!sel) return;
+  loadDocFormats().catch(function(){ /* 读不到空间格式配置时按内置默认展示 */ });
   opts = opts || {};
   newDocTemplateWanted = opts.templateId || "";
   var writable = rt.reqList.filter(function(r){ return canEditReq(r.id); });

@@ -36,6 +36,7 @@ import {
   VERSION_STATUS_META, PLAN_STATUS_META, planStatusTone
 } from "../lib/format.js";
 import { gitEnabled, openBranchById } from "./branches.js";
+import { ensureCss } from "../core/view-css.js";
 
 registerHelp({
   "version.actual": {
@@ -4569,7 +4570,9 @@ function openTestSubmit(){
 }
 
 function mountStage1TestRequestDraft(layer, versionId, state, sync){
-  import("../core/ai-stage1.js").then(function(m){
+  ensureCss(["css/ai-stage1.css", "css/ai-stage2.css"]).then(function(){
+    return import("../core/ai-stage1.js");
+  }).then(function(m){
     if(!m || !m.mountTestRequestDraft) return;
     if(!layer.isConnected) return;
     m.mountTestRequestDraft({ layer: layer, versionId: versionId, state: state, sync: sync });
