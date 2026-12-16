@@ -11252,10 +11252,7 @@ function loadPlans(){
 }
 /* 全部项目：逐项目取计划（每个项目内部仍按服务端顺序），项目加载失败只影响该段。
    项目多时先取前几批，底部「加载更多项目」继续；有筛选时全量取，避免命中藏在未加载项目里 */
-function fetchPlansScoped(){
-  var all = caseScopeVisibleProjects();
-  var filtered = planHasFilter();
-  var projects = filtered ? all : all.slice(0, Math.max(PLAN_ALL_BATCH, planAllShown || 0));
+function fetchPlanRows(projects){
   return Promise.all(projects.map(function(p){
     return API.getAllPages("/api/test-plans", { reqId: p.id }).then(function(rows){
       return { reqId: p.id, name: p.name, rows: rows || [], error: false };
@@ -11268,13 +11265,53 @@ function fetchPlansScoped(){
       if(g.error){ errors[g.reqId] = true; return; }
       g.rows.forEach(function(p){ list.push(p); });
     });
+    return { list: list, errors: errors };
+  });
+}
+function fetchPlansScoped(){
+  var all = caseScopeVisibleProjects();
+  var filtered = planHasFilter();
+  var projects = filtered ? all : all.slice(0, Math.max(PLAN_ALL_BATCH, planAllShown || 0));
+  return fetchPlanRows(projects).then(function(r){
     if(filtered){
       planAllMore = false;
     }else{
       planAllShown = projects.length;
       planAllMore = all.length > projects.length;
     }
-    return { list: list, errors: errors };
+    return r;
+  });
+}
+/* 取下一批项目的计划并追加到当前列表：手动「加载更多项目」与空批次自动续载共用 */
+function loadNextPlanBatch(seq){
+  var all = caseScopeVisibleProjects();
+  var from = planAllShown || 0;
+  var batch = all.slice(from, from + PLAN_ALL_BATCH);
+  if(!batch.length){
+    planMoreLoading = false;
+    planAllMore = false;
+    if(seq === planSeq && caseScopeAll) renderPlans();
+    return;
+  }
+  planMoreLoading = true;
+  planAllShown = from + batch.length;
+  planAllMore = all.length > planAllShown;
+  renderPlans();
+  fetchPlanRows(batch).then(function(r){
+    planMoreLoading = false;
+    if(seq !== planSeq || !caseScopeAll) return;
+    var known = {};
+    plans.forEach(function(p){ known[p.id] = 1; });
+    r.list.forEach(function(p){ if(!known[p.id]){ known[p.id] = 1; plans.push(p); } });
+    Object.keys(r.errors).forEach(function(k){ planGroupErrors[k] = true; });
+    renderPlans();
+    /* 追加的批次仍是空项目且后面还有：继续自动续载，别停在一屏空白 */
+    if(!plans.length && planAllMore && !planHasFilter() && !Object.keys(planGroupErrors).length){
+      loadNextPlanBatch(seq);
+    }
+  }).catch(function(){
+    planMoreLoading = false;
+    if(seq === planSeq && caseScopeAll) renderPlans();
   });
 }
 function loadPlansAll(seq, quiet){
@@ -11282,6 +11319,7 @@ function loadPlansAll(seq, quiet){
   if(!caseScopeVisibleProjects().length){
     plans = []; planDetail = null; planGroupErrors = {};
     planAllMore = false;
+    planMoreLoading = false;
     box.innerHTML = UI.emptyState({
       icon: "folder", title: "没有可用项目",
       text: "项目都已归档，暂无测试计划可看。"
@@ -11297,15 +11335,23 @@ function loadPlansAll(seq, quiet){
     planDetail = null;
     planDetailSeq++;
     renderPlans();
+    if(planPendingOpen){
+      var pend = planPendingOpen;
+      planPendingOpen = null;
+      openPlanDetail(pend);
+      return;
+    }
+    /* 已载批次全是空项目时不能停在一屏空白：自动续载下一批，直到出现计划或项目翻完 */
+    if(!plans.length && planAllMore && !planHasFilter() && !Object.keys(planGroupErrors).length){
+      loadNextPlanBatch(seq);
+    }
   }).catch(function(){
     planMoreLoading = false;
   });
 }
 function loadMorePlansProjects(){
   if(!caseScopeAll || planDetail || planHasFilter() || !planAllMore || planMoreLoading) return;
-  planMoreLoading = true;
-  planAllShown = (planAllShown || 0) + PLAN_ALL_BATCH;
-  loadPlansAll(++planSeq, true);
+  loadNextPlanBatch(planSeq);
 }
 /* 详情里的批量执行、加减用例只刷新了详情；回列表时再取一次，卡片上的通过率与执行数才不会停在旧值 */
 var planListSeq = 0;
@@ -11538,6 +11584,13 @@ function renderPlans(){
         + '<span class="tc-group-bar" aria-hidden="true"></span></div>'
         + '<div class="tc-group-rows">' + body + '</div></section>';
     }).join("");
+    if(!list.length && planAllMore){
+      groupsHTML += '<p class="tc-group-empty">'
+        + (planMoreLoading
+          ? '已加载的项目里还没有测试计划，正在继续加载后面的项目…'
+          : '前 ' + planAllShown + ' 个项目还没有测试计划，后面的项目可能还有。')
+        + '</p>';
+    }
     if(planAllMore){
       groupsHTML += '<button class="btn tc-load-more" type="button" data-plan-more-proj'
         + (planMoreLoading ? " disabled" : "") + '>'
@@ -16613,7 +16666,7 @@ function tcHelpHTML(){
       row("覆盖矩阵", "按需求统计用例覆盖：哪些需求已有用例、覆盖多少、通过率如何；按项目全量计算，不受用例列表分页影响。只提供单个项目，不汇总跨项目。") +
       row("测试报告", "当前项目的通过率、失败/阻塞清单、用例有效性与覆盖汇总，可导出 CSV。只提供单个项目，不汇总跨项目。") +
     '</div>' +
-    '<p class="foot-note tc-help-note">分页与批量口径：单个项目按 offset/limit 加载（每页 50 / 100 / 200 条可选，点「加载更多」继续）；分组显示下按段分页，每段一次取 ' + GROUP_PAGE + ' 条、首屏显示 ' + GROUP_SHOW + ' 条。全部项目按项目分批加载（首屏 ' + CASE_ALL_PROJ_BATCH + ' 个项目，点「加载更多项目」继续），每个项目内各自分页，不合并排序；带筛选时回到全部项目取数。明确勾选最多 200 条；「全选筛选结果」按条件生效、含未加载的行，一次最多 2000 条，其中取消勾选最多 500 条。覆盖矩阵与测试报告按项目全量统计，不受列表分页影响。动态分组一次最多收录 2000 条，指定成员名单最多 50 人（创建人始终可见、不占名额）。</p>';
+    '<p class="foot-note tc-help-note">分页与批量口径：单个项目按 offset/limit 加载（每页 50 / 100 / 200 条可选，点「加载更多」继续）；分组显示下按段分页，每段一次取 ' + GROUP_PAGE + ' 条、首屏显示 ' + GROUP_SHOW + ' 条。全部项目按项目分批加载（首屏 ' + CASE_ALL_PROJ_BATCH + ' 个项目，点「加载更多项目」继续），每个项目内各自分页，不合并排序；带筛选时回到全部项目取数。明确勾选最多 200 条；「全选筛选结果」按条件生效、含未加载的行，一次最多 2000 条，其中取消勾选最多 500 条。覆盖矩阵与测试报告的需求覆盖由服务端分页与聚合统计：列表先取首屏、点「加载更多」继续，统计数（有用例 / 已执行 / 全通过）不受列表分页影响；失败/阻塞用例首屏各取前 100 条，完整清单在导出时按需取全量。动态分组一次最多收录 2000 条，指定成员名单最多 50 人（创建人始终可见、不占名额）。</p>';
 }
 if(tcHelpBtn){
   tcHelpBtn.innerHTML = icon("alertCircle", 13);
@@ -18274,12 +18327,25 @@ $("runsList").addEventListener("change", function(e){
 
 function loadCoverageTasks(demandId){
   if(!demandId) return;
+  var seq = covLoadSeq;
   covTaskCache[demandId] = null;
+  covDemandIndex[demandId] = null;
   renderCoverage();
-  API.getAllPages("/api/test-cases/task-coverage", { demandId: demandId }).then(function(rows){
-    covTaskCache[demandId] = rows || [];
+  Promise.all([
+    API.get("/api/test-cases/task-coverage", { demandId: demandId, offset: 0, limit: 100 }),
+    API.get("/api/test-cases/coverage/cases", { demandId: demandId, offset: 0, limit: 100 })
+  ]).then(function(rs){
+    if(seq !== covLoadSeq) return;
+    var tasksPage = rs[0] || {}, casesPage = rs[1] || {};
+    var tasks = tasksPage.items || [];
+    var cases = casesPage.items || [];
+    covTaskCache[demandId] = tasks;
+    covTaskMeta[demandId] = { total: Number(tasksPage.total) || tasks.length, loaded: tasks.length };
+    covDemandIndex[demandId] = buildCoverageCaseIndex(cases);
+    covCaseMeta[demandId] = { total: Number(casesPage.total) || cases.length, loaded: cases.length };
     if(tcMode === "coverage") renderCoverage();
   }).catch(function(){
+    if(seq !== covLoadSeq) return;
     covTaskCache[demandId] = "error";
     if(tcMode === "coverage") renderCoverage();
   });
@@ -18294,6 +18360,7 @@ function covRowKeyActivate(e){
 }
 if($("tcCoverage")){
   $("tcCoverage").addEventListener("click", function(e){
+    if(e.target.closest("[data-cov-more]")){ loadMoreCoverage(); return; }
     var toggle = e.target.closest("[data-cov-toggle]");
     if(toggle){
       e.stopPropagation();
@@ -18328,7 +18395,9 @@ if($("tcCoverage")){
     if(chip){ e.stopPropagation(); openReportCase(chip.dataset.covCase); return; }
     if(e.target.closest("[data-cov-clear]")){
       covOnlyUncovered = false; covOnlyFailed = false; covSearch = "";
-      renderCoverage(); return;
+      syncCovCtl();
+      reloadCoverage();
+      return;
     }
     if(e.target.closest("[data-cov-help]")){ toast(COV_RULE, "info"); return; }
     var row = e.target.closest("[data-cov-demand]");
@@ -18342,12 +18411,17 @@ if($("tcCovCtl")){
     if(!b) return;
     if(b.dataset.covFilter === "uncovered") covOnlyUncovered = !covOnlyUncovered;
     else covOnlyFailed = !covOnlyFailed;
-    renderCoverage();
+    syncCovCtl();
+    reloadCoverage();
   });
   if($("tcCovSearch")){
     $("tcCovSearch").addEventListener("input", function(){
       covSearch = this.value || "";
-      renderCoverage();
+      if(covSearchTimer) clearTimeout(covSearchTimer);
+      covSearchTimer = setTimeout(function(){
+        covSearchTimer = 0;
+        reloadCoverage();
+      }, 250);
     });
   }
 }
@@ -18363,6 +18437,7 @@ if($("tcReport")){
     }
     if(e.target.closest("[data-tc-report-csv]")){ exportTestReport(); return; }
     if(e.target.closest("[data-tc-report-doc]")){ exportTestReportDoc(); return; }
+    if(e.target.closest("[data-rep-cov-more]")){ loadMoreReportCoverage(); return; }
     if(e.target.closest("[data-tc-report-print]")){ printTestReport(); return; }
     if(e.target.closest("[data-tc-report-brief]")){ openReportBrief(); return; }
     var reportPlanBtn = e.target.closest("[data-tc-report-plan]");
