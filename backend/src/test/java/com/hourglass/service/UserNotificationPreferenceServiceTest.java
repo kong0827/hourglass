@@ -39,19 +39,10 @@ class UserNotificationPreferenceServiceTest {
                     || UserNotificationPreferenceService.VERSION_TEST_SUBMISSION.equals(type)
                     || UserNotificationPreferenceService.SCHEDULED_REMINDER.equals(type);
             assertEquals(emailDefaultOn, result.get(i).getEmail());
-            /* 企微覆盖指派 / 测试指派 / 测试待确认 / 发布准备 / 版本提测 / 定时提醒与关注变更；
-               前五类缺省开启，关注变更与测试待确认缺省关闭（用户显式打开后才推）；其余事件返回 null 表示不适用 */
-            boolean wecomApplies = UserNotificationPreferenceService.TASK_ASSIGNED.equals(type)
-                    || UserNotificationPreferenceService.TEST_PLAN_ASSIGNED.equals(type)
-                    || UserNotificationPreferenceService.TEST_PLAN_READY.equals(type)
-                    || UserNotificationPreferenceService.RELEASE_PREP.equals(type)
-                    || UserNotificationPreferenceService.VERSION_TEST_SUBMISSION.equals(type)
-                    || UserNotificationPreferenceService.SCHEDULED_REMINDER.equals(type)
-                    || UserNotificationPreferenceService.TASK_WATCH.equals(type)
-                    || UserNotificationPreferenceService.DEMAND_WATCH.equals(type)
-                    || UserNotificationPreferenceService.RELEASE_WATCH.equals(type)
-                    || UserNotificationPreferenceService.DOC_WATCH.equals(type)
-                    || UserNotificationPreferenceService.VERSION_WATCH.equals(type);
+            /* 企微覆盖除「仅站内」的每日汇总/里程碑提醒外的全部邮件可开事件；
+               缺省开启仍只保留升级前已推的四类 + 定时提醒，其余缺省关闭 */
+            boolean wecomApplies = !UserNotificationPreferenceService.DAILY_DIGEST.equals(type)
+                    && !UserNotificationPreferenceService.MILESTONE_REMINDER.equals(type);
             boolean wecomDefaultOn = UserNotificationPreferenceService.TASK_ASSIGNED.equals(type)
                     || UserNotificationPreferenceService.TEST_PLAN_ASSIGNED.equals(type)
                     || UserNotificationPreferenceService.RELEASE_PREP.equals(type)
@@ -67,7 +58,7 @@ class UserNotificationPreferenceServiceTest {
         req.setPreferences(java.util.Arrays.asList(
                 new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_ASSIGNED, true, false, false),
                 new NotificationPreferenceItem(UserNotificationPreferenceService.RELEASE_PREP, true, false),
-                new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_COMMENT, true, false)));
+                new NotificationPreferenceItem(UserNotificationPreferenceService.DAILY_DIGEST, true, false)));
         when(mapper.selectByUser("U1")).thenReturn(Collections.emptyList());
 
         service.update("U1", req);
@@ -91,9 +82,10 @@ class UserNotificationPreferenceServiceTest {
         assertEquals(false, service.wecomEnabled("U1", UserNotificationPreferenceService.RELEASE_PREP));
 
         row.setWecomEnabled(null);
-        /* 列值为空表示升级前存量，按开启处理 */
+        /* 列值为空表示升级前存量，按缺省处理：缺省开启事件开启，其余支持事件（如评论）关闭 */
         assertEquals(true, service.wecomEnabled("U1", UserNotificationPreferenceService.RELEASE_PREP));
         assertEquals(false, service.wecomEnabled("U1", UserNotificationPreferenceService.TASK_COMMENT));
+        assertEquals(false, service.wecomEnabled("U1", UserNotificationPreferenceService.MILESTONE_REMINDER));
     }
 
     @Test

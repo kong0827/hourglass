@@ -213,10 +213,8 @@ var NOTIFY_PRESET = {
   inApp: ["task_assigned", "task_comment", "doc_mention", "doc_watch", "task_watch", "demand_watch", "version_watch", "test_plan_assigned", "test_plan_ready", "version_test_submission", "case_review", "release_prep", "release_watch", "milestone_reminder", "daily_digest"],
   email: []
 };
-/* 企微只推白名单事件，其余行在企微列显示「—」，避免给出无效开关。
-   关注类与定时提醒默认关闭，勾选后才推，避免关注多了被企微刷屏。 */
-var NOTIFY_WECOM_EVENTS = ["task_assigned", "test_plan_assigned", "test_plan_ready", "release_prep", "version_test_submission",
-  "scheduled_reminder", "task_watch", "demand_watch", "version_watch", "release_watch", "doc_watch"];
+/* 企微开关范围以后端返回为准（仅站内事件 wecom 为 null，显示「—」），不随预设改动；
+   关注类与后纳入的事件默认关闭，勾选后才推，避免关注多了被企微刷屏。 */
 function applyNotifyPreset(){
   var box = $("meNotificationPrefs");
   if(!box) return;
@@ -265,9 +263,9 @@ function notificationPrefRow(p){
   var emailCell = (p.eventType === "daily_digest" || p.eventType === "milestone_reminder")
     ? '<span class="foot-note">—</span>'
     : '<label><input type="checkbox" data-notify-email ' + (p.email ? "checked" : "") + ' /><span>接收</span></label>';
-  /* 企微只推白名单事件（指派/提测/发布准备/定时提醒/关注），其余事件同样留空 */
-  var wecomCell = NOTIFY_WECOM_EVENTS.indexOf(p.eventType) >= 0
-    ? '<label><input type="checkbox" data-notify-wecom ' + (p.wecom !== false ? "checked" : "") + ' /><span>接收</span></label>'
+  /* 企微：后端 wecom 为 null 表示该事件仅站内、不支持企微，显示「—」；否则按实际偏好勾选 */
+  var wecomCell = p.wecom !== null && p.wecom !== undefined
+    ? '<label><input type="checkbox" data-notify-wecom ' + (p.wecom ? "checked" : "") + ' /><span>接收</span></label>'
     : '<span class="foot-note">—</span>';
   /* 定时提醒的站内消息由调度直投，不受偏好影响；给「必收」而不是可取消的勾选框 */
   var inAppCell = p.eventType === "scheduled_reminder"

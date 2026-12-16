@@ -100,7 +100,7 @@ public class AuthController {
             }
         }
         if (before != null && !java.util.Objects.equals(before.getEmail(), u.getEmail())) {
-            securityMail.emailChanged(before.getEmail(), u.getEmail());
+            securityMail.emailChanged(before, before.getEmail(), u.getEmail());
         }
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("displayName", u.getDisplayName());

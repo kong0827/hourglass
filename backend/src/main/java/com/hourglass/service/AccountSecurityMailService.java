@@ -2,16 +2,21 @@ package com.hourglass.service;
 
 import com.hourglass.common.Texts;
 import com.hourglass.entity.AppUser;
+import com.hourglass.wecom.WeComNotifyService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * 账号安全邮件：密码被重置/修改、登录邮箱变更时通知本人。
- * 只走 outbox，不写站内通知——账号级事件不属于某个空间。
+ * 账号安全通知：密码被重置/修改、登录邮箱变更、账号创建时通知本人。
+ * 邮件走 outbox；企业微信按账号绑定企业直接入队（无空间归属），不写站内通知——账号级事件不属于某个空间。
  * SMTP 未启用或账号未填邮箱时，由 {@link MailDeliveryService#enqueue} 统一丢弃。
  */
 @Service
 public class AccountSecurityMailService {
+
+    private static final Logger log = LoggerFactory.getLogger(AccountSecurityMailService.class);
 
     /** outbox 事件类型，便于排查"这封安全邮件从哪来" */
     public static final String EVENT_TYPE = "account_security";
@@ -30,38 +35,44 @@ public class AccountSecurityMailService {
             "管理员已为你创建账号。请使用分配的登录名与密码访问系统，并在登录后尽快修改密码。";
 
     private final MailDeliveryService mailDeliveryService;
+    private final WeComNotifyService wecomNotify;
 
     /** 站点根地址（含 context-path，如 https://host/hourglass/）；为空时不附登录链接 */
     @Value("${app.mail.base-url:}")
     private String mailBaseUrl;
 
-    public AccountSecurityMailService(MailDeliveryService mailDeliveryService) {
+    public AccountSecurityMailService(MailDeliveryService mailDeliveryService,
+                                      WeComNotifyService wecomNotify) {
         this.mailDeliveryService = mailDeliveryService;
+        this.wecomNotify = wecomNotify;
     }
 
     public void passwordReset(AppUser user) {
-        enqueue(emailOf(user), PASSWORD_RESET_SUBJECT, PASSWORD_RESET_BODY + loginLink());
+        notifyUser(user, emailOf(user), PASSWORD_RESET_SUBJECT, PASSWORD_RESET_BODY);
     }
 
     public void passwordChanged(AppUser user) {
-        enqueue(emailOf(user), PASSWORD_CHANGED_SUBJECT, PASSWORD_CHANGED_BODY + loginLink());
+        notifyUser(user, emailOf(user), PASSWORD_CHANGED_SUBJECT, PASSWORD_CHANGED_BODY);
     }
 
     /** 旧邮箱提示"不是你改的"，新邮箱确认绑定成功；解除绑定时只通知旧邮箱 */
-    public void emailChanged(String oldEmail, String newEmail) {
+    public void emailChanged(AppUser user, String oldEmail, String newEmail) {
         String oldTo = Texts.trimToNull(oldEmail);
         String newTo = Texts.trimToNull(newEmail);
-        String body = String.format(EMAIL_CHANGED_BODY, newTo == null ? EMAIL_REMOVED_TEXT : newTo) + loginLink();
+        String body = String.format(EMAIL_CHANGED_BODY, newTo == null ? EMAIL_REMOVED_TEXT : newTo);
         if (oldTo != null && !oldTo.equalsIgnoreCase(newTo == null ? "" : newTo)) {
-            enqueue(oldTo, EMAIL_CHANGED_SUBJECT, body);
+            enqueue(oldTo, EMAIL_CHANGED_SUBJECT, body + loginLink());
         }
         if (newTo != null) {
-            enqueue(newTo, EMAIL_CHANGED_SUBJECT, body);
+            enqueue(newTo, EMAIL_CHANGED_SUBJECT, body + loginLink());
+        }
+        if (oldTo != null || newTo != null) {
+            notifyWecom(user, EMAIL_CHANGED_SUBJECT, body);
         }
     }
 
     public void welcome(AppUser user) {
-        enqueue(emailOf(user), WELCOME_SUBJECT, WELCOME_BODY + loginLink());
+        notifyUser(user, emailOf(user), WELCOME_SUBJECT, WELCOME_BODY);
     }
 
     private String loginLink() {
@@ -81,5 +92,23 @@ public class AccountSecurityMailService {
 
     private void enqueue(String recipient, String subject, String body) {
         mailDeliveryService.enqueue(recipient, subject, body, EVENT_TYPE, null);
+    }
+
+    private void notifyUser(AppUser user, String email, String subject, String body) {
+        enqueue(email, subject, body + loginLink());
+        notifyWecom(user, subject, body);
+    }
+
+    /** 企微与邮件同口径：账号安全事件不设个人偏好开关；卡片链接指向登录页，不做免登。 */
+    private void notifyWecom(AppUser user, String subject, String body) {
+        if (user == null || Texts.trimToNull(user.getId()) == null) {
+            return;
+        }
+        try {
+            wecomNotify.enqueueForUserAccount(user.getId(), EVENT_TYPE, subject, body, "/login.html");
+        } catch (Exception e) {
+            log.warn("账号安全企微通知入队失败（不影响主业务）：user={} subject={}",
+                    user.getId(), subject, e);
+        }
     }
 }

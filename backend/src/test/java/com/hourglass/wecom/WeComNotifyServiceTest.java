@@ -47,12 +47,17 @@ class WeComNotifyServiceTest {
     }
 
     @Test
-    void pushableOnlyCoversThreeEvents() {
+    void pushableCoversEmailCapableEventsButNotInAppOnlyOnes() {
         assertTrue(WeComNotifyService.pushable("task_assigned"));
         assertTrue(WeComNotifyService.pushable("test_plan_assigned"));
         assertTrue(WeComNotifyService.pushable("release_prep"));
-        assertEquals(false, WeComNotifyService.pushable("task_comment"));
+        assertTrue(WeComNotifyService.pushable("task_comment"));
+        assertTrue(WeComNotifyService.pushable("task_updated"));
+        assertTrue(WeComNotifyService.pushable("demand_status"));
+        assertTrue(WeComNotifyService.pushable("doc_mention"));
+        assertTrue(WeComNotifyService.pushable("case_review"));
         assertEquals(false, WeComNotifyService.pushable("daily_digest"));
+        assertEquals(false, WeComNotifyService.pushable("milestone_reminder"));
     }
 
     @Test
@@ -170,7 +175,7 @@ class WeComNotifyServiceTest {
     }
 
     @Test
-void enqueueForUserCountsOnlyEnabledCorps() {
+    void enqueueForUserCountsOnlyEnabledCorps() {
         WeComUserBind mine = bind("ww123456", "zhangsan", "active");
         WeComUserBind disabled = bind("ww123456", "lisi", "disabled");
         WeComUserBind otherSpace = bind("ww999999", "zhangsan", "active");
@@ -185,6 +190,56 @@ void enqueueForUserCountsOnlyEnabledCorps() {
         /* 停用绑定与未启用企业都不入队，调用方用返回值判断是否标记「已发企微」 */
         assertEquals(1, queued);
         verify(msgMapper).insert(any(WeComMsgLog.class));
+    }
+
+    @Test
+    void enqueueForUserAccountUsesAnyActiveBindingWithoutWorkspace() {
+        WeComUserBind active = bind("ww123456", "zhangsan", "active");
+        WeComUserBind disabled = bind("ww123456", "lisi", "disabled");
+        when(bindingService.listForUser("U1")).thenReturn(Arrays.asList(active, disabled));
+        when(corpMapper.selectByCorpId("ww123456")).thenReturn(corp());
+
+        int queued = service.enqueueForUserAccount("U1", "account_security",
+                "你的登录密码已修改", "正文", "/login.html");
+
+        assertEquals(1, queued);
+        ArgumentCaptor<WeComMsgLog> captor = ArgumentCaptor.forClass(WeComMsgLog.class);
+        verify(msgMapper).insert(captor.capture());
+        assertNull(captor.getValue().getWorkspaceId());
+        assertTrue(captor.getValue().getPayloadJson().contains(
+                "\"url\":\"https://pm.corp.com/hourglass/login.html\""));
+    }
+
+    @Test
+    void enqueueTruncatesByUtf8BytesForWecomLimits() {
+        WeComCorp corp = corp();
+        StringBuilder longTitle = new StringBuilder();
+        StringBuilder longBody = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            longTitle.append("标");
+            longBody.append("文");
+        }
+
+        WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",
+                longTitle.toString(), longBody.toString(), "/#/board?task=T1");
+
+        /* 标题 128 字节、卡片描述 512 字节上限，中文按 UTF-8 字节截断避免接口拒收 */
+        assertTrue(row.getPayloadJson().contains("\"msgtype\":\"textcard\""));
+        int titleBytes = captureJsonField(row.getPayloadJson(), "title")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        int descBytes = captureJsonField(row.getPayloadJson(), "description")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        assertTrue(titleBytes <= 128, "title bytes=" + titleBytes);
+        assertTrue(descBytes <= 512, "description bytes=" + descBytes);
+    }
+
+    private static String captureJsonField(String json, String field) {
+        String marker = "\"" + field + "\":\"";
+        int start = json.indexOf(marker);
+        assertTrue(start >= 0);
+        int from = start + marker.length();
+        int to = json.indexOf('"', from);
+        return json.substring(from, to);
     }
 
     private static WeComUserBind bind(String corpId, String wecomUserid, String status) {

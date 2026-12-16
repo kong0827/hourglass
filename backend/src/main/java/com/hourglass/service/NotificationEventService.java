@@ -363,7 +363,8 @@ public class NotificationEventService {
                 if (pref != null && Boolean.TRUE.equals(pref.getWecom())
                         && wecomNotify.enqueueForUser(workspaceId, recipientUserId,
                         UserNotificationPreferenceService.SCHEDULED_REMINDER, title, body,
-                        wecomPath(null, refKind, refId)) > 0) {
+                        wecomPath(workspaceId, null, refKind, refId,
+                                UserNotificationPreferenceService.SCHEDULED_REMINDER, null)) > 0) {
                     delivered = true;
                 }
             } catch (Exception e) {
@@ -408,7 +409,8 @@ public class NotificationEventService {
         if (allowWecom && WeComNotifyService.pushable(UserNotificationPreferenceService.SCHEDULED_REMINDER)
                 && wecomNotify.enqueueForUser(workspaceId, recipientUserId,
                 UserNotificationPreferenceService.SCHEDULED_REMINDER, title, body,
-                wecomPath(targetReqId, refKind, refId)) > 0) {
+                wecomPath(workspaceId, refTaskId, refKind, refId,
+                        UserNotificationPreferenceService.SCHEDULED_REMINDER, null)) > 0) {
             sent++;
         }
         return sent;
@@ -509,11 +511,13 @@ public class NotificationEventService {
                 ok = false;
             }
         }
-        /* 企微是与站内/邮件并列的独立渠道：只受自身开关约束，入队不阻塞当前请求 */
+        /* 企微是与站内/邮件并列的独立渠道：只受自身开关约束，入队不阻塞当前请求。
+           链接与邮件同一套 #/go 深链，不做免登或自动跳转。 */
         if (allowWecom && WeComNotifyService.pushable(eventType) && Boolean.TRUE.equals(preference.getWecom())) {
-            int queued = wecomNotify.enqueueForUser(workspaceId, recipientUserId, eventType, title,
+            int queued = wecomNotify.enqueueForUser(workspaceId, recipientUserId, eventType,
+                    mailTitle != null ? mailTitle : title,
                     withActorPrefix(mailBody != null ? mailBody : body, mailActor),
-                    wecomPath(refTaskId, refKind, refId));
+                    wecomPath(workspaceId, refTaskId, refKind, refId, notificationType, refSubId));
             if (queued > 0) {
                 delivered = true;
             }
@@ -521,26 +525,12 @@ public class NotificationEventService {
         return new DeliveryOutcome(ok, delivered);
     }
 
-    /** 企微消息的站内深链：任务优先，其次发布计划与提测单；其余对象走 #/go 统一入口 */
-    private static String wecomPath(String refTaskId, String refKind, String refId) {
-        if (refTaskId != null && !refTaskId.trim().isEmpty()) {
-            return "/#/board?task=" + refTaskId;
-        }
-        if ("task".equals(refKind) && refId != null && !refId.trim().isEmpty()) {
-            return "/#/board?task=" + refId;
-        }
-        if ("release_plan".equals(refKind) && refId != null && !refId.trim().isEmpty()) {
-            return "/#/release?plan=" + refId + "&tab=plan";
-        }
-        /* 提测通知的「接收」在消息中心，直接落到列表而不是无上下文的「我的工作」 */
-        if ("version_test_submission".equals(refKind) && refId != null && !refId.trim().isEmpty()) {
-            return "/#/messages";
-        }
-        if (refKind != null && !refKind.trim().isEmpty()
-                && refId != null && !refId.trim().isEmpty()) {
-            return "/#/go?kind=" + refKind + "&id=" + refId;
-        }
-        return "/#/mywork";
+    /** 企微消息的跳转路径：与邮件 linkSuffix 使用同一套 #/go 入口（任务优先，其次 refKind/refId）。 */
+    private String wecomPath(String workspaceId, String refTaskId, String refKind, String refId,
+                             String notificationType, String refSubId) {
+        String kind = Texts.trimToNull(refTaskId) != null ? "task" : Texts.trimToNull(refKind);
+        String id = Texts.trimToNull(refTaskId) != null ? refTaskId : refId;
+        return goPath(workspaceId, kind, id, notificationType, refSubId);
     }
 
     /**
@@ -581,8 +571,16 @@ public class NotificationEventService {
         } catch (Exception e) {
             log.warn("系统站内通知写入失败（不影响主业务）：user={} event={}", recipientUserId, eventType, e);
         }
+        String actor = actorLabel(actorUserId);
         enqueueMail(recipientUserId, workspaceId, eventType, eventType, title, body,
-                null, refKind, refId, null, null, actorLabel(actorUserId));
+                null, refKind, refId, null, null, actor);
+        try {
+            wecomNotify.enqueueForUser(workspaceId, recipientUserId, eventType, title,
+                    withActorPrefix(body, actor),
+                    wecomPath(workspaceId, referenceId, refKind, refId, eventType, null));
+        } catch (Exception e) {
+            log.warn("系统企微通知入队失败（不影响主业务）：user={} event={}", recipientUserId, eventType, e);
+        }
     }
 
     /**
@@ -656,32 +654,45 @@ public class NotificationEventService {
     /** @param sub 子对象 ID（如文档评论 ID），带在链接上供前端精确定位；无则不追加。 */
     public String linkSuffix(String workspaceId, String kind, String id, String type, String sub) {
         String base = Texts.trimToNull(mailBaseUrl);
-        String safeKind = Texts.trimToNull(kind);
-        String safeId = Texts.trimToNull(id);
-        if (base == null || safeKind == null || (!"mywork".equals(safeKind) && safeId == null)) {
+        String path = goPath(workspaceId, kind, id, type, sub);
+        if (base == null || path == null) {
             return "";
         }
         if (!base.endsWith("/")) {
             base = base + "/";
         }
-        StringBuilder url = new StringBuilder(base).append("#/go?kind=")
+        return "\n\n" + linkLabel(Texts.trimToNull(kind)) + "：" + base + path.substring(1);
+    }
+
+    /**
+     * 邮件与企微共用的站内深链路径（不含站点根地址）；无有效对象时返回 null。
+     * 企微侧由 {@code WeComNotifyService.absoluteUrl} 按企业回调根地址/全局站点地址补全，
+     * 与邮件链接指向同一页面，不做免登参数。
+     */
+    public String goPath(String workspaceId, String kind, String id, String type, String sub) {
+        String safeKind = Texts.trimToNull(kind);
+        String safeId = Texts.trimToNull(id);
+        if (safeKind == null || (!"mywork".equals(safeKind) && safeId == null)) {
+            return null;
+        }
+        StringBuilder path = new StringBuilder("/#/go?kind=")
                 .append(UriUtils.encodeQueryParam(safeKind, StandardCharsets.UTF_8));
         if (safeId != null) {
-            url.append("&id=").append(UriUtils.encodeQueryParam(safeId, StandardCharsets.UTF_8));
+            path.append("&id=").append(UriUtils.encodeQueryParam(safeId, StandardCharsets.UTF_8));
         }
         String safeWorkspace = Texts.trimToNull(workspaceId);
         if (safeWorkspace != null) {
-            url.append("&ws=").append(UriUtils.encodeQueryParam(safeWorkspace, StandardCharsets.UTF_8));
+            path.append("&ws=").append(UriUtils.encodeQueryParam(safeWorkspace, StandardCharsets.UTF_8));
         }
         String safeType = Texts.trimToNull(type);
         if (safeType != null) {
-            url.append("&type=").append(UriUtils.encodeQueryParam(safeType, StandardCharsets.UTF_8));
+            path.append("&type=").append(UriUtils.encodeQueryParam(safeType, StandardCharsets.UTF_8));
         }
         String safeSub = Texts.trimToNull(sub);
         if (safeSub != null) {
-            url.append("&sub=").append(UriUtils.encodeQueryParam(safeSub, StandardCharsets.UTF_8));
+            path.append("&sub=").append(UriUtils.encodeQueryParam(safeSub, StandardCharsets.UTF_8));
         }
-        return "\n\n" + linkLabel(safeKind) + "：" + url;
+        return path.toString();
     }
 
     private static String linkLabel(String kind) {

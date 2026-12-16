@@ -13,7 +13,9 @@ import static org.mockito.Mockito.verify;
 class AccountSecurityMailServiceTest {
 
     private final MailDeliveryService deliveries = mock(MailDeliveryService.class);
-    private final AccountSecurityMailService service = new AccountSecurityMailService(deliveries);
+    private final com.hourglass.wecom.WeComNotifyService wecom =
+            mock(com.hourglass.wecom.WeComNotifyService.class);
+    private final AccountSecurityMailService service = new AccountSecurityMailService(deliveries, wecom);
 
     @Test
     void passwordResetNotifiesRegisteredEmail() {
@@ -33,21 +35,32 @@ class AccountSecurityMailServiceTest {
 
     @Test
     void emailChangeNotifiesOldAndNewMailbox() {
-        service.emailChanged("old@example.com", "new@example.com");
+        service.emailChanged(user("new@example.com"), "old@example.com", "new@example.com");
 
         verify(deliveries).enqueue(eq("old@example.com"), eq("你的登录邮箱已变更"),
                 anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
         verify(deliveries).enqueue(eq("new@example.com"), eq("你的登录邮箱已变更"),
                 anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+        verify(wecom, org.mockito.Mockito.times(1)).enqueueForUserAccount(eq("U1"),
+                eq(AccountSecurityMailService.EVENT_TYPE), eq("你的登录邮箱已变更"),
+                anyString(), eq("/login.html"));
     }
 
     @Test
     void emailRemovedOnlyNotifiesOldMailbox() {
-        service.emailChanged("old@example.com", null);
+        service.emailChanged(user(null), "old@example.com", null);
 
         verify(deliveries).enqueue(eq("old@example.com"), eq("你的登录邮箱已变更"),
                 anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
         verify(deliveries, never()).enqueue(isNull(), anyString(), anyString(), anyString(), isNull());
+    }
+
+    @Test
+    void passwordResetAlsoNotifiesWecomAccount() {
+        service.passwordReset(user("u2@example.com"));
+
+        verify(wecom).enqueueForUserAccount(eq("U1"), eq(AccountSecurityMailService.EVENT_TYPE),
+                eq("你的登录密码已被管理员重置"), anyString(), eq("/login.html"));
     }
 
     @Test
@@ -110,7 +123,7 @@ class AccountSecurityMailServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
         org.mockito.ArgumentCaptor<String> body = org.mockito.ArgumentCaptor.forClass(String.class);
 
-        service.emailChanged("old@example.com", "new@example.com");
+        service.emailChanged(user("new@example.com"), "old@example.com", "new@example.com");
 
         verify(deliveries).enqueue(eq("new@example.com"), eq("你的登录邮箱已变更"),
                 body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
@@ -120,6 +133,7 @@ class AccountSecurityMailServiceTest {
 
     private AppUser user(String email) {
         AppUser u = new AppUser();
+        u.setId("U1");
         u.setEmail(email);
         return u;
     }

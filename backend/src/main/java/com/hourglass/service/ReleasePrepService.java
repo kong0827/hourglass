@@ -321,7 +321,8 @@ public class ReleasePrepService {
                 int queued = wecomNotify.enqueueForUser(workspaceId, target,
                         UserNotificationPreferenceService.RELEASE_PREP, title,
                         actorLine + personalBody(facts, counts.get(target), note, false),
-                        "/#/release?plan=" + planId + "&tab=plan");
+                        notifications.goPath(workspaceId, "release_plan", planId,
+                                UserNotificationPreferenceService.RELEASE_PREP, null));
                 if (queued > 0) {
                     prepMapper.markRecipientWecom(push.getId(), target);
                     wecomCount++;

@@ -17,6 +17,7 @@ import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.VersionTaskMapper;
 import com.hourglass.mapper.WorkspaceMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
+import com.hourglass.wecom.WeComNotifyService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,12 +41,24 @@ import java.util.Map;
 /**
  * 定时报告：个人周报与版本报告。
  *
- * <p>订阅是个人设置，渠道由订阅人自选（站内 / 邮件），不复用通知偏好里的布尔开关：
+ * <p>订阅是个人设置，渠道由订阅人自选（站内 / 邮件 / 企业微信及组合），不复用通知偏好里的布尔开关：
  * 报告是「我要主动看」的内容，与「别人触发的通知是否打扰我」分开。
  * 周报按订阅的星期与小时扫描，一人一天最多一份；版本报告只在成功生产发布后触发。
  */
 @Service
 public class ReportService {
+
+    /** 报告订阅渠道取值（对应 report_subscription.channels varchar(16)，新增值须控制在 16 字符内） */
+    public static final String CHANNEL_INAPP = "inapp";
+    public static final String CHANNEL_EMAIL = "email";
+    public static final String CHANNEL_WECOM = "wecom";
+    public static final String CHANNEL_BOTH = "both";
+    public static final String CHANNEL_INAPP_WECOM = "inapp_wecom";
+    public static final String CHANNEL_EMAIL_WECOM = "email_wecom";
+    public static final String CHANNEL_ALL = "all";
+    private static final java.util.Set<String> CHANNEL_VALUES =
+            new java.util.HashSet<String>(java.util.Arrays.asList(CHANNEL_INAPP, CHANNEL_EMAIL,
+                    CHANNEL_WECOM, CHANNEL_BOTH, CHANNEL_INAPP_WECOM, CHANNEL_EMAIL_WECOM, CHANNEL_ALL));
 
     private static final Logger log = LoggerFactory.getLogger(ReportService.class);
     private static final DateTimeFormatter MONTH_DAY = DateTimeFormatter.ofPattern("MM-dd");
@@ -64,6 +77,7 @@ public class ReportService {
     private final RequirementMapper reqMapper;
     private final AppNotificationService inApp;
     private final MailDeliveryService mail;
+    private final WeComNotifyService wecomNotify;
     private final ProjectAccessService projectAccess;
     private final NotificationEventService notificationEvents;
     private final TransactionTemplate tx;
@@ -76,7 +90,8 @@ public class ReportService {
                          WorkspaceMemberMapper memberMapper,
                          UserMapper userMapper, ProjectVersionMapper versionMapper,
                          RequirementMapper reqMapper, AppNotificationService inApp,
-                         MailDeliveryService mail, ProjectAccessService projectAccess,
+                         MailDeliveryService mail, WeComNotifyService wecomNotify,
+                         ProjectAccessService projectAccess,
                          NotificationEventService notificationEvents,
                          PlatformTransactionManager transactionManager) {
         this.mapper = mapper;
@@ -89,6 +104,7 @@ public class ReportService {
         this.reqMapper = reqMapper;
         this.inApp = inApp;
         this.mail = mail;
+        this.wecomNotify = wecomNotify;
         this.projectAccess = projectAccess;
         this.notificationEvents = notificationEvents;
         this.tx = new TransactionTemplate(transactionManager);
@@ -465,33 +481,74 @@ public class ReportService {
         boolean inapp = false;
         boolean inappFailed = false;
         boolean email = false;
-        if (!"email".equals(channels) && !Boolean.FALSE.equals(ws.getNotifyInAppEnabled())) {
+        boolean wecom = false;
+        if (allowsInApp(channels) && !Boolean.FALSE.equals(ws.getNotifyInAppEnabled())) {
             inapp = inApp.pushImmediate(user.getId(), ws.getId(), type, title, body, null, refKind, refId, reqId)
                     == AppNotificationService.PushResult.INSERTED;
             inappFailed = !inapp;
         }
-        if (!"inapp".equals(channels)) {
+        if (allowsEmail(channels)) {
             String to = Texts.trimToNull(user.getEmail());
             if (to != null) {
                 email = mail.enqueue(to, title, mailBody(body, ws.getId(), refKind, refId), type, refId);
             }
         }
-        return new Outcome(inapp, email, inappFailed);
+        if (allowsWecom(channels)) {
+            try {
+                wecom = wecomNotify.enqueueForUser(ws.getId(), user.getId(), type, title, body,
+                        reportPath(ws.getId(), refKind, refId, type)) > 0;
+            } catch (Exception e) {
+                log.warn("报告企微入队失败：workspace={} user={} type={}", ws.getId(), user.getId(), type, e);
+            }
+        }
+        return new Outcome(inapp, email, wecom, inappFailed);
     }
 
     private String mailBody(String body, String workspaceId, String refKind, String refId) {
-        if ("version".equals(refKind) && Texts.trimToNull(refId) != null) {
-            return body + notificationEvents.linkSuffix(workspaceId, "version_report", refId, "version_report");
-        }
-        return body + notificationEvents.linkSuffix(workspaceId, "mywork", null, "weekly_report");
+        String suffix = notificationEvents.linkSuffix(workspaceId, reportPathKind(refKind),
+                reportPathId(refKind, refId), reportPathType(refKind));
+        return body + suffix;
+    }
+
+    /** 与邮件 linkSuffix 完全一致的站内深链路径（不含站点根地址），不做免登参数。 */
+    private String reportPath(String workspaceId, String refKind, String refId, String type) {
+        return notificationEvents.goPath(workspaceId, reportPathKind(refKind),
+                reportPathId(refKind, refId), type, null);
+    }
+
+    private static String reportPathKind(String refKind) {
+        return "version".equals(refKind) ? "version_report" : "mywork";
+    }
+
+    private static String reportPathId(String refKind, String refId) {
+        return "version".equals(refKind) ? refId : null;
+    }
+
+    private static String reportPathType(String refKind) {
+        return "version".equals(refKind) ? "version_report" : "weekly_report";
+    }
+
+    private boolean allowsInApp(String channels) {
+        return CHANNEL_INAPP.equals(channels) || CHANNEL_BOTH.equals(channels)
+                || CHANNEL_INAPP_WECOM.equals(channels) || CHANNEL_ALL.equals(channels);
+    }
+
+    private boolean allowsEmail(String channels) {
+        return CHANNEL_EMAIL.equals(channels) || CHANNEL_BOTH.equals(channels)
+                || CHANNEL_EMAIL_WECOM.equals(channels) || CHANNEL_ALL.equals(channels);
+    }
+
+    private boolean allowsWecom(String channels) {
+        return CHANNEL_WECOM.equals(channels) || CHANNEL_INAPP_WECOM.equals(channels)
+                || CHANNEL_EMAIL_WECOM.equals(channels) || CHANNEL_ALL.equals(channels);
     }
 
     private String normalizeChannels(Object raw) {
-        String value = raw == null ? "inapp" : String.valueOf(raw).trim();
-        if ("inapp".equals(value) || "email".equals(value) || "both".equals(value)) {
+        String value = raw == null ? CHANNEL_INAPP : String.valueOf(raw).trim();
+        if (CHANNEL_VALUES.contains(value)) {
             return value;
         }
-        throw AppException.badRequest("发送渠道只能是站内、邮件或两者");
+        throw AppException.badRequest("发送渠道不支持，可选站内、邮件、企业微信或组合");
     }
 
     private void requireType(String type) {
@@ -565,25 +622,36 @@ public class ReportService {
     private static final class Outcome {
         final boolean inapp;
         final boolean email;
+        final boolean wecom;
         /** 站内渠道本应发送但写入失败：与「开关未开」区分开，避免提示误导。 */
         final boolean inappFailed;
 
-        Outcome(boolean inapp, boolean email, boolean inappFailed) {
+        Outcome(boolean inapp, boolean email, boolean wecom, boolean inappFailed) {
             this.inapp = inapp;
             this.email = email;
+            this.wecom = wecom;
             this.inappFailed = inappFailed;
         }
 
         boolean any() {
-            return inapp || email;
+            return inapp || email || wecom;
         }
 
         String describe() {
+            if (inapp && email && wecom) {
+                return "已发送站内通知，邮件与企业微信已入队";
+            }
             if (inapp && email) {
                 return "已发送站内通知，邮件已入队";
             }
+            if (inapp && wecom) {
+                return "已发送站内通知，企业微信已入队";
+            }
+            if (email && wecom) {
+                return "邮件与企业微信已入队";
+            }
             if (inapp) {
-                return "已发送站内通知；邮件未启用或未配置邮箱";
+                return "已发送站内通知；其他所选渠道未启用或未配置";
             }
             if (email && inappFailed) {
                 return "邮件已入队；站内通知写入失败";
@@ -591,10 +659,16 @@ public class ReportService {
             if (email) {
                 return "邮件已入队；站内通知未开启";
             }
+            if (wecom && inappFailed) {
+                return "企业微信已入队；站内通知写入失败";
+            }
+            if (wecom) {
+                return "企业微信已入队；站内通知未开启";
+            }
             if (inappFailed) {
                 return "站内通知写入失败，请稍后重试";
             }
-            return "没有可用渠道，请检查站内通知开关与发信设置";
+            return "没有可用渠道，请检查站内通知开关、邮箱与企业微信绑定";
         }
     }
 }

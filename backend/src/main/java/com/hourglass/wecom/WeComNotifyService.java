@@ -55,20 +55,10 @@ public class WeComNotifyService {
                 : platformSettings.getInt(PlatformSettingKey.WECOM_MSG_RETAIN_DAYS);
     }
 
-    /** 只推这几类事件：指派、测试指派、测试待确认、发布准备、版本提测；其它事件仍走站内/邮件，避免绑了免登就被消息淹没 */
-    private static final String[] PUSH_EVENTS = {
-            UserNotificationPreferenceService.TASK_ASSIGNED,
-            UserNotificationPreferenceService.TEST_PLAN_ASSIGNED,
-            UserNotificationPreferenceService.TEST_PLAN_READY,
-            UserNotificationPreferenceService.RELEASE_PREP,
-            UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
-            UserNotificationPreferenceService.SCHEDULED_REMINDER,
-            UserNotificationPreferenceService.TASK_WATCH,
-            UserNotificationPreferenceService.DEMAND_WATCH,
-            UserNotificationPreferenceService.RELEASE_WATCH,
-            UserNotificationPreferenceService.DOC_WATCH,
-            UserNotificationPreferenceService.VERSION_WATCH
-    };
+    /** 事件偏好企微白名单单一来源（UserNotificationPreferenceService）；这里保留静态入口给调用方判断 */
+    public static boolean pushable(String eventType) {
+        return UserNotificationPreferenceService.wecomSupported(eventType);
+    }
 
     private final WeComMsgLogMapper msgMapper;
     private final WeComCorpMapper corpMapper;
@@ -91,15 +81,6 @@ public class WeComNotifyService {
         this.api = api;
         this.props = props;
         this.json = json;
-    }
-
-    public static boolean pushable(String eventType) {
-        for (String e : PUSH_EVENTS) {
-            if (e.equals(eventType)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** 按接收人绑定的企业分别入队；只发当前空间启用的企业 */
@@ -133,10 +114,34 @@ public class WeComNotifyService {
         return queued;
     }
 
+    /** 账号级消息（无空间归属，如密码/邮箱变更）：推给该用户所有启用企业的有效绑定 */
+    public int enqueueForUserAccount(String userId, String eventType, String title, String body, String path) {
+        if (!props.isEnabled() || userId == null) {
+            return 0;
+        }
+        int queued = 0;
+        try {
+            List<WeComUserBind> binds = bindingService.listForUser(userId);
+            for (WeComUserBind bind : binds) {
+                if (!"active".equals(bind.getStatus())) {
+                    continue;
+                }
+                WeComCorp corp = corpMapper.selectByCorpId(bind.getCorpId());
+                if (corp == null || !"active".equals(corp.getStatus())) {
+                    continue;
+                }
+                enqueue(corp, null, bind.getWecomUserid(), eventType, title, body, path);
+                queued++;
+            }
+        } catch (Exception e) {
+            log.warn("账号级企微消息入队失败（user={} event={}）：{}", userId, eventType, e.getMessage());
+        }
+        return queued;
+    }
+
     public WeComMsgLog enqueue(WeComCorp corp, String workspaceId, String wecomUserId,
                                String eventType, String title, String body, String path) {
-        String safeTitle = cut(title, 120);
-        String safeBody = cut(body, 400);
+        String safeTitle = cutBytes(title, 128);
         String url = absoluteUrl(corp, path);
         boolean withLink = url != null && !url.isEmpty();
         Map<String, Object> payload = new LinkedHashMap<String, Object>();
@@ -144,10 +149,10 @@ public class WeComNotifyService {
         payload.put("msgtype", withLink ? "textcard" : "text");
         if (withLink) {
             payload.put("title", safeTitle);
-            payload.put("description", safeBody);
+            payload.put("description", cutBytes(body, 512));
             payload.put("url", url);
         } else {
-            payload.put("content", textContent(safeTitle, safeBody));
+            payload.put("content", cutBytes(textContent(safeTitle, body), 2048));
         }
 
         WeComMsgLog row = new WeComMsgLog();
@@ -354,5 +359,29 @@ public class WeComNotifyService {
         }
         String s = value.trim();
         return s.length() > max ? s.substring(0, max) : s;
+    }
+
+    /** 企微接口按 UTF-8 字节限制长度（标题 128、卡片描述 512、文本 2048），中文不能用字符数截断 */
+    private static String cutBytes(String value, int maxBytes) {
+        if (value == null) {
+            return null;
+        }
+        String s = value.trim();
+        if (s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= maxBytes) {
+            return s;
+        }
+        StringBuilder out = new StringBuilder();
+        int bytes = 0;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            int len = cp < 0x80 ? 1 : (cp < 0x800 ? 2 : (cp < 0x10000 ? 3 : 4));
+            if (bytes + len > maxBytes) {
+                break;
+            }
+            out.appendCodePoint(cp);
+            bytes += len;
+            i += Character.charCount(cp);
+        }
+        return out.toString();
     }
 }

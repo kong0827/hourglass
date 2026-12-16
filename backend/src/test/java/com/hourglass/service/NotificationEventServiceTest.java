@@ -146,6 +146,8 @@ class NotificationEventServiceTest {
                 "removed", "body", null, null, null);
         verify(deliveries).enqueue("u1@example.com", "removed", "body",
                 NotificationEventService.MEMBER_REMOVED, null);
+        verify(wecom).enqueueForUser("W1", "U1", NotificationEventService.MEMBER_REMOVED,
+                "removed", "body", null);
         verifyNoInteractions(preferences, projectAccess, members);
     }
 
@@ -166,6 +168,8 @@ class NotificationEventServiceTest {
                 "removed", "body", null, null, null);
         verify(deliveries).enqueue("u1@example.com", "removed", "操作人：王五\n\nbody",
                 NotificationEventService.MEMBER_REMOVED, null);
+        verify(wecom).enqueueForUser("W1", "U1", NotificationEventService.MEMBER_REMOVED,
+                "removed", "操作人：王五\n\nbody", null);
         verifyNoInteractions(preferences, projectAccess, members);
     }
 
@@ -346,9 +350,9 @@ class NotificationEventServiceTest {
         service.notify("U1", "W1", UserNotificationPreferenceService.TASK_ASSIGNED,
                 "assigned", "body", "K1");
 
-        /* 站内与邮件都关，企微仍按自己的开关入队 */
+        /* 站内与邮件都关，企微仍按自己的开关入队；链接与邮件同用 #/go 深链 */
         verify(wecom).enqueueForUser("W1", "U1", UserNotificationPreferenceService.TASK_ASSIGNED,
-                "assigned", "body", "/#/board?task=K1");
+                "assigned", "body", "/#/go?kind=task&id=K1&ws=W1&type=task_assigned");
         verifyNoInteractions(inApp, users, deliveries);
     }
 
@@ -372,14 +376,61 @@ class NotificationEventServiceTest {
     void wecomNeverEnqueuesForNonPushableEvents() {
         when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
         when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
-        when(preferences.get("U1", UserNotificationPreferenceService.TASK_UPDATED))
-                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_UPDATED,
+        when(preferences.get("U1", UserNotificationPreferenceService.DAILY_DIGEST))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.DAILY_DIGEST,
                         true, false, true));
 
-        service.notify("U1", "W1", UserNotificationPreferenceService.TASK_UPDATED,
-                "updated", "body", "K1");
+        service.notify("U1", "W1", UserNotificationPreferenceService.DAILY_DIGEST,
+                "digest", "body", "K1");
 
         verifyNoInteractions(wecom);
+    }
+
+    @Test
+    void mailOverrideAlsoAppliesToWecomTitleAndBody() {
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.TASK_ASSIGNED))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_ASSIGNED,
+                        false, false, true));
+
+        service.notifyWithMail("U1", "W1", UserNotificationPreferenceService.TASK_ASSIGNED,
+                "站内标题", "站内正文", "K1", null, "邮件标题", "邮件正文");
+
+        verify(wecom).enqueueForUser("W1", "U1", UserNotificationPreferenceService.TASK_ASSIGNED,
+                "邮件标题", "邮件正文", "/#/go?kind=task&id=K1&ws=W1&type=task_assigned");
+    }
+
+    @Test
+    void taskRemindWecomLinkUsesTaskIdAndGoPath() {
+        when(preferences.get("U1", UserNotificationPreferenceService.SCHEDULED_REMINDER))
+                .thenReturn(new NotificationPreferenceItem(
+                        UserNotificationPreferenceService.SCHEDULED_REMINDER, true, false, true));
+        AppUser user = new AppUser();
+        user.setEmail("u1@example.com");
+        when(users.selectById("U1")).thenReturn(user);
+
+        service.pushTaskRemindChannels("U1", "W1", "任务到期提醒", "正文", "task", "K1", "R1");
+
+        /* 任务提醒链接必须是任务 ID 而不是所属项目 reqId，且与邮件同用 #/go 深链 */
+        verify(wecom).enqueueForUser("W1", "U1", UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                "任务到期提醒", "正文",
+                "/#/go?kind=task&id=K1&ws=W1&type=scheduled_reminder");
+    }
+
+    @Test
+    void scheduledReminderWecomLinkCarriesWorkspaceAndType() {
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView("W1", "U1", "D1")).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.SCHEDULED_REMINDER))
+                .thenReturn(new NotificationPreferenceItem(
+                        UserNotificationPreferenceService.SCHEDULED_REMINDER, true, false, true));
+
+        service.notifyReminder("U1", "W1", "文档提醒", "正文", "doc", "D1", "P1", false, true);
+
+        verify(wecom).enqueueForUser("W1", "U1", UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                "文档提醒", "正文",
+                "/#/go?kind=doc&id=D1&ws=W1&type=scheduled_reminder");
     }
 
     @Test
@@ -458,7 +509,8 @@ class NotificationEventServiceTest {
                 "assigned", "body", "K1", null);
 
         verify(wecom).enqueueForUser("W1", "U1", UserNotificationPreferenceService.TASK_ASSIGNED,
-                "assigned", "操作人：同事\n\nbody", "/#/board?task=K1");
+                "assigned", "操作人：同事\n\nbody",
+                "/#/go?kind=task&id=K1&ws=W1&type=task_assigned");
     }
 
     @Test

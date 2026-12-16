@@ -1,0 +1,1068 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>企业微信消息格式 · 原型（2026-12-16）</title>
+<style>
+  :root{
+    --bg-app:#F5F6F8; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#3370FF; --primary-hover:#2468F2; --primary-soft:#EEF4FF; --primary-border:#C6D9FF; --primary-fg:#1F5AE0;
+    --success:#389E0D; --success-soft:#F6FFED; --success-fg:#237804; --success-border:#B7EB8F;
+    --danger:#CF1322; --danger-soft:#FFF1F0; --danger-fg:#A8071A; --danger-border:#FFA39E;
+    --warn:#D48806; --warn-soft:#FFFBE6; --warn-fg:#AD6800; --warn-border:#FFE58F;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+    --shadow-modal:0 12px 32px rgba(16,24,40,.18),0 2px 8px rgba(16,24,40,.08);
+    --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+    --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  body[data-theme="dark"]{
+    --bg-app:#101317; --surface:#1B1E23; --surface-sunken:#15181C; --surface-hover:#242830;
+    --border:#2B3037; --border-strong:#3A4048;
+    --text:#E6E8EB; --text-2:#A9B0BB; --text-3:#7D8694; --text-4:#6B7280;
+    --primary:#5B8DFF; --primary-hover:#7BA5FF; --primary-soft:rgba(91,141,255,.14); --primary-border:rgba(91,141,255,.42); --primary-fg:#9DB9FF;
+    --success:#6ABF4B; --success-soft:rgba(106,191,75,.14); --success-fg:#8FD873; --success-border:rgba(106,191,75,.4);
+    --danger:#F06B6B; --danger-soft:rgba(240,107,107,.13); --danger-fg:#F59A9A; --danger-border:rgba(240,107,107,.42);
+    --warn:#E0A33A; --warn-soft:rgba(224,163,58,.14); --warn-fg:#EBC27A; --warn-border:rgba(224,163,58,.4);
+    --shadow-xs:0 1px 2px rgba(0,0,0,.35);
+    --shadow-sm:0 2px 6px rgba(0,0,0,.4);
+    --shadow-modal:0 16px 40px rgba(0,0,0,.55);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{font-family:var(--font-sans);color:var(--text);background:var(--bg-app);-webkit-font-smoothing:antialiased;overflow:hidden;}
+  button{font-family:inherit;cursor:pointer;}
+  [hidden]{display:none !important;}
+  svg{display:block;}
+
+  .topbar{height:52px;display:flex;align-items:center;gap:10px;padding:0 18px;background:var(--surface);border-bottom:1px solid var(--border);position:relative;z-index:6;}
+  .brand-ico{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#4D86FF,#2D5FE0);display:inline-flex;align-items:center;justify-content:center;flex:none;}
+  .brand{font-weight:700;font-size:14px;letter-spacing:.2px;}
+  .crumb{font-size:13px;color:var(--text-3);display:flex;align-items:center;gap:6px;white-space:nowrap;}
+  .crumb b{color:var(--text-2);font-weight:600;}
+  .topbar .sp{flex:1;}
+  .topctl{display:flex;align-items:center;gap:8px;flex:none;}
+  .seg{display:inline-flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px;gap:2px;}
+  .seg button{border:none;background:transparent;font-size:12px;color:var(--text-3);padding:4px 9px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+  .seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);font-weight:600;}
+  body[data-theme="dark"] .seg button[aria-pressed="true"]{background:#2A2F37;}
+  .tb-ico{width:30px;height:30px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);}
+  .tb-ico:hover{background:var(--surface-hover);color:var(--text-2);}
+
+  .demo{height:36px;margin:0 18px;display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow:hidden;font-size:11px;color:var(--text-4);border-bottom:1px solid var(--border);}
+  .demo .stat{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-3);white-space:nowrap;flex:none;}
+  .demo .stat b{color:var(--text-2);font-weight:650;}
+  .demo .stat.hl{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+  .demo .stat.hl b{color:var(--primary-fg);}
+  .demo .sp{flex:1;}
+  .demo .tip{white-space:nowrap;flex:none;color:var(--text-4);}
+
+  .stage{display:flex;height:calc(100vh - 52px - 37px);min-height:0;}
+
+  /* 左侧场景列表 */
+  .scenes{width:224px;flex:none;background:var(--surface);border-right:1px solid var(--border);overflow:auto;padding:8px 8px 16px;}
+  .grp{margin-top:10px;}
+  .grp:first-child{margin-top:2px;}
+  .grp-h{display:flex;align-items:center;gap:6px;padding:4px 8px 6px;font-size:11px;color:var(--text-4);font-weight:600;letter-spacing:.3px;}
+  .grp-h .n{margin-left:auto;font-weight:500;}
+  .sc-btn{width:100%;display:flex;align-items:center;gap:8px;border:none;background:transparent;border-radius:var(--r-sm);padding:6px 8px;text-align:left;color:var(--text-2);position:relative;}
+  .sc-btn:hover{background:var(--surface-hover);}
+  .sc-btn.on{background:var(--primary-soft);color:var(--primary-fg);}
+  .sc-btn.on::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:2px;background:var(--primary);}
+  .sc-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--border-strong);}
+  .sc-btn.on .sc-dot{background:var(--primary);}
+  .sc-dot.on{background:var(--success);}
+  .sc-dot.off{background:var(--border-strong);}
+  .sc-dot.sub{background:var(--primary);}
+  .sc-dot.sys{background:var(--warn);}
+  .sc-main{min-width:0;flex:1;display:block;}
+  .sc-name{display:block;font-size:12.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35;}
+  .sc-ev{display:block;font-size:10.5px;font-family:var(--font-mono);color:var(--text-4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .sc-btn.on .sc-ev{color:var(--primary-fg);opacity:.75;}
+  .sc-mode{font-size:10px;color:var(--text-4);border:1px solid var(--border);border-radius:var(--r-pill);padding:0 5px;line-height:15px;flex:none;}
+  .sc-mode.text{color:var(--warn-fg);border-color:var(--warn-border);background:var(--warn-soft);}
+
+  /* 中间预览 */
+  .preview{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px 22px 18px;overflow:hidden;}
+  .pv-head{display:flex;align-items:flex-start;gap:10px;flex:none;flex-wrap:nowrap;}
+  .pv-head > div:first-child{min-width:0;flex:1;}
+  .pv-title{font-size:15px;font-weight:700;line-height:1.35;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .pv-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;}
+  .chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 7px;border-radius:var(--r-pill);border:1px solid var(--border);background:var(--surface);color:var(--text-3);line-height:17px;white-space:nowrap;}
+  .chip.on{background:var(--success-soft);color:var(--success-fg);border-color:var(--success-border);}
+  .chip.off{background:var(--surface-sunken);color:var(--text-3);}
+  .chip.sub{background:var(--primary-soft);color:var(--primary-fg);border-color:var(--primary-border);}
+  .chip.sys{background:var(--warn-soft);color:var(--warn-fg);border-color:var(--warn-border);}
+  .chip.mode{background:var(--primary-soft);color:var(--primary-fg);border-color:var(--primary-border);font-weight:600;}
+  .chip.mode.text{background:var(--warn-soft);color:var(--warn-fg);border-color:var(--warn-border);}
+  .chip.code{font-family:var(--font-mono);font-size:10.5px;}
+  .pv-head .sp{flex:1;}
+  .pv-nav{display:flex;align-items:center;gap:6px;flex:none;}
+  .nav-btn{height:28px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);border-radius:var(--r-xs);padding:0 9px;font-size:12px;display:inline-flex;align-items:center;gap:4px;}
+  .nav-btn:hover{background:var(--surface-hover);}
+  .nav-btn.primary{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .pv-banner{margin-top:9px;flex:none;display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:var(--r-xs);font-size:11.5px;line-height:1.5;background:var(--warn-soft);border:1px solid var(--warn-border);color:var(--warn-fg);}
+  .pv-banner b{font-weight:650;}
+  .pv-banner .bi{flex:none;width:15px;height:15px;border-radius:50%;background:var(--warn);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;font-style:normal;}
+
+  .device-wrap{flex:1;min-height:0;margin-top:12px;display:flex;align-items:stretch;justify-content:center;position:relative;}
+
+  /* 企微客户端模拟 */
+  .phone-frame{width:100%;max-width:860px;height:100%;max-height:640px;background:#111418;border-radius:var(--r-lg);box-shadow:var(--shadow-sm);overflow:hidden;border:1px solid var(--border);}
+  .device-wrap.mobile .phone-frame{width:390px;max-width:100%;height:100%;max-height:720px;border-radius:30px;padding:9px;background:#1C1F24;border-color:#2B3037;}
+  .wecom{display:flex;width:100%;height:100%;background:#F5F6F7;border-radius:9px;overflow:hidden;}
+  .wecom.mobile{border-radius:21px;}
+  .wecom.mobile .wx-side{display:none;}
+  .wecom.mobile .wx-chat{width:100%;}
+  .wx-input{flex:none;border-top:1px solid #E6E8EB;background:#FAFBFC;padding:8px 12px;display:flex;align-items:center;gap:8px;color:#B0B6BF;font-size:11.5px;}
+  .wx-input .box{flex:1;min-width:0;height:26px;border-radius:6px;background:#F0F2F5;display:flex;align-items:center;padding:0 9px;white-space:nowrap;overflow:hidden;}
+  .wx-input .send{flex:none;width:44px;height:24px;border-radius:5px;background:#DCE7FF;color:#7DA2F5;font-size:11px;display:inline-flex;align-items:center;justify-content:center;}
+  .wx-side{width:196px;flex:none;background:#F7F8FA;border-right:1px solid #E6E8EB;display:flex;flex-direction:column;padding:10px 8px;gap:6px;}
+  .wx-side-h{font-size:11px;color:#98A2B3;padding:2px 6px 6px;display:flex;align-items:center;gap:6px;}
+  .wx-search{height:26px;border-radius:6px;background:#ECEEF1;color:#98A2B3;font-size:11px;display:flex;align-items:center;padding:0 8px;gap:5px;margin-bottom:2px;}
+  .wx-conv{display:flex;align-items:center;gap:8px;padding:8px 7px;border-radius:8px;background:#ECEEF2;}
+  .wx-conv .wx-ava{width:34px;height:34px;border-radius:8px;}
+  .wx-conv-main{flex:1;min-width:0;}
+  .wx-conv-name{font-size:12.5px;font-weight:600;color:#1F2329;display:flex;align-items:center;gap:4px;}
+  .wx-conv-name .app{font-size:9.5px;font-weight:500;color:#3370FF;background:#E8F0FF;border-radius:3px;padding:0 4px;line-height:14px;}
+  .wx-conv-prev{font-size:11px;color:#8F959E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;}
+  .wx-conv-meta{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none;}
+  .wx-conv-time{font-size:10px;color:#B0B6BF;}
+  .wx-badge{min-width:15px;height:15px;border-radius:8px;background:#F53F3F;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px;font-weight:600;}
+  .wx-other{display:flex;align-items:center;gap:8px;padding:7px;border-radius:8px;opacity:.62;}
+  .wx-ava{border-radius:8px;background:linear-gradient(135deg,#4D86FF,#2D5FE0);display:inline-flex;align-items:center;justify-content:center;flex:none;}
+  .wx-ava.grey{background:linear-gradient(135deg,#B8C0CC,#8D98A8);}
+  .wx-ava.green{background:linear-gradient(135deg,#7BC26B,#4E9B3D);}
+  .wx-other .wx-conv-name{font-weight:500;color:#4E5969;}
+  .wx-side-foot{margin-top:auto;padding:8px 6px 2px;border-top:1px solid #E6E8EB;font-size:10.5px;color:#98A2B3;line-height:1.5;}
+
+  .wx-chat{flex:1;min-width:0;display:flex;flex-direction:column;background:#F5F6F7;position:relative;}
+  .wx-head{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid #E6E8EB;background:#FAFBFC;}
+  .wx-back{width:24px;height:24px;display:none;align-items:center;justify-content:center;color:#4E5969;margin-left:-6px;}
+  .wecom.mobile .wx-back{display:inline-flex;}
+  .wx-head-title{font-size:13.5px;font-weight:600;color:#1F2329;display:flex;align-items:center;gap:6px;}
+  .wx-head-title .app{font-size:10px;font-weight:500;color:#3370FF;background:#E8F0FF;border-radius:3px;padding:0 5px;line-height:15px;}
+  .wx-head-sub{font-size:10.5px;color:#98A2B3;margin-top:1px;}
+  .wx-head .sp{flex:1;}
+  .wx-head-acts{display:flex;align-items:center;gap:10px;color:#86909C;font-size:12px;}
+
+  .wx-body{flex:1;min-height:0;overflow:auto;padding:14px 18px 12px;}
+  .wecom.mobile .wx-body{padding:12px 12px 10px;}
+  .wx-time-sep{text-align:center;font-size:10.5px;color:#98A2B3;margin:2px 0 12px;}
+  .wx-msg{display:flex;align-items:flex-start;gap:9px;}
+  .wx-msg .wx-ava{width:36px;height:36px;border-radius:8px;}
+  .wecom.mobile .wx-msg .wx-ava{width:34px;height:34px;}
+  .wx-msg-main{min-width:0;max-width:78%;}
+  .wx-sender{font-size:11px;color:#86909C;margin-bottom:4px;display:flex;align-items:center;gap:6px;}
+  .wx-sender b{font-weight:500;color:#6B7280;}
+  .wx-card{width:308px;max-width:100%;background:#FFFFFF;border:1px solid #E5E6EB;border-radius:7px;box-shadow:0 1px 2px rgba(16,24,40,.04);overflow:hidden;cursor:pointer;transition:box-shadow .15s,border-color .15s;}
+  .wx-card:hover{box-shadow:0 3px 10px rgba(16,24,40,.09);border-color:#C9D6F5;}
+  .wecom.mobile .wx-card{width:100%;}
+  .wx-card-top{padding:13px 14px 11px;}
+  .wx-card-title{font-size:15px;font-weight:600;color:#1F2329;line-height:1.4;word-break:break-word;}
+  .wx-card-desc{font-size:12.5px;color:#86909C;line-height:1.62;margin-top:6px;white-space:pre-wrap;word-break:break-word;}
+  .wx-card-foot{border-top:1px solid #F0F1F3;padding:9px 14px;font-size:13px;color:#3370FF;display:flex;align-items:center;gap:5px;font-weight:500;}
+  .wx-card-foot:hover{background:#F7FAFF;}
+  .wx-card-foot .arw{font-size:11px;opacity:.8;}
+  .wx-text{background:#FFFFFF;border:1px solid #E5E6EB;border-radius:7px;padding:10px 12px;font-size:13px;line-height:1.62;color:#262626;white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 2px rgba(16,24,40,.04);max-width:360px;}
+  .wecom.mobile .wx-text{max-width:100%;}
+  .wx-note-line{margin:14px 0 0 45px;font-size:10.5px;color:#A8AEB8;line-height:1.5;}
+  .wecom.mobile .wx-note-line{margin-left:43px;}
+
+  /* 链接打开弹层（模拟点击「查看详情」） */
+  .link-modal{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(16,24,40,.34);border-radius:var(--r-lg);z-index:4;padding:18px;}
+  .lm-card{width:min(460px,100%);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-modal);overflow:hidden;}
+  .lm-head{height:38px;display:flex;align-items:center;gap:7px;padding:0 12px;background:var(--surface-sunken);border-bottom:1px solid var(--border);font-size:12px;color:var(--text-3);}
+  .lm-dot{width:8px;height:8px;border-radius:50%;background:var(--border-strong);}
+  .lm-url{margin:14px;padding:10px 11px;border:1px solid var(--border);background:var(--surface-sunken);border-radius:var(--r-sm);font-family:var(--font-mono);font-size:11.5px;line-height:1.55;color:var(--text-2);word-break:break-all;}
+  .lm-body{padding:0 14px 4px;font-size:12px;line-height:1.65;color:var(--text-2);}
+  .lm-body b{color:var(--text);}
+  .lm-acts{display:flex;align-items:center;gap:8px;padding:12px 14px 14px;}
+  .lm-acts .sp{flex:1;}
+  .btn{border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:12px;padding:6px 11px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.primary{border:none;background:var(--primary);color:#fff;font-weight:600;padding:7px 13px;}
+  .btn.primary:hover{background:var(--primary-hover);}
+  .btn.soft{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+
+  /* 右侧说明面板 */
+  .inspector{width:372px;flex:none;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;}
+  .ins-head{flex:none;display:flex;align-items:center;gap:2px;padding:9px 12px;border-bottom:1px solid var(--border);}
+  .tab{border:none;background:transparent;font-size:12.5px;color:var(--text-3);padding:5px 9px;border-radius:var(--r-xs);font-weight:500;white-space:nowrap;}
+  .tab:hover{background:var(--surface-hover);}
+  .tab.active{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .ins-body{flex:1;min-height:0;overflow:auto;padding:14px 14px 18px;}
+
+  .sec-label{font-size:11px;font-weight:600;color:var(--text-4);letter-spacing:.4px;margin:0 0 6px;}
+  .sec-label + .sec-label{margin-top:14px;}
+  .mail-card{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:var(--surface);}
+  .mail-head{padding:11px 12px;border-bottom:1px solid var(--border);background:var(--surface-sunken);}
+  .mail-subject{font-size:13.5px;font-weight:650;color:var(--text);line-height:1.45;word-break:break-word;}
+  .mail-meta{margin-top:6px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--text-4);}
+  .mail-meta b{color:var(--text-3);font-weight:500;}
+  .mail-body{padding:12px;font-size:12.5px;line-height:1.72;color:var(--text-2);white-space:pre-wrap;word-break:break-word;}
+  .mail-link{border-top:1px dashed var(--border);padding:10px 12px;background:var(--surface-sunken);}
+  .mail-link-row{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-3);font-weight:600;margin-bottom:5px;}
+  .mail-link-row .same{margin-left:auto;font-size:10.5px;font-weight:600;color:var(--success-fg);background:var(--success-soft);border:1px solid var(--success-border);border-radius:var(--r-pill);padding:0 6px;line-height:16px;}
+  .url-box{display:flex;align-items:flex-start;gap:6px;padding:7px 8px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);}
+  .url-box code{flex:1;min-width:0;font-family:var(--font-mono);font-size:11px;line-height:1.5;color:var(--primary-fg);word-break:break-all;}
+  .copy-mini{border:1px solid var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);border-radius:5px;font-size:10.5px;font-weight:600;padding:2px 6px;flex:none;}
+  .copy-mini:hover{background:color-mix(in srgb,var(--primary-soft) 70%,var(--surface));}
+  .no-link{font-size:11.5px;color:var(--text-3);line-height:1.6;}
+  .same-note{margin-top:8px;font-size:11px;color:var(--text-4);line-height:1.55;}
+
+  .json-block{font-family:var(--font-mono);font-size:11.5px;line-height:1.65;background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-md);padding:11px 12px;overflow:auto;white-space:pre-wrap;word-break:break-word;color:var(--text-2);}
+  .jk{color:var(--primary-fg);}
+  .js{color:var(--success-fg);}
+  .jn{color:var(--warn-fg);}
+  .jb{color:var(--text-3);}
+  .meter{border:1px solid var(--border);border-radius:var(--r-md);padding:10px 11px;background:var(--surface);}
+  .meter-row + .meter-row{margin-top:9px;}
+  .meter-top{display:flex;align-items:baseline;gap:6px;font-size:11.5px;color:var(--text-2);margin-bottom:4px;}
+  .meter-top b{font-weight:600;color:var(--text);}
+  .meter-top .val{margin-left:auto;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);}
+  .meter-top .val.warn{color:var(--warn-fg);font-weight:600;}
+  .meter-bar{height:5px;border-radius:3px;background:var(--surface-sunken);overflow:hidden;}
+  .meter-fill{height:100%;border-radius:3px;background:var(--primary);}
+  .meter-fill.warn{background:var(--warn);}
+  .meter-note{margin-top:7px;font-size:10.5px;color:var(--text-4);line-height:1.5;}
+  .kv{display:grid;grid-template-columns:76px 1fr;gap:6px 10px;font-size:11.5px;line-height:1.55;color:var(--text-2);border:1px solid var(--border);border-radius:var(--r-md);padding:10px 11px;background:var(--surface);}
+  .kv b{color:var(--text-4);font-weight:500;}
+  .kv code{font-family:var(--font-mono);font-size:10.8px;color:var(--primary-fg);word-break:break-all;}
+  .rule{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:10px 11px;}
+  .rule + .rule{margin-top:8px;}
+  .rule-h{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:650;color:var(--text);margin-bottom:4px;}
+  .rule-h .num{width:18px;height:18px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none;}
+  .rule p{margin:0;font-size:11.8px;line-height:1.65;color:var(--text-2);}
+  .rule code{font-family:var(--font-mono);font-size:10.8px;background:var(--surface-sunken);border-radius:3px;padding:0 3px;color:var(--primary-fg);}
+  .pref-table{width:100%;border-collapse:collapse;font-size:11.5px;}
+  .pref-table th{text-align:left;color:var(--text-4);font-weight:600;font-size:10.5px;padding:0 6px 5px;}
+  .pref-table td{padding:4px 6px;border-top:1px solid var(--border);color:var(--text-2);}
+  .pref-table td.code{font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);}
+  .pref-table .on{color:var(--success-fg);font-weight:600;}
+  .pref-table .off{color:var(--text-3);}
+  .pref-table .na{color:var(--text-4);}
+
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);background:#1F2329;color:#fff;font-size:12.5px;padding:8px 14px;border-radius:8px;box-shadow:var(--shadow-modal);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:20;}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  /* 窄屏 / 移动端：只保留企微预览 */
+  @media (max-width: 900px){
+    html,body{overflow-x:hidden;}
+    body{overflow:auto;}
+    .topbar{padding:0 12px;gap:8px;}
+    .crumb,.demo{display:none;}
+    .stage{height:calc(100vh - 52px);display:block;}
+    .scenes,.inspector{display:none;}
+    .preview{padding:12px;height:100%;}
+    .pv-head{display:none;}
+    .pv-banner{margin-top:0;margin-bottom:8px;}
+    .device-wrap{margin-top:0;}
+    .phone-frame,.device-wrap.mobile .phone-frame{width:100%;max-width:100%;height:100%;max-height:none;border-radius:0;padding:0;background:transparent;border:none;box-shadow:none;}
+    .wecom,.wecom.mobile{border-radius:0;}
+    .wx-side{display:none;}
+    .link-modal{border-radius:0;}
+  }
+  @media (max-width: 680px){
+    #siteSeg,#deviceSeg,.crumb,.demo{display:none;}
+    .topbar{padding:0 12px;}
+    .brand{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .stage{height:calc(100vh - 52px);max-width:100vw;overflow:hidden;}
+    .preview{max-width:100vw;}
+    .device-wrap{max-width:100vw;overflow:hidden;}
+    .wecom{max-width:100vw;}
+  }
+</style>
+</head>
+<body data-theme="light">
+<header class="topbar">
+  <span class="brand-ico">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3c0 4 5 5 5 9s-5 5-5 9M17 3c0 4-5 5-5 9s5 5 5 9"/></svg>
+  </span>
+  <span class="brand">沙漏 · 企微消息格式</span>
+  <span class="crumb"><span>通知推送</span><span>/</span><b>企业微信应用消息</b></span>
+  <span class="sp"></span>
+  <div class="topctl">
+    <div class="seg" id="siteSeg" aria-label="站点根地址配置">
+      <button data-site="on" aria-pressed="true">站点地址已配置</button>
+      <button data-site="off" aria-pressed="false">未配置（降级 text）</button>
+    </div>
+    <div class="seg" id="deviceSeg" aria-label="设备预览">
+      <button data-device="desktop" aria-pressed="true">桌面端</button>
+      <button data-device="mobile" aria-pressed="false">移动端</button>
+    </div>
+    <button class="tb-ico" id="themeBtn" title="切换浅色 / 深色" aria-label="切换主题">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
+  </div>
+</header>
+<div class="demo">
+  <span class="stat hl">真实文案 <b id="statTotal">0</b> 条</span>
+  <span class="stat">事件可开企微 <b id="statEvents">0</b> / 18 类</span>
+  <span class="stat">企微默认开启 <b id="statDefault">0</b> 类</span>
+  <span class="stat">报告订阅 <b id="statReports">0</b> 条</span>
+  <span class="stat">系统 / 账号直发 <b id="statSystem">0</b> 条</span>
+  <span class="sp"></span>
+  <span class="tip">链接与邮件末尾深链同源 <code>/#/go?kind=&amp;id=&amp;ws=&amp;type=&amp;sub=</code>，不做免登与自动登录</span>
+</div>
+
+<div class="stage">
+  <aside class="scenes" id="scenes"></aside>
+
+  <section class="preview">
+    <div class="pv-head">
+      <div>
+        <div class="pv-title" id="pvTitle"></div>
+        <div class="pv-chips" id="pvChips"></div>
+      </div>
+      <span class="sp"></span>
+      <div class="pv-nav">
+        <button class="nav-btn" id="prevBtn" title="上一个场景">← 上一个</button>
+        <button class="nav-btn" id="nextBtn" title="下一个场景">下一个 →</button>
+        <button class="nav-btn primary" id="copyBtn">复制链接</button>
+      </div>
+    </div>
+    <div class="pv-banner" id="pvBanner" hidden></div>
+    <div class="device-wrap" id="deviceWrap">
+      <div class="phone-frame">
+        <div class="wecom" id="wecom">
+          <aside class="wx-side">
+            <div class="wx-side-h">企业微信 · 消息</div>
+            <div class="wx-search">⌕ 搜索</div>
+            <div class="wx-conv">
+              <span class="wx-ava" id="sideAva"></span>
+              <div class="wx-conv-main">
+                <div class="wx-conv-name">沙漏 <span class="app">应用</span></div>
+                <div class="wx-conv-prev" id="sidePrev"></div>
+              </div>
+              <div class="wx-conv-meta"><span class="wx-conv-time">10:24</span><span class="wx-badge" id="sideBadge">1</span></div>
+            </div>
+            <div class="wx-other">
+              <span class="wx-ava grey" style="width:34px;height:34px"></span>
+              <div class="wx-conv-main"><div class="wx-conv-name">支付网关项目组</div><div class="wx-conv-prev">王五：周五封版，请提前自测</div></div>
+            </div>
+            <div class="wx-other">
+              <span class="wx-ava green" style="width:34px;height:34px"></span>
+              <div class="wx-conv-main"><div class="wx-conv-name">张三</div><div class="wx-conv-prev">收到，我来看下回调日志</div></div>
+            </div>
+            <div class="wx-side-foot">模拟企业微信客户端界面<br>仅还原应用消息气泡样式</div>
+          </aside>
+          <main class="wx-chat">
+            <header class="wx-head">
+              <span class="wx-back">‹</span>
+              <div>
+                <div class="wx-head-title">沙漏 <span class="app">应用</span></div>
+                <div class="wx-head-sub">企业微信应用消息 · 仅消息推送</div>
+              </div>
+              <span class="sp"></span>
+              <div class="wx-head-acts">⋯</div>
+            </header>
+            <div class="wx-body" id="wxBody">
+              <div class="wx-time-sep">今天 10:24</div>
+              <div class="wx-msg">
+                <span class="wx-ava" id="msgAva"></span>
+                <div class="wx-msg-main">
+                  <div class="wx-sender"><b>沙漏</b><span>10:24</span></div>
+                  <div id="wxContent"></div>
+                  <div class="wx-note-line" id="wxNote">示例内容按企业微信客户端样式近似还原</div>
+                </div>
+              </div>
+            </div>
+            <footer class="wx-input"><div class="box">输入消息…（只读示例）</div><span class="send">发送</span></footer>
+          </main>
+        </div>
+      </div>
+      <div class="link-modal" id="linkModal" hidden>
+        <div class="lm-card">
+          <div class="lm-head"><span class="lm-dot"></span><span>浏览器将打开</span><span style="margin-left:auto">沙漏</span></div>
+          <div class="lm-url" id="lmUrl"></div>
+          <div class="lm-body" id="lmBody"></div>
+          <div class="lm-acts">
+            <button class="btn soft" id="lmCopy">复制链接</button>
+            <span class="sp"></span>
+            <button class="btn primary" id="lmClose">知道了</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="inspector">
+    <div class="ins-head">
+      <button class="tab active" data-tab="mail">邮件对照</button>
+      <button class="tab" data-tab="payload">企微载荷</button>
+      <button class="tab" data-tab="rules">规则口径</button>
+    </div>
+    <div class="ins-body" id="insBody"></div>
+  </aside>
+</div>
+
+<div class="toast" id="toast">已复制链接</div>
+
+<script>
+const SITE = "https://hourglass.example.com/hourglass";
+const AGENT_ID = 1000002;
+const TOUSER = "li.si";
+
+const SCENARIOS = [
+  /* ---------------- 事件通知（16 类企微可开） ---------------- */
+  {
+    id: "task_assigned", group: "事件通知", label: "任务指派", event: "task_assigned",
+    pref: "on", prefLabel: "企微默认开启",
+    title: "王五 给你指派了工作项：修复登录超时",
+    body: "王五 把工作项指派给你：\n\n项目：支付网关\n\n标题：修复登录超时\n\n状态：处理中",
+    kind: "task", oid: "T1024", ws: "W1001", type: "task_assigned",
+    note: "指派同时给了邮件标题/正文：企微取 mailTitle / mailBody，标题与正文和邮件逐字一致。"
+  },
+  {
+    id: "task_comment", group: "事件通知", label: "任务评论", event: "task_comment",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "「修复登录超时」有新评论",
+    body: "张三：接口已联调，待验证",
+    kind: "task", oid: "T1024", ws: "W1001", type: "task_comment",
+    note: "关注类与评论类默认关闭，需在 设置 → 通知 的「企业微信」列显式打开。"
+  },
+  {
+    id: "task_watch", group: "事件通知", label: "工作项关注", event: "task_watch",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "「修复登录超时」有新评论",
+    body: "张三：接口已联调，待验证",
+    kind: "task", oid: "T1024", ws: "W1001", type: "task_watch",
+    note: "我关注的任务有新评论、列流转、移入回收站/恢复，走独立于评论与变更的关注开关。"
+  },
+  {
+    id: "task_updated", group: "事件通知", label: "工作项更新", event: "task_updated",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "任务更新：修复登录超时",
+    body: "操作人：王五\n\n从「处理中」移动到「待测试」",
+    kind: "task", oid: "T1024", ws: "W1001", type: "task_updated",
+    note: "人工事件正文首行标注「操作人：王五」（邮件与企微一致），站内通知正文保持原样。"
+  },
+  {
+    id: "doc_mention", group: "事件通知", label: "文档 @ 提及", event: "doc_mention",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "文档「支付网关接入设计」提到了你",
+    body: "张三：@李四 请确认回调重试策略",
+    kind: "doc", oid: "DOC2048", ws: "W1001", type: "task_comment", sub: "C9001",
+    note: "深链 type 取通知分类 task_comment，sub 为评论 ID，打开后精确定位到该条评论；与邮件完全同链。"
+  },
+  {
+    id: "doc_watch", group: "事件通知", label: "文档关注", event: "doc_watch",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "文档「支付网关接入设计」有新评论",
+    body: "张三：回调重试最多 3 次，间隔 1 分钟",
+    kind: "doc", oid: "DOC2048", ws: "W1001", type: "doc_watch", sub: "C9002",
+    note: "我关注的文档有新评论或回复；与 @ 提及开关相互独立。"
+  },
+  {
+    id: "demand_status", group: "事件通知", label: "需求动态", event: "demand_status",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "需求「一码通支付」指派你评审",
+    body: "操作人：王五\n\n请到「我的工作 → 待我评审」处理",
+    kind: "demand", oid: "DM9001", ws: "W1001", type: "demand_status",
+    note: "需求状态、需求文档、分支状态、版本发布/删除合并为一个「需求动态」开关。"
+  },
+  {
+    id: "demand_watch", group: "事件通知", label: "需求关注", event: "demand_watch",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "需求「一码通支付」有新动态",
+    body: "张三 更新了优先级：高 → 紧急",
+    kind: "demand", oid: "DM9001", ws: "W1001", type: "demand_watch",
+    note: "我关注的需求：状态流转、内容编辑、行内优先级/期望交付调整与新评论。"
+  },
+  {
+    id: "test_plan_assigned", group: "事件通知", label: "测试计划指派", event: "test_plan_assigned",
+    pref: "on", prefLabel: "企微默认开启",
+    title: "测试计划指派：「支付网关回归」",
+    body: "操作人：王五\n\n你被指派为测试计划「支付网关回归」的执行人，可在「我的工作 → 待我执行」开始执行。",
+    kind: "test_plan", oid: "TP3001", ws: "W1001", type: "test_plan_assigned",
+    note: "执行人变更后进入「我的工作 → 待我执行」；卡片链接直达测试计划。"
+  },
+  {
+    id: "test_plan_ready", group: "事件通知", label: "测试计划待确认", event: "test_plan_ready",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "测试计划待确认：「支付网关回归」",
+    body: "计划内用例已全部有结果，打开计划核对后点「确认完成」留痕。",
+    kind: "test_plan", oid: "TP3001", ws: "W1001", type: "test_plan_ready",
+    note: "计划内用例全部有结果后通知执行人（未指派则通知项目负责人）核对并确认完成。"
+  },
+  {
+    id: "release_prep", group: "事件通知", label: "发布准备", event: "release_prep",
+    pref: "on", prefLabel: "企微默认开启",
+    title: "发布准备 · 1.2.0 发布 · 还有 3 天",
+    body: "2026-12-19 10:00 生产发布\n\n你有 2 项待确认（已确认 0 项），请进入发布台核对范围与风险项。",
+    kind: "release_plan", oid: "RP5001", ws: "W1001", type: "release_prep",
+    note: "T-7 / T-3 / T-1 里程碑按人汇总待确认项；企微按人入队，正文带个人待确认数量。"
+  },
+  {
+    id: "release_watch", group: "事件通知", label: "发布计划关注", event: "release_watch",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "发布计划改期：「1.2.0 发布」",
+    body: "计划发布时间由 2026-12-19 10:00 调整为 2026-12-20 10:00。",
+    kind: "release_plan", oid: "RP5001", ws: "W1001", type: "release_watch",
+    note: "我关注的发布计划：改期、范围变化、进入就绪与 T-0 发布日。"
+  },
+  {
+    id: "case_review", group: "事件通知", label: "用例评审", event: "case_review",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "用例「退款失败自动重试」待评审",
+    body: "张三 提交了一条用例评审，点击查看并评审",
+    kind: "case", oid: "CASE801", ws: "W1001", type: "case_review",
+    note: "提交后通知项目负责人评审；通过/驳回后通知用例创建人（人工事件带操作人首行）。"
+  },
+  {
+    id: "version_test_submission", group: "事件通知", label: "版本提测", event: "version_test_submission",
+    pref: "on", prefLabel: "企微默认开启",
+    title: "版本「1.2.0」第 2 轮提测",
+    body: "王五 发起 TS-2026-0012 · 范围快照 18 条。请在消息中心接收，接收代表认领本轮提测，不代表已测完。",
+    kind: "version_test_submission", oid: "VTS9001", ws: "W1001", type: "version_test_submission",
+    note: "实际是否投企微由发起提测弹窗的渠道勾选决定（站内/邮件/企业微信）；偏好默认也开，两层口径一致。"
+  },
+  {
+    id: "version_watch", group: "事件通知", label: "版本关注", event: "version_watch",
+    pref: "off", prefLabel: "企微默认关闭",
+    title: "版本「1.2.0」进展提醒",
+    body: "操作人：王五\n\n当前版本范围 18 项：已完成 14 项，进行中 3 项，逾期 1 项。请关注逾期项并推进。",
+    kind: "version", oid: "V102", ws: "W1001", type: "version_watch",
+    note: "范围变化、手动提醒与逾期提醒；发给仍在空间且对版本任一覆盖项目可见的相关人。"
+  },
+  {
+    id: "scheduled_reminder", group: "事件通知", label: "定时提醒", event: "scheduled_reminder",
+    pref: "on", prefLabel: "企微默认开启",
+    title: "定时提醒：修复登录超时",
+    body: "由王五设置：明天上午前给出自测结论",
+    kind: "task", oid: "T1024", ws: "W1001", type: "scheduled_reminder",
+    note: "他人设置给自己的提醒默认推企微/邮件；自己给自己设的提醒只有显式保存过偏好才推。"
+  },
+
+  /* ---------------- 报告订阅 ---------------- */
+  {
+    id: "weekly_report", group: "报告订阅", label: "每周工作小结", event: "weekly_report",
+    pref: "sub", prefLabel: "报告订阅渠道",
+    title: "本周工作小结（12-14 – 12-16）",
+    body: "本周完成 7 项，进行中 2 项，逾期 1 项，未来 7 天到期 2 项。\n\n【本周完成】\n· 修复登录超时（已完成）\n· 支付回调签名校验（已完成）\n· 补充退款用例（已完成）\n· 退款失败自动重试（已完成）\n· 对账文件超时重试（已完成）\n· 补充支付网关回归用例（已完成）\n· 退款回调幂等校验（已完成）\n\n【仍需跟进】\n· 对账文件超时重试（逾期 1 天）\n· 登录态过期自动续期（进行中）\n\n到「我的工作」查看完整清单。",
+    kind: "mywork", oid: null, ws: "W1001", type: "weekly_report",
+    note: "订阅 channels 选 wecom / inapp_wecom / email_wecom / all 时投递；不改通知偏好事件开关。"
+  },
+  {
+    id: "version_report", group: "报告订阅", label: "版本发布报告", event: "version_report",
+    pref: "sub", prefLabel: "报告订阅渠道",
+    title: "版本「1.2.0」发布报告",
+    body: "项目：支付网关\n版本范围 18 个工作项，已完成 16 项，本次随版本发布 16 项。\n预估 42.5 小时，实际 38 小时。\n\n【工作项】\n· 修复登录超时（已完成）\n· 支付回调签名校验（已完成）\n· 对账文件超时重试（已完成）\n…等共 18 项\n\n到版本页查看交付说明。",
+    kind: "version_report", oid: "V102", ws: "W1001", type: "version_report",
+    note: "成功生产发布提交后按订阅发送；只发给仍在空间内且项目可见的成员。"
+  },
+
+  /* ---------------- 系统与账号 ---------------- */
+  {
+    id: "member_role", group: "系统与账号", label: "空间角色调整", event: "member_role",
+    pref: "sys", prefLabel: "不受偏好控制",
+    title: "空间角色已调整：「支付网关项目组」",
+    body: "操作人：王五\n\n你在空间「支付网关项目组」中的空间角色已调整为「管理员」",
+    kind: "workspace", oid: "W1001", ws: "W1001", type: "member_role",
+    note: "管理员操作触发的系统通知：站内必投、再按邮箱投邮件、企微直接入队，不走个人偏好。"
+  },
+  {
+    id: "member_removed", group: "系统与账号", label: "移出空间（无链接）", event: "member_removed",
+    pref: "sys", prefLabel: "不受偏好控制",
+    title: "你已被移出空间「支付网关项目组」",
+    body: "操作人：王五\n\n你在该空间的成员身份与项目可见范围已被移除；如有疑问请联系空间主",
+    noLink: true,
+    note: "收件人已无权进入该空间，因此不携带深链；企微自动降级为 text 纯文本（邮件也省略链接行）。"
+  },
+  {
+    id: "project_access", group: "系统与账号", label: "项目可见范围", event: "project_access",
+    pref: "sys", prefLabel: "不受偏好控制",
+    title: "项目可见范围已调整：「支付网关」",
+    body: "操作人：王五\n\n你在空间「支付网关项目组」中对该项目的可见范围已调整为「可编辑」",
+    kind: "project", oid: "P1001", ws: "W1001", type: "project_access",
+    note: "可见范围变化通过系统通道送达，即使对象项目刚被隐藏也能收到原因与处理入口。"
+  },
+  {
+    id: "account_security", group: "系统与账号", label: "账号安全", event: "account_security",
+    pref: "sys", prefLabel: "不受偏好控制",
+    title: "你的登录密码已被管理员重置",
+    body: "管理员已重置你的登录密码。请使用新密码重新登录，并尽快在「个人设置」中修改为自己的密码。如非本人授权，请联系管理员。",
+    customPath: "/login.html",
+    note: "账号级事件：入队时 workspace_id 为空，推给该用户所有启用企业的有效绑定；卡片只指向登录页，不做免登。"
+  }
+];
+
+const LINK_LABEL = {
+  task: "打开工作项", demand: "打开需求", doc: "打开文档", version: "打开版本",
+  case: "打开用例", test_plan: "打开测试计划", version_test_submission: "打开提测",
+  release_plan: "打开发布计划", milestone: "打开里程碑", version_report: "打开发布说明",
+  branch: "打开分支", project: "打开项目", workspace: "打开空间设置",
+  member: "打开成员设置", mywork: "打开我的工作"
+};
+
+const avatarSvg = (size) =>
+  '<svg viewBox="0 0 24 24" width="' + Math.round(size * 0.56) + '" height="' + Math.round(size * 0.56) +
+  '" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M6 3h12M6 21h12M7 3c0 4 5 5 5 9s-5 5-5 9M17 3c0 4-5 5-5 9s5 5 5 9"/></svg>';
+
+const state = { id: "task_assigned", device: "desktop", theme: "light", siteOn: true, tab: "mail" };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const enc = (s) => encodeURIComponent(s);
+
+function utf8Bytes(s) { return new TextEncoder().encode(s == null ? "" : s).length; }
+
+function cutBytes(value, maxBytes) {
+  if (value == null) return value;
+  const s = String(value).trim();
+  if (utf8Bytes(s) <= maxBytes) return s;
+  let out = "";
+  let bytes = 0;
+  for (let i = 0; i < s.length;) {
+    const cp = s.codePointAt(i);
+    const len = cp < 0x80 ? 1 : (cp < 0x800 ? 2 : (cp < 0x10000 ? 3 : 4));
+    if (bytes + len > maxBytes) break;
+    out += String.fromCodePoint(cp);
+    bytes += len;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return out;
+}
+
+function scenarioById(id) { return SCENARIOS.find((s) => s.id === id) || SCENARIOS[0]; }
+
+function pathOf(s) {
+  if (s.noLink) return null;
+  if (s.customPath) return s.customPath;
+  if (!s.kind) return null;
+  const parts = ["kind=" + enc(s.kind)];
+  if (s.oid) parts.push("id=" + enc(s.oid));
+  if (s.ws) parts.push("ws=" + enc(s.ws));
+  if (s.type) parts.push("type=" + enc(s.type));
+  if (s.sub) parts.push("sub=" + enc(s.sub));
+  return "/#/go?" + parts.join("&");
+}
+
+function mailLinkOf(s) {
+  if (!state.siteOn) return null;
+  const path = pathOf(s);
+  if (!path) return null;
+  if (s.customPath) return { label: "登录地址", url: SITE + path };
+  return { label: LINK_LABEL[s.kind] || "打开页面", url: SITE + path };
+}
+
+function modelOf(s) {
+  const url = state.siteOn ? mailLinkOf(s) && mailLinkOf(s).url : null;
+  const safeTitle = cutBytes(s.title, 128);
+  const safeDesc = cutBytes(s.body, 512);
+  const rawText = safeTitle ? (s.body ? safeTitle + "\n" + s.body : safeTitle) : (s.body || "");
+  const safeContent = cutBytes(rawText, 2048);
+  const mode = url ? "textcard" : "text";
+  return {
+    s, url, mode,
+    safeTitle: safeTitle || "",
+    safeDesc: safeDesc || "",
+    safeContent: safeContent || "",
+    titleBytes: utf8Bytes(s.title), descBytes: utf8Bytes(s.body),
+    contentBytes: utf8Bytes(rawText), urlBytes: url ? utf8Bytes(url) : 0
+  };
+}
+
+function payloadOf(m) {
+  const obj = { touser: TOUSER, msgtype: m.mode };
+  if (m.mode === "textcard") {
+    obj.textcard = { title: m.safeTitle, description: m.safeDesc, url: m.url, btntxt: "查看详情" };
+  } else {
+    obj.text = { content: m.safeContent };
+  }
+  obj.agentid = AGENT_ID;
+  return obj;
+}
+
+function jsonHighlight(obj) {
+  const raw = JSON.stringify(obj, null, 2);
+  return esc(raw)
+    .replace(/"([^"]+)":/g, '<span class="jk">"$1"</span>:')
+    .replace(/: "([^"]*)"/g, ': <span class="js">"$1"</span>')
+    .replace(/: (\d+)/g, ': <span class="jn">$1</span>');
+}
+
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove("show"), 1500);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e2) { /* 无剪贴板权限时静默 */ }
+    document.body.removeChild(ta);
+  }
+  toast("已复制链接");
+}
+
+function readHash() {
+  const h = location.hash.replace(/^#/, "");
+  if (!h) return;
+  const p = new URLSearchParams(h);
+  if (p.get("id") && SCENARIOS.some((s) => s.id === p.get("id"))) state.id = p.get("id");
+  if (p.get("device")) state.device = p.get("device") === "mobile" ? "mobile" : "desktop";
+  if (p.get("theme")) state.theme = p.get("theme") === "dark" ? "dark" : "light";
+  if (p.get("site")) state.siteOn = p.get("site") !== "off";
+  if (p.get("tab") && ["mail", "payload", "rules"].includes(p.get("tab"))) state.tab = p.get("tab");
+  if (p.get("modal") === "1") state.openModal = true;
+}
+
+function writeHash() {
+  const p = new URLSearchParams();
+  p.set("id", state.id);
+  if (state.device !== "desktop") p.set("device", state.device);
+  if (state.theme !== "light") p.set("theme", state.theme);
+  if (!state.siteOn) p.set("site", "off");
+  if (state.tab !== "mail") p.set("tab", state.tab);
+  if (state.openModal) p.set("modal", "1");
+  history.replaceState(null, "", "#" + p.toString());
+}
+
+function renderScenes() {
+  const groups = ["事件通知", "报告订阅", "系统与账号"];
+  let html = "";
+  for (const g of groups) {
+    const items = SCENARIOS.filter((s) => s.group === g);
+    html += '<div class="grp"><div class="grp-h"><span>' + esc(g) + '</span><span class="n">' + items.length + '</span></div>';
+    for (const s of items) {
+      const m = modelOf(s);
+      const on = s.id === state.id;
+      html += '<button class="sc-btn' + (on ? " on" : "") + '" data-id="' + s.id + '" title="' + esc(s.event || "") + '">' +
+        '<span class="sc-dot ' + s.pref + '"></span>' +
+        '<span class="sc-main"><span class="sc-name">' + esc(s.label) + '</span>' +
+        '<span class="sc-ev">' + esc(s.event) + '</span></span>' +
+        '<span class="sc-mode' + (m.mode === "text" ? " text" : "") + '">' + (m.mode === "text" ? "text" : "卡片") + '</span>' +
+        '</button>';
+    }
+    html += '</div>';
+  }
+  $("scenes").innerHTML = html;
+  const cur = $("scenes").querySelector(".sc-btn.on");
+  if (cur) cur.scrollIntoView({ block: "center" });
+}
+
+function renderPreview() {
+  const s = scenarioById(state.id);
+  const m = modelOf(s);
+  document.body.setAttribute("data-theme", state.theme);
+  $("deviceWrap").classList.toggle("mobile", state.device === "mobile");
+  $("wecom").classList.toggle("mobile", state.device === "mobile");
+  $("siteSeg").querySelectorAll("button").forEach((b) =>
+    b.setAttribute("aria-pressed", String((b.dataset.site === "on") === state.siteOn)));
+  $("deviceSeg").querySelectorAll("button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.device === state.device)));
+
+  // 顶部标题与标签
+  $("pvTitle").innerHTML = esc(s.label) +
+    '<span class="chip ' + (m.mode === "text" ? "mode text" : "mode") + '">' +
+    (m.mode === "textcard" ? "textcard · 卡片消息" : "text · 纯文本降级") + '</span>';
+  const chips = [];
+  if (s.event) chips.push('<span class="chip code">' + esc(s.event) + '</span>');
+  chips.push('<span class="chip ' + s.pref + '">' + esc(s.prefLabel) + '</span>');
+  chips.push('<span class="chip">接收人：李四 · 企微 userid ' + TOUSER + '</span>');
+  chips.push('<span class="chip">agentid ' + AGENT_ID + '</span>');
+  if (m.url) chips.push('<span class="chip sub">有链接 → textcard</span>');
+  else chips.push('<span class="chip sys">无链接 → text</span>');
+  $("pvChips").innerHTML = chips.join("");
+
+  // 顶部提示条
+  const banner = $("pvBanner");
+  if (!state.siteOn && pathOf(s)) {
+    banner.hidden = false;
+    banner.innerHTML = '<span class="bi">!</span><span><b>站点根地址未配置</b>（企业回调根地址 / SITE_BASE_URL 均为空）：企微无法补全链接，自动降级为 text 纯文本；邮件也不附链接行。</span>';
+  } else if (s.noLink) {
+    banner.hidden = false;
+    banner.innerHTML = '<span class="bi">!</span><span><b>该通知无深链</b>：收件人已无该空间权限，企微始终以 text 纯文本发送，点击只展示正文。</span>';
+  } else if (s.pref === "sys") {
+    banner.hidden = false;
+    banner.style.background = "var(--primary-soft)";
+    banner.style.borderColor = "var(--primary-border)";
+    banner.style.color = "var(--primary-fg)";
+    banner.innerHTML = '<span class="bi" style="background:var(--primary)">i</span><span><b>系统 / 账号级通知</b>：不受个人通知偏好与空间站内开关约束，站内、邮件、企微同时投递；' + esc(s.note) + '</span>';
+  } else {
+    banner.hidden = true;
+  }
+  if (!banner.hidden && s.pref !== "sys") {
+    banner.style.background = "var(--warn-soft)";
+    banner.style.borderColor = "var(--warn-border)";
+    banner.style.color = "var(--warn-fg)";
+  }
+
+  // 企微客户端会话
+  const ava = avatarSvg(36);
+  $("sideAva").innerHTML = avatarSvg(34);
+  $("msgAva").innerHTML = ava;
+  $("sidePrev").textContent = s.title;
+  $("sideBadge").textContent = "1";
+
+  const content = $("wxContent");
+  if (m.mode === "textcard") {
+    content.innerHTML =
+      '<div class="wx-card" id="wxCard" role="button" tabindex="0" title="点击查看链接打开行为">' +
+      '<div class="wx-card-top">' +
+      '<div class="wx-card-title">' + esc(m.safeTitle) + '</div>' +
+      '<div class="wx-card-desc">' + esc(m.safeDesc) + '</div>' +
+      '</div>' +
+      '<div class="wx-card-foot" id="wxCardFoot"><span>查看详情</span><span class="arw">›</span></div>' +
+      '</div>';
+  } else {
+    content.innerHTML = '<div class="wx-text" id="wxText">' + esc(m.safeContent) + '</div>';
+  }
+  if (m.mode === "textcard" && utf8Bytes(s.body) > 512) {
+    $("wxNote").textContent = "描述原文 " + utf8Bytes(s.body) + " 字节，超出 512 字节上限已按 UTF-8 安全截断 · 界面近似还原企微客户端";
+  } else if (m.mode === "text" && utf8Bytes(s.title ? s.title + "\n" + s.body : s.body) > 2048) {
+    $("wxNote").textContent = "正文超出 2048 字节上限已按 UTF-8 安全截断 · 界面近似还原企微客户端";
+  } else {
+    $("wxNote").textContent = "示例内容按企业微信客户端样式近似还原";
+  }
+  const openLink = () => {
+    if (m.mode !== "textcard") { toast("该消息为纯文本，没有可点击链接"); return; }
+    openLinkModal(m);
+  };
+  const card = $("wxCard");
+  if (card) {
+    card.addEventListener("click", openLink);
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openLink(); } });
+  }
+  $("copyBtn").disabled = false;
+  $("copyBtn").style.opacity = m.url ? "1" : ".45";
+
+  renderInspector(m);
+  renderModal(m);
+}
+
+function openLinkModal(m) {
+  state.openModal = true;
+  renderModal(m);
+  writeHash();
+}
+
+function renderModal(m) {
+  const modal = $("linkModal");
+  const rawModal = state.openModal && m.mode === "textcard" && m.url;
+  modal.hidden = !rawModal;
+  if (!rawModal) return;
+  $("lmUrl").textContent = m.url;
+  const s = m.s;
+  $("lmBody").innerHTML = '<b>与邮件末尾的链接逐字相同</b>，直接复用同一套 <code>/#/go</code> 深链。<br>' +
+    '点击后在新标签打开沙漏：浏览器已有登录态则直接进入' + esc(s.label) + '；未登录则先到登录页，<b>不会自动登录或携带免登参数</b>，也可以复制链接自行粘贴到浏览器。';
+}
+
+function renderInspector(m) {
+  const s = m.s;
+  document.querySelectorAll(".ins-head .tab").forEach((t) =>
+    t.classList.toggle("active", t.dataset.tab === state.tab));
+  const body = $("insBody");
+  if (state.tab === "mail") {
+    const suffixLabel = s.customPath ? "登录地址" : (LINK_LABEL[s.kind] || "打开页面");
+    const mailLink = mailLinkOf(s);
+    let linkHtml = "";
+    if (mailLink) {
+      linkHtml =
+        '<div class="mail-link">' +
+        '<div class="mail-link-row"><span>' + esc(mailLink.label) + '：</span>' +
+        (m.url === mailLink.url
+          ? '<span class="same">与企微卡片 url 相同</span>'
+          : '<span class="same" style="color:var(--text-3);background:var(--surface-sunken);border-color:var(--border)">企微无链接</span>') +
+        '</div>' +
+        '<div class="url-box"><code>' + esc(mailLink.url) + '</code>' +
+        '<button class="copy-mini" data-copy="' + esc(mailLink.url) + '">复制</button></div>' +
+        '<div class="same-note">' + (m.url === mailLink.url
+          ? '企微 textcard 的 url 字段与邮件末尾链接指向同一地址，均不带免登参数。'
+          : '邮件仍保留链接（独立按 app.mail.base-url 拼接），企微因未配置站点根地址已降级为纯文本。') +
+        '</div></div>';
+    } else {
+      linkHtml = '<div class="mail-link"><div class="no-link">' +
+        (s.noLink ? '该通知不带对象深链：邮件正文以「操作人」行开头，末尾不追加链接行。'
+          : '未配置站点根地址：邮件与企微均省略链接；企微降级为纯文本。') +
+        '</div></div>';
+    }
+    body.innerHTML =
+      '<div class="sec-label">邮件（站外渠道文案基准）</div>' +
+      '<div class="mail-card">' +
+      '<div class="mail-head">' +
+      '<div class="mail-subject">' + esc(s.title) + '</div>' +
+      '<div class="mail-meta"><span>发件人：<b>沙漏 &lt;no-reply@hourglass.example.com&gt;</b></span>' +
+      '<span>收件人：<b>李四 &lt;li.si@example.com&gt;</b></span></div>' +
+      '</div>' +
+      '<div class="mail-body">' + esc(s.body) + '</div>' +
+      linkHtml +
+      '</div>' +
+      '<div class="sec-label" style="margin-top:14px">对齐说明</div>' +
+      '<div class="rule"><p>' + esc(s.note) + '</p></div>';
+  } else if (state.tab === "payload") {
+    const payload = payloadOf(m);
+    const titleTrunc = m.titleBytes > 128;
+    const descTrunc = m.descBytes > 512;
+    const contentTrunc = m.contentBytes > 2048;
+    const bar = (label, used, cap, truncated) => {
+      const pct = Math.min(100, Math.round(used / cap * 100));
+      const warn = pct >= 80 || truncated;
+      return '<div class="meter-row">' +
+        '<div class="meter-top"><b>' + label + '</b>' +
+        (truncated ? '<span class="chip sys" style="padding:0 5px;font-size:10px">超出按字节截断</span>' : '') +
+        '<span class="val' + (warn ? ' warn' : '') + '">' + used + ' / ' + cap + ' 字节</span></div>' +
+        '<div class="meter-bar"><div class="meter-fill' + (warn ? ' warn' : '') + '" style="width:' + pct + '%"></div></div>' +
+        '</div>';
+    };
+    let meters = "";
+    if (m.mode === "textcard") {
+      meters += bar("标题 title", m.titleBytes, 128, titleTrunc);
+      meters += bar("描述 description", m.descBytes, 512, descTrunc);
+      meters += bar("链接 url", m.urlBytes, 2048, false);
+    } else {
+      meters += bar("正文 content", m.contentBytes, 2048, contentTrunc);
+    }
+    body.innerHTML =
+      '<div class="sec-label">发送给企业微信的请求体</div>' +
+      '<div class="json-block">' + jsonHighlight(payload) + '</div>' +
+      '<div class="sec-label" style="margin-top:14px">字节上限（UTF-8，按码点安全截断）</div>' +
+      '<div class="meter">' + meters +
+      '<div class="meter-note">企微接口按 UTF-8 字节限制长度，中文不能用字符数截断；超出部分在入队时截掉，不会截坏半个字符。</div>' +
+      '</div>' +
+      '<div class="sec-label" style="margin-top:14px">入队与发送</div>' +
+      '<div class="kv">' +
+      '<b>接口</b><span><code>POST /cgi-bin/message/send?access_token=…</code></span>' +
+      '<b>企微成员</b><span><code>touser = ' + TOUSER + '</code>（绑定表 wecom_user_bind）</span>' +
+      '<b>入队存储</b><span><code>wecom_msg_log.payload_json</code> 扁平存 title / description / url 或 content；发送时由 WeComApiClient 组装 textcard / text 并补 <code>agentid</code></span>' +
+      '<b>失败重试</b><span>定时器按 30 秒起退避重试，企业停用或绑定失效不发</span>' +
+      '</div>';
+  } else {
+    const evs = SCENARIOS.filter((s) => s.group === "事件通知" && s.event);
+    const rows = evs.map((s) =>
+      '<tr><td>' + esc(s.label) + '</td><td class="code">' + s.event + '</td><td class="' +
+      (s.pref === "on" ? "on" : "off") + '">' + (s.pref === "on" ? "默认开" : "默认关") + '</td></tr>').join("");
+    body.innerHTML =
+      '<div class="rule"><div class="rule-h"><span class="num">1</span>文案同源</div><p>企微标题 / 正文与邮件同源：有 <code>mailTitle</code> / <code>mailBody</code> 时优先取邮件文案；人工事件正文首行加「操作人：xxx」，站内正文保持不变。</p></div>' +
+      '<div class="rule"><div class="rule-h"><span class="num">2</span>卡片格式</div><p>有链接发 <code>textcard</code>（标题 ≤128、描述 ≤512、url ≤2048 字节，按钮固定「查看详情」）；无链接、未配置站点地址或对象无深链时降级发 <code>text</code>（≤2048 字节）。均按 UTF-8 字节截断。</p></div>' +
+      '<div class="rule"><div class="rule-h"><span class="num">3</span>链接口径</div><p>与邮件末尾深链同一套 <code>/#/go?kind=&amp;id=&amp;ws=&amp;type=&amp;sub=</code>：点开在浏览器按已有登录态打开对应页面，<b>不做免登、不自动登录、不自动跳转</b>，可复制链接自行粘贴。</p></div>' +
+      '<div class="rule"><div class="rule-h"><span class="num">4</span>发送对象</div><p>按接收人绑定的企微账号与企业分别入队，只发当前空间启用且 <code>active</code> 的企业；账号安全通知无空间归属（<code>workspace_id</code> 为空），发到该用户所有启用企业的有效绑定。</p></div>' +
+      '<div class="rule"><div class="rule-h"><span class="num">5</span>偏好与默认</div><p>18 类通知事件中 16 类可开企微（每日汇总、里程碑提醒仅站内/邮件，设置页企微列显示「—」）。缺省开启 5 类：任务指派、测试计划指派、发布准备、版本提测、定时提醒；其余默认关闭，由用户在 设置 → 通知 勾选。</p></div>' +
+      '<div class="rule"><div class="rule-h"><span class="num">6</span>系统与报告</div><p>成员角色 / 移出空间 / 项目可见范围 / 账号安全不走个人偏好，直接投递；周报与版本报告由订阅 <code>channels</code> 的企微组合渠道控制，不改通知偏好事件开关。</p></div>' +
+      '<div class="sec-label" style="margin-top:14px">事件与企微默认值</div>' +
+      '<div class="rule"><table class="pref-table"><thead><tr><th>场景</th><th>事件码</th><th>企微缺省</th></tr></thead><tbody>' +
+      rows +
+      '<tr><td>每日汇总</td><td class="code">daily_digest</td><td class="na">—（不支持）</td></tr>' +
+      '<tr><td>里程碑提醒</td><td class="code">milestone_reminder</td><td class="na">—（不支持）</td></tr>' +
+      '</tbody></table></div>';
+  }
+}
+
+function renderStats() {
+  const events = SCENARIOS.filter((s) => s.group === "事件通知");
+  $("statTotal").textContent = SCENARIOS.length;
+  $("statEvents").textContent = events.length;
+  $("statDefault").textContent = events.filter((s) => s.pref === "on").length;
+  $("statReports").textContent = SCENARIOS.filter((s) => s.group === "报告订阅").length;
+  $("statSystem").textContent = SCENARIOS.filter((s) => s.group === "系统与账号").length;
+}
+
+function renderAll() {
+  renderStats();
+  renderScenes();
+  renderPreview();
+  writeHash();
+}
+
+function selectScenario(id) {
+  state.id = id;
+  state.openModal = false;
+  renderScenes();
+  renderPreview();
+  writeHash();
+}
+
+function bind() {
+  $("scenes").addEventListener("click", (e) => {
+    const btn = e.target.closest(".sc-btn");
+    if (btn) selectScenario(btn.dataset.id);
+  });
+  $("siteSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.siteOn = btn.dataset.site === "on";
+    state.openModal = false;
+    $("siteSeg").querySelectorAll("button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b === btn)));
+    renderScenes(); renderPreview(); writeHash();
+  });
+  $("deviceSeg").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.device = btn.dataset.device;
+    state.openModal = false;
+    $("deviceSeg").querySelectorAll("button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b === btn)));
+    renderPreview(); writeHash();
+  });
+  $("themeBtn").addEventListener("click", () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    renderPreview(); writeHash();
+  });
+  $("prevBtn").addEventListener("click", () => {
+    const i = SCENARIOS.findIndex((s) => s.id === state.id);
+    selectScenario(SCENARIOS[(i - 1 + SCENARIOS.length) % SCENARIOS.length].id);
+  });
+  $("nextBtn").addEventListener("click", () => {
+    const i = SCENARIOS.findIndex((s) => s.id === state.id);
+    selectScenario(SCENARIOS[(i + 1) % SCENARIOS.length].id);
+  });
+  $("copyBtn").addEventListener("click", () => {
+    const m = modelOf(scenarioById(state.id));
+    if (m.url) copyText(m.url); else toast("该消息没有链接");
+  });
+  document.querySelector(".ins-head").addEventListener("click", (e) => {
+    const tab = e.target.closest(".tab");
+    if (!tab) return;
+    state.tab = tab.dataset.tab;
+    renderPreview(); writeHash();
+  });
+  $("insBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-copy]");
+    if (btn) copyText(btn.dataset.copy);
+  });
+  $("lmCopy").addEventListener("click", () => {
+    const m = modelOf(scenarioById(state.id));
+    if (m.url) copyText(m.url);
+  });
+  $("lmClose").addEventListener("click", () => {
+    state.openModal = false;
+    renderModal(modelOf(scenarioById(state.id)));
+    writeHash();
+  });
+  $("linkModal").addEventListener("click", (e) => {
+    if (e.target === $("linkModal")) {
+      state.openModal = false;
+      renderModal(modelOf(scenarioById(state.id)));
+      writeHash();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.openModal) {
+      state.openModal = false;
+      renderModal(modelOf(scenarioById(state.id)));
+      writeHash();
+    }
+  });
+}
+
+readHash();
+bind();
+renderAll();
+</script>
+</body>
+</html>

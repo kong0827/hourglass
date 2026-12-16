@@ -16,7 +16,7 @@ public class ReportSubscription {
     private String userId;
     private String reportType;
     private Boolean enabled;
-    /** inapp / email / both */
+    /** inapp / email / wecom / both / inapp_wecom / email_wecom / all */
     private String channels;
     private Integer weekday;
     private Integer sendHour;

@@ -17,7 +17,7 @@ public class NotificationPreferenceItem {
     private Boolean inApp;
     @NotNull(message = "邮件通知开关不能为空")
     private Boolean email;
-    /** 企业微信：只有指派/测试指派/发布准备支持，其余事件返回 null（前端显示 —） */
+    /** 企业微信：仅站内事件（daily_digest / milestone_reminder）返回 null（前端显示 —） */
     private Boolean wecom;
 
     public NotificationPreferenceItem(String eventType, Boolean inApp, Boolean email) {

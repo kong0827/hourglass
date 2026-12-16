@@ -4013,7 +4013,7 @@
                 <h3>定时报告</h3>
                 <span class="meta-right">只发给我自己</span>
               </div>
-              <p class="set-hint">周报按你设定的时间汇总本周完成与逾期；版本报告在成功生产发布后发送。渠道可选站内、邮件或两者。</p>
+              <p class="set-hint">周报按你设定的时间汇总本周完成与逾期；版本报告在成功生产发布后发送。渠道可选站内、邮件、企业微信或组合。</p>
               <div class="setgrid-2">
                 <div class="subcard">
                   <div class="subcard-head"><span>个人周报</span><span class="tiny" id="weeklyLastSent">还没发送过</span></div>
@@ -4038,7 +4038,11 @@
                       <select id="reportWeeklyChannels">
                         <option value="inapp">站内通知</option>
                         <option value="email">邮件</option>
+                        <option value="wecom">企业微信</option>
                         <option value="both">站内 + 邮件</option>
+                        <option value="inapp_wecom">站内 + 企业微信</option>
+                        <option value="email_wecom">邮件 + 企业微信</option>
+                        <option value="all">站内 + 邮件 + 企业微信</option>
                       </select>
                     </div>
                   </div>
@@ -4058,7 +4062,11 @@
                       <select id="reportVersionChannels">
                         <option value="inapp">站内通知</option>
                         <option value="email">邮件</option>
+                        <option value="wecom">企业微信</option>
                         <option value="both">站内 + 邮件</option>
+                        <option value="inapp_wecom">站内 + 企业微信</option>
+                        <option value="email_wecom">邮件 + 企业微信</option>
+                        <option value="all">站内 + 邮件 + 企业微信</option>
                       </select>
                     </div>
                     <div class="field ai-field-wide">
