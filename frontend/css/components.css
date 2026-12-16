@@ -3136,6 +3136,12 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .sp-tag.merging{background:var(--plum-soft);color:var(--plum-fg);}
 .sp-tag.closed,.sp-tag.arch,.sp-tag.canceled{background:var(--surface-sunken);color:var(--text-3);}
 .sp-target{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+/* 关联需求空态：清除搜索 + AI 建需求并关联并排；错误提示独占一行（search-picker 用例选择器共用） */
+.assoc-picker .sp-empty-acts,.search-picker .sp-empty-acts{display:flex;align-items:center;justify-content:center;gap:var(--space-2);margin-top:10px;flex-wrap:wrap;}
+.assoc-picker .sp-empty-acts .btn,.search-picker .sp-empty-acts .btn{margin-top:0;}
+.assoc-picker .sp-ai-create.is-off,.search-picker .sp-ai-create.is-off{background:var(--surface-sunken);border-color:var(--border);color:var(--text-3);}
+.assoc-picker .sp-ai-err,.search-picker .sp-ai-err{margin-top:8px;font-size:12px;line-height:17px;color:var(--danger-fg);}
+.assoc-picker .sp-ai-err a,.search-picker .sp-ai-err a{color:var(--primary-fg);text-decoration:underline;text-underline-offset:2px;margin-left:2px;white-space:nowrap;}
 /* 计划版本多选：勾选框替代文字「已选」，底部固定取消/保存 */
 .read-evidence dd.ev-vers{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow:visible;white-space:normal;}
 .read-evidence dd.ev-vers .assoc-edit{margin-left:2px;}

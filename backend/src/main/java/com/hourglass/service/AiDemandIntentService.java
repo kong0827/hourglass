@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
 import com.hourglass.dto.AiConfig;
+import com.hourglass.dto.AiDemandFromCaseRequest;
+import com.hourglass.dto.AiDemandFromTaskRequest;
 import com.hourglass.dto.AiDemandIntentRequest;
 import com.hourglass.dto.AiDemandIntentResponse;
 import com.hourglass.dto.AiUsage;
@@ -33,6 +35,9 @@ public class AiDemandIntentService {
     private static final int MAX_TEXT = 500;
     private static final int MAX_TITLE = 80;
     private static final int MAX_DESC = 2000;
+    private static final int MAX_TASK_TITLE = 200;
+    private static final int MAX_TASK_DESC = 4000;
+    private static final int MAX_HINT = 500;
     private static final int MAX_SOURCE = 40;
     private static final int MAX_CATEGORY = 40;
 
@@ -106,6 +111,86 @@ public class AiDemandIntentService {
         return res;
     }
 
+    /** 按工作项起草关联需求：只读工作项标题/描述与搜索补充词，不落库，字段回给新建表单确认 */
+    public AiDemandIntentResponse draftFromTask(String userId, String workspaceId, AiDemandFromTaskRequest req) {
+        if (req == null) {
+            throw AppException.badRequest("缺少工作项内容");
+        }
+        String projectId = trim(req.getProjectId(), 32);
+        if (projectId.isEmpty()) {
+            throw AppException.badRequest("先选择所属项目再让 AI 起草需求");
+        }
+        projectAccess.assertWrite(workspaceId, userId, projectId);
+
+        String taskTitle = trim(req.getTitle(), MAX_TASK_TITLE);
+        if (taskTitle.isEmpty()) {
+            throw AppException.badRequest("先填写工作项标题再让 AI 起草需求");
+        }
+        String taskDesc = block(req.getDescription(), MAX_TASK_DESC);
+        String hint = trim(req.getHint(), MAX_HINT);
+        AiConfig cfg = configService.resolve(userId, workspaceId);
+        List<Category> categories = categoryMapper.selectByProject(workspaceId, projectId);
+
+        rateLimit(userId);
+        AiClient.Reply reply = client.chat(cfg, taskSystemPrompt(),
+                taskUserPrompt(taskTitle, taskDesc, hint, categories), true);
+        return buildDraft(reply, taskTitle, categories);
+    }
+
+    /** 按测试用例起草关联需求：只读用例标题/前置条件/步骤与搜索补充词，不落库，字段回给新建表单确认 */
+    public AiDemandIntentResponse draftFromCase(String userId, String workspaceId, AiDemandFromCaseRequest req) {
+        if (req == null) {
+            throw AppException.badRequest("缺少测试用例内容");
+        }
+        String projectId = trim(req.getProjectId(), 32);
+        if (projectId.isEmpty()) {
+            throw AppException.badRequest("先选择所属项目再让 AI 起草需求");
+        }
+        projectAccess.assertWrite(workspaceId, userId, projectId);
+
+        String caseTitle = trim(req.getTitle(), MAX_TASK_TITLE);
+        if (caseTitle.isEmpty()) {
+            throw AppException.badRequest("先填写测试用例标题再让 AI 起草需求");
+        }
+        String precondition = block(req.getPrecondition(), MAX_TASK_DESC);
+        String steps = block(req.getSteps(), MAX_TASK_DESC);
+        String hint = trim(req.getHint(), MAX_HINT);
+        AiConfig cfg = configService.resolve(userId, workspaceId);
+        List<Category> categories = categoryMapper.selectByProject(workspaceId, projectId);
+
+        rateLimit(userId);
+        AiClient.Reply reply = client.chat(cfg, caseSystemPrompt(),
+                caseUserPrompt(caseTitle, precondition, steps, hint, categories), true);
+        return buildDraft(reply, caseTitle, categories);
+    }
+
+    /** 工作项 / 测试用例起草共用：解析模型 JSON，标题缺失时退回来源标题，分类只匹配已有分类 */
+    private AiDemandIntentResponse buildDraft(AiClient.Reply reply, String sourceTitle, List<Category> categories) {
+        JsonNode root = AiClient.extractJson(om, reply.content);
+
+        AiDemandIntentResponse res = new AiDemandIntentResponse();
+        String aiTitle = trim(root.path("title").asText(""), MAX_TITLE);
+        res.setTitle(aiTitle.isEmpty() ? sourceTitle : aiTitle);
+        res.setDescription(block(root.path("description").asText(""), MAX_DESC));
+        res.setAcceptance(block(root.path("acceptance").asText(""), MAX_DESC));
+        res.setItemKind(normalizeKind(root.path("itemKind").asText("")));
+        res.setPriority(normalizePriority(root.path("priority").asText("")));
+        res.setNote(trim(root.path("note").asText(""), 160));
+        res.setUsage(AiUsage.of(reply));
+
+        Category category = matchCategory(categories, root.path("categoryName").asText(""));
+        if (category != null) {
+            res.setCategoryId(category.getId());
+            res.setCategoryName(category.getName());
+        }
+
+        if (aiTitle.isEmpty() && res.getDescription().isEmpty() && res.getAcceptance().isEmpty()
+                && res.getItemKind().isEmpty() && res.getPriority().isEmpty() && category == null) {
+            throw new AppException(502, "AI 没有起草出可用的需求内容，换一种方式再试");
+        }
+        return res;
+    }
+
     private static String systemPrompt() {
         return "你是资深产品经理，负责把用户的一句话需求解析成需求池表单字段。\n"
                 + "硬性要求：\n"
@@ -135,27 +220,91 @@ public class AiDemandIntentService {
         sb.append("来源：").append(nz(req.getSource())).append("\n");
         sb.append("分类：").append(nz(req.getCategoryName())).append("\n");
         sb.append("\n项目已有分类（categoryName 只能从这里原样挑一个）：");
-        if (categories == null || categories.isEmpty()) {
-            sb.append("（无，categoryName 留空）");
-        } else {
-            int n = 0;
-            for (Category c : categories) {
-                if (c == null || c.getName() == null || c.getName().trim().isEmpty()) {
-                    continue;
-                }
-                if (n > 0) {
-                    sb.append("、");
-                }
-                sb.append(c.getName().trim());
-                if (++n >= 80) {
-                    break;
-                }
-            }
-        }
+        appendCategories(sb, categories);
         sb.append("\n");
         return sb.append("请输出 JSON：{\"title\":\"\",\"description\":\"\",\"acceptance\":\"\","
                 + "\"itemKind\":\"\",\"priority\":\"\",\"expectDate\":\"\",\"source\":\"\","
                 + "\"categoryName\":\"\",\"note\":\"\"}").toString();
+    }
+
+    private static String taskSystemPrompt() {
+        return "你是资深产品经理，负责根据一条已有的工作项起草关联需求池的需求草稿。\n"
+                + "硬性要求：\n"
+                + "1. 只依据工作项标题、描述与补充线索整理，不编造业务规则、数字、日期、来源或负责人；信息不足时用通用但克制的表述。\n"
+                + "2. title 不超过 80 字，动词开头、包含具体对象，写清这条需求要达成什么；不要加“需求：”前缀。\n"
+                + "3. description 整理成 1–3 段中文，写清背景、使用场景与期望结果，可直接粘贴；不要 Markdown 代码围栏，不要以“描述：”开头。\n"
+                + "4. acceptance 输出 3–6 条可验证的验收标准，每条一行、不超过 40 字；工作项是缺陷时包含复现与验证口径。\n"
+                + "5. itemKind 只能是 新功能 / 体验优化 / 缺陷 / 其他，按内容选择最贴近的一项。\n"
+                + "6. priority 只能是 P0 / P1 / P2 / P3：只有工作项明确体现阻塞、紧急或明确低优先级时才填，否则留空。\n"
+                + "7. categoryName 必须来自当前项目已有分类，不确定就留空。\n"
+                + "8. note 用一句话说明起草依据或需要用户确认的假设，不超过 60 字。\n"
+                + "只输出 JSON，不要任何解释文字。";
+    }
+
+    private static String taskUserPrompt(String title, String description, String hint, List<Category> categories) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("工作项标题：\n---\n").append(title).append("\n---\n");
+        sb.append("工作项描述：\n---\n").append(description.isEmpty() ? "（无）" : description).append("\n---\n");
+        if (!hint.isEmpty()) {
+            sb.append("补充线索（用户在关联需求搜索框里输入的内容，可选参考，不需要原样放进标题）：\n---\n")
+                    .append(hint).append("\n---\n");
+        }
+        sb.append("\n项目已有分类（categoryName 只能从这里原样挑一个）：");
+        appendCategories(sb, categories);
+        sb.append("\n");
+        return sb.append("请输出 JSON：{\"title\":\"\",\"description\":\"\",\"acceptance\":\"\","
+                + "\"itemKind\":\"\",\"priority\":\"\",\"categoryName\":\"\",\"note\":\"\"}").toString();
+    }
+
+    private static String caseSystemPrompt() {
+        return "你是资深产品经理，负责根据一条已有的测试用例起草关联需求池的需求草稿。\n"
+                + "硬性要求：\n"
+                + "1. 只依据测试用例标题、前置条件、执行步骤与补充线索整理，不编造业务规则、数字、日期、来源或负责人；信息不足时用通用但克制的表述。\n"
+                + "2. title 不超过 80 字，动词开头、包含具体对象，写清这条需求要达成什么；不要加“需求：”前缀。\n"
+                + "3. description 整理成 1–3 段中文，写清被测场景、期望行为与价值，可直接粘贴；不要 Markdown 代码围栏，不要以“描述：”开头。\n"
+                + "4. acceptance 输出 3–6 条可验证的验收标准，每条一行、不超过 40 字；优先吸收用例步骤里的关键断言。\n"
+                + "5. itemKind 只能是 新功能 / 体验优化 / 缺陷 / 其他，按内容选择最贴近的一项。\n"
+                + "6. priority 只能是 P0 / P1 / P2 / P3：只有用例明确体现阻塞、紧急或明确低优先级时才填，否则留空。\n"
+                + "7. categoryName 必须来自当前项目已有分类，不确定就留空。\n"
+                + "8. note 用一句话说明起草依据或需要用户确认的假设，不超过 60 字。\n"
+                + "只输出 JSON，不要任何解释文字。";
+    }
+
+    private static String caseUserPrompt(String title, String precondition, String steps, String hint,
+                                         List<Category> categories) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("测试用例标题：\n---\n").append(title).append("\n---\n");
+        sb.append("前置条件：\n---\n").append(precondition.isEmpty() ? "（无）" : precondition).append("\n---\n");
+        sb.append("执行步骤与预期：\n---\n").append(steps.isEmpty() ? "（无）" : steps).append("\n---\n");
+        if (!hint.isEmpty()) {
+            sb.append("补充线索（用户在关联需求搜索框里输入的内容，可选参考，不需要原样放进标题）：\n---\n")
+                    .append(hint).append("\n---\n");
+        }
+        sb.append("\n项目已有分类（categoryName 只能从这里原样挑一个）：");
+        appendCategories(sb, categories);
+        sb.append("\n");
+        return sb.append("请输出 JSON：{\"title\":\"\",\"description\":\"\",\"acceptance\":\"\","
+                + "\"itemKind\":\"\",\"priority\":\"\",\"categoryName\":\"\",\"note\":\"\"}").toString();
+    }
+
+    private static void appendCategories(StringBuilder sb, List<Category> categories) {
+        if (categories == null || categories.isEmpty()) {
+            sb.append("（无，categoryName 留空）");
+            return;
+        }
+        int n = 0;
+        for (Category c : categories) {
+            if (c == null || c.getName() == null || c.getName().trim().isEmpty()) {
+                continue;
+            }
+            if (n > 0) {
+                sb.append("、");
+            }
+            sb.append(c.getName().trim());
+            if (++n >= 80) {
+                break;
+            }
+        }
     }
 
     private static Category matchCategory(List<Category> categories, String name) {

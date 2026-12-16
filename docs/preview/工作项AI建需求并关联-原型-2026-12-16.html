@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>工作项 · AI 建需求并关联 · 原型 2026-12-16</title>
+<!-- 直接引用前端真实样式：按钮、选择器、抽屉、需求弹窗与表单字段与实现同源 -->
+<link rel="stylesheet" href="../../frontend/css/tokens.css" />
+<link rel="stylesheet" href="../../frontend/css/base.css" />
+<link rel="stylesheet" href="../../frontend/css/components.css" />
+<style>
+  html, body{height:auto; min-height:100%; overflow:auto; display:block; background:var(--bg-app);}
+  .proto{width:1120px; min-height:772px; margin:0 auto; background:var(--surface); position:relative;}
+  @media (max-width:1120px){ .proto{width:100%;} }
+
+  /* —— 工作项详情页头 / 页签 / 计划与归属卡片（对齐真实页面结构） —— */
+  .wd-head{position:relative; display:flex; align-items:center; gap:11px; padding:12px 16px 10px 22px; background:var(--surface);}
+  .wd-head .head-txt h2{font-size:16px; line-height:1.3; font-weight:650; letter-spacing:-.01em;}
+  .wd-head .head-title-line{gap:10px;}
+  .wd-head .ds-status{background:var(--warning-soft); border-color:var(--warning-border); color:var(--warning-fg);}
+  .wd-head .ds-status i{background:var(--warning);}
+  .wd-head .ds-status svg{color:var(--warning-fg);}
+  .wd-tabs{display:flex; align-items:center; gap:2px; height:42px; padding:0 20px; border-bottom:1px solid var(--border); background:var(--surface);}
+  .wd-tabs .drawer-tab{height:40px; display:inline-flex; align-items:center; gap:5px;}
+  .wd-main{padding:14px 16px 20px; background:var(--bg-app);}
+  .wd-card{background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px 24px 24px;}
+  .wd-card-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;}
+  .wd-card-head h3{font-size:15px; line-height:1.4; font-weight:650; color:var(--text); margin:0;}
+  .wd-card-head span{font-size:12px; color:var(--text-3);}
+  .wd-ev{display:grid; grid-template-columns:56px minmax(0,1fr); gap:15px 14px; margin:0; font-size:13px; line-height:20px;}
+  .wd-ev dt{color:var(--text-3); white-space:nowrap;}
+  .wd-ev dd{margin:0; display:flex; align-items:center; gap:6px; min-width:0; color:var(--text);}
+  .wd-ev dd .ev-link{color:var(--primary-fg); cursor:pointer; font-size:13px;}
+  .wd-ev dd .ev-link:hover{text-decoration:underline; text-underline-offset:2px;}
+  .wd-ev dd .ev-link.is-empty{color:var(--text-3);}
+  .wd-ev .pencil{display:inline-grid; place-items:center; width:22px; height:22px; border-radius:6px; color:var(--text-3); opacity:.8;}
+  .wd-ev .pencil:hover{background:var(--surface-hover); color:var(--text-2); opacity:1;}
+  .wd-ev .ev-deps{color:var(--primary-fg);}
+
+  /* —— 关联需求选择器：位置对齐截图中的「关联需求」行 —— */
+  .assoc-picker{position:absolute; left:180px; top:419px; width:344px; z-index:60; box-shadow:var(--shadow-lg);}
+  .assoc-picker[hidden]{display:none;}
+  .assoc-picker .search-picker-results{max-height:min(360px,60vh);}
+
+  /* —— 演示控制条（截图时加 ?clean=1 隐藏） —— */
+  .demo-bar{
+    position:fixed; left:50%; bottom:14px; transform:translateX(-50%); z-index:400;
+    display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 32px);
+    padding:7px 10px; border:1px solid var(--border); border-radius:12px;
+    background:var(--surface); box-shadow:var(--shadow-lg); font-size:12px; color:var(--text-2);
+  }
+  .demo-bar .lbl{font-weight:650; color:var(--text-3); margin:0 2px;}
+  .demo-bar button{height:26px; padding:0 9px; border-radius:7px; font-size:12px; color:var(--text-2); border:1px solid transparent;}
+  .demo-bar button:hover{background:var(--surface-hover);}
+  .demo-bar button.on{background:var(--primary-soft); border-color:var(--primary-border); color:var(--primary-fg); font-weight:600;}
+  .demo-bar .sep{width:1px; height:16px; background:var(--border); margin:0 3px;}
+  body.clean .demo-bar{display:none;}
+  .proto-hint{position:absolute; left:24px; bottom:10px; font-size:11px; color:var(--text-4);}
+  body.clean .proto-hint{display:none;}
+
+  /* —— 需求编辑区（SunEditor 的静态外观，与 #dlgDemand 规则同形） —— */
+  #dlgDemand .se-toolbar{display:flex; align-items:center; gap:1px;}
+  #dlgDemand .se-toolbar .tb{display:inline-flex; align-items:center; justify-content:center; min-width:26px; height:26px; padding:0 5px;
+    border-radius:6px; color:var(--text-2); font-size:12px; font-weight:600;}
+  #dlgDemand .se-toolbar .tb.wide{padding:0 8px; font-weight:500; gap:3px;}
+  #dlgDemand .se-toolbar .tb:hover{background:var(--surface); color:var(--text);}
+  #dlgDemand .se-wrapper-inner p{margin:0 0 8px;}
+  #dlgDemand .se-wrapper-inner p:last-child{margin-bottom:0;}
+  #dlgDemand .wsjf-more-meta{margin-left:auto; font-size:11px; color:var(--text-3);}
+  #dlgDemand .wsjf-more summary{display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12px; font-weight:600; color:var(--text-2); list-style:none;}
+  #dlgDemand .wsjf-more summary::-webkit-details-marker{display:none;}
+  #dlgDemand .wsjf-more summary .cf-chev{display:inline-flex; color:var(--text-3); transition:transform .15s;}
+  #dlgDemand .wsjf-more[open] summary .cf-chev{transform:rotate(90deg);}
+  .att-add{display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 10px; width:max-content;
+    border:1px dashed var(--border-strong); border-radius:8px; font-size:12px; color:var(--text-2); background:var(--surface);}
+  .att-add svg{color:var(--primary-fg);}
+  .tc-optional{font-weight:400; color:var(--text-3); font-size:11px;}
+
+  /* toast 与侧滑弹窗在原型中不做入场动画，保证截图即最终态 */
+  .toast-layer .toast{animation:none;}
+  #dlgDemand, #dlgDemand .sheet{animation:none !important;}
+</style>
+</head>
+<body>
+<div class="proto" id="proto">
+  <!-- 背景：工作项详情读态 · 关联页签 -->
+  <header class="wd-head">
+    <span class="head-icon t-task" aria-hidden="true">
+      <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="2.6" width="11.6" height="12.8" rx="2.4"/><path d="M6.2 9.2l1.9 1.9 3.7-4"/></svg>
+    </span>
+    <div class="head-txt">
+      <div class="head-title-line">
+        <h2>消息发送类型枚举使用纯数字易造成合并冲突…</h2>
+        <button class="ds-status" type="button" aria-haspopup="listbox"><i></i>待处理
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.6 6 7.6l3-3"/></svg>
+        </button>
+        <span class="drawer-no">WI-002</span>
+      </div>
+      <div class="head-sub">流程引擎-公共（公共） · 孔祥劲（加载中）</div>
+    </div>
+    <div class="head-tools">
+      <button class="btn sm ghost ai-action" type="button">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l1.4 4 4 1.4-4 1.4L8 12.6 6.6 8.6l-4-1.4 4-1.4L8 1.8Z"/><path d="M12.8 11.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z" fill="currentColor" stroke="none"/></svg>
+        AI
+      </button>
+      <button class="btn sm" type="button">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg>
+        编辑
+      </button>
+      <button class="btn sm" type="button">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.4a3.7 3.7 0 0 0-3.7 3.7c0 3.1-1 4.3-1.4 4.7h10.2c-.4-.4-1.4-1.6-1.4-4.7A3.7 3.7 0 0 0 8 2.4Z"/><path d="M6.6 13a1.5 1.5 0 0 0 2.8 0"/></svg>
+        提醒
+      </button>
+      <button class="btn sm" type="button">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.4a3.7 3.7 0 0 0-3.7 3.7c0 3.1-1 4.3-1.4 4.7h10.2c-.4-.4-1.4-1.6-1.4-4.7A3.7 3.7 0 0 0 8 2.4Z"/></svg>
+        关注
+      </button>
+      <button class="btn sm ghost" type="button" aria-label="更多">…</button>
+      <button class="btn sm ghost" type="button" aria-label="放大">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10"/></svg>
+      </button>
+    </div>
+  </header>
+  <nav class="wd-tabs" role="tablist" aria-label="工作项页签">
+    <button class="drawer-tab" role="tab" aria-selected="false" type="button">概览</button>
+    <button class="drawer-tab" role="tab" aria-selected="false" type="button">执行</button>
+    <button class="drawer-tab" role="tab" aria-selected="true" type="button">关联</button>
+    <button class="drawer-tab" role="tab" aria-selected="false" type="button">动态 <span class="tab-cnt">1</span></button>
+  </nav>
+  <main class="wd-main">
+    <section class="wd-card">
+      <div class="wd-card-head">
+        <h3>计划与归属</h3>
+        <span>关联需求或文档</span>
+      </div>
+      <dl class="wd-ev">
+        <dt>所属项目</dt>
+        <dd>流程引擎-公共
+          <button class="pencil" type="button" aria-label="编辑所属项目"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+        </dd>
+        <dt>分类</dt>
+        <dd>未分类
+          <button class="pencil" type="button" aria-label="编辑分类"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+        </dd>
+        <dt>负责人</dt>
+        <dd>孔祥劲
+          <button class="pencil" type="button" aria-label="编辑负责人"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+        </dd>
+        <dt>提出人</dt>
+        <dd>程洪昌</dd>
+        <dt>计划版本</dt>
+        <dd>待规划
+          <button class="pencil" type="button" aria-label="编辑计划版本"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+        </dd>
+        <dt>关联需求</dt>
+        <dd class="ev-assoc" id="assocRow"><span class="ev-link is-empty" id="demandVal">未关联</span>
+          <button class="pencil" type="button" id="assocPencil" aria-label="编辑关联需求"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+        </dd>
+        <dt>所属史诗</dt>
+        <dd>未设置
+          <button class="pencil" type="button" aria-label="编辑所属史诗"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+        </dd>
+        <dt>所属分支</dt>
+        <dd>未设置
+          <button class="pencil" type="button" aria-label="编辑所属分支"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+        </dd>
+        <dt>依赖关系</dt>
+        <dd><span class="ev-deps">暂无依赖</span></dd>
+        <dt>关联文档</dt>
+        <dd>未设置
+          <button class="pencil" type="button" aria-label="编辑关联文档"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+        </dd>
+      </dl>
+    </section>
+  </main>
+
+  <!-- 关联需求选择器（复用真实 search-picker / assoc-picker 样式） -->
+  <div class="menu search-picker assoc-picker" id="picker" role="dialog" aria-label="关联需求">
+    <div class="search-picker-head">
+      <div class="search-picker-search">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 13.6 13.6"/></svg>
+        <input type="text" id="pSearch" placeholder="搜索需求标题…" aria-label="关联需求" role="combobox" aria-expanded="true" autocomplete="off" spellcheck="false">
+        <button class="pp-clear-search" type="button" id="pClear" aria-label="清除搜索" hidden>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+        </button>
+      </div>
+      <div class="search-picker-tools"><span class="pp-count"><span class="pp-title">关联需求</span><span id="pCount">0 条候选</span></span></div>
+    </div>
+    <div class="search-picker-results" id="pResults" role="listbox" aria-label="关联需求"></div>
+    <div class="search-picker-foot">候选来自当前项目；已关闭、已完成需求不作为新关联。选中即保存。</div>
+  </div>
+
+  <div class="proto-hint">原型：docs/preview/工作项AI建需求并关联-原型-2026-12-16.html</div>
+</div>
+
+<!-- 新建需求侧滑弹窗：复用真实 #dlgDemand 结构与样式 -->
+<div class="modal-layer side" id="dlgDemand" role="dialog" aria-modal="true" aria-labelledby="demandFormTitle">
+  <div class="sheet md demand-sheet">
+    <div class="sheet-body proj-dlg-body demand-body">
+      <div class="panel demand-panel">
+        <div class="panel-head demand-head">
+          <div class="demand-head-txt">
+            <h3 id="demandFormTitle">新建需求</h3>
+            <p class="demand-head-sub"><span class="tag" id="demandHeadTag">待评审</span><span id="demandHeadSub">已按当前工作项由 AI 起草，请核对后提交评审</span></p>
+          </div>
+          <button class="icon-btn sm" type="button" id="dlgDemandX" aria-label="关闭">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+          </button>
+        </div>
+        <div class="demand-scroll">
+          <section class="demand-sec">
+            <div class="demand-sec-h"><span class="demand-sec-num">01</span><h4>这条需求要解决什么</h4><span class="demand-sec-meta">必填 · 项目与标题</span></div>
+            <div class="field">
+              <label for="dReq">所属项目 <span class="req">*</span></label>
+              <select id="dReq"><option value="p1" selected>流程引擎-公共</option></select>
+            </div>
+            <div class="field" id="fDemandTitle">
+              <div class="demand-lbl"><label for="dTitle">需求标题 <span class="req">*</span></label><span class="demand-count" id="dTitleCount">0/80</span></div>
+              <input id="dTitle" type="text" maxlength="80" value="消息发送类型枚举改为字符串常量" autocomplete="off">
+            </div>
+            <div class="field">
+              <div class="demand-lbl"><label for="dDesc">需求描述</label><span class="demand-count" id="dDescCount">0/2000</span></div>
+              <div class="sun-editor">
+                <div class="se-toolbar">
+                  <span class="tb wide">正文 ▾</span><span class="tb">B</span><span class="tb"><i>I</i></span><span class="tb"><u>U</u></span><span class="tb">S</span>
+                  <span class="tb">•</span><span class="tb">1.</span><span class="tb">≡</span><span class="tb">🖼</span><span class="tb">⊞</span><span class="tb">⋯</span>
+                </div>
+                <div class="se-wrapper"><div class="se-wrapper-inner" id="dDesc" contenteditable="true">
+                  <p>工作项中消息发送类型使用纯数字枚举（如 1=站内、2=邮件、3=企微），新增或调整渠道时多人同时改同一段数字，容易产生合并冲突，也难以从代码直读含义。</p>
+                  <p>期望将消息发送类型改为字符串常量或独立枚举定义，并补齐旧值到新值的兼容映射，保证历史消息记录仍可正常展示和查询。</p>
+                </div></div>
+              </div>
+            </div>
+            <div class="field">
+              <div class="demand-lbl"><label for="dAccept">验收标准</label><span class="demand-opt">建议填写</span><span class="demand-count" id="dAcceptCount">0/2000</span></div>
+              <textarea id="dAccept" maxlength="2000" style="min-height:104px">1. 消息发送类型统一改为语义化字符串常量，代码中不再出现数字字面量
+2. 历史消息记录的旧数字值按映射正确展示为对应类型
+3. 新增消息渠道只需在常量处登记，不修改已有分支逻辑
+4. 单元测试覆盖新旧值映射与未知值兜底</textarea>
+            </div>
+            <div class="field">
+              <div class="demand-lbl"><label>附件</label><span class="demand-opt">选填</span></div>
+              <button class="att-add" type="button">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M3 8h10"/></svg>
+                上传附件
+              </button>
+              <span class="hint">随需求一起上传；想让图片直接显示在描述里，用描述工具栏的「图片」。</span>
+            </div>
+          </section>
+          <section class="demand-sec">
+            <div class="demand-sec-h"><span class="demand-sec-num">02</span><h4>怎么归类</h4><span class="demand-sec-meta">选填</span></div>
+            <div class="form-grid four demand-grid4">
+              <div class="field">
+                <label for="dSource">需求来源</label>
+                <input id="dSource" type="text" maxlength="40" placeholder="例如：财务 · 刘" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="dProposed">业务提出日期 <small class="tc-optional">选填</small></label>
+                <input id="dProposed" type="date">
+              </div>
+              <div class="field">
+                <label for="dKind">需求类型</label>
+                <select id="dKind">
+                  <option value="新功能">新功能</option>
+                  <option value="体验优化" selected>体验优化</option>
+                  <option value="缺陷">缺陷</option>
+                  <option value="其他">其他</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="dCategory">分类</label>
+                <select id="dCategory">
+                  <option value="">未分类</option>
+                  <option value="c1" selected>消息通知</option>
+                  <option value="c2">流程引擎</option>
+                </select>
+              </div>
+            </div>
+          </section>
+          <section class="demand-sec">
+            <div class="demand-sec-h"><span class="demand-sec-num">03</span><h4>多急、什么时候要</h4><span class="demand-sec-meta">默认 P2</span></div>
+            <div class="form-grid demand-grid2">
+              <div class="field">
+                <label>优先级</label>
+                <div class="seg" id="segDemandPri">
+                  <button type="button" class="p0" data-dpri="P0" aria-pressed="false">P0</button>
+                  <button type="button" class="p1" data-dpri="P1" aria-pressed="false">P1</button>
+                  <button type="button" class="p2" data-dpri="P2" aria-pressed="true">P2</button>
+                  <button type="button" class="p3" data-dpri="P3" aria-pressed="false">P3</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="dExpect">期望交付日期 <small class="tc-optional">选填</small></label>
+                <input id="dExpect" type="date">
+              </div>
+            </div>
+            <details class="wsjf-more" id="wsjfMore">
+              <summary><span class="cf-chev" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 2.4 8 6l-3.4 3.6"/></svg></span>WSJF 评分<span class="wsjf-more-meta">未评分 · 选填</span></summary>
+            </details>
+          </section>
+          <section class="demand-sec">
+            <div class="demand-sec-h"><span class="demand-sec-num">04</span><h4>谁来评审、提醒谁</h4><span class="demand-sec-meta">选填</span></div>
+            <div class="field">
+              <label>评审人</label>
+              <button class="people-field is-empty" type="button" aria-haspopup="dialog">
+                <span class="avatar none" aria-hidden="true"></span>
+                <span class="pf-main"><span class="pf-name"><span class="nm">未指派</span></span><span class="pf-sub">点击选择成员</span></span>
+              </button>
+              <span class="hint">指派后进入对方「我的工作 → 待我评审」；不指派则进入项目可写成员的公共队列。</span>
+            </div>
+          </section>
+        </div>
+        <div class="demand-foot">
+          <p class="foot-note" id="demandFootNote">AI 说明：按当前工作项标题与描述整理；优先级和来源未体现，保持默认。已根据当前工作项起草标题、描述与验收标准，确认或修改后提交；提交成功自动关联到当前工作项。</p>
+          <button class="btn" type="button" id="btnCancelDemand">取消</button>
+          <button class="btn primary" type="button" id="btnSaveDemand">提交评审</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-layer" aria-live="polite"><div class="toast" id="toast" hidden></div></div>
+
+<div class="demo-bar" id="demoBar">
+  <span class="lbl">状态</span>
+  <button type="button" data-state="empty">空态</button>
+  <button type="button" data-state="nomatch">搜索无匹配</button>
+  <button type="button" data-state="loading">AI 起草中</button>
+  <button type="button" data-state="form">新建需求预填</button>
+  <button type="button" data-state="created">创建成功并关联</button>
+  <button type="button" data-state="off">次数用完</button>
+  <button type="button" data-state="error">配置缺失</button>
+  <span class="sep"></span>
+  <button type="button" id="btnTheme">切换深色</button>
+</div>
+
+<script>
+(function(){
+  var params = new URLSearchParams(location.search);
+  if(params.get("clean") === "1") document.body.classList.add("clean");
+  if(params.get("theme") === "dark") document.documentElement.setAttribute("data-theme", "dark");
+
+  var AI_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l1.4 4 4 1.4-4 1.4L8 12.6 6.6 8.6l-4-1.4 4-1.4L8 1.8Z"/><path d="M12.8 11.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z" fill="currentColor" stroke="none"/></svg>';
+
+  var picker = document.getElementById("picker");
+  var results = document.getElementById("pResults");
+  var search = document.getElementById("pSearch");
+  var clearBtn = document.getElementById("pClear");
+  var pCount = document.getElementById("pCount");
+  var dlg = document.getElementById("dlgDemand");
+  var demandVal = document.getElementById("demandVal");
+  var toastEl = document.getElementById("toast");
+  var toastLayer = document.querySelector(".toast-layer");
+  var bar = document.getElementById("demoBar");
+  var current = "empty";
+  var query = "";
+  var toastTimer = 0;
+
+  function toast(msg, kind){
+    clearTimeout(toastTimer);
+    toastEl.className = "toast" + (kind ? " " + kind : "");
+    toastEl.innerHTML = '<span class="tmsg">' + msg + '</span>';
+    toastEl.hidden = false;
+    toastLayer.hidden = false;
+  }
+  function hideToast(){
+    clearTimeout(toastTimer);
+    toastEl.hidden = true;
+  }
+  function demandTitle(){
+    var v = (document.getElementById("dTitle").value || "").trim();
+    return v || "消息发送类型枚举改为字符串常量";
+  }
+  function renderPicker(){
+    clearBtn.hidden = !query;
+    var q = query.trim();
+    var matched = false; // 当前项目没有可作为新关联的已完成/已关闭需求，且无候选命中
+    results.innerHTML = '<div class="search-picker-empty">没有匹配「' + esc(q) + '」的需求' +
+      '<div class="sp-empty-acts">' +
+        '<button class="btn sm" type="button" id="btnClearq">清除搜索</button>' +
+        '<button class="btn sm soft sp-ai-create' + (current === "loading" ? " loading" : "") + (current === "off" ? " is-off" : "") + '" type="button" id="btnAi"' +
+          (current === "loading" ? ' disabled aria-busy="true"' : "") + '>' +
+          AI_ICON + '<span>' + (current === "loading" ? "AI 起草中…" : "AI 建需求并关联") + '</span></button>' +
+      '</div>' +
+      (current === "error"
+        ? '<div class="sp-ai-err">未配置 AI，请先在个人设置中填写模型与 API Key <a href="#/profile" onclick="return false">去 AI 设置</a></div>'
+        : '') +
+    '</div>';
+    pCount.textContent = q ? ("匹配 0 条") : "0 条候选";
+    var aiBtn = document.getElementById("btnAi");
+    if(current === "off" && aiBtn){
+      aiBtn.setAttribute("aria-disabled", "true");
+      aiBtn.title = "今日 AI 次数已用完，明天再试或联系管理员调整额度";
+    }
+    if(current !== "loading" && aiBtn && current !== "off"){
+      aiBtn.title = "用 AI 根据当前工作项起草一条需求，打开新建表单确认后创建并自动关联（今日剩余 18 次）";
+    }
+  }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
+    });
+  }
+  function countText(el){
+    var len = (el.textContent || "").replace(/\s+/g, " ").trim().length;
+    return len;
+  }
+  function updateCounts(){
+    document.getElementById("dTitleCount").textContent = (document.getElementById("dTitle").value || "").length + "/80";
+    document.getElementById("dAcceptCount").textContent = (document.getElementById("dAccept").value || "").length + "/2000";
+    document.getElementById("dDescCount").textContent = countText(document.getElementById("dDesc")) + "/2000";
+  }
+  function setState(name, fromClick){
+    current = name;
+    clearTimeout(toastTimer);
+    hideToast();
+    Array.prototype.forEach.call(bar.querySelectorAll("button[data-state]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-state") === name);
+    });
+    if(name === "empty"){
+      query = ""; search.value = "";
+      picker.hidden = false; dlg.classList.remove("open");
+      demandVal.className = "ev-link is-empty"; demandVal.textContent = "未关联";
+      renderPicker();
+      search.focus();
+    } else if(name === "nomatch"){
+      query = "消息发送类型"; search.value = query;
+      picker.hidden = false; dlg.classList.remove("open");
+      renderPicker();
+    } else if(name === "loading"){
+      query = ""; search.value = "";
+      picker.hidden = false; dlg.classList.remove("open");
+      renderPicker();
+    } else if(name === "form"){
+      picker.hidden = true; dlg.classList.add("open");
+      updateCounts();
+      if(!fromClick){
+        document.getElementById("dTitle").value = "消息发送类型枚举改为字符串常量";
+        document.getElementById("dAccept").value =
+          "1. 消息发送类型统一改为语义化字符串常量，代码中不再出现数字字面量\n" +
+          "2. 历史消息记录的旧数字值按映射正确展示为对应类型\n" +
+          "3. 新增消息渠道只需在常量处登记，不修改已有分支逻辑\n" +
+          "4. 单元测试覆盖新旧值映射与未知值兜底";
+        document.getElementById("dDesc").innerHTML =
+          "<p>工作项中消息发送类型使用纯数字枚举（如 1=站内、2=邮件、3=企微），新增或调整渠道时多人同时改同一段数字，容易产生合并冲突，也难以从代码直读含义。</p>" +
+          "<p>期望将消息发送类型改为字符串常量或独立枚举定义，并补齐旧值到新值的兼容映射，保证历史消息记录仍可正常展示和查询。</p>";
+        updateCounts();
+      }
+    } else if(name === "created"){
+      picker.hidden = true; dlg.classList.remove("open");
+      var t = demandTitle();
+      demandVal.className = "ev-link"; demandVal.textContent = t;
+      toast("已创建并关联需求：「" + esc(t) + "」", "fs");
+    } else if(name === "off"){
+      query = ""; search.value = "";
+      picker.hidden = false; dlg.classList.remove("open");
+      renderPicker();
+      toast("今日 AI 次数已用完，明天再试或联系管理员调整额度", "warn");
+    } else if(name === "error"){
+      query = "消息发送类型"; search.value = query;
+      picker.hidden = false; dlg.classList.remove("open");
+      renderPicker();
+    }
+  }
+
+  /* 交互：搜索输入 / 清除 */
+  search.addEventListener("input", function(){
+    query = search.value;
+    if(current !== "loading" && current !== "off" && current !== "error") current = query.trim() ? "nomatch" : "empty";
+    if(current === "error") current = "empty";
+    if(current === "loading") return;
+    picker.hidden = false;
+    renderPicker();
+  });
+  /* 交互补绑：选择器内容重绘后按钮为新的 DOM，用事件委托 */
+  results.addEventListener("click", function(e){
+    if(e.target.closest("#btnClearq")){
+      query = ""; search.value = "";
+      if(current === "error") current = "empty";
+      renderPicker(); search.focus(); return;
+    }
+    if(e.target.closest("#btnAi")){
+      if(current === "loading") return;
+      if(current === "off"){
+        toast("今日 AI 次数已用完，明天再试或联系管理员调整额度", "warn");
+        return;
+      }
+      if(current === "error"){
+        toast("先去个人设置完成 AI 配置", "warn");
+        return;
+      }
+      renderPicker();
+      current = "loading"; renderPicker();
+      setTimeout(function(){
+        if(current === "loading") setState("form", true);
+      }, 1300);
+      return;
+    }
+  });
+  search.addEventListener("keydown", function(e){ if(e.key === "Escape"){ setState("empty"); } });
+  document.getElementById("assocPencil").addEventListener("click", function(){ setState("empty"); });
+  demandVal.addEventListener("click", function(){ if(demandVal.textContent === "未关联") setState("empty"); });
+
+  /* 表单交互 */
+  document.getElementById("btnCancelDemand").addEventListener("click", function(){ setState("empty"); });
+  document.getElementById("dlgDemandX").addEventListener("click", function(){ setState("empty"); });
+  document.getElementById("btnSaveDemand").addEventListener("click", function(){
+    var title = (document.getElementById("dTitle").value || "").trim();
+    if(!title){ document.getElementById("dTitle").focus(); return; }
+    setState("created");
+  });
+  document.getElementById("dTitle").addEventListener("input", updateCounts);
+  document.getElementById("dAccept").addEventListener("input", updateCounts);
+  document.getElementById("dDesc").addEventListener("input", updateCounts);
+  document.getElementById("segDemandPri").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-dpri]");
+    if(!b) return;
+    Array.prototype.forEach.call(this.querySelectorAll("button[data-dpri]"), function(x){
+      x.setAttribute("aria-pressed", x === b ? "true" : "false");
+    });
+  });
+
+  /* 演示控制条 */
+  Array.prototype.forEach.call(bar.querySelectorAll("button[data-state]"), function(b){
+    b.addEventListener("click", function(){ setState(b.getAttribute("data-state")); });
+  });
+  document.getElementById("btnTheme").addEventListener("click", function(){
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+    this.textContent = dark ? "切换深色" : "切换浅色";
+  });
+
+  var initial = params.get("state") || "empty";
+  if(params.get("theme") === "dark") document.getElementById("btnTheme").textContent = "切换浅色";
+  setState(initial);
+  if(initial === "loading" || initial === "form"){
+    /* 截图/直达状态：不自动跳转 */
+  }
+})();
+</script>
+</body>
+</html>

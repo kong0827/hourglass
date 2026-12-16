@@ -1,7 +1,7 @@
 /* views/testcases · 测试用例：用例库、执行结果标记、失败一键转缺陷 */
 
 import { API, csrfCookie } from "../core/api.js";
-import { apply as aiApplyCapabilities } from "../core/ai-actions.js";
+import { apply as aiApplyCapabilities, get as aiCap, ready as aiReady } from "../core/ai-actions.js";
 import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { attachmentAccept } from "../core/app-limits.js";
@@ -27,7 +27,7 @@ import { openReminderModal } from "../core/reminders.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { memberToOption, optionSubText, openPeoplePicker, peopleFieldHTML, defaultDraftOwnerOptions, loadDraftOwnerOptions, peopleNameHTML, peopleSubHTML } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
-import { openDemandDetailById } from "./demands.js";
+import { openDemandDetailById, openNewDemand } from "./demands.js";
 import { downloadCsv } from "./manager-shared.js";
 import { openImportDialog } from "../core/import-wizard.js";
 import { triggerDownload } from "../lib/download.js";
@@ -6816,6 +6816,123 @@ function demandPickableList(selectedId){
     return d.status !== "done" || d.id === selectedId;
   });
 }
+/* ---------- 用例 → AI 建需求并关联（表单与详情两处选择器共用） ---------- */
+function caseStepsBrief(steps){
+  var lines = [];
+  (steps || []).forEach(function(s, i){
+    var a = String((s && s.action) || "").trim();
+    var e = String((s && s.expected) || "").trim();
+    if(!a && !e) return;
+    lines.push((i + 1) + ". " + (a ? "操作：" + a : "") + (e ? (a ? "；" : "") + "预期：" + e : ""));
+  });
+  return lines.join("\n").slice(0, 4000);
+}
+function caseDemandAiOff(){
+  var cap = aiCap("demand.from_case");
+  return cap && cap.available === false ? (cap.unavailableReason || "这个 AI 能力当前不可用") : "";
+}
+function decorateCaseDemandAi(btn){
+  if(!btn) return;
+  if(!caseDemandAiCapBound){
+    caseDemandAiCapBound = true;
+    aiReady(function(){
+      if(demandPicker.el && UI.popOpen(demandPicker.el)) renderDemandPicker();
+      if(caseDemandDetailAiRefresher) caseDemandDetailAiRefresher();
+    });
+  }
+  var cap = aiCap("demand.from_case");
+  if(!cap) return;
+  var off = cap.available === false;
+  btn.classList.toggle("is-off", off);
+  if(off){
+    btn.setAttribute("aria-disabled", "true");
+    btn.title = cap.unavailableReason || "AI 当前不可用，请先在个人设置中开通";
+  }else{
+    btn.removeAttribute("aria-disabled");
+    var qh = cap.dailyLimit != null && cap.remainingToday != null
+      ? "（今日剩余 " + cap.remainingToday + " 次）" : "";
+    btn.title = "用 AI 根据当前测试用例起草一条需求，打开新建表单确认后创建并自动关联" + qh;
+  }
+}
+function caseDemandAiBtnHTML(busy){
+  return '<button class="btn sm soft sp-ai-create' + (busy ? " loading" : "") + '" type="button" data-demand-ai' +
+    (busy ? ' disabled aria-busy="true"' : '') + '>' + icon("ai", 14) +
+    '<span>' + (busy ? "AI 起草中…" : "AI 建需求并关联") + '</span></button>';
+}
+function caseDemandAiErrHTML(err){
+  if(!err) return "";
+  return '<div class="sp-ai-err">' + esc(err) +
+    (/配置|AI|Key|密钥|模型|额度|能力/.test(err) ? ' <a href="#/profile" target="_blank" rel="noopener">去 AI 设置</a>' : '') +
+    '</div>';
+}
+function openCaseAiDemandForm(reqId, res, fallbackTitle, onCreated){
+  openNewDemand({
+    reqId: reqId,
+    title: res.title || fallbackTitle,
+    description: res.description || "",
+    acceptText: res.acceptance || "",
+    itemKind: res.itemKind || "",
+    priority: res.priority || "",
+    categoryId: res.categoryId || "",
+    categoryName: res.categoryName || "",
+    aiFrom: "case",
+    aiNote: res.note || "",
+    onCreated: onCreated
+  });
+}
+function linkAiDemandToCaseForm(reqId, id, title, categoryId){
+  if(!id) return;
+  if(caseFormReqId !== reqId || !$("cDemand") || !$("dlgCase") || !$("dlgCase").classList.contains("open")){
+    toast("需求已创建，请在「关联需求」里手动选择", "warn");
+    return;
+  }
+  var item = { id: id, title: title, status: "review", categoryId: categoryId || "" };
+  demandPicker.list = [item].concat((demandPicker.list || []).filter(function(d){ return d.id !== id; }));
+  if(demandOptions.reqId === reqId){
+    demandOptions.list = [item].concat((demandOptions.list || []).filter(function(d){ return d.id !== id; }));
+  }
+  chooseDemand(id);
+  toast("已创建并关联需求：「" + title + "」", "fs");
+}
+function startAiCaseDemandForm(el, seq){
+  if(demandPicker.aiBusy) return;
+  if(!caseFormWritable() || !caseFormReqId){ toast("你对该项目没有写权限，无法新建需求", "warn"); return; }
+  var title = String(($("cTitle") || {}).value || "").trim();
+  if(!title){ toast("先填写用例标题，再让 AI 起草需求", "warn"); return; }
+  var off = caseDemandAiOff();
+  if(off){ toast(off, "warn"); return; }
+  var reqId = caseFormReqId;
+  var stepsText = caseStepsBrief(collectSteps());
+  var testData = String(($("cTestData") || {}).value || "").trim();
+  if(testData) stepsText = (("测试数据：" + testData + "\n").slice(0, 1000) + stepsText).slice(0, 4000);
+  demandPicker.aiBusy = true;
+  demandPicker.aiError = "";
+  renderDemandPicker();
+  API.post("/api/ai/drafts/demand-from-case", {
+    projectId: reqId,
+    title: title,
+    precondition: String(($("cPrecondition") || {}).value || "").trim().slice(0, 2000),
+    steps: stepsText,
+    hint: (demandPicker.query || "").slice(0, 500)
+  }).then(function(res){
+    demandPicker.aiBusy = false;
+    if(seq !== demandPicker.seq || demandPicker.el !== el || !UI.popOpen(el)) return;
+    if(!res || !res.title){
+      demandPicker.aiError = "AI 没有起草出可用的需求内容，请稍后重试";
+      renderDemandPicker();
+      return;
+    }
+    UI.closeAllPops();
+    openCaseAiDemandForm(reqId, res, title, function(id, meta){
+      linkAiDemandToCaseForm(reqId, id, (meta && meta.title) || res.title || title, res.categoryId || "");
+    });
+  }, function(ex){
+    demandPicker.aiBusy = false;
+    if(seq !== demandPicker.seq || demandPicker.el !== el || !UI.popOpen(el)) return;
+    demandPicker.aiError = (ex && ex.message) || "AI 起草失败，请稍后重试";
+    renderDemandPicker();
+  });
+}
 function renderDemandPicker(){
   var el = demandPicker.el;
   if(!el) return;
@@ -6847,12 +6964,18 @@ function renderDemandPicker(){
     + ' data-demand-clear aria-pressed="' + (selectedId ? "false" : "true") + '">'
     + icon("close", 13) + '<span>不关联需求</span></button>';
   if(!pickable.length){
+    var canAi = caseFormWritable() && !!caseFormReqId;
     html += '<div class="search-picker-empty">'
       + (demandPicker.list.length ? "匹配到的需求都已完成，已完成需求不再接收新用例。"
         : (demandPicker.query ? "没有找到匹配的需求，换个关键词试试。" : "本项目需求池暂无需求。"))
-      + (demandPicker.query ? '<br><button class="btn sm" type="button" data-demand-reset>清除搜索</button>' : "")
+      + '<div class="sp-empty-acts">'
+      + (demandPicker.query ? '<button class="btn sm" type="button" data-demand-reset>清除搜索</button>' : '')
+      + (canAi ? caseDemandAiBtnHTML(demandPicker.aiBusy) : '')
+      + '</div>'
+      + (canAi ? caseDemandAiErrHTML(demandPicker.aiError) : '')
       + '</div>';
     box.innerHTML = html;
+    if(canAi) decorateCaseDemandAi(box.querySelector("[data-demand-ai]"));
     return;
   }
   pickable.forEach(function(d){
@@ -7127,13 +7250,18 @@ function openDemandPicker(){
   demandPicker.list = [];
   demandPicker.total = 0;
   demandPicker.reqSeq++;
+  demandPicker.aiBusy = false;
+  demandPicker.aiError = "";
   anchor.setAttribute("aria-controls", el.id);
   var fieldWidth = anchor.getBoundingClientRect().width;
   UI.openPop(el, anchor, {
     align:"left",
     width:Math.max(280, Math.min(fieldWidth || 460, window.innerWidth - 24)),
     onClose:function(){
-      if(demandPicker.el === el) demandPicker.el = null;
+      if(demandPicker.el === el){
+        demandPicker.el = null;
+        demandPicker.aiBusy = false;
+      }
       demandPicker.seq++;
       clearTimeout(demandPicker.timer);
       el.remove();
@@ -7157,6 +7285,7 @@ function openDemandPicker(){
     }, DEMAND_SEARCH_DEBOUNCE);
   });
   el.addEventListener("click", function(e){
+    if(e.target.closest("[data-demand-ai]")){ e.preventDefault(); startAiCaseDemandForm(el, seq); return; }
     var option = e.target.closest("[data-demand-id]");
     if(option){ chooseDemand(option.getAttribute("data-demand-id")); return; }
     if(e.target.closest("[data-demand-clear]")){ chooseDemand(""); return; }
@@ -9229,16 +9358,32 @@ function openCaseDemandPop(anchor, c){
     + '<div class="search-picker-tools"><span class="search-picker-count" role="status"></span></div></div>'
     + '<div class="search-picker-results"></div>'
     + '<div class="search-picker-foot">仅本项目需求池；输入关键词可搜索全部条目</div>';
-  UI.openPop(el, anchor, { width: 360 });
+  UI.openPop(el, anchor, {
+    width: 360,
+    onClose: function(){
+      aiSeq++;
+      if(caseDemandDetailAiRefresher === refresher) caseDemandDetailAiRefresher = null;
+    }
+  });
   var box = el.querySelector(".search-picker-results"), count = el.querySelector(".search-picker-count");
   var seq = 0, timer = null, cache = {};
+  var lastState = null, aiBusy = false, aiError = "", aiSeq = 0;
+  var refresher = function(){ if(UI.popOpen(el) && lastState) render(lastState.list, lastState.q); };
+  caseDemandDetailAiRefresher = refresher;
   function render(list, q){
+    lastState = { list: list, q: q };
     list.forEach(function(d){ cache[d.id] = d; });
     var cur = target.demandId || "";
+    var canAi = caseWritable(c);
     var html = '<button type="button" class="search-picker-clear' + (cur ? "" : " selected") + '" data-pick="">'
       + icon("close", 13) + '<span>不关联需求</span></button>';
     if(!list.length){
-      html += '<div class="search-picker-empty">' + (q ? "没有找到匹配的需求，换个关键词试试。" : "本项目需求池暂无需求。") + '</div>';
+      html += '<div class="search-picker-empty">'
+        + (q ? "没有找到匹配的需求，换个关键词试试。" : "本项目需求池暂无需求。")
+        + (canAi
+          ? '<div class="sp-empty-acts">' + caseDemandAiBtnHTML(aiBusy) + '</div>' + caseDemandAiErrHTML(aiError)
+          : "")
+        + '</div>';
     }else{
       html += list.map(function(d){
         return '<button type="button" class="search-picker-option' + (d.id === cur ? " selected" : "") + '" data-pick="' + esc(d.id) + '">'
@@ -9249,6 +9394,7 @@ function openCaseDemandPop(anchor, c){
     }
     box.innerHTML = html;
     count.textContent = list.length + " 条";
+    if(!list.length && canAi) decorateCaseDemandAi(box.querySelector("[data-demand-ai]"));
   }
   function load(q){
     var my = ++seq;
@@ -9258,6 +9404,7 @@ function openCaseDemandPop(anchor, c){
       render(page.items || [], q);
     }).catch(function(){
       if(my !== seq) return;
+      lastState = null;
       box.innerHTML = '<div class="search-picker-error">需求加载失败，请重试</div>';
       count.textContent = "加载失败";
     });
@@ -9269,7 +9416,92 @@ function openCaseDemandPop(anchor, c){
     var q = input.value.trim();
     timer = setTimeout(function(){ load(q); }, 250);
   });
+  function applyAiDemandToDetail(caseId, id, title, categoryId){
+    if(caseDetailId !== caseId || !caseById(caseId)){
+      toast("需求已创建，请打开用例手动关联", "warn");
+      return;
+    }
+    var curCase = caseById(caseId);
+    var currentTasks = (casePickTarget().tasks || []).length;
+    function apply(){
+      if(caseDetailId !== caseId || !caseById(caseId)){
+        toast("需求已创建，请打开用例手动关联", "warn");
+        return;
+      }
+      var patch = { demandId: id, demandTitle: title, tasks: [], taskIds: [] };
+      if(categoryId){
+        patch.moduleId = categoryId;
+        loadCaseDetailModules(curCase.reqId);
+      }
+      if(caseDetailEditing && caseDetailDraft){
+        applyCasePick(patch, "");
+        toast("已创建并关联需求：「" + title + "」", "fs");
+      }else{
+        applyCasePick(patch, "已创建并关联需求：「" + title + "」");
+      }
+    }
+    if(currentTasks){
+      UI.showConfirm({
+        title: "更换关联需求",
+        msg: "现有 " + currentTasks + " 个验证工作项可能不属于新需求，保存时会一并移除。",
+        okText: "更换并移除",
+        cancelText: "取消"
+      }).then(function(ok){
+        if(ok) apply();
+        else toast("需求已创建，未关联当前用例；可在「关联需求」里手动选择", "warn");
+      });
+    }else{
+      apply();
+    }
+  }
+  function startAi(){
+    if(aiBusy) return;
+    if(!caseWritable(c)){ toast("你对该项目没有写权限，无法新建需求", "warn"); return; }
+    var pick = casePickTarget();
+    var title = String((pick && pick.title) || "").trim();
+    if(!title){ toast("先填写用例标题，再让 AI 起草需求", "warn"); return; }
+    var off = caseDemandAiOff();
+    if(off){ toast(off, "warn"); return; }
+    var reqId = c.reqId, caseId = c.id;
+    var stepsText = caseStepsBrief(caseStepsView(pick || {}));
+    var testData = String((pick && pick.testData) || "").trim();
+    if(testData) stepsText = (("测试数据：" + testData + "\n").slice(0, 1000) + stepsText).slice(0, 4000);
+    var my = ++aiSeq;
+    aiBusy = true;
+    aiError = "";
+    if(UI.popOpen(el)) render(lastState ? lastState.list : [], lastState ? lastState.q : "");
+    API.post("/api/ai/drafts/demand-from-case", {
+      projectId: reqId,
+      title: title,
+      precondition: String((pick && pick.precondition) || "").trim().slice(0, 2000),
+      steps: stepsText,
+      hint: String(input.value || "").trim().slice(0, 500)
+    }).then(function(res){
+      aiBusy = false;
+      if(my !== aiSeq || !UI.popOpen(el)) return;
+      if(caseDetailId !== caseId){
+        aiError = "当前用例已变化，已丢弃这次 AI 草稿，请重新发起";
+        render(lastState ? lastState.list : [], lastState ? lastState.q : "");
+        return;
+      }
+      if(!res || !res.title){
+        aiError = "AI 没有起草出可用的需求内容，请稍后重试";
+        render(lastState ? lastState.list : [], lastState ? lastState.q : "");
+        return;
+      }
+      UI.closeAllPops();
+      openCaseAiDemandForm(reqId, res, title, function(id, meta){
+        applyAiDemandToDetail(caseId, id, (meta && meta.title) || res.title || title, res.categoryId || "");
+      });
+    }, function(ex){
+      aiBusy = false;
+      if(my !== aiSeq || !UI.popOpen(el)) return;
+      aiError = (ex && ex.message) || "AI 起草失败，请稍后重试";
+      render(lastState ? lastState.list : [], lastState ? lastState.q : "");
+    });
+  }
   el.addEventListener("click", function(e){
+    if(e.target.closest("[data-demand-ai]")){ e.preventDefault(); startAi(); return; }
     var b = e.target.closest("[data-pick]");
     if(!b) return;
     var id = b.getAttribute("data-pick") || "";

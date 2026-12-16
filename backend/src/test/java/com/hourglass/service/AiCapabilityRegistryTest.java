@@ -53,6 +53,35 @@ class AiCapabilityRegistryTest {
         assertTrue(formDraft.getContexts().contains("task.drawer"));
     }
 
+    /** 工作项抽屉「AI 建需求并关联」：挂 task.drawer、归草稿域、需要项目写权限 */
+    @Test
+    void demandFromTaskIsDraftOnTaskDrawer() {
+        AiCapability cap = AiCapabilityRegistry.find("demand.from_task");
+        assertNotNull(cap);
+        assertTrue(cap.getContexts().contains(AiCapabilityRegistry.CTX_TASK_DRAWER));
+        assertEquals("/api/ai/drafts/demand-from-task", cap.getGenerateEndpoint());
+        assertNull(cap.getApplyEndpoint(), "创建走原有需求保存接口，不设 apply 端点");
+        assertTrue(cap.isRequiresWrite());
+        assertTrue(cap.isRequiresProject());
+        assertEquals(AiDomains.DRAFT, cap.getDomain());
+        assertEquals("draft:demand_from_task", cap.getUsageIntent());
+    }
+
+    /** 测试用例「AI 建需求并关联」：挂 case.drawer / case.list、归草稿域、需要项目写权限 */
+    @Test
+    void demandFromCaseIsDraftOnCaseContexts() {
+        AiCapability cap = AiCapabilityRegistry.find("demand.from_case");
+        assertNotNull(cap);
+        assertTrue(cap.getContexts().contains(AiCapabilityRegistry.CTX_CASE_DRAWER));
+        assertTrue(cap.getContexts().contains(AiCapabilityRegistry.CTX_CASE_LIST));
+        assertEquals("/api/ai/drafts/demand-from-case", cap.getGenerateEndpoint());
+        assertNull(cap.getApplyEndpoint(), "创建走原有需求保存接口，不设 apply 端点");
+        assertTrue(cap.isRequiresWrite());
+        assertTrue(cap.isRequiresProject());
+        assertEquals(AiDomains.DRAFT, cap.getDomain());
+        assertEquals("draft:demand_from_case", cap.getUsageIntent());
+    }
+
     @Test
     void unknownCapabilityFailsLoudly() {
         assertThrows(IllegalArgumentException.class, () -> AiCapabilityRegistry.find("reqdoc.missing"));

@@ -326,6 +326,25 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
                         AiCapabilityParam.of("text", true, "一句话需求，最多 500 字"))));
 
+        list.add(spec("demand.from_task", "AI 建需求并关联", "根据工作项标题与描述起草一条需求，打开新建表单确认后创建并自动关联到当前工作项",
+                "demand", Arrays.asList(CTX_TASK_DRAWER), "form_draft",
+                "/api/ai/drafts/demand-from-task", null,
+                AiIntents.DRAFT_DEMAND_FROM_TASK, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("title", true, "工作项标题"),
+                        AiCapabilityParam.of("description", false, "工作项描述"),
+                        AiCapabilityParam.of("hint", false, "补充线索，最多 500 字"))));
+
+        list.add(spec("demand.from_case", "AI 建需求并关联", "根据测试用例标题、前置条件与步骤起草一条需求，打开新建表单确认后创建并自动关联到当前用例",
+                "demand", Arrays.asList(CTX_CASE_DRAWER, CTX_CASE_LIST), "form_draft",
+                "/api/ai/drafts/demand-from-case", null,
+                AiIntents.DRAFT_DEMAND_FROM_CASE, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("title", true, "测试用例标题"),
+                        AiCapabilityParam.of("precondition", false, "前置条件"),
+                        AiCapabilityParam.of("steps", false, "执行步骤，最多 4000 字"),
+                        AiCapabilityParam.of("hint", false, "补充线索，最多 500 字"))));
+
         list.add(spec("task.intent", "一句话填工作项", "把一句话解析成标题、描述、优先级与计划日期草稿，先对比再写入表单",
                 "task", Arrays.asList(CTX_TASK_DRAWER), "form_draft",
                 "/api/ai/drafts/task-intent", null,

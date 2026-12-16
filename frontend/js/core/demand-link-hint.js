@@ -10,6 +10,7 @@
 import { API } from "./api.js";
 import { esc, toast } from "./ui.js";
 import { demandNoText } from "../lib/format.js";
+import { get as aiCap, ready as aiReady } from "./ai-actions.js";
 
 var STYLE_ID = "demand-link-hint-style";
 var DEBOUNCE_TITLE = 700;
@@ -25,6 +26,9 @@ var state = {
   items: [],
   dirty: false,
   applying: false,
+  aiBusy: false,
+  aiError: "",
+  aiCapBound: false,
   observer: null,
   demandObserver: null
 };
@@ -162,14 +166,27 @@ function hide() {
   }
 }
 
+function readDraftDesc() {
+  var el = $("iDesc");
+  if (!el) return "";
+  return String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 4000);
+}
+
 function render() {
   var box = boxOf(true);
   if (!box) return;
   if (!state.items.length) {
+    var cfgLink = /配置|AI|Key|密钥|模型|额度|能力/.test(state.aiError || "")
+      ? ' <a href="#/profile" target="_blank" rel="noopener">去 AI 设置</a>' : "";
     box.innerHTML = '<div class="dlh-head"><b>暂无匹配需求</b><span>同项目没有在办需求与当前标题相近</span></div>'
-      + '<div class="dlh-empty"><span>可先建一条需求，建好会自动选中。</span>'
-      + '<button class="btn ghost xs" type="button" data-dlh-new>新建需求</button></div>';
+      + '<div class="dlh-empty"><span>可用 AI 起草一条新需求，或手动新建，建好会自动选中。</span>'
+      + '<button class="btn soft xs dlh-ai' + (state.aiBusy ? " loading" : "") + '" type="button" data-dlh-ai'
+      + (state.aiBusy ? ' disabled aria-busy="true"' : '') + '>'
+      + '<span>' + (state.aiBusy ? "AI 起草中…" : "AI 起草并关联") + '</span></button>'
+      + '<button class="btn ghost xs" type="button" data-dlh-new>手动新建</button></div>'
+      + (state.aiError ? '<div class="dlh-ai-err">' + esc(state.aiError) + cfgLink + '</div>' : '');
     box.hidden = false;
+    decorateAi();
     return;
   }
   var rows = state.items.map(function (it) {
@@ -189,6 +206,33 @@ function render() {
   box.hidden = false;
 }
 
+function decorateAi() {
+  var box = boxOf(false);
+  var b = box && box.querySelector("[data-dlh-ai]");
+  if (!b || state.aiBusy) return;
+  if (!state.aiCapBound) {
+    state.aiCapBound = true;
+    aiReady(function () {
+      var bx = boxOf(false);
+      if (bx && bx.querySelector("[data-dlh-ai]")) decorateAi();
+    });
+  }
+  var cap = aiCap("demand.from_task");
+  if (!cap) return;
+  var off = cap.available === false;
+  b.classList.toggle("is-off", off);
+  if (off) {
+    var reason = cap.unavailableReason || "AI 当前不可用，请先在个人设置中开通";
+    b.setAttribute("aria-disabled", "true");
+    b.title = reason;
+  } else {
+    b.removeAttribute("aria-disabled");
+    var qh = cap.dailyLimit != null && cap.remainingToday != null
+      ? "（今日剩余 " + cap.remainingToday + " 次）" : "";
+    b.title = "用 AI 根据当前工作项起草一条需求，打开新建表单确认后创建并自动关联" + qh;
+  }
+}
+
 /* ==================== 交互 ==================== */
 
 function onClick(e) {
@@ -201,6 +245,11 @@ function onClick(e) {
   if (e.target.closest && e.target.closest("[data-dlh-new]")) {
     e.preventDefault();
     createDemand();
+    return;
+  }
+  if (e.target.closest && e.target.closest("[data-dlh-ai]")) {
+    e.preventDefault();
+    startAiCreateDemand();
   }
 }
 
@@ -243,6 +292,69 @@ function optionOf(sel, id) {
     if (sel.options[i].value === id) return sel.options[i];
   }
   return null;
+}
+
+function startAiCreateDemand() {
+  if (state.aiBusy) return;
+  var e = els();
+  if (!e.title || !e.req) return;
+  var title = String(e.title.value || "").trim();
+  var reqId = String(e.req.value || "");
+  if (!reqId) { toast("先选择所属项目，再让 AI 起草需求", "warn"); return; }
+  if (!title) { toast("先填写工作项标题，再让 AI 起草需求", "warn"); return; }
+  var cap = aiCap("demand.from_task");
+  if (cap && cap.available === false) {
+    toast(cap.unavailableReason || "这个 AI 能力当前不可用", "warn");
+    return;
+  }
+  state.aiBusy = true;
+  state.aiError = "";
+  render();
+  API.post("/api/ai/drafts/demand-from-task", {
+    projectId: reqId,
+    title: title,
+    description: readDraftDesc(),
+    hint: ""
+  }).then(function (res) {
+    state.aiBusy = false;
+    if (!drawerOpen()) return;
+    var now = els();
+    if (!now.title || !now.req || String(now.title.value || "").trim() !== title || String(now.req.value || "") !== reqId) {
+      state.aiError = "工作项标题或项目已变化，已丢弃这次 AI 草稿，请重新发起";
+      render();
+      return;
+    }
+    if (!res || !res.title) {
+      state.aiError = "AI 没有起草出可用的需求内容，请稍后重试";
+      render();
+      return;
+    }
+    import("../views/demands.js").then(function (m) {
+      m.openNewDemand({
+        reqId: reqId,
+        title: res.title || title,
+        description: res.description || "",
+        acceptText: res.acceptance || "",
+        itemKind: res.itemKind || "",
+        priority: res.priority || "",
+        categoryId: res.categoryId || "",
+        categoryName: res.categoryName || "",
+        aiFromTask: true,
+        aiNote: res.note || "",
+        onCreated: function (id, meta) {
+          state.key = "";
+          pickDemand(id, (meta && meta.title) || res.title || title);
+        }
+      });
+    }).catch(function () {
+      toast("打不开新建需求，请到需求池新建", "warn");
+    });
+  }).catch(function (ex) {
+    state.aiBusy = false;
+    if (!drawerOpen()) return;
+    state.aiError = (ex && ex.message) || "AI 起草失败，请稍后重试";
+    render();
+  });
 }
 
 function createDemand() {
@@ -305,6 +417,8 @@ function reset() {
   state.items = [];
   state.dirty = false;
   state.applying = false;
+  state.aiBusy = false;
+  state.aiError = "";
   hide();
 }
 
@@ -330,8 +444,12 @@ function ensureStyle() {
     + '.dlh-no{font-family:var(--mono,ui-monospace,Menlo,monospace);color:var(--text-3,#667085);font-style:normal;}'
     + '.dlh-meta{font-size:11px;line-height:16px;color:var(--text-3,#667085);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}'
     + '.dlh-pick{flex:none;font-size:11px;line-height:16px;color:var(--info,#3370ff);}'
-    + '.dlh-empty{display:flex;align-items:center;gap:8px;margin-top:6px;}'
-    + '.dlh-empty span{flex:1;min-width:0;font-size:11px;line-height:16px;color:var(--text-3,#667085);}';
+    + '.dlh-empty{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;}'
+    + '.dlh-empty span{flex:1;min-width:0;font-size:11px;line-height:16px;color:var(--text-3,#667085);}'
+    + '.dlh-empty .btn{margin-top:0;white-space:nowrap;}'
+    + '.dlh-ai.is-off{background:var(--surface-sunken,#F2F4F7);border-color:var(--border,#E4E7EC);color:var(--text-3,#667085);}'
+    + '.dlh-ai-err{margin-top:6px;font-size:11px;line-height:16px;color:var(--danger-fg,#cf1322);}'
+    + '.dlh-ai-err a{color:var(--primary-fg,#3370ff);text-decoration:underline;text-underline-offset:2px;margin-left:2px;white-space:nowrap;}';
   document.head.appendChild(st);
 }
 

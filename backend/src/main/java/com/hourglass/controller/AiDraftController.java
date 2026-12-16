@@ -6,6 +6,8 @@ import com.hourglass.dto.AiCaseIntentRequest;
 import com.hourglass.dto.AiCaseIntentResponse;
 import com.hourglass.dto.AiCaseStepsRequest;
 import com.hourglass.dto.AiCaseStepsResponse;
+import com.hourglass.dto.AiDemandFromCaseRequest;
+import com.hourglass.dto.AiDemandFromTaskRequest;
 import com.hourglass.dto.AiDemandIntentRequest;
 import com.hourglass.dto.AiDemandIntentResponse;
 import com.hourglass.dto.AiDocIntentRequest;
@@ -119,6 +121,46 @@ public class AiDraftController {
         long started = System.currentTimeMillis();
         try {
             AiDemandIntentResponse res = demandIntentService.parse(userId, ws.getId(), req);
+            usageService.record(ws.getId(), intent, res.getUsage(), true, System.currentTimeMillis() - started);
+            return ApiResult.ok(res);
+        } catch (RuntimeException e) {
+            usageService.record(ws.getId(), intent, null, false, System.currentTimeMillis() - started);
+            throw e;
+        }
+    }
+
+    /** 按工作项起草关联需求：起草结果只回给新建表单，用户确认提交后才创建并关联 */
+    @PostMapping("/api/ai/drafts/demand-from-task")
+    public ApiResult<AiDemandIntentResponse> demandFromTask(@Valid @RequestBody AiDemandFromTaskRequest req,
+                                                            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        String capabilityId = "demand.from_task";
+        capabilityGuard.check(ws.getId(), capabilityId);
+        String intent = AiCapabilityRegistry.find(capabilityId).getUsageIntent();
+        long started = System.currentTimeMillis();
+        try {
+            AiDemandIntentResponse res = demandIntentService.draftFromTask(userId, ws.getId(), req);
+            usageService.record(ws.getId(), intent, res.getUsage(), true, System.currentTimeMillis() - started);
+            return ApiResult.ok(res);
+        } catch (RuntimeException e) {
+            usageService.record(ws.getId(), intent, null, false, System.currentTimeMillis() - started);
+            throw e;
+        }
+    }
+
+    /** 按测试用例起草关联需求：起草结果只回给新建表单，用户确认提交后才创建并关联 */
+    @PostMapping("/api/ai/drafts/demand-from-case")
+    public ApiResult<AiDemandIntentResponse> demandFromCase(@Valid @RequestBody AiDemandFromCaseRequest req,
+                                                            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        String capabilityId = "demand.from_case";
+        capabilityGuard.check(ws.getId(), capabilityId);
+        String intent = AiCapabilityRegistry.find(capabilityId).getUsageIntent();
+        long started = System.currentTimeMillis();
+        try {
+            AiDemandIntentResponse res = demandIntentService.draftFromCase(userId, ws.getId(), req);
             usageService.record(ws.getId(), intent, res.getUsage(), true, System.currentTimeMillis() - started);
             return ApiResult.ok(res);
         } catch (RuntimeException e) {

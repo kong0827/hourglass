@@ -56,6 +56,10 @@ public final class AiIntents {
     public static final String DRAFT_TASK_DONE = "draft:task_done";
     public static final String DRAFT_FORM = "draft:form";
     public static final String DRAFT_DEMAND_INTENT = "draft:demand_intent";
+    /** 按工作项起草关联需求：把工作项标题/描述整理成需求表单草稿，人工确认后新建并关联 */
+    public static final String DRAFT_DEMAND_FROM_TASK = "draft:demand_from_task";
+    /** 按测试用例起草关联需求：把用例标题/前置条件/步骤整理成需求表单草稿，人工确认后新建并关联 */
+    public static final String DRAFT_DEMAND_FROM_CASE = "draft:demand_from_case";
     public static final String DRAFT_TASK_INTENT = "draft:task_intent";
     public static final String DRAFT_DOC_INTENT = "draft:doc_intent";
     public static final String DRAFT_VERSION_INTENT = "draft:version_intent";

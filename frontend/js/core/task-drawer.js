@@ -28,7 +28,7 @@ import { buildNlChanges, demandLabel, fmtDue, loadNlContext, parseTaskCommand } 
 import { taskPayloadWith } from "./shortcuts.js";
 import { guard, serverDecision } from "./transitions.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "./ui.js";
-import { isHtml, normalizedIds, taskVersionIds, taskVersionsText, taskVersionLinksHTML, assocLinkHTML, sameIds, selectedVersionIds, taskPublicationHTML, releaseSnapshotHTML, fmtReleaseTime, itemNoText, COLUMNS, CAT_DEFAULT_COLOR, ITEM_TYPE_DESCS, PRIORITIES, avatarHTML, colMeta, dayDiff, docTypeName, duePresetDate, elapsedText, spanText, fmtMinutes, fmtMinutesShort, fmtSize, fmtShortMD, fmtTs, itemTypeInfoHTML, pad2, parseDate, priColor, priName, severityBadgeHTML, startPresetDate, versionPhaseInfoHTML, weekdayCN } from "../lib/format.js";
+import { isHtml, normalizedIds, taskVersionIds, taskVersionsText, taskVersionLinksHTML, assocLinkHTML, sameIds, selectedVersionIds, taskPublicationHTML, releaseSnapshotHTML, fmtReleaseTime, itemNoText, taskDescText, COLUMNS, CAT_DEFAULT_COLOR, ITEM_TYPE_DESCS, PRIORITIES, avatarHTML, colMeta, dayDiff, docTypeName, duePresetDate, elapsedText, spanText, fmtMinutes, fmtMinutesShort, fmtSize, fmtShortMD, fmtTs, itemTypeInfoHTML, pad2, parseDate, priColor, priName, severityBadgeHTML, startPresetDate, versionPhaseInfoHTML, weekdayCN } from "../lib/format.js";
 import { GS } from "../lib/gantt-shared.js";
 import { loadBoard, loadReqs } from "../views/board.js";
 import { loadView, viewModule } from "./view-loader.js";
@@ -7971,6 +7971,7 @@ function openAssocFact(kind, anchor){
     ? "候选来自当前项目；已关闭、已完成需求不作为新关联。选中即保存。"
     : "候选来自当前项目分支；归档分支已标注。选中即保存。";
   var query = "";
+  var aiBusy = false, aiError = "", aiCapBound = false;
   var el = document.createElement("div");
   el.className = "menu search-picker assoc-picker";
   el.setAttribute("role", "dialog");
@@ -8040,12 +8041,161 @@ function openAssocFact(kind, anchor){
     }
     filtered.forEach(function(o){ html += optHTML(o, curId); });
     if(!filtered.length){
+      var aiBtn = isDemand
+        ? '<button class="btn sm soft sp-ai-create' + (aiBusy ? " loading" : "") + '" type="button" data-ai-create-demand data-ai-cap="demand.from_task"' +
+            (aiBusy ? ' disabled aria-busy="true"' : '') +
+            ' title="用 AI 根据当前工作项起草一条需求，打开新建表单确认后创建并自动关联">' +
+            icon("ai", 14) + '<span>' + (aiBusy ? "AI 起草中…" : "AI 建需求并关联") + '</span></button>'
+        : "";
+      var aiErr = isDemand && aiError
+        ? '<div class="sp-ai-err">' + esc(aiError) +
+            (/配置|AI|Key|密钥|模型|额度|能力/.test(aiError) ? ' <a href="#/profile" target="_blank" rel="noopener">去 AI 设置</a>' : '') +
+          '</div>'
+        : "";
       html = '<div class="search-picker-empty">没有匹配「' + esc(query.trim()) + '」的' + (isDemand ? "需求" : "分支") +
-        '<br><button class="btn sm" type="button" data-clearq>清除搜索</button></div>';
+        '<div class="sp-empty-acts">' +
+          '<button class="btn sm" type="button" data-clearq>清除搜索</button>' + aiBtn +
+        '</div>' + aiErr + '</div>';
     }
     results.innerHTML = html;
     count.innerHTML = '<span class="pp-title">' + esc(title) + '</span>' +
       (query.trim() ? ("匹配 " + filtered.length + " 条") : (opts.length + " 条候选"));
+    if(isDemand) syncAiCreate();
+  }
+  function decorateAiCreate(){
+    var b = results.querySelector("[data-ai-create-demand]");
+    if(!b || aiBusy) return;
+    var cap = aiCap("demand.from_task");
+    if(!cap) return;
+    var off = cap.available === false;
+    b.classList.toggle("is-off", off);
+    if(off){
+      var reason = cap.unavailableReason || "AI 当前不可用，请先在个人设置中开通";
+      b.setAttribute("data-ai-off", reason);
+      b.setAttribute("aria-disabled", "true");
+      b.title = reason;
+    }else{
+      b.removeAttribute("data-ai-off");
+      b.removeAttribute("aria-disabled");
+      var qh = cap.dailyLimit != null && cap.remainingToday != null
+        ? "（今日剩余 " + cap.remainingToday + " 次）" : "";
+      b.title = "用 AI 根据当前工作项起草一条需求，打开新建表单确认后创建并自动关联" + qh;
+    }
+  }
+  function syncAiCreate(){
+    if(aiCapBound){
+      decorateAiCreate();
+      return;
+    }
+    aiCapBound = true;
+    aiReady(function(){
+      aiCapBound = false;
+      if(UI.popOpen(el)) decorateAiCreate();
+    });
+  }
+  function aiOffReason(){
+    var cap = aiCap("demand.from_task");
+    return cap && cap.available === false
+      ? (cap.unavailableReason || "这个 AI 能力当前不可用") : "";
+  }
+  function linkCreatedDemand(taskId, projId, id, title, tries){
+    if(!id) return;
+    if(!rt.editingId || rt.editingId !== taskId || rt.drawerReadOnly || currentReqId() !== projId){
+      toast("需求已创建，但当前工作项或项目已变化，请打开工作项手动关联", "warn");
+      return;
+    }
+    var target = $("iDemand");
+    if(!target || target.disabled){
+      toast("需求已创建，请在「关联需求」里手动选择", "warn");
+      return;
+    }
+    if(!formReady(target)){
+      if((tries || 0) < 20) setTimeout(function(){ linkCreatedDemand(taskId, projId, id, title, (tries || 0) + 1); }, 150);
+      else toast("需求已创建，请在「关联需求」里手动选择", "warn");
+      return;
+    }
+    var opt = null;
+    for(var i = 0; i < target.options.length; i++){
+      if(target.options[i].value === id){ opt = target.options[i]; break; }
+    }
+    if(!opt){
+      opt = document.createElement("option");
+      opt.value = id;
+      opt.setAttribute("data-req", projId);
+      opt.setAttribute("data-status", "review");
+      opt.textContent = (title || id) + "（待评审）";
+      target.appendChild(opt);
+    }
+    target.value = id;
+    target.dispatchEvent(new Event("change", { bubbles:true }));
+    rt.formDemandId = id;
+    syncAssocViewBtns();
+    factSave("已创建并关联需求：「" + title + "」");
+  }
+  function openAiDemandForm(res, projId, taskId){
+    var reqTitle = (res && res.title) || "";
+    import("../views/demands.js").then(function(m){
+      m.openNewDemand({
+        reqId: projId,
+        title: reqTitle,
+        description: (res && res.description) || "",
+        acceptText: (res && res.acceptance) || "",
+        itemKind: (res && res.itemKind) || "",
+        priority: (res && res.priority) || "",
+        categoryId: (res && res.categoryId) || "",
+        categoryName: (res && res.categoryName) || "",
+        aiFromTask: true,
+        aiNote: (res && res.note) || "",
+        onCreated: function(id, meta){
+          linkCreatedDemand(taskId, projId, id, (meta && meta.title) || reqTitle);
+        }
+      });
+    }).catch(function(){
+      toast("打不开新建需求，请到需求池新建", "warn");
+    });
+  }
+  function startAiCreateDemand(){
+    if(aiBusy) return;
+    if(rt.drawerReadOnly || !rt.editingId){ toast("你对该项目只有查看权限", "warn"); return; }
+    var projId = currentReqId();
+    if(!projId){ toast("先选择所属项目，再让 AI 建需求", "warn"); return; }
+    if(!canEditReq(projId)){ toast("你对这个项目没有写权限，无法新建需求", "warn"); return; }
+    var off = aiOffReason();
+    if(off){ toast(off, "warn"); return; }
+    var taskId = rt.editingId;
+    var taskTitle = ((iTitle && iTitle.value) || "").trim();
+    if(!taskTitle){ toast("先填写工作项标题，再让 AI 起草需求", "warn"); return; }
+    var rawDesc = getTaskDescContent() || readTask().description || "";
+    var payload = {
+      projectId: projId,
+      title: taskTitle,
+      description: taskDescText(rawDesc, 4000),
+      hint: query.trim().slice(0, 500)
+    };
+    aiBusy = true;
+    aiError = "";
+    render();
+    API.post("/api/ai/drafts/demand-from-task", payload).then(function(res){
+      aiBusy = false;
+      if(!UI.popOpen(el)) return;
+      if(rt.editingId !== taskId || currentReqId() !== projId || rt.drawerReadOnly){
+        aiError = "工作项或项目已变化，已丢弃这次 AI 草稿，请重新发起";
+        render();
+        return;
+      }
+      if(!res || !res.title){
+        aiError = "AI 没有起草出可用的需求内容，请稍后重试";
+        render();
+        return;
+      }
+      UI.closeAllPops();
+      openAiDemandForm(res, projId, taskId);
+    }, function(ex){
+      aiBusy = false;
+      if(!UI.popOpen(el)) return;
+      aiError = (ex && ex.message) || "AI 起草失败，请稍后重试";
+      render();
+    });
   }
   function commit(id){
     var next = id || "";
@@ -8061,6 +8211,7 @@ function openAssocFact(kind, anchor){
   input.addEventListener("input", function(){ query = input.value; render(); });
   clearSearch.addEventListener("click", function(){ input.value = ""; query = ""; render(); input.focus(); });
   results.addEventListener("click", function(e){
+    if(e.target.closest("[data-ai-create-demand]")){ e.preventDefault(); startAiCreateDemand(); return; }
     if(e.target.closest("[data-clearq]")){ input.value = ""; query = ""; render(); input.focus(); return; }
     var b = e.target.closest("[data-pick]");
     if(b && !b.disabled) commit(b.dataset.pick);

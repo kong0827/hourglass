@@ -5085,20 +5085,21 @@ function findDemandAnywhere(id){
    分类是业务判断，默认保持「未分类」，由用户自己决定；
    编辑已有需求时保留原值，分类缓存过期找不到原分类时也保留原 id，
    避免一次普通保存把分类改掉。 */
-function syncDemandCatOptions(reqId, selectedId, fallbackFirst){
+function syncDemandCatOptions(reqId, selectedId, fallbackFirst, unknownName){
   var cats = (rt.categoriesCache || []).filter(function(c){ return c.projectId === reqId; });
   var known = !!selectedId && cats.some(function(c){ return c.id === selectedId; });
   var keepUnknown = !fallbackFirst && !!selectedId && !known;
   dCategory.innerHTML = '<option value="">未分类</option>' + cats.map(function(c){
     return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
-  }).join("") + (keepUnknown ? '<option value="' + esc(selectedId) + '">当前分类（列表未加载）</option>' : "");
+  }).join("") + (keepUnknown ? '<option value="' + esc(selectedId) + '">' + esc(unknownName || "当前分类（列表未加载）") + '</option>' : "");
   var val = (known || keepUnknown) ? selectedId : "";
   dCategory.value = val;
   return val;
 }
 /* 弹窗一次打开对应一个序号：关掉 A 再打开 B 后，A 迟到的保存响应不能关闭/改写 B */
 var demandFormSeq = 0, demandFormBaseline = null, demandAttKit = null;
-/* 外部（工作项抽屉 / 治理归因）带着推荐标题打开新建：只预填，成功后回调一次 */
+/* 外部（工作项抽屉 / 治理归因 / AI 按工作项起草）带着预填字段打开新建：
+   只预填，用户仍需自己确认提交；onCreated 在写库成功后回调一次 */
 var demandPrefill = null, demandCreatedHook = null;
 function demandFormAttFiles(){
   return demandAttKit ? demandAttKit.files() : [];
@@ -5330,12 +5331,13 @@ function openDemandDialog(d){
     }
   }
   dTitle.value = d ? d.title : (prefill && prefill.title ? prefill.title : "");
+  var presetDesc = d ? d.description : (prefill && prefill.description ? prefill.description : "");
   ensureDemandDescEditor().then(function(){
     dDesc.style.display = "none";
-    demandSetDescContent(d ? d.description : "");
+    demandSetDescContent(presetDesc);
   }).catch(function(){
     /* 编辑器加载失败：降级为可见的纯文本 textarea，描述不能变成看不见也改不了 */
-    var raw = d ? d.description : "";
+    var raw = presetDesc;
     dDesc.style.display = "";
     dDesc.value = isHtml(raw) ? editorFallbackText(raw) : demandDescText(raw);
     demandUpdateDescCount();
@@ -5345,7 +5347,7 @@ function openDemandDialog(d){
   if(demandAttKit) demandAttKit.clear();
   var attField = $("fDemandAtts");
   if(attField) attField.hidden = !!d;
-  dAccept.value = d ? (d.acceptText || "") : "";
+  dAccept.value = d ? (d.acceptText || "") : (prefill && prefill.acceptText ? prefill.acceptText : "");
   /* 来源联想：候选来自当前已加载需求的来源原值，只提示不代入 */
   var dlSource = $("dlDemandSource");
   if(dlSource){
@@ -5361,9 +5363,13 @@ function openDemandDialog(d){
   /* 业务提出是过去发生的事实：前端挡掉未来日期，服务端仍会再校验一遍 */
   dProposed.value = d ? (d.proposedDate || "") : "";
   dProposed.max = iso(new Date());
-  dKind.value = d ? demandKindName(d.itemKind) : "新功能";
+  var presetKind = prefill && prefill.itemKind ? demandKindName(prefill.itemKind) : "";
+  var kindOk = !!presetKind && Array.prototype.some.call(dKind.options, function(o){ return o.value === presetKind; });
+  dKind.value = d ? demandKindName(d.itemKind) : (kindOk ? presetKind : "新功能");
   /* 分类按所选项目过滤：候选只列该项目下的分类 */
-  syncDemandCatOptions(dReq.value, d ? (d.categoryId || "") : "", !d);
+  var presetCatId = prefill && prefill.categoryId ? prefill.categoryId : "";
+  syncDemandCatOptions(dReq.value, d ? (d.categoryId || "") : presetCatId, !d && !presetCatId,
+    prefill && prefill.categoryName ? prefill.categoryName : "");
   /* 提醒人只在新建时可选；编辑态名单在详情浮层维护，避免表单与浮层两头改。
      第 04 段标题在编辑态改成「谁来评审」，段的其余内容（评审人）仍保留 */
   resetDemandWatchPick();
@@ -5375,7 +5381,8 @@ function openDemandDialog(d){
   if(dReviewer) dReviewer.disabled = !!d && d.status !== "review";
   syncDemandReviewerSelect(d ? (d.reviewerUserId || "") : "", d ? demReviewerName(d) : "");
   dExpect.value = d ? (d.expectDate || "") : "";
-  formPri = d ? (d.priority || "P2") : "P2";
+  formPri = d ? (d.priority || "P2")
+    : (/^P[0-3]$/.test((prefill && prefill.priority) || "") ? prefill.priority : "P2");
   dWsjfB.value = d && d.wsjfBusiness != null ? d.wsjfBusiness : "";
   dWsjfU.value = d && d.wsjfUrgency != null ? d.wsjfUrgency : "";
   dWsjfR.value = d && d.wsjfRisk != null ? d.wsjfRisk : "";
@@ -5385,7 +5392,10 @@ function openDemandDialog(d){
   demandFormTitle.textContent = d ? "编辑需求" : "新建需求";
   btnSaveDemand.textContent = d ? "保存" : "提交评审";
   var headSub = $("demandHeadSub"), headTag = $("demandHeadTag");
-  if(headSub) headSub.textContent = d ? "保存后只更新内容，不改变当前状态" : "提交后进入待评审，通过后才进入已通过";
+  var aiFrom = prefill && (prefill.aiFrom || (prefill.aiFromTask ? "task" : ""));
+  var aiSourceName = aiFrom === "case" ? "测试用例" : (aiFrom === "task" ? "工作项" : "");
+  if(headSub) headSub.textContent = d ? "保存后只更新内容，不改变当前状态"
+    : (aiSourceName ? "已按当前" + aiSourceName + "由 AI 起草，请核对后提交评审" : "提交后进入待评审，通过后才进入已通过");
   if(headTag) headTag.textContent = d ? statusName(d.status) : "待评审";
   /* 编辑态验收行已挂 AI 生成入口，不再保留「建议填写」提示，避免两个小胶囊并排 */
   var acceptOpt = $("dAcceptOpt");
@@ -5395,7 +5405,10 @@ function openDemandDialog(d){
     footNote.hidden = false;
     footNote.textContent = d
       ? "保存后只更新内容，不改变当前状态。"
-      : "提交后进入待评审。缺验收标准、描述过短或相似需求只做提醒，仍会继续提交。";
+      : (aiSourceName
+        ? (prefill.aiNote ? "AI 说明：" + prefill.aiNote + "；" : "")
+          + "已根据当前" + aiSourceName + "起草标题、描述与验收标准，确认或修改后提交；提交成功自动关联到当前" + aiSourceName + "。"
+        : "提交后进入待评审。缺验收标准、描述过短或相似需求只做提醒，仍会继续提交。");
   }
   demandUpdateTitleCount();
   demandUpdateAcceptCount();
@@ -11190,8 +11203,9 @@ function ensureDemandOptions(keep, reqId){
   });
 }
 
-/* 外部入口（工作项抽屉「新建需求」、治理归因空态）带推荐标题打开新建：
-   只预填标题与项目，用户仍需自己确认提交；onCreated 在写库成功后回调一次 */
+/* 外部入口（工作项抽屉「新建需求」/「AI 建需求并关联」、治理归因空态）带预填打开新建：
+   支持 reqId / title / description / acceptText / itemKind / priority / categoryId，
+   只预填，用户仍需自己确认提交；onCreated 在写库成功后回调一次 */
 function openNewDemand(prefill){
   var reqId = prefill && prefill.reqId;
   if(reqId && !canEditReq(reqId)){ toast("你对这个项目没有写权限，无法新建需求", "warn"); return; }
