@@ -128,7 +128,7 @@ public class WeComOAuthService {
             if (e.tokenInvalid()) {
                 tokens.invalidate(corp.getCorpId());
             }
-            log.warn("企微回调换取成员失败（corp={}）：{}", corp.getCorpName(), e.getMessage());
+            log.warn("企微回调换取成员失败（corp={}）：{}", corp.getCorpName(), scrub(e.getMessage()));
             redirect(resp, loginUrl(req, "reason=wecom_api", safeTarget));
             return;
         }
@@ -150,6 +150,7 @@ public class WeComOAuthService {
                 redirect(resp, loginUrl(req, "reason=wecom_bind_conflict", safeTarget));
                 return;
             }
+            log.info("企微自助绑定成功：user={} corp={}", current, corp.getCorpName());
             redirect(resp, targetUrl(req, safeTarget));
             return;
         }
@@ -168,7 +169,15 @@ public class WeComOAuthService {
             return;
         }
         sessionService.login(req, resp, user, corp, bind);
+        log.info("企微免登登录成功：user={} corp={}", user.getId(), corp.getCorpName());
         redirect(resp, targetUrl(req, safeTarget));
+    }
+
+    private static String scrub(String message) {
+        if (message == null) {
+            return "";
+        }
+        return message.replaceAll("https?://\\S+", "<url>");
     }
 
     /** state 里存的是站内路径（不含 context-path）；回落时补上再跳 */

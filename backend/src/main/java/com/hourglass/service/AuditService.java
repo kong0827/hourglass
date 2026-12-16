@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 系统审计（管理员可见）：登录、权限变更、导出/导入、删除/清空等安全事件。
@@ -33,6 +35,8 @@ public class AuditService {
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final int MAX_DETAIL = 500;
     private static final int MAX_EXPORT = 10000;
+    private static final Pattern URL_PATTERN = Pattern.compile("https?://[^\\s<>\"']+");
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
 
     private final AuditLogMapper mapper;
 
@@ -55,6 +59,9 @@ public class AuditService {
     public void record(String workspaceId, String actorId, String actorName, String action,
                        String targetType, String targetId, String targetName,
                        boolean success, String detail, String ip) {
+        String safeDetail = sanitize(detail);
+        String safeTargetName = sanitize(targetName);
+        String safeActorName = sanitize(actorName);
         try {
             AuditLog a = new AuditLog();
             a.setWorkspaceId(Texts.trimToNull(workspaceId));
@@ -68,8 +75,47 @@ public class AuditService {
             a.setDetail(Texts.cut(Texts.trimToNull(detail), MAX_DETAIL));
             a.setIp(Texts.cut(Texts.trimToNull(ip), 64));
             mapper.insert(a);
+            log.info("审计留痕：action={} target={}/{} name={} actor={}/{} result={} ws={} detail={}",
+                    action, targetType, targetId, safeTargetName, actorId, safeActorName,
+                    success ? "success" : "fail", Texts.trimToNull(workspaceId), Texts.cut(safeDetail, 300));
         } catch (Exception e) {
-            log.warn("审计日志写入失败（action={} target={}）：{}", action, targetId, detail, e);
+            log.warn("审计日志写入失败（action={} target={}）：{}", action, targetId, safeDetail, e);
+        }
+    }
+
+    /** 应用日志脱敏：URL 只留 scheme://host[:port]，邮箱保留首字母+域名 */
+    private static String sanitize(String value) {
+        String v = Texts.trimToNull(value);
+        if (v == null) {
+            return null;
+        }
+        Matcher url = URL_PATTERN.matcher(v);
+        StringBuffer sb = new StringBuffer();
+        while (url.find()) {
+            url.appendReplacement(sb, Matcher.quoteReplacement(safeHost(url.group())));
+        }
+        url.appendTail(sb);
+        Matcher email = EMAIL_PATTERN.matcher(sb.toString());
+        StringBuffer out = new StringBuffer();
+        while (email.find()) {
+            String raw = email.group();
+            int at = raw.indexOf('@');
+            String masked = at <= 0 ? "***" : raw.charAt(0) + "***" + raw.substring(at);
+            email.appendReplacement(out, Matcher.quoteReplacement(masked));
+        }
+        email.appendTail(out);
+        return out.toString();
+    }
+
+    private static String safeHost(String url) {
+        try {
+            java.net.URI u = java.net.URI.create(url);
+            if (u.getScheme() == null || u.getHost() == null) {
+                return "<url>";
+            }
+            return u.getScheme() + "://" + u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : "");
+        } catch (RuntimeException ignored) {
+            return "<url>";
         }
     }
 

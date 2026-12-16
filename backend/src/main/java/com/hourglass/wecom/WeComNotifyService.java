@@ -171,6 +171,8 @@ public class WeComNotifyService {
         row.setCreatedAt(LocalDateTime.now());
         row.setUpdatedAt(LocalDateTime.now());
         msgMapper.insert(row);
+        log.info("企微消息入队：id={} workspace={} corp={} event={} msgtype={}",
+                row.getId(), workspaceId, corp.getCorpId(), row.getEventType(), row.getMsgtype());
         return row;
     }
 
@@ -185,6 +187,8 @@ public class WeComNotifyService {
         row.setNextRetryAt(LocalDateTime.now());
         row.setUpdatedAt(LocalDateTime.now());
         msgMapper.updateResult(row);
+        log.info("企微消息手工重发：id={} workspace={} corp={} event={}",
+                row.getId(), row.getWorkspaceId(), row.getCorpId(), row.getEventType());
         return row;
     }
 
@@ -194,14 +198,32 @@ public class WeComNotifyService {
             return;
         }
         List<WeComMsgLog> due = msgMapper.selectRetryDue(LocalDateTime.now(), 50);
+        if (due.isEmpty()) {
+            return;
+        }
+        long startedAt = System.currentTimeMillis();
+        int success = 0;
+        int partial = 0;
+        int failed = 0;
         for (WeComMsgLog row : due) {
             try {
                 sendOne(row);
             } catch (Exception e) {
-                log.warn("企微消息发送异常（id={}）：{}", row.getId(), e.getMessage());
+                log.warn("企微消息发送异常（id={} workspace={} corp={} event={}）：{}",
+                        row.getId(), row.getWorkspaceId(), row.getCorpId(), row.getEventType(),
+                        safeReason(e.getMessage()), e);
                 fail(row, -1, e.getMessage(), null);
             }
+            if ("success".equals(row.getStatus())) {
+                success++;
+            } else if ("partial".equals(row.getStatus())) {
+                partial++;
+            } else {
+                failed++;
+            }
         }
+        log.info("企微消息发送批次完成：扫描={} 成功={} 部分送达={} 失败={} 耗时={}ms",
+                due.size(), success, partial, failed, System.currentTimeMillis() - startedAt);
     }
 
     @Scheduled(cron = "0 45 3 * * *")
@@ -216,12 +238,12 @@ public class WeComNotifyService {
     private void sendOne(WeComMsgLog row) {
         WeComCorp corp = corpMapper.selectByCorpId(row.getCorpId());
         if (corp == null || !"active".equals(corp.getStatus())) {
-            fail(row, -1, "企业已停用或删除", null);
+            failWithLog(row, -1, "企业已停用或删除", null);
             return;
         }
         Map<?, ?> stored = read(row.getPayloadJson());
         if (stored == null) {
-            fail(row, -1, "消息内容丢失", null);
+            failWithLog(row, -1, "消息内容丢失", null);
             return;
         }
         String touser = str(stored.get("touser"));
@@ -234,6 +256,7 @@ public class WeComNotifyService {
                 : api.textcard(touser, title, description, url);
         payload.put("agentid", Integer.valueOf(parseAgent(corp.getAgentId())));
 
+        long startedAt = System.currentTimeMillis();
         try {
             String token = tokenService.token(corp);
             WeComApiClient.SendResult result = api.sendMessage(token, payload);
@@ -248,12 +271,51 @@ public class WeComNotifyService {
                     && nz(row.getAttempts()) < props.getSendMaxAttempts() ? nextRetry(row) : null);
             row.setUpdatedAt(LocalDateTime.now());
             msgMapper.updateResult(row);
+            long elapsed = System.currentTimeMillis() - startedAt;
+            if (result.getInvalidUser() != null) {
+                log.warn("企微消息部分送达：id={} workspace={} corp={} event={} msgtype={} msgid={} 无效成员数={} attempts={} 耗时={}ms",
+                        row.getId(), row.getWorkspaceId(), row.getCorpId(), row.getEventType(),
+                        row.getMsgtype(), result.getMsgId(), countUsers(result.getInvalidUser()),
+                        nz(row.getAttempts()), elapsed);
+            } else {
+                log.info("企微消息发送成功：id={} workspace={} corp={} event={} msgtype={} msgid={} attempts={} 耗时={}ms",
+                        row.getId(), row.getWorkspaceId(), row.getCorpId(), row.getEventType(),
+                        row.getMsgtype(), result.getMsgId(), nz(row.getAttempts()), elapsed);
+            }
         } catch (WeComApiException e) {
             if (e.tokenInvalid()) {
                 tokenService.invalidate(corp.getCorpId());
             }
-            fail(row, e.getErrcode(), e.getMessage(), null);
+            failWithLog(row, e.getErrcode(), e.getMessage(), null);
         }
+    }
+
+    private void failWithLog(WeComMsgLog row, int errcode, String message, String invalidUser) {
+        fail(row, errcode, message, invalidUser);
+        log.warn("企微消息发送失败：id={} workspace={} corp={} event={} attempts={} errcode={} - {}",
+                row.getId(), row.getWorkspaceId(), row.getCorpId(), row.getEventType(),
+                nz(row.getAttempts()), errcode, safeReason(message));
+    }
+
+    private static int countUsers(String users) {
+        if (users == null || users.trim().isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (String part : users.split("[|,，]")) {
+            if (!part.trim().isEmpty()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static String safeReason(String message) {
+        if (message == null) {
+            return "";
+        }
+        String m = message.replaceAll("https?://\\S+", "<url>").trim();
+        return m.length() > 200 ? m.substring(0, 200) : m;
     }
 
     private void fail(WeComMsgLog row, int errcode, String message, String invalidUser) {

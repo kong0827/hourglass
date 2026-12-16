@@ -970,6 +970,8 @@ public class RequirementDocService {
         rebuildSections(d);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, d.getId(), userId,
                 "create", "创建了文档「" + d.getTitle() + "」");
+        log.info("创建需求文档：id={} 项目={} 标题={}（操作人 {}）",
+                d.getId(), reqId, Texts.cut(d.getTitle(), 80), userId);
         return withMembers(docMapper.selectById(d.getId()), workspaceId, userId);
     }
 
@@ -1154,6 +1156,38 @@ public class RequirementDocService {
                 || !Objects.equals(oldDocType, d.getDocType())
                 || !Objects.equals(oldReqId, d.getReqId())
                 || !Objects.equals(oldVisNorm, newVisibility);
+        if (quietAutosave) {
+            log.debug("需求文档自动保存：id={} 项目={}（操作人 {}）", id, reqId, userId);
+        } else {
+            java.util.List<String> parts = new java.util.ArrayList<String>();
+            if (!Objects.equals(oldTitle, d.getTitle())) {
+                parts.add("标题");
+            }
+            if (bodyChanged) {
+                parts.add("正文");
+            }
+            if (!Objects.equals(oldStatus, d.getStatus())) {
+                parts.add("状态");
+            }
+            if (!Objects.equals(oldDocType, d.getDocType())) {
+                parts.add("分类");
+            }
+            if (!Objects.equals(oldReqId, d.getReqId())) {
+                parts.add("所属项目");
+            }
+            if (!Objects.equals(oldVisNorm, newVisibility)) {
+                parts.add("可见范围");
+            }
+            if (!Objects.equals(oldOwner, d.getOwner())
+                    || !Objects.equals(oldOwnerUserId, d.getOwnerUserId())) {
+                parts.add("负责人");
+            }
+            if (!parts.isEmpty()) {
+                log.info("编辑需求文档：id={} 项目={} 标题={} 变更=[{}]（操作人 {}）",
+                        id, d.getReqId(), Texts.cut(d.getTitle(), 80),
+                        String.join("、", parts), userId);
+            }
+        }
         if (changed && !quietAutosave) {
             notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已更新",
                     "文档内容或属性有更新");
@@ -1215,6 +1249,8 @@ public class RequirementDocService {
             workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
                     "可见范围：" + visLabel(oldVisNorm) + " → " + visLabel(newVisibility));
         }
+        log.info("需求文档可见范围调整：id={} {}→{}（操作人 {}）",
+                id, oldVisNorm, newVisibility, userId);
         return withMembers(docMapper.selectById(id), workspaceId, userId);
     }
 
@@ -1447,6 +1483,8 @@ public class RequirementDocService {
         }
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
                 note.toString());
+        log.info("需求文档更换项目：id={} {}→{}（操作人 {}）",
+                id, oldReqId == null ? "空间文档" : oldReqId, target.getId(), userId);
         return withMembers(docMapper.selectById(id), workspaceId, userId);
     }
 
@@ -1481,6 +1519,7 @@ public class RequirementDocService {
         if (!status.equals(d.getStatus())) {
             docMapper.updateStatus(workspaceId, id, status);
             recordChange(userId, workspaceId, id, "状态", d.getStatus(), status);
+            log.info("需求文档状态变更：id={} {}→{}（操作人 {}）", id, d.getStatus(), status, userId);
         }
         return withMembers(docMapper.selectById(id), workspaceId, userId);
     }
@@ -1500,6 +1539,8 @@ public class RequirementDocService {
         if (!newTitle.equals(oldTitle)) {
             docMapper.updateTitle(workspaceId, id, newTitle);
             recordChange(userId, workspaceId, id, "标题", oldTitle, newTitle);
+            log.info("需求文档重命名：id={} 「{}」→「{}」（操作人 {}）",
+                    id, Texts.cut(oldTitle, 60), Texts.cut(newTitle, 60), userId);
             notifyDocOwner(docMapper.selectById(id), userId,
                     "文档「" + newTitle + "」已更新", "文档标题：由「" + oldTitle + "」改为「" + newTitle + "」");
         }
@@ -1533,6 +1574,8 @@ public class RequirementDocService {
         docMapper.deleteDocLinksByToDoc(workspaceId, id);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
                 "delete", "将文档「" + d.getTitle() + "」移入回收站");
+        log.info("删除需求文档：id={} 项目={} 标题={}（操作人 {}）",
+                id, d.getReqId(), Texts.cut(d.getTitle(), 80), userId);
         notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已移入回收站",
                 trashKeepDays() + " 天内可在文档列表的回收站中恢复，过期后自动清理");
     }
@@ -1692,6 +1735,7 @@ public class RequirementDocService {
         rebuildSections(d);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, docId, userId,
                 "restore", "恢复到第 " + h.getVersionNo() + " 版（" + h.getTitle() + "）");
+        log.info("恢复需求文档历史版本：id={} 版本号={}（操作人 {}）", docId, h.getVersionNo(), userId);
         notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已恢复到历史版本",
                 "文档已恢复到第 " + h.getVersionNo() + " 版，请确认内容");
         return withMembers(docMapper.selectById(docId), workspaceId, userId);
@@ -1721,6 +1765,8 @@ public class RequirementDocService {
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
                 published ? "发布了文档「" + d.getTitle() + "」" + visible
                         : "收回了文档「" + d.getTitle() + "」的发布，转为草稿");
+        log.info("{}需求文档：id={} 标题={}（操作人 {}）",
+                published ? "发布" : "收回", id, Texts.cut(d.getTitle(), 80), userId);
         RequirementDoc fresh = docMapper.selectById(id);
         if (published && fresh != null) {
             /* 草稿期间 @ 的人看不到文档，发布时补投一次；已被通知过的人按 ref 去重 */
@@ -1918,6 +1964,8 @@ public class RequirementDocService {
                 "生成了文档「" + d.getTitle() + "」的只读分享链接（" + expireDays + " 天"
                         + (share.getPasswordHash() != null ? "，需密码" : "")
                         + (share.getWatermarkText() != null ? "，带水印" : "") + "）");
+        log.info("生成需求文档分享链接：doc={} 有效期={}天 需密码={} 带水印={}（操作人 {}）",
+                docId, expireDays, share.getPasswordHash() != null, share.getWatermarkText() != null, userId);
         ReqDocShare saved = shareMapper.selectByDoc(workspaceId, docId);
         markPasswordSet(saved);
         return saved;
@@ -1943,6 +1991,7 @@ public class RequirementDocService {
         shareMapper.deleteByDoc(workspaceId, docId);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, docId, userId, "share",
                 "撤销了文档「" + d.getTitle() + "」的只读分享链接");
+        log.info("撤销需求文档分享链接：doc={}（操作人 {}）", docId, userId);
     }
 
     /** 公开只读：按 token 返回文档；token 无效、过期、次数用尽或文档已收回发布一律 404 */

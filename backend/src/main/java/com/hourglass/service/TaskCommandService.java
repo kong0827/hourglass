@@ -477,6 +477,20 @@ public class TaskCommandService {
         support.saveTags(workspaceId, id, req.getTags());
         /* 完成归档 / 取消完成撤档 / 循环派生 / 移动日志都在流程服务里 */
         workflow.afterEditColumnChange(userId, workspaceId, t, old.getBoardColumn(), moveSuffix);
+        if (!changes.isEmpty() || columnChanged) {
+            StringBuilder summary = new StringBuilder();
+            if (columnChanged) {
+                summary.append("列 ").append(old.getBoardColumn()).append("→").append(t.getBoardColumn());
+            }
+            if (!changes.isEmpty()) {
+                if (summary.length() > 0) {
+                    summary.append("；");
+                }
+                summary.append(String.join("；", changes));
+            }
+            log.info("编辑工作项：id={} 项目={} 变更=[{}]（操作人 {}）",
+                    id, t.getReqId(), Texts.cut(summary.toString(), 200), userId);
+        }
         if (!changes.isEmpty()) {
             String detail = Texts.cut("更新任务「" + t.getTitle() + "」：" + String.join("；", changes), 250);
             if (!audit.logUpdateChange(userId, workspaceId, id, detail, old, t, oldTags, req.getTags())) {

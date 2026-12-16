@@ -51,6 +51,8 @@ import java.util.Set;
 @Service
 public class DemandService {
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(DemandService.class);
     private static final int MAX_PAGE_SIZE = 100;
 
     private final DemandMapper demandMapper;
@@ -2959,6 +2961,9 @@ public class DemandService {
         } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
             throw new IllegalStateException("需求变更日志序列化失败", ex);
         }
+        log.info("需求变更：id={} workspace={} action={}（操作人 {}）{}",
+                d.getId(), d.getWorkspaceId(), action, userId,
+                text == null || text.trim().isEmpty() ? "" : Texts.cut(text.trim(), 150));
     }
 
     /** 创建时必须挂在一个项目下（需求池按项目归属） */

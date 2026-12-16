@@ -17,6 +17,8 @@ import com.hourglass.mapper.SubtaskMapper;
 import com.hourglass.mapper.TaskLogMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +41,7 @@ import java.util.Set;
 @Service
 public class TaskWorkflowService {
 
+    private static final Logger log = LoggerFactory.getLogger(TaskWorkflowService.class);
     /** 列内排序的稀疏步长：插入时取中值，只有间隔用完才整列重排 */
     private static final int SORT_STEP = 1024;
 
@@ -226,7 +229,9 @@ public class TaskWorkflowService {
 
     @Transactional
     public Map<String, Object> move(String userId, String workspaceId, String id, TaskMoveRequest req) {
-        return moveLocked(userId, workspaceId, id, req, lockActiveTask(workspaceId, id), true, true);
+        Map<String, Object> res = moveLocked(userId, workspaceId, id, req, lockActiveTask(workspaceId, id), true, true);
+        log.info("工作项移动：id={} {}→{}（操作人 {}）", id, res.get("from"), res.get("to"), userId);
+        return res;
     }
 
     private Map<String, Object> moveLocked(String userId, String workspaceId, String id, TaskMoveRequest req, Task task,
@@ -418,6 +423,7 @@ public class TaskWorkflowService {
             throw new com.hourglass.common.AppException(409, "任务已被其他人修改，请刷新后重试");
         }
         audit.log(userId, workspaceId, id, "update", "认领测试负责人，开始测试");
+        log.info("工作项认领测试：id={}（操作人 {}）", id, userId);
         Task result = taskMapper.selectById(id);
         List<Task> batch = Collections.singletonList(result);
         versionTaskMapper.enrichTasks(workspaceId, batch);
@@ -495,6 +501,8 @@ public class TaskWorkflowService {
         }
         /* 同一需求只重算一次，避免批量移动逐条判定 */
         demandCompletion.refreshCompletion(workspaceId, demandIds);
+        log.info("工作项批量移动：workspace={} 目标列={} 数量={}（操作人 {}）",
+                workspaceId, req.getColumn(), moved, userId);
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("moved", moved);
         res.put("column", req.getColumn());
@@ -530,7 +538,9 @@ public class TaskWorkflowService {
             req.setReason(body.getReason());
             req.setForce(body.getForce());
         }
-        return moveLocked(userId, workspaceId, id, req, task, true, true);
+        Map<String, Object> res = moveLocked(userId, workspaceId, id, req, task, true, true);
+        log.info("工作项取消完成：id={} {}→{}（操作人 {}）", id, res.get("from"), res.get("to"), userId);
+        return res;
     }
 
     /**
@@ -606,6 +616,7 @@ public class TaskWorkflowService {
         String detail = "取消工作项（" + reasonName + "）：" + note;
         audit.logChange(userId, workspaceId, id, "cancel", detail,
                 before, cancelSnapshot(task), note, from, Consts.COL_CANCELED);
+        log.info("工作项取消：id={} 原列={} 原因={}（操作人 {}）", id, from, reasonName, userId);
         notifyColumnMove(workspaceId, userId, task, detail, true);
         if (task.getDemandId() != null) {
             demandCompletion.refreshCompletion(workspaceId, task.getDemandId());
@@ -664,6 +675,7 @@ public class TaskWorkflowService {
         String detail = "恢复工作项到「" + support.columnName(workspaceId, target) + "」：" + note;
         audit.logChange(userId, workspaceId, id, "restore", detail,
                 before, cancelSnapshot(task), note, Consts.COL_CANCELED, target);
+        log.info("工作项恢复：id={} {}→{}（操作人 {}）", id, Consts.COL_CANCELED, target, userId);
         notifyColumnMove(workspaceId, userId, task, detail, true);
         if (task.getDemandId() != null) {
             demandCompletion.refreshCompletion(workspaceId, task.getDemandId());

@@ -308,6 +308,7 @@ public class WorkspaceService {
         addMemberInternal(ws.getId(), userId, "owner", ProjectAccessService.MODE_ALL);
         seedColumns(ws.getId());
         activityService.logConfig(ws.getId(), userId, "创建共享空间「" + ws.getName() + "」");
+        log.info("创建共享空间：id={} 名称={}（操作人 {}）", ws.getId(), ws.getName(), userId);
         return workspaceMapper.selectById(ws.getId());
     }
 
@@ -414,6 +415,8 @@ public class WorkspaceService {
         }
         if (!changed.isEmpty()) {
             activityService.logConfig(workspaceId, userId, "更新空间设置：" + String.join("、", changed));
+            log.info("更新空间设置：workspace={} 变更=[{}]（操作人 {}）",
+                    workspaceId, String.join("、", changed), userId);
         }
         /* 名称/推送配置对成员可见，缓存里每个成员都存了一份空间快照 */
         CacheSync.evictAfterCommitOrNow(() -> memberCache.evictWorkspace(workspaceId));

@@ -379,8 +379,8 @@ public class ReleasePrepService {
             res.put("groupSent", groupSent);
             if (groupSkipped != null) res.put("groupSkipped", groupSkipped);
         }
-        log.info("发布准备推送：workspace={} plan={} sender={} scope={} recipients={} inApp={} email={} group={}",
-                workspaceId, planId, userId, scope, targetIds.size(), inAppCount, emailCount, groupSent);
+        log.info("发布准备推送：workspace={} plan={} sender={} scope={} recipients={} inApp={} email={} wecom={} group={}",
+                workspaceId, planId, userId, scope, targetIds.size(), inAppCount, emailCount, wecomCount, groupSent);
         return res;
     }
 

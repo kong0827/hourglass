@@ -17,6 +17,8 @@ import com.hourglass.mapper.DevBranchMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.TaskLogMapper;
 import com.hourglass.mapper.TaskMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +29,8 @@ import java.util.Set;
 
 @Service
 public class RequirementService {
+
+    private static final Logger log = LoggerFactory.getLogger(RequirementService.class);
 
     private final RequirementMapper reqMapper;
     private final TaskMapper taskMapper;
@@ -275,6 +279,7 @@ public class RequirementService {
         }
         workActivityService.recordCurrent(workspaceId, WorkActivityService.PROJECT, id,
                 "create", "创建了项目「" + r.getName() + "」");
+        log.info("创建项目：id={} workspace={} 名称={}（操作人 {}）", id, workspaceId, r.getName(), userId);
         return reqMapper.selectById(id);
     }
 
@@ -318,6 +323,8 @@ public class RequirementService {
         recordChange(workspaceId, id, "负责人", ownerLabel(workspaceId, old.getOwnerUserId()), ownerLabel(workspaceId, r.getOwnerUserId()));
         recordChange(workspaceId, id, "计划开始", old.getPlannedStart(), r.getPlannedStart());
         recordChange(workspaceId, id, "计划结束", old.getPlannedEnd(), r.getPlannedEnd());
+        log.info("编辑项目：id={} workspace={} 名称={} 状态={}（操作人 {}）",
+                id, workspaceId, r.getName(), r.getStatus(), userId);
         return reqMapper.selectById(id);
     }
 
@@ -341,6 +348,9 @@ public class RequirementService {
             recordChange(workspaceId, id, "项目集",
                     old.getSetId() == null ? null : setNames.get(old.getSetId()),
                     newSetId == null ? null : setNames.get(newSetId));
+            log.info("项目换项目集：id={} workspace={} {} → {}（操作人 {}）", id, workspaceId,
+                    old.getSetId() == null ? "未归集" : old.getSetId(),
+                    newSetId == null ? "未归集" : newSetId, userId);
         }
         return reqMapper.selectById(id);
     }
@@ -409,6 +419,8 @@ public class RequirementService {
         reqMapper.setArchived(workspaceId, id, archived);
         workActivityService.recordCurrent(workspaceId, WorkActivityService.PROJECT, id, "archive",
                 archived ? "归档了项目" : "取消归档");
+        log.info("{}项目：id={} workspace={} 名称={}（操作人 {}）",
+                archived ? "归档" : "取消归档", id, workspaceId, old.getName(), userId);
         return reqMapper.selectById(id);
     }
 

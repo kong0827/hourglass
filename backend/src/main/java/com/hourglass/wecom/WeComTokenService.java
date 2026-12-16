@@ -1,6 +1,8 @@
 package com.hourglass.wecom;
 
 import com.hourglass.entity.WeComCorp;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class WeComTokenService {
 
+    private static final Logger log = LoggerFactory.getLogger(WeComTokenService.class);
     private static final long EARLY_EXPIRE_SECONDS = 120;
 
     private final WeComApiClient api;
@@ -41,14 +44,15 @@ public class WeComTokenService {
             String secret = corpService.secretOf(corp);
             WeComApiClient.TokenResult result = api.getToken(corpId, secret);
             cache.put(corpId, new CachedToken(result.getToken(), result.getExpiresIn()));
+            log.info("企微 access_token 已刷新：corp={} expiresIn={}", corpId, result.getExpiresIn());
             return result.getToken();
         }
     }
 
     /** 企微报 token 失效时调用；只清这一家，不影响其它企业 */
     public void invalidate(String corpId) {
-        if (corpId != null) {
-            cache.remove(corpId);
+        if (corpId != null && cache.remove(corpId) != null) {
+            log.info("企微 access_token 缓存已清除：corp={}", corpId);
         }
     }
 

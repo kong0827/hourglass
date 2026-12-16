@@ -13,6 +13,8 @@ import com.hourglass.entity.WeComUserBind;
 import com.hourglass.mapper.WeComCorpMapper;
 import com.hourglass.mapper.WeComGroupRobotMapper;
 import com.hourglass.mapper.WeComUserBindMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -41,6 +43,7 @@ public class WeComGroupRobotService {
 
     private static final String WEBHOOK_PATH = "/cgi-bin/webhook/send";
     private static final int TEXT_BYTE_LIMIT = 1900;
+    private static final Logger log = LoggerFactory.getLogger(WeComGroupRobotService.class);
 
     private final WeComGroupRobotMapper mapper;
     private final WeComCorpMapper corpMapper;
@@ -127,7 +130,7 @@ public class WeComGroupRobotService {
     /** 发一条测试消息，结果写回 last_result，便于设置页直接看到成功或失败原因。 */
     public Map<String, Object> test(String workspaceId, String id) {
         WeComGroupRobot robot = requireRobot(workspaceId, id);
-        String error = send(robot, "【沙漏】群机器人连通性测试，收到即表示配置可用。");
+        String error = send(robot, "【沙漏】群机器人连通性测试，收到即表示配置可用。", "test", false);
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         if (error == null) {
             result.put("sent", Boolean.TRUE);
@@ -164,8 +167,9 @@ public class WeComGroupRobotService {
         String text = clamp(content);
         int succeeded = 0;
         List<String> failures = new ArrayList<String>();
+        long startedAt = System.currentTimeMillis();
         for (WeComGroupRobot robot : targets) {
-            String error = send(robot, text);
+            String error = send(robot, text, "batch", true);
             if (error == null) {
                 succeeded++;
             } else {
@@ -176,6 +180,13 @@ public class WeComGroupRobotService {
         String reason = null;
         if (failed > 0) {
             reason = failed + " 个群发送失败（" + Texts.cut(String.join("；", failures), 180) + "）";
+        }
+        long elapsed = System.currentTimeMillis() - startedAt;
+        log.info("企业微信群机器人批量发送：workspace={} 目标群数={} 成功={} 失败={} 耗时={}ms",
+                workspaceId, targets.size(), succeeded, failed, elapsed);
+        if (failed > 0) {
+            log.warn("企业微信群机器人批量发送存在失败：workspace={} 失败数={} 原因={}",
+                    workspaceId, failed, safeError(reason));
         }
         return new GroupSendResult(true, succeeded > 0, targets.size(), succeeded, failed, reason);
     }
@@ -199,17 +210,23 @@ public class WeComGroupRobotService {
     }
 
     /** 发送成功返回 null，失败返回可直接展示的中文原因；地址里的 key 不进入结果与日志。 */
-    private String send(WeComGroupRobot robot, String content) {
+    private String send(WeComGroupRobot robot, String content, String scene, boolean quietSuccess) {
         String url;
         try {
             url = crypto.decrypt(robot.getWebhookCipher());
         } catch (Exception e) {
-            return recordFailure(robot, "Webhook 解密失败，请重新填写");
+            String reason = "Webhook 解密失败，请重新填写";
+            log.warn("企业微信群机器人配置不可用：workspace={} robot={} name={} corp={} 场景={} - {}",
+                    robot.getWorkspaceId(), robot.getId(), robot.getName(), robot.getCorpId(), scene, reason);
+            return recordFailure(robot, reason);
         }
         String invalid = checkWebhook(url);
         if (invalid != null) {
+            log.warn("企业微信群机器人配置不可用：workspace={} robot={} name={} corp={} 场景={} - {}",
+                    robot.getWorkspaceId(), robot.getId(), robot.getName(), robot.getCorpId(), scene, invalid);
             return recordFailure(robot, invalid);
         }
+        String host = safeHost(url);
         Map<String, Object> text = new LinkedHashMap<String, Object>();
         text.put("content", content);
         Map<String, Object> payload = new LinkedHashMap<String, Object>();
@@ -217,18 +234,63 @@ public class WeComGroupRobotService {
         payload.put("text", text);
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
+        long startedAt = System.currentTimeMillis();
         try {
             String resp = templates.webhook().postForObject(url, new HttpEntity<Map<String, Object>>(payload, headers), String.class);
+            long elapsed = System.currentTimeMillis() - startedAt;
             JsonNode node = Texts.trimToNull(resp) == null ? null : json.readTree(resp);
             if (node == null || !node.has("errcode") || node.path("errcode").asInt(-1) != 0) {
+                int errcode = node == null ? -1 : node.path("errcode").asInt(-1);
                 String detail = node == null ? "空响应" : shortErrmsg(node.path("errmsg").asText(""));
+                log.warn("企业微信群机器人发送失败：workspace={} robot={} name={} corp={} host={} 场景={} errcode={} 耗时={}ms - {}",
+                        robot.getWorkspaceId(), robot.getId(), robot.getName(), robot.getCorpId(), host, scene,
+                        errcode, elapsed, safeError(detail));
                 return recordFailure(robot, "企业微信返回失败" + (detail.isEmpty() ? "" : "：" + detail));
             }
             mapper.updateResult(robot.getId(), LocalDateTime.now(), "success");
+            if (quietSuccess) {
+                log.debug("企业微信群机器人发送成功：workspace={} robot={} name={} corp={} host={} 场景={} 耗时={}ms",
+                        robot.getWorkspaceId(), robot.getId(), robot.getName(), robot.getCorpId(), host, scene, elapsed);
+            } else {
+                log.info("企业微信群机器人发送成功：workspace={} robot={} name={} corp={} host={} 场景={} 耗时={}ms",
+                        robot.getWorkspaceId(), robot.getId(), robot.getName(), robot.getCorpId(), host, scene, elapsed);
+            }
             return null;
         } catch (Exception e) {
+            log.warn("企业微信群机器人请求异常：workspace={} robot={} name={} corp={} host={} 场景={} 耗时={}ms - {}",
+                    robot.getWorkspaceId(), robot.getId(), robot.getName(), robot.getCorpId(), host, scene,
+                    System.currentTimeMillis() - startedAt, safeError(e));
             return recordFailure(robot, "请求失败，详见服务日志");
         }
+    }
+
+    /** 日志只留 scheme://host[:port]，不带 webhook 路径与 key */
+    private static String safeHost(String url) {
+        try {
+            URI u = URI.create(url);
+            if (u.getHost() == null || u.getScheme() == null) {
+                return "<url>";
+            }
+            return u.getScheme() + "://" + u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : "");
+        } catch (RuntimeException ignored) {
+            return "<url>";
+        }
+    }
+
+    private static String safeError(String message) {
+        if (message == null || message.trim().isEmpty()) {
+            return "";
+        }
+        String m = message.replaceAll("https?://\\S+", "<url>").trim();
+        return m.length() > 200 ? m.substring(0, 200) : m;
+    }
+
+    private static String safeError(Exception e) {
+        String m = e.getMessage();
+        if (m == null || m.trim().isEmpty()) {
+            return e.getClass().getSimpleName();
+        }
+        return safeError(m);
     }
 
     private String recordFailure(WeComGroupRobot robot, String reason) {

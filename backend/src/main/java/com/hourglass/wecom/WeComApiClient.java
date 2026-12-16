@@ -3,12 +3,15 @@ package com.hourglass.wecom;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.config.OutboundTemplates;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -18,6 +21,8 @@ import java.util.Map;
  */
 @Component
 public class WeComApiClient {
+
+    private static final Logger log = LoggerFactory.getLogger(WeComApiClient.class);
 
     private final OutboundTemplates templates;
     private final ObjectMapper json;
@@ -30,43 +35,106 @@ public class WeComApiClient {
     }
 
     public TokenResult getToken(String corpId, String secret) {
-        String url = props.getApiBaseUrl() + "/cgi-bin/gettoken?corpid=" + enc(corpId)
-                + "&corpsecret=" + enc(secret);
-        JsonNode node = get(url);
-        requireOk(node);
-        String token = text(node, "access_token");
-        if (token == null) {
-            throw new WeComApiException(-1, "gettoken 未返回 access_token");
+        long startedAt = System.currentTimeMillis();
+        try {
+            String url = props.getApiBaseUrl() + "/cgi-bin/gettoken?corpid=" + enc(corpId)
+                    + "&corpsecret=" + enc(secret);
+            JsonNode node = get(url);
+            requireOk(node);
+            String token = text(node, "access_token");
+            if (token == null) {
+                throw new WeComApiException(-1, "gettoken 未返回 access_token");
+            }
+            TokenResult result = new TokenResult(token, node.path("expires_in").asInt(7200));
+            log.info("企微接口调用成功：api=gettoken corp={} host={} expiresIn={} 耗时={}ms",
+                    corpId, host(), result.getExpiresIn(), elapsed(startedAt));
+            return result;
+        } catch (RuntimeException e) {
+            logFailure("gettoken", "corp=" + corpId, startedAt, e);
+            throw e;
         }
-        return new TokenResult(token, node.path("expires_in").asInt(7200));
     }
 
     /** snsapi_base 授权：code 换成员身份；非企业成员时 userid 为空 */
     public UserInfo getUserByCode(String token, String code) {
-        String url = props.getApiBaseUrl() + "/cgi-bin/auth/getuserinfo?access_token=" + enc(token)
-                + "&code=" + enc(code);
-        JsonNode node = get(url);
-        requireOk(node);
-        return new UserInfo(
-                text(node, "userid"),
-                text(node, "UserId"),
-                text(node, "openid"),
-                text(node, "deviceId"));
+        long startedAt = System.currentTimeMillis();
+        try {
+            String url = props.getApiBaseUrl() + "/cgi-bin/auth/getuserinfo?access_token=" + enc(token)
+                    + "&code=" + enc(code);
+            JsonNode node = get(url);
+            requireOk(node);
+            UserInfo info = new UserInfo(
+                    text(node, "userid"),
+                    text(node, "UserId"),
+                    text(node, "openid"),
+                    text(node, "deviceId"));
+            log.info("企微接口调用成功：api=getuserinfo host={} 命中成员={} 耗时={}ms",
+                    host(), info.effectiveUserId() != null, elapsed(startedAt));
+            return info;
+        } catch (RuntimeException e) {
+            logFailure("getuserinfo", null, startedAt, e);
+            throw e;
+        }
     }
 
     public SendResult sendMessage(String token, Map<String, Object> payload) {
-        String url = props.getApiBaseUrl() + "/cgi-bin/message/send?access_token=" + enc(token);
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        ResponseEntity<String> resp = templates.wecom().postForEntity(url,
-                new HttpEntity<Map<String, Object>>(payload, headers), String.class);
-        JsonNode node = parse(resp.getBody());
-        requireOk(node);
-        return new SendResult(
-                node.path("errcode").asInt(0),
-                text(node, "errmsg"),
-                text(node, "invaliduser"),
-                text(node, "msgid"));
+        long startedAt = System.currentTimeMillis();
+        try {
+            String url = props.getApiBaseUrl() + "/cgi-bin/message/send?access_token=" + enc(token);
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            ResponseEntity<String> resp = templates.wecom().postForEntity(url,
+                    new HttpEntity<Map<String, Object>>(payload, headers), String.class);
+            JsonNode node = parse(resp.getBody());
+            requireOk(node);
+            SendResult result = new SendResult(
+                    node.path("errcode").asInt(0),
+                    text(node, "errmsg"),
+                    text(node, "invaliduser"),
+                    text(node, "msgid"));
+            log.info("企微接口调用成功：api=message/send host={} msgtype={} errcode={} msgid={} 耗时={}ms",
+                    host(), payload == null ? null : payload.get("msgtype"), result.getErrcode(),
+                    result.getMsgId(), elapsed(startedAt));
+            return result;
+        } catch (RuntimeException e) {
+            logFailure("message/send", payload == null ? null : "msgtype=" + payload.get("msgtype"),
+                    startedAt, e);
+            throw e;
+        }
+    }
+
+    private void logFailure(String api, String extra, long startedAt, RuntimeException e) {
+        String reason = e instanceof WeComApiException
+                ? "errcode=" + ((WeComApiException) e).getErrcode() + " " + safeMessage(e)
+                : e.getClass().getSimpleName() + " " + safeMessage(e);
+        log.warn("企微接口调用失败：api={}{} host={} 耗时={}ms - {}",
+                api, extra == null || extra.isEmpty() ? "" : " " + extra, host(), elapsed(startedAt), reason);
+    }
+
+    private static long elapsed(long startedAt) {
+        return System.currentTimeMillis() - startedAt;
+    }
+
+    /** 地址里含 corpsecret/access_token/code，日志只保留 scheme://host[:port] */
+    private String host() {
+        try {
+            URI u = URI.create(props.getApiBaseUrl());
+            if (u.getHost() == null || u.getScheme() == null) {
+                return "<host>";
+            }
+            return u.getScheme() + "://" + u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : "");
+        } catch (RuntimeException ignored) {
+            return "<host>";
+        }
+    }
+
+    private static String safeMessage(Throwable e) {
+        String m = e.getMessage();
+        if (m == null || m.trim().isEmpty()) {
+            return "";
+        }
+        m = m.replaceAll("https?://\\S+", "<url>");
+        return m.length() > 200 ? m.substring(0, 200) : m;
     }
 
     public Map<String, Object> textcard(String toUser, String title, String description, String url) {

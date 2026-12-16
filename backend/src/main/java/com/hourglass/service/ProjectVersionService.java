@@ -15,6 +15,8 @@ import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.VersionCommitmentMapper;
 import com.hourglass.mapper.VersionProjectMapper;
 import com.hourglass.mapper.VersionTaskMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,8 @@ import java.util.Set;
 
 @Service
 public class ProjectVersionService {
+
+    private static final Logger log = LoggerFactory.getLogger(ProjectVersionService.class);
 
     private final ProjectVersionMapper versionMapper;
     private final VersionTaskMapper versionTaskMapper;
@@ -782,6 +786,8 @@ public class ProjectVersionService {
         }
         /* 版本域唯一缺日志的动作：创建后与 update/start 一样进 version_log */
         releaseService.log(userId, workspaceId, version.getId(), "version_create", null, null, version);
+        log.info("创建版本：id={} workspace={} 项目={} 名称={} 覆盖项目数={}（操作人 {}）",
+                version.getId(), workspaceId, version.getReqId(), version.getName(), coverage.size(), userId);
         return getForUpdate(workspaceId, version.getId());
     }
 
@@ -848,6 +854,9 @@ public class ProjectVersionService {
             captureCommitment(old);
         }
         releaseService.log(userId, workspaceId, id, "version_update", req.getTaskChangeReason(), null, req);
+        log.info("编辑版本：id={} workspace={} 项目={} 名称={} 状态={}{}（操作人 {}）",
+                id, workspaceId, old.getReqId(), old.getName(), old.getStatus(),
+                becameActive ? "（自动转进行中）" : "", userId);
         return getForUpdate(workspaceId, id);
     }
 
@@ -876,6 +885,8 @@ public class ProjectVersionService {
             }
             captureCommitment(version);
             releaseService.log(userId, workspaceId, id, "version_start", null, null, version);
+            log.info("开始版本：id={} workspace={} 项目={} 名称={}（操作人 {}）",
+                    id, workspaceId, version.getReqId(), version.getName(), userId);
         }
         return getForUpdate(workspaceId, id);
     }
@@ -958,6 +969,9 @@ public class ProjectVersionService {
         }
         releaseService.log(userId, workspaceId, id,
                 "closed".equals(status) ? "version_close" : "version_cancel", reason, null, status);
+        log.info("结束版本：id={} workspace={} 项目={} 名称={} 结果={} 原因={}（操作人 {}）",
+                id, workspaceId, version.getReqId(), version.getName(), status,
+                Texts.cut(reason, 100), userId);
         return getForUpdate(workspaceId, id);
     }
 
@@ -1018,6 +1032,8 @@ public class ProjectVersionService {
         }
         /* 测试计划不阻塞版本删除，但不能留悬空 version_id（否则计划再保存会因版本校验失败） */
         versionMapper.clearTestPlanVersion(workspaceId, id);
+        log.info("删除版本：id={} workspace={} 项目={} 名称={}（操作人 {}）",
+                id, workspaceId, version.getReqId(), version.getName(), userId);
     }
 
     @Transactional
