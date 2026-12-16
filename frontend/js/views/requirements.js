@@ -5639,7 +5639,8 @@ function rrdQuickOnSaved(doc){
     st.stale = true;
     st.pillVisible = false;
   }else{
-    st.pillVisible = true;
+    /* 能力不可用时保存不能把入口重新露出来：与 rrdQuickInit 的判定保持一致 */
+    st.pillVisible = !rrdQuickCapBlocked();
   }
   renderRrdQuick();
 }
