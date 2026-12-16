@@ -2819,12 +2819,12 @@ function docWatchPromptMount(el, docId, scope){
     host.appendChild(el);
     return true;
   }
-  /* 阅读页优先贴评论输入框上方；评论侧栏收起、输入框隐藏或在就地编辑时改为底部浮条 */
+  /* 阅读页优先贴评论输入框上方；新阅读默认是可编辑面，只要评论栏开着且输入框可见就仍贴在评论区，
+     只有评论侧栏收起或输入框隐藏时才改为底部浮条 */
   var form = $("rrdCommentForm");
   var panel = $("rrdComments");
   var formVisible = form && form.style.display !== "none" && (!panel || !panel.hidden);
-  var inlineHere = rrdInline && rrdInline.id === docId;
-  if(formVisible && !inlineHere){
+  if(formVisible){
     form.insertBefore(el, form.firstChild);
     return true;
   }
@@ -6481,6 +6481,8 @@ function renderReqDocReader(doc){
   if(rrdCommentsOpen) toggleRrdComments(true, "comments", false);
   /* 侧栏默认收起时也要拉一次评论：正文黄色高亮与评论计数依赖 rrdComments */
   else loadRrdComments();
+  /* 不要求先评论 / 保存：打开一篇可关注的文档就尝试提示一次（发布态、负责人、频控与暂停由服务端判定） */
+  docWatchPromptCheck(doc.id, "reader");
   /* 能力注册表可能晚于首帧到达：先按静态入口渲染，到齐后再按后端权限/额度重绘一次 */
   if(!aiCapsSnapshot()){
     aiCapsReady(function(){
@@ -12760,6 +12762,7 @@ function postRrdReply(parentId, content, pending, ta){
     else if(pending.length) toast("回复已发表，附件已上传", "fs");
     loadRrdComments({ anchorId: parentId });
     loadRrdCommentCount(docId);
+    docWatchPromptCheck(docId, "reader");
   }).catch(function(ex){ toast(ex.message || "回复发表失败", "bad"); })
   .then(function(){ var b = document.querySelector("[data-rrd-reply-send]"); if(b) b.disabled = false; });
 }
@@ -15747,6 +15750,7 @@ function openReqDocEditor(id, opts){
     setReqDocReplyTo(null);
     clearDocCommentFiles("editor");
     loadReqDocComments(doc.id);
+    docWatchPromptCheck(doc.id, "editor");
     if(reopenComments) setReqDocCommentsOpen(true, { skipLoad: true });
     loadReqDocAttachments(doc.id);
     if(!reqDocReadOnly) setTimeout(function(){ checkDraftRecovery(doc.id); }, 500);
