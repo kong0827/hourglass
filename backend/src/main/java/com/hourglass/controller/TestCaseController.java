@@ -175,16 +175,46 @@ public class TestCaseController {
         return ApiResult.ok(caseService.runDrillPage(ws.getId(), userId, reqId, dim, key, offset, limit));
     }
 
-    /** 需求—用例—缺陷覆盖矩阵（分页；末尾「未关联需求」汇总行随 total 计入） */
+    /** 需求—用例—缺陷覆盖矩阵（服务端分页 + 标题/覆盖分层/指定需求筛选；单项目或逗号分隔多项目） */
     @GetMapping("/api/test-cases/coverage")
     public ApiResult<PageResult<com.hourglass.dto.CaseCoverageRow>> coverage(
             @RequestParam(required = false) String reqId,
+            @RequestParam(required = false) String reqIds,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String demandId,
+            @RequestParam(required = false) String demandIds,
+            @RequestParam(required = false) Boolean includeUnlinked,
             @RequestParam(required = false) Integer offset,
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.coveragePage(ws.getId(), userId, reqId, offset, limit));
+        return ApiResult.ok(caseService.coveragePage(ws.getId(), userId, reqId, reqIds, q, scope,
+                demandId, demandIds, offset, limit, !Boolean.FALSE.equals(includeUnlinked)));
+    }
+
+    /** 需求覆盖率汇总：有用例 / 已执行 / 全通过，直接读聚合结果而非遍历需求行 */
+    @GetMapping("/api/test-cases/coverage/summary")
+    public ApiResult<com.hourglass.dto.CaseCoverageSummary> coverageSummary(
+            @RequestParam(required = false) String reqId,
+            @RequestParam(required = false) String reqIds,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(caseService.coverageSummary(ws.getId(), userId, reqId, reqIds));
+    }
+
+    /** 覆盖矩阵展开：指定需求下的用例行（分页，含关联工作项），替代按项目拉全量用例 */
+    @GetMapping("/api/test-cases/coverage/cases")
+    public ApiResult<PageResult<TestCaseView>> coverageCases(
+            @RequestParam String demandId,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(caseService.coverageCasesPage(ws.getId(), userId, demandId, offset, limit));
     }
 
     /** 用例编辑器的工作项候选：必须先有主需求，只返回该需求下的工作项（分页） */

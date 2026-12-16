@@ -189,16 +189,29 @@ public interface TestCaseMapper {
     List<com.hourglass.dto.CaseCoverageRow> selectCoverageByDemand(@Param("workspaceId") String workspaceId,
                                                                    @Param("reqId") String reqId);
 
-    int countCoverageByDemand(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+    int countCoverageByDemand(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                              @Param("q") String q, @Param("scope") String scope,
+                              @Param("demandIds") List<String> demandIds);
 
     List<com.hourglass.dto.CaseCoverageRow> selectCoverageByDemandPage(@Param("workspaceId") String workspaceId,
                                                                        @Param("reqId") String reqId,
+                                                                       @Param("q") String q,
+                                                                       @Param("scope") String scope,
+                                                                       @Param("demandIds") List<String> demandIds,
                                                                        @Param("offset") int offset,
                                                                        @Param("limit") int limit);
+
+    /** 需求覆盖率汇总：一次 SQL 算「有用例 / 已执行 / 全通过」 */
+    com.hourglass.dto.CaseCoverageSummary selectCoverageSummary(@Param("workspaceId") String workspaceId,
+                                                                @Param("reqId") String reqId);
 
     /** 覆盖矩阵：未关联任何需求的用例单独成行 */
     com.hourglass.dto.CaseCoverageRow selectUnlinkedCoverage(@Param("workspaceId") String workspaceId,
                                                              @Param("reqId") String reqId);
+
+    /** 是否存在未关联需求的用例：分页算 total 时先用存在性判断，避免每页都做聚合 */
+    int existsUnlinkedCoverage(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                               @Param("failedOnly") boolean failedOnly);
 
     /** 全局搜索：跨项目匹配标题/模块/前置条件/编号，viewerId 非空时排除无权限项目 */
     List<com.hourglass.dto.SearchHit> searchVisible(@Param("workspaceId") String workspaceId,

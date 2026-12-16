@@ -24,6 +24,9 @@ public interface TestPlanCaseMapper {
 
     int countByPlan(@Param("planId") String planId);
 
+    /** 发布必测统计：passed / failed(含 blocked) / untested，一次聚合不拉计划内全部用例 */
+    com.hourglass.dto.TestPlanRequiredStats selectRequiredStats(@Param("planId") String planId);
+
     /** 发布检查：按版本汇总其测试计划内的用例（同一用例多计划出现时由服务层取最差结果） */
     List<com.hourglass.dto.ReleaseCheckCase> selectEvidenceCasesByVersion(@Param("workspaceId") String workspaceId,
                                                                          @Param("versionId") String versionId);

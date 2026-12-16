@@ -19,14 +19,16 @@ public interface TestPlanMapper {
     /** 导入缺陷时按名称/ID 解析关联计划：只取定位与版本字段 */
     List<TestPlan> selectMiniByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
-    /** 项目下计划列表（含圈选/执行汇总，一次聚合带回） */
+    /** 项目下计划列表（含圈选/执行汇总，一次聚合带回）；status 可选按状态过滤 */
     List<TestPlanView> selectViewByReq(@Param("workspaceId") String workspaceId,
                                        @Param("reqId") String reqId,
                                        @Param("versionId") String versionId,
+                                       @Param("status") String status,
                                        @Param("offset") int offset, @Param("limit") int limit);
 
     int countByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
-                   @Param("versionId") String versionId);
+                   @Param("versionId") String versionId,
+                   @Param("status") String status);
 
     /** 版本范围（工作项 → 用例）内的候选用例：带验证工作项，服务层按用例去重 */
     List<com.hourglass.dto.VersionTestCaseRow> selectCasesByVersion(@Param("workspaceId") String workspaceId,
@@ -57,6 +59,9 @@ public interface TestPlanMapper {
                                                                          @Param("versionIds") List<String> versionIds);
 
     TestPlanView selectViewById(@Param("id") String id);
+
+    /** 报告发布证据：本项目最近更新的已完成计划（取不到则无证据，不拉全量计划列表） */
+    TestPlanView selectLatestDoneByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
     /** 计划状态流转（draft/running/done）：独立语句，避免与编辑信息互相覆盖 */
     int updateStatus(@Param("id") String id, @Param("status") String status);

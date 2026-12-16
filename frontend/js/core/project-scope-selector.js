@@ -72,13 +72,14 @@ function setName(id, rows){
   return id || "";
 }
 function singleLabel(value, rows){
+  var list = projectRows(rows || []);
   if(!value) return "请选择项目";
   if(value.kind === "all") return "全部项目";
   if(value.kind === "set"){
-    var n = rows.filter(function(p){ return p.setId === value.id && !p.archived; }).length;
-    return "项目集 · " + setName(value.id, rows) + (n ? " · " + n + " 个项目" : "");
+    var n = list.filter(function(p){ return p.setId === value.id && !p.archived; }).length;
+    return "项目集 · " + setName(value.id, list) + (n ? " · " + n + " 个项目" : "");
   }
-  return projectName(value.id, rows) || "请选择项目";
+  return projectName(value.id, list) || "请选择项目";
 }
 function multiLabel(value, rows, opts){
   var v = canonicalMulti(value, rows, opts);
@@ -144,10 +145,11 @@ function openProjectScope(anchor, options){
   var draft = mode === "multi" ? JSON.parse(JSON.stringify(value)) : value;
   var q = "", folded = {}, lastFocus = null;
   function projectsOnly(){ return typeof opts.projectsOnly === "function" ? !!opts.projectsOnly() : !!opts.projectsOnly; }
+  function titleText(){ return typeof opts.title === "function" ? opts.title() : opts.title; }
   var el = document.createElement("div");
   el.className = "menu scope-picker";
   el.setAttribute("role", "dialog");
-  el.setAttribute("aria-label", opts.title || (mode === "owner" ? "选择项目" : "选择项目范围"));
+  el.setAttribute("aria-label", titleText() || (mode === "owner" ? "选择项目" : "选择项目范围"));
   el.tabIndex = -1;
 
   function groupState(g){
@@ -248,7 +250,7 @@ function openProjectScope(anchor, options){
       if(!body) body = noSearch();
     }
     var sub = mode === "owner" ? "仅显示可写入项目" : groups.filter(function(g){ return !!g.set; }).length + " 个项目集 · " + rows.length + " 个项目";
-    el.innerHTML = '<div class="scope-picker-head"><span class="scope-title">' + esc(opts.title || (mode === "owner" ? "选择项目" : "选择项目范围")) + '</span><span class="scope-meta">' + esc(sub) + '</span>' +
+    el.innerHTML = '<div class="scope-picker-head"><span class="scope-title">' + esc(titleText() || (mode === "owner" ? "选择项目" : "选择项目范围")) + '</span><span class="scope-meta">' + esc(sub) + '</span>' +
       '<button class="scope-close" type="button" data-scope-close aria-label="关闭">' + icon("close", 14) + "</button></div>" +
       '<label class="scope-search">' + icon("search", 14) + '<input type="search" data-scope-search value="' + esc(oldQ) + '" placeholder="' + (mode === "owner" ? "搜索项目…" : "搜索项目集或项目…") + '" aria-label="' + (mode === "owner" ? "搜索项目" : "搜索项目集或项目") + '" autocomplete="off"></label>' +
       '<div class="scope-picker-body">' + body + '</div><div class="scope-picker-foot">' + footer() + '<button class="btn sm primary scope-done" type="button" data-scope-done>完成</button></div>';
@@ -529,9 +531,8 @@ function mountMultiScope(select, options){
     var rows = projects();
     var multi = currentMode() === "multi";
     var selected = currentValue();
-    var selectedId = typeof selected === "string" ? selected : (selected && selected.id);
     var text = multi ? multiLabel(selected, rows, opts)
-      : ((rows.filter(function(p){ return p.id === selectedId; })[0] || {}).name || "请选择项目");
+      : singleLabel(typeof selected === "string" ? { kind:"project", id:selected } : selected, rows);
     trigger.innerHTML = '<span class="scope-trigger-icon">' + icon("layers", 14) + "</span>" +
       '<span class="scope-trigger-value">' + esc(text) + '</span><span class="caret"></span>';
     trigger.disabled = !!select.disabled;
@@ -575,4 +576,4 @@ function mountMultiScope(select, options){
   return mounted;
 }
 
-export { canonicalMulti, expandedProjects, mountMultiScope, mountSingleScope, multiLabel, openProjectScope, singleFromNative, singleToNative };
+export { canonicalMulti, expandedProjects, mountMultiScope, mountSingleScope, multiLabel, openProjectScope, singleFromNative, singleLabel, singleToNative };

@@ -80,14 +80,37 @@ public class TestPlanService {
 
     public com.hourglass.dto.PageResult<TestPlanView> page(String workspaceId, String userId, String reqId,
                                                             String versionId, int offset, int limit) {
+        return page(workspaceId, userId, reqId, versionId, null, offset, limit);
+    }
+
+    public com.hourglass.dto.PageResult<TestPlanView> page(String workspaceId, String userId, String reqId,
+                                                            String versionId, String status, int offset, int limit) {
         projectAccess.assertView(workspaceId, userId, reqId);
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.max(1, Math.min(100, limit));
         String version = Texts.trimToNull(versionId);
-        int total = planMapper.countByReq(workspaceId, reqId, version);
+        String st = Texts.trimToNull(status);
+        int total = planMapper.countByReq(workspaceId, reqId, version, st);
         List<TestPlanView> items = total <= safeOffset ? new ArrayList<TestPlanView>()
-                : planMapper.selectViewByReq(workspaceId, reqId, version, safeOffset, safeLimit);
+                : planMapper.selectViewByReq(workspaceId, reqId, version, st, safeOffset, safeLimit);
         return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
+    }
+
+    /** 报告发布证据：最近更新的已完成计划 + 发布必测聚合（不拉全量计划与计划内用例） */
+    public Map<String, Object> evidence(String workspaceId, String userId, String reqId) {
+        projectAccess.assertView(workspaceId, userId, reqId);
+        int planCount = planMapper.countByReq(workspaceId, reqId, null, null);
+        TestPlanView plan = planMapper.selectLatestDoneByReq(workspaceId, reqId);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("plan", plan);
+        out.put("planCount", planCount);
+        com.hourglass.dto.TestPlanRequiredStats stats = plan == null ? null
+                : planCaseMapper.selectRequiredStats(plan.getId());
+        out.put("total", stats == null ? 0 : stats.getTotal());
+        out.put("passed", stats == null ? 0 : stats.getPassed());
+        out.put("failed", stats == null ? 0 : stats.getFailed());
+        out.put("untested", stats == null ? 0 : stats.getUntested());
+        return out;
     }
 
     /** 计划详情：本体与执行汇总；用例行通过独立分页接口读取 */

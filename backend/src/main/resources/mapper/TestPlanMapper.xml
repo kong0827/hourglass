@@ -59,6 +59,7 @@
     LEFT JOIN app_user u ON u.id = p.executor_user_id
     WHERE p.workspace_id = #{workspaceId} AND p.req_id = #{reqId}
     <if test="versionId != null and versionId != ''">AND p.version_id = #{versionId}</if>
+    <if test="status != null and status != ''">AND p.status = #{status}</if>
     ORDER BY (p.status = 'done'), p.created_at DESC, p.id DESC
     LIMIT #{limit} OFFSET #{offset}
   </select>
@@ -67,6 +68,7 @@
     SELECT COUNT(*) FROM test_plan p
     WHERE p.workspace_id = #{workspaceId} AND p.req_id = #{reqId}
     <if test="versionId != null and versionId != ''">AND p.version_id = #{versionId}</if>
+    <if test="status != null and status != ''">AND p.status = #{status}</if>
   </select>
 
   <!-- 版本 → 工作项 → 用例：带验证工作项，服务层按用例去重 -->
@@ -162,6 +164,16 @@
     LEFT JOIN project_version v ON v.id = p.version_id AND v.workspace_id = p.workspace_id
     LEFT JOIN app_user u ON u.id = p.executor_user_id
     WHERE p.id = #{id}
+  </select>
+
+  <select id="selectLatestDoneByReq" resultType="com.hourglass.dto.TestPlanView">
+    SELECT p.*, v.name AS version_name, u.display_name AS executor_name, <include refid="agg"/>
+    FROM test_plan p
+    LEFT JOIN project_version v ON v.id = p.version_id AND v.workspace_id = p.workspace_id
+    LEFT JOIN app_user u ON u.id = p.executor_user_id
+    WHERE p.workspace_id = #{workspaceId} AND p.req_id = #{reqId} AND p.status = 'done'
+    ORDER BY p.updated_at DESC, p.id DESC
+    LIMIT 1
   </select>
 
   <update id="updateStatus">

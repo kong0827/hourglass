@@ -460,6 +460,8 @@
   .cov-row > span:nth-child(10){display:inline-flex;margin-left:auto;}
 }
 .tc-load-more{height:34px;margin-top:6px;border-style:dashed;border-color:var(--border-strong);color:var(--text-2);}
+.cov-more,.rep-cov-more{display:flex;justify-content:center;padding:8px 14px;}
+.cov-more .tc-load-more,.rep-cov-more .tc-load-more{margin-top:0;}
 /* 缺陷 tab：一条缺陷一行，默认未关闭、按严重度排序 */
 #tcModeSeg button{display:inline-flex;align-items:center;gap:5px;}
 /* 原型 subtabs 的计数是中性小字，不用红色药丸抢占注意 */

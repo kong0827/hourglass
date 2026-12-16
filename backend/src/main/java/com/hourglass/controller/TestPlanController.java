@@ -102,15 +102,25 @@ public class TestPlanController {
         return ApiResult.ok(batchService.removeCases(userId, ws.getId(), id, req.getCaseIds()));
     }
 
+    /** 报告发布证据：最近更新的已完成计划与发布必测统计（聚合返回，避免全量拉取） */
+    @GetMapping("/api/test-plans/evidence")
+    public ApiResult<Map<String, Object>> evidence(@RequestParam String reqId,
+                                                   @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(planService.evidence(ws.getId(), userId, reqId));
+    }
+
     @GetMapping("/api/test-plans")
     public ApiResult<PageResult<TestPlanView>> list(@RequestParam String reqId,
                                                     @RequestParam(required = false) String versionId,
+                                                    @RequestParam(required = false) String status,
                                                     @RequestParam(required = false) String workspace,
                                                     @RequestParam(required = false) Integer offset,
                                                     @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(planService.page(ws.getId(), userId, reqId, versionId,
+        return ApiResult.ok(planService.page(ws.getId(), userId, reqId, versionId, status,
                 offset == null ? 0 : offset, limit == null ? 100 : limit));
     }
 

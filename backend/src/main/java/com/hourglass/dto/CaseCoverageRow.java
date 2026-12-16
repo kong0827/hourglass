@@ -6,6 +6,7 @@ import lombok.Data;
 @Data
 public class CaseCoverageRow {
 
+    private String reqId;
     private String demandId;
     private String demandTitle;
     private String demandStatus;
@@ -19,4 +20,6 @@ public class CaseCoverageRow {
     private Integer untested;
     /** 关联用例转出的缺陷任务数（按用例去重） */
     private Integer bugCount;
+    /** 关联用例挂载的（未删除）工作项数：需求行头「已关联 N 项工作项」用，不再拉全量用例 */
+    private Integer workItemCount;
 }

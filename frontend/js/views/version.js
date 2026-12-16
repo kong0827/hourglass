@@ -1047,7 +1047,7 @@ function scopeTasks(all, stats){
 function sideId(){ return encodeURIComponent(st.id); }
 function sideTestReq(){ return API.get("/api/versions/" + sideId() + "/test-overview"); }
 function sideMembersReq(){ return API.get("/api/versions/" + sideId() + "/members"); }
-/* 需求用例覆盖：按版本覆盖项目分别取，再按需求合并；单个项目失败只丢该项目的覆盖，不影响清单 */
+/* 版本覆盖项目（去重）；没有覆盖项目时退回当前主项目 */
 function coverageProjectIds(){
   var ids = [], seen = {};
   ((st.version || {}).coverageProjects || []).forEach(function(c){
@@ -1057,12 +1057,39 @@ function coverageProjectIds(){
   if(!ids.length && st.reqId && !seen[st.reqId]) ids.push(st.reqId);
   return ids;
 }
+/* 需求用例覆盖：版本需求页只关心本版本的需求，按需求 ID 分块查服务端覆盖行，
+   不再逐项目拉全量需求覆盖；单个请求失败只丢该块，不影响清单 */
 function sideCoverageReq(){
-  var ids = coverageProjectIds();
-  if(!ids.length) return Promise.resolve({});
-  return Promise.all(ids.map(function(pid){
-    return API.getAllPages("/api/test-cases/coverage", { reqId: pid }).catch(function(){ return []; });
-  })).then(function(lists){
+  var dm = extra.demands;
+  if(dm.rows == null && dm.loading && dm._promise){
+    return dm._promise.then(function(){
+      if(extra.demands !== dm || dm.rows == null) return {};
+      return sideCoverageReq();
+    });
+  }
+  var demands = extra.demands.rows || [];
+  var byReq = {}, order = [];
+  demands.forEach(function(d){
+    if(!d || !d.id) return;
+    var rid = d.reqId || st.reqId;
+    if(!rid) return;
+    if(!byReq[rid]){ byReq[rid] = []; order.push(rid); }
+    byReq[rid].push(d.id);
+  });
+  if(!order.length) return Promise.resolve({});
+  var jobs = [];
+  order.forEach(function(rid){
+    var ids = byReq[rid];
+    for(var i = 0; i < ids.length; i += 100){
+      var chunk = ids.slice(i, i + 100);
+      jobs.push(API.get("/api/test-cases/coverage", {
+        reqId: rid, demandIds: chunk.join(","), offset: 0, limit: 100
+      }).then(function(page){
+        return (page && page.items) || [];
+      }).catch(function(){ return []; }));
+    }
+  });
+  return Promise.all(jobs).then(function(lists){
     var map = {};
     lists.forEach(function(rows){
       (rows || []).forEach(function(r){ if(r && r.demandId && !map[r.demandId]) map[r.demandId] = r; });
@@ -1106,7 +1133,7 @@ function ensureSide(key){
 }
 function loadSide(current, reqId){
   var id = encodeURIComponent(st.id);
-  fetchSide("demands", current, function(){
+  var demandsP = fetchSide("demands", current, function(){
     /* 项目内整份留着做名字解析；按版本再取一次，补上覆盖项目排到本版本的需求 */
     return Promise.all([
       API.getAllPages("/api/demands", { reqId: reqId }).catch(function(){ return []; }),
@@ -1146,7 +1173,12 @@ function loadSide(current, reqId){
     ensureSide("members");
     if(st.tab === "home") ensureSide("comments");
   });
-  if(st.tab === "demands"){ ensureSide("coverage"); }
+  /* 需求覆盖按本版本需求取数：必须等需求清单到位后再查，避免拿到空清单 */
+  if(st.tab === "demands"){
+    demandsP.then(function(){
+      if(alive(current) && st.tab === "demands") ensureSide("coverage");
+    });
+  }
   if(st.tab === "docs"){ ensureSide("docs"); ensureSide("docPick"); }
 }
 function loadNote(current){
@@ -1176,7 +1208,7 @@ function fetchSide(key, current, get){
   var slot = extra[key];
   slot.loading = true;
   slot.error = "";
-  get().then(function(res){
+  var p = get().then(function(res){
     if(!alive(current)) return;
     var rows = res, page = null;
     if(res && !Array.isArray(res) && Array.isArray(res.items)){
@@ -1194,7 +1226,11 @@ function fetchSide(key, current, get){
     slot.loading = false;
     slot.error = ex.message || "加载失败";
     sideArrived(key);
+  }).then(function(){
+    if(slot._promise === p) slot._promise = null;
   });
+  slot._promise = p;
+  return p;
 }
 /* 侧栏分页列表加载更多：docs / plans / records / log 共用 PageResult 翻页语义 */
 function sideMorePath(key){

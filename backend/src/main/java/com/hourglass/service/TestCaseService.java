@@ -565,29 +565,141 @@ public class TestCaseService {
         return rows;
     }
 
-    /** 覆盖矩阵分页：需求逐行分页，末尾「未关联需求」汇总行按同一 total 计入。 */
+    /** 覆盖矩阵分页：需求逐行分页，末尾「未关联需求」汇总行按同一 total 计入；支持单/多项目与筛选。 */
     public PageResult<com.hourglass.dto.CaseCoverageRow> coveragePage(
-            String workspaceId, String userId, String reqId, Integer offset, Integer limit) {
-        String rid = ensureProject(workspaceId, reqId);
-        projectAccess.assertView(workspaceId, userId, rid);
+            String workspaceId, String userId, String reqId, String reqIds,
+            String q, String scope, String demandId, String demandIds, Integer offset, Integer limit,
+            boolean includeUnlinked) {
+        List<String> rids = resolveCoverageProjects(workspaceId, userId, reqId, reqIds);
+        String key = normalizeCoverageQ(q);
+        String sc = normalizeCoverageScope(scope);
+        List<String> dids = parseDemandIds(demandId, demandIds);
         int off = Paging.offset(offset);
         int lim = Paging.limit(limit);
-        int demandTotal = caseMapper.countCoverageByDemand(workspaceId, rid);
-        com.hourglass.dto.CaseCoverageRow unlinked = caseMapper.selectUnlinkedCoverage(workspaceId, rid);
-        boolean hasUnlinked = unlinked != null && unlinked.getCaseTotal() != null && unlinked.getCaseTotal() > 0;
-        int total = demandTotal + (hasUnlinked ? 1 : 0);
-        List<com.hourglass.dto.CaseCoverageRow> rows = new ArrayList<com.hourglass.dto.CaseCoverageRow>();
-        int end = Math.min(total, off + lim);
-        if (off < demandTotal && off < end) {
-            int demandEnd = Math.min(demandTotal, end);
-            rows.addAll(caseMapper.selectCoverageByDemandPage(workspaceId, rid, off, demandEnd - off));
+        boolean unlinkedCandidate = includeUnlinked && dids.isEmpty()
+                && !"covered".equals(sc) && !"uncovered".equals(sc)
+                && (key == null || "未关联需求".toLowerCase().contains(key.toLowerCase()));
+        int[] demandTotals = new int[rids.size()];
+        boolean[] unlinkedFlags = new boolean[rids.size()];
+        int total = 0;
+        for (int i = 0; i < rids.size(); i++) {
+            String rid = rids.get(i);
+            demandTotals[i] = caseMapper.countCoverageByDemand(workspaceId, rid, key, sc, dids);
+            if (unlinkedCandidate) {
+                unlinkedFlags[i] = caseMapper.existsUnlinkedCoverage(workspaceId, rid, "failed".equals(sc)) > 0;
+            }
+            total += demandTotals[i] + (unlinkedFlags[i] ? 1 : 0);
         }
-        if (hasUnlinked && off <= demandTotal && demandTotal < end) {
-            unlinked.setDemandTitle("未关联需求");
-            unlinked.setDemandStatus("");
-            rows.add(unlinked);
+        List<com.hourglass.dto.CaseCoverageRow> rows = new ArrayList<com.hourglass.dto.CaseCoverageRow>();
+        int cursor = 0;
+        int pageEnd = off + lim;
+        for (int i = 0; i < rids.size(); i++) {
+            String rid = rids.get(i);
+            int demandTotal = demandTotals[i];
+            int projectTotal = demandTotal + (unlinkedFlags[i] ? 1 : 0);
+            int start = Math.max(off, cursor);
+            int end = Math.min(pageEnd, cursor + projectTotal);
+            if (start < end) {
+                int localStart = start - cursor;
+                int localEnd = end - cursor;
+                int demandEnd = Math.min(demandTotal, localEnd);
+                if (localStart < demandEnd) {
+                    List<com.hourglass.dto.CaseCoverageRow> part = caseMapper.selectCoverageByDemandPage(
+                            workspaceId, rid, key, sc, dids, localStart, demandEnd - localStart);
+                    for (com.hourglass.dto.CaseCoverageRow row : part) {
+                        if (row.getReqId() == null) {
+                            row.setReqId(rid);
+                        }
+                    }
+                    rows.addAll(part);
+                }
+                if (unlinkedFlags[i] && localEnd > demandTotal && localStart <= demandTotal) {
+                    com.hourglass.dto.CaseCoverageRow unlinked = caseMapper.selectUnlinkedCoverage(workspaceId, rid);
+                    if (unlinked != null && unlinked.getCaseTotal() != null && unlinked.getCaseTotal() > 0) {
+                        unlinked.setReqId(rid);
+                        unlinked.setDemandTitle("未关联需求");
+                        unlinked.setDemandStatus("");
+                        rows.add(unlinked);
+                    }
+                }
+            }
+            cursor += projectTotal;
         }
         return PageResult.of(rows, total, off, lim);
+    }
+
+    /** 需求覆盖率汇总：单/多项目聚合「有用例 / 已执行 / 全通过」，供报告与矩阵徽标直接读。 */
+    public com.hourglass.dto.CaseCoverageSummary coverageSummary(
+            String workspaceId, String userId, String reqId, String reqIds) {
+        List<String> rids = resolveCoverageProjects(workspaceId, userId, reqId, reqIds);
+        com.hourglass.dto.CaseCoverageSummary sum = new com.hourglass.dto.CaseCoverageSummary();
+        for (String rid : rids) {
+            com.hourglass.dto.CaseCoverageSummary one = caseMapper.selectCoverageSummary(workspaceId, rid);
+            if (one == null) {
+                continue;
+            }
+            sum.setTotal(sum.getTotal() + one.getTotal());
+            sum.setCovered(sum.getCovered() + one.getCovered());
+            sum.setExecuted(sum.getExecuted() + one.getExecuted());
+            sum.setVerified(sum.getVerified() + one.getVerified());
+        }
+        sum.normalize();
+        return sum;
+    }
+
+    private List<String> resolveCoverageProjects(String workspaceId, String userId, String reqId, String reqIds) {
+        List<String> out = new ArrayList<String>();
+        String raw = Texts.trimToNull(reqIds);
+        if (raw != null) {
+            for (String part : raw.split(",")) {
+                String id = Texts.trimToNull(part);
+                if (id != null && !out.contains(id)) {
+                    out.add(id);
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            out.add(ensureProject(workspaceId, reqId));
+        } else {
+            for (String id : out) {
+                ensureProject(workspaceId, id);
+            }
+        }
+        for (String id : out) {
+            projectAccess.assertView(workspaceId, userId, id);
+        }
+        return out;
+    }
+
+    private String normalizeCoverageQ(String q) {
+        String key = Texts.trimToNull(q);
+        return key == null ? null : Texts.cut(key, 80);
+    }
+
+    private String normalizeCoverageScope(String scope) {
+        String sc = Texts.trimToNull(scope);
+        if ("covered".equals(sc) || "uncovered".equals(sc) || "failed".equals(sc)) {
+            return sc;
+        }
+        return null;
+    }
+
+    private List<String> parseDemandIds(String demandId, String demandIds) {
+        List<String> out = new ArrayList<String>();
+        String single = Texts.trimToNull(demandId);
+        if (single != null) {
+            out.add(single);
+        }
+        String raw = Texts.trimToNull(demandIds);
+        if (raw != null) {
+            for (String part : raw.split(",")) {
+                String id = Texts.trimToNull(part);
+                if (id != null && !out.contains(id)) {
+                    out.add(id);
+                }
+            }
+        }
+        return out;
     }
 
     /**
@@ -665,6 +777,34 @@ public class TestCaseService {
                 ? new ArrayList<com.hourglass.dto.TaskCoverageRow>()
                 : caseTaskMapper.selectCoverageByDemandPage(workspaceId, did, off, lim);
         applyTaskRowPublication(workspaceId, rows);
+        return PageResult.of(rows, total, off, lim);
+    }
+
+    /** 覆盖矩阵展开：某条需求下的用例（分页，含关联工作项），供展开工作项用例列表按需取数 */
+    public PageResult<TestCaseView> coverageCasesPage(String workspaceId, String userId,
+                                                      String demandId, Integer offset, Integer limit) {
+        String did = Texts.trimToNull(demandId);
+        if (did == null) {
+            throw AppException.badRequest("请选择需求");
+        }
+        Demand d = demandMapper.selectById(did);
+        if (d == null || !workspaceId.equals(d.getWorkspaceId())) {
+            throw AppException.notFound("需求不存在：" + did);
+        }
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        int off = Paging.offset(offset);
+        int lim = Paging.limit(limit);
+        CaseQuery q = new CaseQuery();
+        q.setWorkspaceId(workspaceId);
+        q.setReqId(d.getReqId());
+        q.setViewerId(userId);
+        q.setDemandId(did);
+        q.setOffset(off);
+        q.setLimit(lim);
+        int total = caseMapper.countByQuery(q);
+        List<TestCaseView> rows = total <= off
+                ? new ArrayList<TestCaseView>() : caseMapper.selectViewByQuery(q);
+        attachTaskLinks(workspaceId, rows);
         return PageResult.of(rows, total, off, lim);
     }
 
