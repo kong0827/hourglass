@@ -1,0 +1,1020 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>平台化与性能 · 交互原型 · 2026-12-16</title>
+<style>
+  :root{
+    --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+    --border:#E4E7EC; --border-strong:#D0D5DD; --tbl-head:#F9FAFB;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+    --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+    --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+    --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+    --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+    --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-xl:16px; --r-pill:999px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+    --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+    --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+    --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+    --ring-focus:0 0 0 3px rgba(37,99,235,.16);
+    --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box;}
+  [hidden]{display:none !important;}
+  html,body{margin:0;height:100%;}
+  body{font-family:var(--font);background:var(--bg-app);color:var(--text);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;overflow:hidden;}
+  button,select,input,textarea{font-family:inherit;}
+  button{cursor:pointer;}
+  svg{display:block;flex:none;}
+
+  .topbar{height:46px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border);z-index:20;overflow-x:auto;}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;letter-spacing:.2px;white-space:nowrap;}
+  .logo{width:23px;height:23px;border-radius:7px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;}
+  .proto-tag{font-size:10px;font-weight:600;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:999px;padding:1px 6px;}
+  .tabs{display:flex;gap:2px;background:var(--surface-sunken);border-radius:9px;padding:3px;margin-left:6px;}
+  .tab{border:0;background:transparent;color:var(--text-3);font-size:12px;font-weight:500;padding:5px 10px;border-radius:7px;display:flex;align-items:center;gap:5px;white-space:nowrap;}
+  .tab:hover{color:var(--text);}
+  .tab.active{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+  .tab-n{font-size:10px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--surface-active);color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;font-weight:600;}
+  .tab.active .tab-n{background:var(--primary);color:#fff;}
+  .sp{flex:1;}
+  .kbd-hint{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px;border:1px solid var(--border);background:var(--surface);border-radius:7px;padding:4px 8px;white-space:nowrap;}
+  .kbd-hint kbd{font-family:inherit;font-size:10.5px;color:var(--text-2);background:var(--surface-sunken);border-radius:4px;padding:0 4px;}
+  .icon-btn{position:relative;width:29px;height:29px;border:1px solid var(--border);background:var(--surface);border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);flex:none;}
+  .avatar{width:27px;height:27px;border-radius:50%;background:linear-gradient(135deg,#2563EB,#7B9FFF);color:#fff;font-size:10.5px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none;}
+
+  .subbar{flex:none;min-height:31px;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--primary-soft);border-bottom:1px solid var(--primary-border);color:var(--text-2);font-size:11.5px;}
+  .sub-dot{width:6px;height:6px;border-radius:50%;background:var(--primary);flex:none;}
+  .subbar b{color:var(--primary-fg);font-weight:600;}
+  .sub-kbd{font-size:10px;color:var(--text-3);border:1px solid var(--primary-border);background:var(--surface);border-radius:5px;padding:1px 5px;white-space:nowrap;}
+
+  .stage{flex:1;min-height:0;overflow:auto;position:relative;}
+  .scene{display:none;}
+  .scene.active{display:block;}
+  .page{max-width:1200px;margin:0 auto;padding:16px 24px 70px;}
+  .crumb{font-size:11.5px;color:var(--text-4);margin-bottom:8px;display:flex;align-items:center;gap:6px;}
+  .crumb b{color:var(--text-2);font-weight:500;}
+  .page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:12px;}
+  .page-head h1{margin:0;font-size:20px;line-height:27px;letter-spacing:.1px;font-weight:650;}
+  .page-sub{margin:3px 0 0;font-size:12px;color:var(--text-3);}
+  .head-actions{margin-left:auto;display:flex;gap:6px;align-items:center;}
+  .btn{height:30px;padding:0 11px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:12px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;}
+  .btn.primary:hover{background:var(--primary-hover);}
+  .btn.ghost{border-color:transparent;background:transparent;}
+  .btn.danger{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg);}
+  .btn.sm{height:26px;font-size:11.5px;padding:0 9px;}
+  .btn.xs{height:23px;font-size:11px;padding:0 7px;border-radius:6px;}
+  .btn.ai{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg);font-weight:600;}
+  .btn[disabled]{opacity:.45;cursor:default;}
+  .pill{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--r-pill);font-size:10.5px;font-weight:600;white-space:nowrap;}
+  .pill.blue{background:var(--primary-soft);color:var(--primary-fg);}
+  .pill.green{background:var(--success-soft);color:var(--success-fg);}
+  .pill.plum{background:var(--plum-soft);color:var(--plum-fg);}
+  .pill.orange{background:var(--warning-soft);color:var(--warning-fg);}
+  .pill.red{background:var(--danger-soft);color:var(--danger-fg);}
+  .pill.gray{background:var(--surface-sunken);color:var(--text-2);}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);}
+  .muted{color:var(--text-3);}
+  .ai-head-ic{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);font-size:15px;flex:none;}
+  .mono{font-family:var(--mono);font-size:11px;}
+
+  .toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-xs);margin-bottom:10px;}
+  .tb-seg{display:flex;align-items:center;gap:5px;}
+  .tb-lbl{font-size:10.5px;color:var(--text-4);font-weight:600;letter-spacing:.02em;}
+  .tb-sep{width:1px;height:18px;background:var(--border);margin:0 2px;}
+  .sel-sm{height:28px;border:1px solid var(--border);border-radius:7px;font-size:11.5px;color:var(--text-2);padding:0 6px;background:var(--surface);}
+  .chip{height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:11.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+  .chip.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .seg{display:inline-flex;background:var(--surface-sunken);border-radius:7px;padding:2px;}
+  .seg button{border:0;background:transparent;font-size:11.5px;color:var(--text-3);padding:3px 9px;border-radius:6px;font-weight:500;}
+  .seg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+
+  /* ---------- 1. 首屏性能 ---------- */
+  .perf-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;align-items:start;}
+  .metric{padding:13px 15px;border-top:1px solid var(--border);}
+  .metric:first-of-type{border-top:0;}
+  .m-top{display:flex;align-items:baseline;gap:8px;}
+  .m-top b{font-size:12.5px;font-weight:600;}
+  .m-top .sp{flex:1;}
+  .m-val{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums;}
+  .m-val.now{color:var(--danger-fg);}
+  .m-val.target{color:var(--success-fg);}
+  .m-arrow{color:var(--text-4);font-size:11px;}
+  .m-desc{font-size:10.5px;color:var(--text-3);margin-top:2px;}
+  .bar-line{display:grid;grid-template-columns:44px 1fr 72px;gap:8px;align-items:center;margin-top:7px;font-size:10.5px;color:var(--text-3);}
+  .bar-track{height:8px;border-radius:999px;background:var(--surface-sunken);overflow:hidden;position:relative;}
+  .bar-fill{display:block;height:100%;border-radius:999px;background:var(--danger);transition:width .35s ease;opacity:.85;}
+  .bar-fill.ok{background:var(--success);}
+  .bar-num{text-align:right;font-variant-numeric:tabular-nums;color:var(--text-2);}
+  .timeline{padding:12px 15px;}
+  .timeline h3{margin:0 0 2px;font-size:12.5px;font-weight:650;}
+  .timeline .sub{font-size:10.5px;color:var(--text-3);margin-bottom:9px;}
+  .tl-step{display:flex;gap:9px;padding:7px 0;border-top:1px dashed var(--border);}
+  .tl-step:first-of-type{border-top:0;}
+  .tl-dot{width:9px;height:9px;border-radius:50%;margin-top:5px;background:var(--primary);flex:none;}
+  .tl-dot.g{background:var(--success);}
+  .tl-dot.p{background:var(--plum);}
+  .tl-main{flex:1;min-width:0;}
+  .tl-main b{font-size:12px;font-weight:600;display:block;}
+  .tl-main small{font-size:10.5px;color:var(--text-3);display:block;margin-top:1px;}
+  .tl-t{font-size:11px;font-variant-numeric:tabular-nums;color:var(--text-2);white-space:nowrap;}
+  .tl-bar{height:5px;border-radius:999px;background:var(--surface-sunken);margin-top:5px;overflow:hidden;}
+  .tl-bar span{display:block;height:100%;background:var(--primary);border-radius:999px;}
+  .budget-note{margin-top:10px;border:1px solid var(--success-border);background:var(--success-soft);border-radius:9px;padding:9px 11px;font-size:11px;line-height:17px;color:var(--text-2);}
+  .budget-note b{color:var(--success-fg);display:block;font-size:11.5px;margin-bottom:2px;}
+
+  /* ---------- 2. 导入迁移 ---------- */
+  .steps{display:flex;align-items:center;gap:6px;margin-bottom:12px;}
+  .step-b{display:flex;align-items:center;gap:7px;border:1px solid var(--border);background:var(--surface);border-radius:99px;padding:5px 11px 5px 6px;font-size:11.5px;color:var(--text-3);}
+  .step-b .n{width:20px;height:20px;border-radius:50%;background:var(--surface-sunken);color:var(--text-3);display:grid;place-items:center;font-size:10.5px;font-weight:650;}
+  .step-b.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .step-b.on .n{background:var(--primary);color:#fff;}
+  .step-b.done{color:var(--success-fg);border-color:var(--success-border);background:var(--success-soft);}
+  .step-b.done .n{background:var(--success);color:#fff;}
+  .step-sep{width:18px;height:1px;background:var(--border-strong);}
+  .imp-layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:12px;align-items:start;}
+  .imp-card{padding:14px 16px;min-height:450px;display:flex;flex-direction:column;}
+  .imp-card h2{margin:0 0 3px;font-size:14px;font-weight:650;}
+  .imp-card .hint{margin:0 0 10px;font-size:11.5px;color:var(--text-3);}
+  .imp-foot{margin-top:auto;display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--border);}
+  .src-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .src{border:1px solid var(--border);border-radius:10px;padding:12px;cursor:pointer;background:var(--surface);}
+  .src:hover{border-color:var(--primary-border);}
+  .src.on{border-color:var(--primary);box-shadow:0 0 0 2px rgba(37,99,235,.12);background:var(--primary-soft);}
+  .src-ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--surface-sunken);color:var(--text-2);margin-bottom:7px;}
+  .src-ico.b{background:var(--primary-soft);color:var(--primary-fg);} .src-ico.p{background:var(--plum-soft);color:var(--plum-fg);} .src-ico.g{background:var(--success-soft);color:var(--success-fg);}
+  .src b{display:block;font-size:12.5px;font-weight:650;}
+  .src span{display:block;font-size:11px;line-height:17px;color:var(--text-3);margin-top:2px;}
+  .src .pill{margin-top:7px;}
+  .tbl{width:100%;border-collapse:collapse;}
+  .tbl th{background:var(--tbl-head);font-size:10.5px;font-weight:600;color:var(--text-3);text-align:left;padding:7px 9px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  .tbl td{padding:7px 9px;border-bottom:1px solid var(--border);font-size:11.5px;vertical-align:middle;}
+  .tbl tr:hover td{background:#FBFCFE;}
+  .map-sel{height:27px;border:1px solid var(--border);border-radius:6px;font-size:11px;color:var(--text);padding:0 5px;background:var(--surface);max-width:150px;}
+  .req{color:var(--danger-fg);font-weight:600;}
+  .stat-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
+  .stat{border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:6px 10px;font-size:10.5px;color:var(--text-3);min-width:88px;}
+  .stat b{display:inline-block;margin:0 3px;font-size:15px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums;line-height:20px;}
+  .stat.ok b{color:var(--success-fg);} .stat.warn b{color:var(--warning-fg);} .stat.bad b{color:var(--danger-fg);}
+  .rule{padding:10px 12px;border-top:1px solid var(--border);}
+  .rule:first-of-type{border-top:0;}
+  .rule b{font-size:11.5px;font-weight:650;display:flex;align-items:center;gap:5px;}
+  .rule p{margin:2px 0 0;font-size:11px;line-height:17px;color:var(--text-3);}
+  .res-big{display:flex;gap:10px;margin-bottom:12px;}
+  .res-big .stat{flex:1;padding:10px 12px;}
+  .res-big .stat b{font-size:22px;}
+
+  /* ---------- 3. Git 与制品 ---------- */
+  .git-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;align-items:start;}
+  .repo{display:flex;align-items:center;gap:9px;padding:10px 12px;border-top:1px solid var(--border);}
+  .repo:first-of-type{border-top:0;}
+  .repo-ico{width:28px;height:28px;border-radius:7px;background:var(--surface-sunken);color:var(--text-2);display:grid;place-items:center;font-size:11px;font-weight:700;flex:none;}
+  .repo-main{flex:1;min-width:0;}
+  .repo-main b{font-size:12px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .repo-main small{font-size:10.5px;color:var(--text-3);display:block;margin-top:1px;}
+  .sec-t{display:flex;align-items:center;gap:7px;padding:9px 12px 7px;font-size:11.5px;font-weight:650;color:var(--text-2);}
+  .sec-t .sp{flex:1;}
+  .commit{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border);cursor:pointer;}
+  .commit:hover{background:#FBFCFE;}
+  .commit.on{background:var(--primary-soft);}
+  .c-sha{font-family:var(--mono);font-size:10.5px;color:var(--primary-fg);background:var(--primary-soft);border-radius:5px;padding:1px 5px;flex:none;}
+  .commit.on .c-sha{background:var(--surface);}
+  .c-main{flex:1;min-width:0;}
+  .c-main b{display:block;font-size:11.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .c-main small{font-size:10.5px;color:var(--text-3);}
+  .chain{padding:12px 14px;}
+  .chain h3{margin:0 0 2px;font-size:12.5px;font-weight:650;}
+  .chain .sub{font-size:10.5px;color:var(--text-3);margin-bottom:9px;}
+  .ch-node{display:flex;gap:9px;padding:8px 0;position:relative;}
+  .ch-node + .ch-node{border-top:1px dashed var(--border);}
+  .ch-ico{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:10px;font-weight:700;background:var(--success-soft);color:var(--success-fg);flex:none;}
+  .ch-ico.b{background:var(--primary-soft);color:var(--primary-fg);}
+  .ch-ico.p{background:var(--plum-soft);color:var(--plum-fg);}
+  .ch-main{flex:1;min-width:0;}
+  .ch-main b{font-size:11.5px;font-weight:600;display:block;}
+  .ch-main code{display:block;font-family:var(--mono);font-size:10.5px;color:var(--text-2);background:var(--surface-sunken);border-radius:5px;padding:2px 6px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ch-main small{display:block;font-size:10.5px;color:var(--text-3);margin-top:3px;}
+  .chain-foot{padding:9px 14px;border-top:1px solid var(--border);background:#FCFCFD;font-size:10.5px;color:var(--text-3);display:flex;align-items:center;gap:8px;}
+
+  .modal-mask{position:fixed;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;z-index:40;}
+  .modal{width:520px;max-width:92vw;background:var(--surface);border-radius:14px;box-shadow:var(--shadow-xl);overflow:hidden;}
+  .modal-head{display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid var(--border);}
+  .modal-head h3{margin:0;font-size:14px;font-weight:650;flex:1;}
+  .modal-body{padding:14px 16px;display:flex;flex-direction:column;gap:11px;}
+  .field label{display:block;font-size:11.5px;font-weight:600;color:var(--text-3);margin-bottom:4px;}
+  .field label em{font-style:normal;color:var(--danger-fg);margin-left:2px;}
+  .inp{width:100%;height:34px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;padding:0 10px;color:var(--text);background:var(--surface);}
+  .inp:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+  .fhint{font-size:10.5px;color:var(--text-3);margin-top:4px;}
+  .modal-foot{display:flex;gap:8px;align-items:center;padding:11px 16px;border-top:1px solid var(--border);background:#FCFCFD;}
+
+  /* ---------- 4. 企业治理 ---------- */
+  .gov-banner{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--warning-border);background:var(--warning-soft);border-radius:9px;font-size:11.5px;color:var(--warning-fg);margin-bottom:10px;}
+  .gov-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;}
+  .gov-card{padding:13px 15px;}
+  .gov-card h3{margin:0 0 2px;font-size:13px;font-weight:650;}
+  .gov-card .gsub{font-size:11px;color:var(--text-3);margin-bottom:8px;}
+  .grow{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid var(--border);}
+  .grow:first-of-type{border-top:0;}
+  .grow .gm{flex:1;min-width:0;}
+  .grow .gm b{font-size:12px;font-weight:600;display:block;}
+  .grow .gm small{display:block;font-size:10.5px;line-height:16px;color:var(--text-3);margin-top:2px;}
+  .switch{width:36px;height:20px;border-radius:999px;background:var(--border-strong);border:0;position:relative;flex:none;margin-top:2px;padding:0;}
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:var(--shadow-xs);transition:transform .15s;}
+  .switch.on{background:var(--primary);}
+  .switch.on::after{transform:translateX(16px);}
+  .evt{display:flex;gap:8px;padding:8px 0;border-top:1px solid var(--border);font-size:11px;}
+  .evt:first-of-type{border-top:0;}
+  .evt .who{width:22px;height:22px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:9.5px;font-weight:600;display:grid;place-items:center;flex:none;}
+  .evt .em{flex:1;min-width:0;line-height:16px;color:var(--text-2);}
+  .evt .em b{color:var(--text);font-weight:600;}
+  .evt .et{font-size:10px;color:var(--text-4);white-space:nowrap;}
+  .tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;}
+  .tag{font-size:10px;border:1px solid var(--border);background:var(--surface-sunken);border-radius:5px;padding:1px 6px;color:var(--text-2);}
+  .save-bar{position:sticky;bottom:8px;z-index:5;display:flex;align-items:center;gap:8px;margin-top:12px;padding:9px 12px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-md);font-size:11.5px;color:var(--text-2);}
+  .save-bar.dirty{border-color:var(--warning-border);background:var(--warning-soft);color:var(--warning-fg);}
+
+  /* ---------- 5. 模板库与角色预设 ---------- */
+  .tpl-layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start;}
+  .tpl-tabs{display:flex;gap:4px;margin-bottom:10px;border-bottom:1px solid var(--border);}
+  .tpl-tabs button{border:0;background:transparent;font-size:12.5px;color:var(--text-3);padding:7px 11px;border-bottom:2px solid transparent;font-weight:500;margin-bottom:-1px;}
+  .tpl-tabs button.on{color:var(--primary-fg);border-bottom-color:var(--primary);font-weight:650;}
+  .tpl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .tpl{border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-xs);padding:12px;cursor:pointer;}
+  .tpl:hover{border-color:var(--primary-border);}
+  .tpl.on{border-color:var(--primary);box-shadow:0 0 0 2px rgba(37,99,235,.12);}
+  .tpl-top{display:flex;align-items:center;gap:7px;}
+  .tpl-ico{width:28px;height:28px;border-radius:7px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;}
+  .tpl-ico.p{background:var(--plum-soft);color:var(--plum-fg);} .tpl-ico.g{background:var(--success-soft);color:var(--success-fg);} .tpl-ico.o{background:var(--warning-soft);color:var(--warning-fg);}
+  .tpl b{font-size:12.5px;font-weight:650;display:block;}
+  .tpl small{font-size:10.5px;color:var(--text-3);display:block;margin-top:1px;}
+  .tpl p{margin:7px 0 0;font-size:11px;line-height:17px;color:var(--text-2);}
+  .tpl .tpl-meta{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;}
+  .preview{padding:13px 15px;}
+  .preview h3{margin:0 0 2px;font-size:13px;font-weight:650;}
+  .preview .psub{font-size:10.5px;color:var(--text-3);margin-bottom:9px;}
+  .pv-row{display:flex;gap:8px;padding:7px 0;border-top:1px solid var(--border);font-size:11.5px;}
+  .pv-row:first-of-type{border-top:0;}
+  .pv-row b{width:72px;flex:none;color:var(--text-3);font-weight:500;}
+  .pv-row span{color:var(--text-2);}
+  .pv-foot{display:flex;gap:6px;margin-top:10px;}
+  .role-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .role{border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-xs);padding:12px;cursor:pointer;}
+  .role.on{border-color:var(--primary);box-shadow:0 0 0 2px rgba(37,99,235,.12);}
+  .role b{font-size:12.5px;font-weight:650;display:block;}
+  .role small{font-size:10.5px;color:var(--text-3);display:block;margin-top:1px;}
+  .role .perm{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;}
+  .perm span{font-size:10px;border-radius:5px;padding:1px 5px;background:var(--primary-soft);color:var(--primary-fg);border:1px solid var(--primary-border);}
+  .perm span.no{background:var(--surface-sunken);color:var(--text-3);border-color:var(--border);}
+
+  .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,14px);background:#101828;color:#fff;border-radius:9px;padding:9px 13px;font-size:12px;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;display:flex;align-items:center;gap:10px;max-width:760px;z-index:60;}
+  .toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto;}
+  .toast button{border:0;background:transparent;color:#93B4FF;font-weight:600;font-size:12px;padding:0;}
+
+  @media (max-width:1100px){
+    .perf-layout,.imp-layout,.git-layout,.tpl-layout{grid-template-columns:1fr;}
+    .gov-grid{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">沙</span>沙漏 <span class="proto-tag">平台化与性能原型</span></div>
+  <nav class="tabs" id="sceneTabs">
+    <button class="tab active" data-scene="perf"><span class="tab-n">1</span>首屏性能</button>
+    <button class="tab" data-scene="import"><span class="tab-n">2</span>导入迁移</button>
+    <button class="tab" data-scene="git"><span class="tab-n">3</span>Git 与制品</button>
+    <button class="tab" data-scene="govern"><span class="tab-n">4</span>企业治理</button>
+    <button class="tab" data-scene="tpl"><span class="tab-n">5</span>模板与角色</button>
+  </nav>
+  <div class="sp"></div>
+  <button class="kbd-hint"><kbd>⌘</kbd><kbd>K</kbd> 搜索</button>
+  <button class="icon-btn" title="消息中心"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg></button>
+  <div class="avatar">孔</div>
+</header>
+
+<div class="subbar"><span class="sub-dot"></span><span id="subText"></span><span class="sp"></span><span class="sub-kbd">可点击</span></div>
+
+<main class="stage" id="stage">
+
+<!-- ==================== 场景 1：首屏性能 ==================== -->
+<section class="scene active" id="scene-perf">
+  <div class="page">
+    <div class="crumb">平台 <span>/</span> <b>首屏与加载性能</b></div>
+    <div class="page-head">
+      <div>
+        <h1>首屏加载与性能预算</h1>
+        <p class="page-sub">现状基线来自 12-09 全站性能审计：首屏传输 4.3MB / JS gzip 1.13MB / 启动 43 个 API 双发 / 冷启动 11–17s</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn" data-toast="已复制预算明细（Markdown）">复制预算</button>
+        <button class="btn primary" data-toast="已在 CI 中登记首屏预算检查（超过阈值即失败）">登记到 CI 检查</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="tb-seg"><span class="tb-lbl">范围</span>
+        <select class="sel-sm"><option>生产环境 · 冷启动</option><option>生产环境 · 二次访问</option></select>
+      </div>
+      <div class="tb-sep"></div>
+      <div class="tb-seg"><span class="tb-lbl">筛选</span>
+        <select class="sel-sm" id="netSel"><option value="office">网络：办公网 50Mbps</option><option value="4g">网络：4G 20Mbps</option></select>
+      </div>
+      <div class="tb-sep"></div>
+      <div class="tb-seg"><span class="tb-lbl">显示</span>
+        <div class="seg" id="perfSeg"><button data-mode="now">现状基线</button><button class="on" data-mode="target">目标方案</button></div>
+      </div>
+      <div class="sp"></div>
+      <div class="tb-seg"><span class="tb-lbl">操作</span>
+        <button class="btn sm" id="replayLoad">重放加载</button>
+      </div>
+    </div>
+
+    <div class="perf-layout">
+      <div class="card" id="metricCard">
+        <div class="metric" data-key="size">
+          <div class="m-top"><b>首屏传输体积</b><span class="pill gray">全部请求（含图片/字体）</span><span class="sp"></span>
+            <span class="m-val" data-f="now">4.3 MB</span><span class="m-arrow">→</span><span class="m-val target" data-f="target">≤ 2.2 MB</span></div>
+          <div class="m-desc">预算：压缩后 ≤2.2MB；其中 JS 与外壳优先，非首屏模块不进首载。</div>
+          <div class="bar-line"><span>现状</span><span class="bar-track"><span class="bar-fill" style="width:100%"></span></span><span class="bar-num">4.3 MB</span></div>
+          <div class="bar-line"><span>目标</span><span class="bar-track"><span class="bar-fill ok" data-bar="size" style="width:51%"></span></span><span class="bar-num">2.2 MB</span></div>
+        </div>
+        <div class="metric" data-key="js">
+          <div class="m-top"><b>首屏 JavaScript（gzip）</b><span class="pill gray">外壳 + 首屏视图</span><span class="sp"></span>
+            <span class="m-val" data-f="now">1.13 MB</span><span class="m-arrow">→</span><span class="m-val target" data-f="target">≤ 600 KB</span></div>
+          <div class="m-desc">外壳 377KB + testcases.js 776KB 是主要来源；按路由懒加载 + 预缓存清单瘦身。</div>
+          <div class="bar-line"><span>现状</span><span class="bar-track"><span class="bar-fill" style="width:100%"></span></span><span class="bar-num">1.13 MB</span></div>
+          <div class="bar-line"><span>目标</span><span class="bar-track"><span class="bar-fill ok" data-bar="js" style="width:53%"></span></span><span class="bar-num">600 KB</span></div>
+        </div>
+        <div class="metric" data-key="api">
+          <div class="m-top"><b>启动阶段 API 请求</b><span class="pill gray">首屏 + 后台预取</span><span class="sp"></span>
+            <span class="m-val" data-f="now">43 个</span><span class="m-arrow">→</span><span class="m-val target" data-f="target">≤ 18 个</span></div>
+          <div class="m-desc">当前存在双发（SW 预取 + 视图再取）；合并计数接口、首屏只拉当前视图必要数据。</div>
+          <div class="bar-line"><span>现状</span><span class="bar-track"><span class="bar-fill" style="width:100%"></span></span><span class="bar-num">43</span></div>
+          <div class="bar-line"><span>目标</span><span class="bar-track"><span class="bar-fill ok" data-bar="api" style="width:42%"></span></span><span class="bar-num">18</span></div>
+        </div>
+        <div class="metric" data-key="boot">
+          <div class="m-top"><b>冷启动到可交互</b><span class="pill gray">P75（中位数）</span><span class="sp"></span>
+            <span class="m-val" data-f="now">11–17 s</span><span class="m-arrow">→</span><span class="m-val target" data-f="target">≤ 3 s</span></div>
+          <div class="m-desc">骨架屏先出（≤200ms），关键数据并行请求；非首屏卡片延迟到空闲再取。</div>
+          <div class="bar-line"><span>现状</span><span class="bar-track"><span class="bar-fill" style="width:100%"></span></span><span class="bar-num">14 s</span></div>
+          <div class="bar-line"><span>目标</span><span class="bar-track"><span class="bar-fill ok" data-bar="boot" style="width:21%"></span></span><span class="bar-num">3 s</span></div>
+        </div>
+      </div>
+
+      <div class="card timeline" id="timelineCard">
+        <h3>加载阶段（目标方案 · <span id="tlNet">办公网</span>）</h3>
+        <div class="sub" id="tlTotal">从导航到可交互：约 2.4 s（目标 ≤3 s）· 模拟数据，按预算估算</div>
+        <div id="tlSteps"></div>
+        <div class="budget-note" id="budgetNote"><b>验收口径</b>首屏 ≤2.2MB、JS gzip ≤600KB、首屏 API ≤18、冷启动 P75 ≤3s；超预算在 CI 中失败，并记录到发布前检查。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 2：导入迁移 ==================== -->
+<section class="scene" id="scene-import">
+  <div class="page">
+    <div class="crumb">平台 <span>/</span> 数据导入 <span>/</span> <b>从其他工具迁移</b></div>
+    <div class="page-head">
+      <div>
+        <h1>导入与迁移</h1>
+        <p class="page-sub">从 Jira / 禅道 / Excel / Word 需求文档只读拉取，写入沙漏时带来源标记，批次可回滚</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn" data-toast="打开导入历史：共 3 个批次，最近一次 12-15 成功 198 条">导入历史</button>
+      </div>
+    </div>
+
+    <div class="steps" id="impSteps">
+      <button class="step-b on" data-step="1"><span class="n">1</span>选择来源</button><span class="step-sep"></span>
+      <button class="step-b" data-step="2"><span class="n">2</span>字段映射</button><span class="step-sep"></span>
+      <button class="step-b" data-step="3"><span class="n">3</span>预览与校验</button><span class="step-sep"></span>
+      <button class="step-b" data-step="4"><span class="n">4</span>导入结果</button>
+    </div>
+
+    <div class="imp-layout">
+      <div class="card imp-card">
+        <div id="impStep1">
+          <h2>选择数据来源</h2>
+          <p class="hint">只读取源系统数据，不回写；导入对象归属下方选择的目标项目。</p>
+          <div class="src-grid">
+            <div class="src on" data-src="jira"><div class="src-ico b">J</div><b>Jira（Cloud / Server）</b><span>拉取项目、需求 / 缺陷 / 任务、迭代与版本、评论与附件链接</span><span class="pill blue">推荐 · API 只读</span></div>
+            <div class="src" data-src="zentao"><div class="src-ico o">禅</div><b>禅道</b><span>拉取产品、项目、需求、Bug、用例与执行记录</span><span class="pill gray">API 只读</span></div>
+            <div class="src" data-src="excel"><div class="src-ico g">X</div><b>Excel / CSV</b><span>按模板批量导入需求、用例、缺陷；适合存量台账</span><span class="pill gray">模板下载</span></div>
+            <div class="src" data-src="word"><div class="src-ico p">W</div><b>Word 需求文档</b><span>识别章节结构转为需求 + 文档正文，标题层级映射为需求树</span><span class="pill plum">草稿 · 需人工确认</span></div>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:180px;"><label style="display:block;font-size:11px;font-weight:600;color:var(--text-3);margin-bottom:4px;">目标项目</label><select class="inp"><option>直播电商中台</option><option>订单履约中台</option></select></div>
+            <div style="flex:1;min-width:180px;"><label style="display:block;font-size:11px;font-weight:600;color:var(--text-3);margin-bottom:4px;">导入范围</label><select class="inp"><option>全部工作项（412 条）</option><option>仅未完成工作项（186 条）</option></select></div>
+          </div>
+        </div>
+
+        <div id="impStep2" hidden>
+          <h2>字段映射 · Jira → 沙漏</h2>
+          <p class="hint">已自动匹配 6 个字段，1 个字段忽略；必填字段未映射时无法进入下一步。</p>
+          <table class="tbl">
+            <thead><tr><th>Jira 字段</th><th>示例值</th><th>沙漏字段</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>summary</td><td>支付回调幂等与重试</td><td><select class="map-sel"><option>标题（必填）</option></select></td><td><span class="pill green">已匹配</span></td></tr>
+              <tr><td>description</td><td>支付渠道回调在 5xx 时…</td><td><select class="map-sel"><option>描述</option></select></td><td><span class="pill green">已匹配</span></td></tr>
+              <tr><td>issuetype</td><td>Story / Bug / Task</td><td><select class="map-sel"><option>工作项类型（值映射）</option></select></td><td>Story→需求，Bug→缺陷，Task→任务</td></tr>
+              <tr><td>priority</td><td>Highest / High / Medium</td><td><select class="map-sel"><option>优先级（值映射）</option></select></td><td>Highest/High→高，Medium→中</td></tr>
+              <tr><td>assignee</td><td>lizhe@demo.local</td><td><select class="map-sel"><option>负责人（按邮箱匹配）</option></select></td><td>未匹配成员导入后为未指派</td></tr>
+              <tr><td>sprint</td><td>V1.2 迭代</td><td><select class="map-sel"><option>目标版本（按名称匹配）</option></select></td><td>不存在时可选自动创建</td></tr>
+              <tr><td>customfield_10020</td><td>—</td><td><select class="map-sel"><option>忽略此字段</option></select></td><td><span class="pill gray">不导入</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="impStep3" hidden>
+          <h2>预览与校验</h2>
+          <p class="hint">按映射规则试跑，不写入任何数据；确认后才开始导入。</p>
+          <div class="stat-row">
+            <div class="stat">源数据<b>412</b>条</div>
+            <div class="stat ok">可导入<b>396</b>条</div>
+            <div class="stat warn">警告<b>12</b>条</div>
+            <div class="stat bad">冲突 / 错误<b>4</b>条</div>
+          </div>
+          <table class="tbl">
+            <thead><tr><th>来源编号</th><th>标题</th><th>类型</th><th>负责人</th><th>目标版本</th><th>校验</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">PAY-118</td><td>支付回调幂等与重试</td><td>需求</td><td>李哲</td><td>V1.2</td><td><span class="pill green">可导入</span></td></tr>
+              <tr><td class="mono">PAY-121</td><td>支付渠道回调失败告警</td><td>需求</td><td>王敏</td><td>V1.2</td><td><span class="pill green">可导入</span></td></tr>
+              <tr><td class="mono">PAY-096</td><td>支付回调第三次重试耗尽后订单状态仍为待支付</td><td>缺陷</td><td>王敏</td><td>V1.2</td><td><span class="pill orange">警告：描述含旧格式表格，已转纯文本</span></td></tr>
+              <tr><td class="mono">PAY-103</td><td>会员等级迁移方案</td><td>需求</td><td>—（未匹配）</td><td>待定</td><td><span class="pill orange">警告：负责人未匹配，导入后未指派</span></td></tr>
+              <tr><td class="mono">PAY-077</td><td>支付回调幂等与重试</td><td>需求</td><td>李哲</td><td>V1.2</td><td><span class="pill red">冲突：与已有需求重名</span></td></tr>
+            </tbody>
+          </table>
+          <div class="fhint" style="margin-top:8px;">冲突处理默认「跳过」，不会覆盖已有数据；可导出完整校验明细。</div>
+        </div>
+
+        <div id="impStep4" hidden>
+          <h2>导入结果 · 批次 #IMP-20261216-01</h2>
+          <p class="hint">已完成写入；来源编号保留在每个对象上，可回到源系统核对。</p>
+          <div class="res-big">
+            <div class="stat ok">成功导入<b>396</b>条</div>
+            <div class="stat warn">跳过（冲突 / 重复）<b>12</b>条</div>
+            <div class="stat bad">失败<b>4</b>条</div>
+          </div>
+          <table class="tbl">
+            <thead><tr><th>失败来源编号</th><th>原因</th><th>处理建议</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">PAY-077</td><td>与已有需求重名（D-218）</td><td>改名后重导，或关联到已有需求</td></tr>
+              <tr><td class="mono">PAY-058</td><td>附件超过 20MB 未导入（仅保留链接）</td><td>手动上传附件</td></tr>
+              <tr><td class="mono">PAY-041</td><td>目标版本「V1.0-历史」不存在</td><td>先创建版本再重导</td></tr>
+              <tr><td class="mono">PAY-019</td><td>描述为空且标题为空</td><td>回源系统补全</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="imp-foot" id="impFoot"></div>
+      </div>
+
+      <aside class="card">
+        <div class="sec-t">导入规则</div>
+        <div class="rule"><b>只读拉取</b><p>只调用源系统的读取接口，不会修改或删除源数据。</p></div>
+        <div class="rule"><b>来源可追溯</b><p>每个导入对象带「来源 + 来源编号 + 批次号」，详情页可见，便于核对与回滚。</p></div>
+        <div class="rule"><b>默认不覆盖</b><p>重名 / 重复默认跳过，不合并、不覆盖已有对象。</p></div>
+        <div class="rule"><b>批次可回滚</b><p>导入后可在导入历史中整体撤销本批次（仅删除本批次新建且未被引用的对象）。</p></div>
+        <div class="rule"><b>权限</b><p>仅空间所有者 / 管理员可发起；写入目标项目需要该项目可写权限。</p></div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 3：Git 与制品 ==================== -->
+<section class="scene" id="scene-git">
+  <div class="page">
+    <div class="crumb">平台 <span>/</span> 集成 <span>/</span> <b>Git 仓库与制品采集</b></div>
+    <div class="page-head">
+      <div>
+        <h1>代码、制品与发布证据</h1>
+        <p class="page-sub">绑定 Git 仓库与制品来源，提交 / 制品 / CI 测试结果按分支映射关联到工作项与版本，汇总为发布证据链</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn" data-toast="已重新校验所有仓库 Webhook：1 个正常，1 个待验证">校验 Webhook</button>
+        <button class="btn primary" id="openRepoModal">接入仓库</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="tb-seg"><span class="tb-lbl">范围</span>
+        <select class="sel-sm"><option>直播电商中台</option><option>订单履约中台</option></select>
+      </div>
+      <div class="tb-sep"></div>
+      <div class="tb-seg"><span class="tb-lbl">筛选</span>
+        <select class="sel-sm"><option>提交：近 7 天</option><option>今天</option></select>
+        <select class="sel-sm"><option>关联：全部</option><option>已关联工作项</option><option>未关联</option></select>
+      </div>
+      <div class="tb-sep"></div>
+      <div class="tb-seg"><span class="tb-lbl">显示</span>
+        <select class="sel-sm"><option>证据链：版本 V1.2 · 运行 #128</option><option>版本 V1.3（未构建）</option></select>
+      </div>
+      <div class="sp"></div>
+      <div class="tb-seg"><span class="tb-lbl">操作</span>
+        <button class="btn sm" data-toast="采集为只读事实；不会触发构建或回写 Git">立即同步</button>
+      </div>
+    </div>
+
+    <div class="git-layout">
+      <div>
+        <div class="card" style="overflow:hidden;margin-bottom:10px;">
+          <div class="sec-t">已绑定仓库 <span class="sp"></span><span class="muted" style="font-weight:500;font-size:10.5px;">2 个仓库</span></div>
+          <div class="repo">
+            <div class="repo-ico">GL</div>
+            <div class="repo-main"><b>gitlab.com/livecommerce/payment-callback</b><small>主分支 main · Webhook 已连接 · 最近同步 12-16 10:20 · 关联 D-218 / BUG-104</small></div>
+            <span class="pill green">已连接</span>
+            <button class="btn xs" data-toast="打开仓库设置（原型外）">设置</button>
+          </div>
+          <div class="repo">
+            <div class="repo-ico">GH</div>
+            <div class="repo-main"><b>github.com/livecommerce/order-fulfillment</b><small>主分支 main · Webhook 待验证 · 最近同步 12-16 09:55 · 关联 D-214</small></div>
+            <span class="pill orange">待验证</span>
+            <button class="btn xs" data-toast="已发送测试事件；在 Git 侧确认收到后变为已连接">验证</button>
+          </div>
+        </div>
+
+        <div class="card" style="overflow:hidden;margin-bottom:10px;">
+          <div class="sec-t">分支映射 <span class="sp"></span><span class="muted" style="font-weight:500;font-size:10.5px;">按命名规则自动识别，可手动改</span></div>
+          <table class="tbl">
+            <thead><tr><th>分支 / 标签</th><th>规则</th><th>关联对象</th><th>最近提交</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">feat/D-218-idempotent-retry</td><td>分支名含 D-编号</td><td><span class="pill blue">D-218 支付回调幂等与重试</span></td><td>a1f3c9d · 10:12</td></tr>
+              <tr><td class="mono">fix/BUG-104-callback-alert</td><td>分支名含 BUG 编号</td><td><span class="pill red">BUG-104</span></td><td>7c02e18 · 09:48</td></tr>
+              <tr><td class="mono">release/v1.2</td><td>release/版本号</td><td><span class="pill orange">版本 V1.2</span></td><td>3e9b001 · 09:30</td></tr>
+              <tr><td class="mono">main</td><td>仅收集，不自动关联</td><td><span class="pill gray">未关联</span></td><td>f10a77c · 08:52</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card" style="overflow:hidden;">
+          <div class="sec-t">最近提交 <span class="sp"></span><span class="muted" style="font-weight:500;font-size:10.5px;">点击查看证据链</span></div>
+          <div class="commit on" data-sha="a1f3c9d"><span class="c-sha">a1f3c9d</span><div class="c-main"><b>feat(payment): 回调幂等键与重试队列</b><small>李哲 · 12-16 10:12 · payment-callback</small></div><span class="pill blue">D-218</span></div>
+          <div class="commit" data-sha="7c02e18"><span class="c-sha">7c02e18</span><div class="c-main"><b>fix(payment): 重试耗尽后触发告警</b><small>王敏 · 12-16 09:48 · payment-callback</small></div><span class="pill red">BUG-104</span></div>
+          <div class="commit" data-sha="3e9b001"><span class="c-sha">3e9b001</span><div class="c-main"><b>chore(release): 准备 V1.2 制品构建</b><small>张伟 · 12-16 09:30 · payment-callback</small></div><span class="pill orange">V1.2</span></div>
+          <div class="commit" data-sha="f10a77c"><span class="c-sha">f10a77c</span><div class="c-main"><b>docs: 更新 README</b><small>李娜 · 12-16 08:52 · order-fulfillment</small></div><span class="pill gray">未关联</span></div>
+        </div>
+      </div>
+
+      <aside class="card chain" id="chainCard">
+        <h3>发布证据链 · 版本 V1.2 · 运行 #128</h3>
+        <div class="sub">只读事实：创建发布记录时快照保存，后续 Git 变更不影响已发布证据。</div>
+        <div class="ch-node"><span class="ch-ico b">范</span><div class="ch-main"><b>需求范围</b><small>D-218 支付回调幂等与重试 · D-222 优惠券叠加规则说明 · BUG-104</small></div></div>
+        <div class="ch-node"><span class="ch-ico p">代</span><div class="ch-main"><b>代码提交</b><code id="chainSha">a1f3c9d · feat(payment): 回调幂等键与重试队列</code><small>李哲 · 12-16 10:12 · 分支 feat/D-218-idempotent-retry</small></div></div>
+        <div class="ch-node"><span class="ch-ico">制</span><div class="ch-main"><b>构建制品</b><code>payment-callback-1.2.0.jar · sha256 9c1e…4b2a</code><small>制品来源：GitLab CI 上传（文件目录），未接入制品库</small></div></div>
+        <div class="ch-node"><span class="ch-ico">测</span><div class="ch-main"><b>CI 测试结果</b><code>126 用例 · 0 失败 · 2 跳过 · 报告已回传</code><small>由 CI 回传接口写入，与测试计划 #P-88 关联</small></div></div>
+        <div class="chain-foot"><span class="pill green">证据齐全</span><span class="sp"></span><button class="btn xs" data-toast="已复制证据链链接（只读）">复制链接</button></div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="repoModal" hidden>
+    <div class="modal">
+      <div class="modal-head"><h3>接入 Git 仓库</h3><button class="btn xs ghost" id="closeRepoModal">关闭</button></div>
+      <div class="modal-body">
+        <div class="field"><label>代码托管平台</label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="chip on">GitLab</button><button class="chip">GitHub</button><button class="chip">Gitee</button><button class="chip">自建 Git</button>
+          </div>
+        </div>
+        <div class="field"><label>仓库地址 <em>*</em></label><input class="inp" placeholder="https://gitlab.com/livecommerce/payment-callback" value="https://gitlab.com/livecommerce/payment-callback" /></div>
+        <div class="field"><label>访问令牌（只读） <em>*</em></label><input class="inp" type="password" placeholder="粘贴只读访问令牌（已隐藏）" /><div class="fhint">只保存在服务端加密存储，用于拉取提交与创建 Webhook；不会回显给成员。</div></div>
+        <div class="field"><label>关联项目</label><select class="inp"><option>直播电商中台</option><option>订单履约中台</option></select></div>
+        <div class="field"><label>同步内容</label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;"><span class="chip on">提交记录</span><span class="chip on">分支与合并请求</span><span class="chip">标签 / Release</span><span class="chip">构建产物</span></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="muted" style="font-size:10.5px;">保存前会验证令牌与 Webhook 可达性</span><span class="sp"></span>
+        <button class="btn" id="cancelRepoModal">取消</button>
+        <button class="btn primary" id="saveRepoModal">验证并保存</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 场景 4：企业治理 ==================== -->
+<section class="scene" id="scene-govern">
+  <div class="page">
+    <div class="crumb">空间设置 <span>/</span> <b>企业治理</b></div>
+    <div class="page-head">
+      <div>
+        <h1>企业治理与合规</h1>
+        <p class="page-sub">单点登录、审计导出、AI 出站脱敏统一配置；当前身份：平台管理员（仅所有者 / 管理员可见）</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn" data-toast="已打开治理变更审计记录">变更记录</button>
+      </div>
+    </div>
+
+    <div class="gov-banner"><span>仅空间所有者与平台管理员可修改本页；变更会记入审计日志（谁、何时、前后值）。</span><span class="sp"></span><span>最近保存：12-16 09:10 · 孔祥金</span></div>
+
+    <div class="gov-grid">
+      <div class="card gov-card">
+        <h3>登录与目录</h3>
+        <div class="gsub">成员如何登录沙漏；已有账号不受影响。</div>
+        <div class="grow"><div class="gm"><b>企业单点登录（OIDC / SAML 2.0）</b><small>已配置：企业 SSO · 登录后自动创建成员并分配只读角色，需管理员授权项目</small></div><button class="switch on" data-toggle aria-label="企业单点登录"></button></div>
+        <div class="grow"><div class="gm"><b>企业微信 / 飞书扫码登录</b><small>复用现有企微集成；扫码后按邮箱匹配成员，匹配不到走邀请</small></div><button class="switch on" data-toggle aria-label="扫码登录"></button></div>
+        <div class="grow"><div class="gm"><b>LDAP / AD 目录同步</b><small>每 6 小时同步部门与成员状态；离职成员自动停用并保留历史操作</small></div><button class="switch" data-toggle aria-label="LDAP 同步"></button></div>
+        <div style="display:flex;gap:6px;margin-top:8px;"><button class="btn sm" data-toast="已打开 SSO 配置向导（原型外）">配置 SSO</button><button class="btn sm" data-toast="测试登录入口：重定向与企业 IdP 握手成功">测试登录入口</button></div>
+      </div>
+
+      <div class="card gov-card">
+        <h3>审计与导出</h3>
+        <div class="gsub">写入、审批、权限与 AI 写操作全部留痕。</div>
+        <div class="grow"><div class="gm"><b>审计日志保留 180 天</b><small>超过保留期自动归档；可导出 CSV / JSON 给内审</small></div><button class="switch on" data-toggle aria-label="审计日志保留"></button></div>
+        <div class="grow"><div class="gm"><b>禁止导出含敏感字段的对象</b><small>需求描述中的手机号、密钥字段导出时脱敏</small></div><button class="switch" data-toggle aria-label="导出脱敏"></button></div>
+        <div class="evt"><span class="who">李</span><div class="em"><b>李哲</b> 修改了 D-218 目标版本：<b>V1.3 → V1.2</b></div><span class="et">12-16 10:12</span></div>
+        <div class="evt"><span class="who">孔</span><div class="em"><b>孔祥金</b> 开启了 AI 出站脱敏规则</div><span class="et">12-16 09:10</span></div>
+        <div class="evt"><span class="who">王</span><div class="em"><b>王敏</b> 通过评审并写入需求 D-241 状态：<b>待评审 → 已排期</b></div><span class="et">12-15 18:36</span></div>
+        <div style="display:flex;gap:6px;margin-top:8px;"><button class="btn sm" data-toast="已导出近 30 天审计日志 CSV（128 条）">导出审计日志</button><button class="btn sm" data-toast="打开审计筛选（原型外）">筛选事件</button></div>
+      </div>
+
+      <div class="card gov-card">
+        <h3>数据脱敏与 AI 出站</h3>
+        <div class="gsub">AI 请求出站前对敏感信息做替换，原文不出企业边界。</div>
+        <div class="grow"><div class="gm"><b>AI 请求出站脱敏</b><small>替换手机号、邮箱、身份证号、访问令牌后再发送给模型</small></div><button class="switch on" data-toggle aria-label="AI 出站脱敏"></button></div>
+        <div class="grow"><div class="gm"><b>禁止出站字段</b><small>命中以下字段时整条内容不发送给模型，仅提示「已跳过敏感段落」</small>
+          <div class="tags"><span class="tag">access_token</span><span class="tag">secret</span><span class="tag">password</span><span class="tag">数据库连接串</span></div>
+        </div></div>
+        <div class="grow"><div class="gm"><b>模型提供方</b><small>当前：企业私有部署（境内）· 可按空间切换，仅管理员可改</small></div>
+          <select class="sel-sm"><option>企业私有部署（境内）</option><option>指定区域云服务</option></select></div>
+      </div>
+
+      <div class="card gov-card">
+        <h3>会话与权限</h3>
+        <div class="gsub">控制登录有效期与危险操作门槛。</div>
+        <div class="grow"><div class="gm"><b>会话有效期 12 小时，闲置 30 分钟退出</b><small>SSO 登录沿用 IdP 会话策略；本机记住登录状态不超过 7 天</small></div><button class="switch on" data-toggle aria-label="会话有效期"></button></div>
+        <div class="grow"><div class="gm"><b>仅管理员可创建 / 删除项目集</b><small>普通成员只能创建项目并自动成为项目负责人</small></div><button class="switch on" data-toggle aria-label="项目集创建"></button></div>
+        <div class="grow"><div class="gm"><b>批量与危险操作二次确认</b><small>批量关闭缺陷、清空字段、删除文档前显示影响数量并需输入确认</small></div><button class="switch on" data-toggle aria-label="危险操作二次确认"></button></div>
+        <div class="grow"><div class="gm"><b>只读账号模式</b><small>外部审计 / 客户可分配只读角色：可看、可导出（按权限），不能写入</small></div><button class="switch" data-toggle aria-label="只读账号模式"></button></div>
+      </div>
+    </div>
+
+    <div class="save-bar" id="saveBar"><span id="saveText">所有更改已保存</span><span class="sp"></span><button class="btn sm" id="discardGov" disabled>放弃</button><button class="btn sm primary" id="saveGov" disabled>保存更改</button></div>
+  </div>
+</section>
+
+<!-- ==================== 场景 5：模板与角色 ==================== -->
+<section class="scene" id="scene-tpl">
+  <div class="page">
+    <div class="crumb">空间设置 <span>/</span> <b>模板库与角色预设</b></div>
+    <div class="page-head">
+      <div>
+        <h1>模板库与角色预设</h1>
+        <p class="page-sub">把常用项目配置、版本流程、用例结构与成员角色固化下来，新建时一键套用；模板只改默认值，不改变已有数据</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn" data-toast="打开从现有项目另存为模板（原型外）">从现有项目另存为模板</button>
+        <button class="btn primary" data-toast="打开新建模板抽屉（原型外）">新建模板</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="tb-seg"><span class="tb-lbl">范围</span>
+        <select class="sel-sm"><option>直播电商中台</option><option>全空间共享模板</option></select>
+      </div>
+      <div class="tb-sep"></div>
+      <div class="tb-seg"><span class="tb-lbl">筛选</span>
+        <div class="chip on">全部类型</div><div class="chip">我创建的</div><div class="chip">官方预设</div>
+      </div>
+      <div class="tb-sep"></div>
+      <div class="tb-seg"><span class="tb-lbl">显示</span>
+        <select class="sel-sm"><option>按使用次数</option><option>按最近更新</option></select>
+      </div>
+      <div class="sp"></div>
+      <div class="tb-seg"><span class="tb-lbl">操作</span>
+        <button class="btn sm" data-toast="打开模板导入 / 导出（JSON）">导入模板</button>
+      </div>
+    </div>
+
+    <div class="tpl-layout">
+      <div>
+        <div class="tpl-tabs" id="tplTabs">
+          <button class="on" data-tt="project">项目模板</button>
+          <button data-tt="version">版本 / 发布模板</button>
+          <button data-tt="case">测试用例模板</button>
+          <button data-tt="role">角色预设</button>
+        </div>
+
+        <div id="tt-project">
+          <div class="tpl-grid">
+            <div class="tpl on" data-tpl="t1"><div class="tpl-top"><span class="tpl-ico b">电</span><div><b>电商版本发布</b><small>官方预设 · 直播电商</small></div></div><p>阶段、检查项、版本发布流程与角色预设齐全，适合按月发版的项目。</p><div class="tpl-meta"><span class="pill gray">12 阶段</span><span class="pill gray">8 检查项</span><span class="pill gray">使用 6 次</span></div></div>
+            <div class="tpl" data-tpl="t2"><div class="tpl-top"><span class="tpl-ico g">履</span><div><b>订单履约迭代</b><small>官方预设 · 履约</small></div></div><p>双周迭代 + 版本回滚检查 + 库存相关回归范围，适合中台型项目。</p><div class="tpl-meta"><span class="pill gray">8 阶段</span><span class="pill gray">5 检查项</span><span class="pill gray">使用 3 次</span></div></div>
+            <div class="tpl" data-tpl="t3"><div class="tpl-top"><span class="tpl-ico o">应</span><div><b>缺陷应急响应</b><small>团队共享 · 王敏</small></div></div><p>从线上反馈到热修复发布的最小流程，含值班人与复盘检查项。</p><div class="tpl-meta"><span class="pill gray">5 阶段</span><span class="pill gray">4 检查项</span><span class="pill gray">使用 2 次</span></div></div>
+            <div class="tpl" data-tpl="t4"><div class="tpl-top"><span class="tpl-ico p">启</span><div><b>新项目启动</b><small>官方预设 · 通用</small></div></div><p>只建必要对象与只读默认角色，适合试点或小团队起步。</p><div class="tpl-meta"><span class="pill gray">4 阶段</span><span class="pill gray">2 检查项</span><span class="pill gray">使用 1 次</span></div></div>
+          </div>
+        </div>
+
+        <div id="tt-version" hidden>
+          <div class="tpl-grid">
+            <div class="tpl on" data-tpl="v1"><div class="tpl-top"><span class="tpl-ico b">版</span><div><b>标准版本发布</b><small>官方预设</small></div></div><p>提测 → 测试轮次 → 发布检查 → 记录发布；发布检查含 4 项必填条件。</p><div class="tpl-meta"><span class="pill gray">4 步</span><span class="pill gray">5 检查项</span><span class="pill gray">使用 9 次</span></div></div>
+            <div class="tpl" data-tpl="v2"><div class="tpl-top"><span class="tpl-ico o">热</span><div><b>热修复发布</b><small>团队共享 · 张伟</small></div></div><p>跳过完整轮次，保留缺陷关联与回滚方案检查项。</p><div class="tpl-meta"><span class="pill gray">3 步</span><span class="pill gray">4 检查项</span><span class="pill gray">使用 3 次</span></div></div>
+          </div>
+        </div>
+
+        <div id="tt-case" hidden>
+          <div class="tpl-grid">
+            <div class="tpl on" data-tpl="c1"><div class="tpl-top"><span class="tpl-ico p">例</span><div><b>接口回归用例模板</b><small>官方预设</small></div></div><p>前置条件 → 请求 → 期望响应 → 边界值，带必填字段与步骤结构。</p><div class="tpl-meta"><span class="pill gray">6 字段</span><span class="pill gray">4 步骤</span><span class="pill gray">使用 14 次</span></div></div>
+            <div class="tpl" data-tpl="c2"><div class="tpl-top"><span class="tpl-ico g">验</span><div><b>验收标准转用例</b><small>官方预设</small></div></div><p>按验收标准逐条生成可执行步骤，配合 ✦ 生成用例使用。</p><div class="tpl-meta"><span class="pill gray">4 字段</span><span class="pill gray">使用 7 次</span></div></div>
+          </div>
+        </div>
+
+        <div id="tt-role" hidden>
+          <div class="role-grid">
+            <div class="role on" data-role="pm"><b>项目经理 / 负责人</b><small>默认首页：项目总览 · 可管理项目成员与版本</small><div class="perm"><span>需求 可写</span><span>版本 可写</span><span>测试 可写</span><span>成员 可写</span><span class="no">空间设置 只读</span></div></div>
+            <div class="role" data-role="qa"><b>测试负责人</b><small>默认首页：测试计划 · 可管理用例、计划与缺陷</small><div class="perm"><span>用例 可写</span><span>计划 可写</span><span>缺陷 可写</span><span class="no">版本发布 只读</span></div></div>
+            <div class="role" data-role="dev"><b>开发</b><small>默认首页：我的工作 · 可写自己负责的工作项</small><div class="perm"><span>工作项 可写</span><span>文档 可写</span><span>缺陷 可写</span><span class="no">成员 不可见</span></div></div>
+            <div class="role" data-role="mgr"><b>管理者 / 观察者</b><small>默认首页：驾驶舱 · 全项目只读 + 导出</small><div class="perm"><span>全部 只读</span><span>导出 可用</span><span class="no">写入 禁止</span></div></div>
+          </div>
+          <div class="fhint" style="margin-top:9px;">角色预设只决定新建项目 / 邀请成员时的默认权限与默认首页，不改变已有成员权限；应用后成员仍可单独调整。</div>
+        </div>
+      </div>
+
+      <aside class="card preview" id="tplPreview"></aside>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var SUB = {
+    perf: "首屏性能：用预算条对比现状基线（12-09 审计）与目标方案；加载阶段时间线随「现状 / 目标」切换重放。",
+    import: "导入迁移：选择来源 → 字段映射 → 预览校验 → 导入结果；只读拉取、默认不覆盖、批次可回滚。",
+    git: "Git 与制品：绑定仓库、分支映射、提交关联工作项；右侧发布证据链把代码、制品、CI 结果固定成只读快照。",
+    govern: "企业治理：SSO / LDAP、审计导出、AI 出站脱敏、会话与危险操作；仅所有者与管理员可改，变更留痕。",
+    tpl: "模板与角色预设：项目 / 版本 / 用例模板与 4 类角色预设；套用只写默认值，不改已有数据。"
+  };
+
+  function switchScene(name){
+    if(!$("#scene-" + name)) name = "perf";
+    $$(".scene").forEach(function(s){ s.classList.toggle("active", s.id === "scene-" + name); });
+    $$(".tab").forEach(function(t){ t.classList.toggle("active", t.dataset.scene === name); });
+    $("#subText").textContent = SUB[name] || "";
+    try{ history.replaceState(null, "", "?scene=" + name); }catch(e){}
+  }
+  $$(".tab").forEach(function(t){ t.addEventListener("click", function(){ switchScene(t.dataset.scene); }); });
+
+  var toastTimer;
+  function toast(msg, actionLabel, onAction){
+    var el = $("#toast");
+    el.innerHTML = "<span></span>" + (actionLabel ? "<button></button>" : "");
+    el.firstChild.textContent = msg;
+    el.classList.add("show");
+    if(actionLabel){
+      var b = el.querySelector("button");
+      b.textContent = actionLabel;
+      b.onclick = function(){ el.classList.remove("show"); onAction && onAction(); };
+    }
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 4600);
+  }
+  document.addEventListener("click", function(e){
+    var t = e.target.closest("[data-toast]");
+    if(t){ toast(t.getAttribute("data-toast")); }
+  });
+
+  /* ================= 1. 首屏性能 ================= */
+  var TL = {
+    office: {
+      now: [
+        ["骨架 / 空白", "等待 HTML + 外壳 JS 下载解析（无骨架屏）", "0 → 2.1s", 20, ""],
+        ["外壳与首屏视图", "testcases.js 776KB 等全部加载后才出内容", "2.1 → 5.8s", 45, ""],
+        ["首屏数据", "43 个 API 请求，部分双发，串行阻塞", "5.8 → 11.4s", 75, ""],
+        ["可交互", "次级模块与图表仍在加载，页面抖动", "11.4 → 14.0s", 100, ""]
+      ],
+      target: [
+        ["骨架屏", "HTML 内联关键 CSS，≤200ms 出骨架，不白屏", "0 → 0.2s", 8, "g"],
+        ["外壳 + 首屏模块", "路由分级懒加载，只载首屏必要 JS（≤600KB gz）", "0.2 → 1.1s", 34, ""],
+        ["首屏关键数据", "并行请求 ≤18 个，先渲染我的工作与计数", "1.1 → 2.0s", 68, ""],
+        ["可交互", "次级模块、图表、文档编辑器空闲后按需加载", "2.0 → 2.4s", 96, "p"]
+      ]
+    },
+    "4g": {
+      now: [
+        ["骨架 / 空白", "无骨架屏，等待全部资源", "0 → 4.6s", 25, ""],
+        ["外壳与首屏视图", "4.3MB 传输体积全部阻塞", "4.6 → 10.9s", 62, ""],
+        ["首屏数据", "43 个 API 请求串行与双发", "10.9 → 16.2s", 90, ""],
+        ["可交互", "次级模块继续加载", "16.2 → 18.5s", 100, ""]
+      ],
+      target: [
+        ["骨架屏", "≤300ms 出骨架", "0 → 0.3s", 9, "g"],
+        ["外壳 + 首屏模块", "首屏传输 ≤2.2MB，JS gzip ≤600KB", "0.3 → 1.9s", 44, ""],
+        ["首屏关键数据", "并行 ≤18 个 API", "1.9 → 3.4s", 78, ""],
+        ["可交互", "次级模块按需加载", "3.4 → 4.1s", 98, "p"]
+      ]
+    }
+  };
+  var perfMode = "target", perfNet = "office";
+  function renderTimeline(){
+    var steps = TL[perfNet][perfMode];
+    $("#tlNet").textContent = perfNet === "office" ? "办公网" : "4G";
+    $("#tlTotal").textContent = perfMode === "now"
+      ? "从导航到可交互：约 " + (perfNet === "office" ? "14.0 s" : "18.5 s") + "（现状基线，模拟估算）"
+      : "从导航到可交互：约 " + (perfNet === "office" ? "2.4 s" : "4.1 s") + "（目标方案，按预算估算）";
+    $("#tlSteps").innerHTML = steps.map(function(s){
+      return '<div class="tl-step"><span class="tl-dot ' + s[4] + '"></span><div class="tl-main"><b>' + s[0] + '</b><small>' + s[1] + '</small><div class="tl-bar"><span style="width:' + s[3] + '%"></span></div></div><span class="tl-t">' + s[2] + '</span></div>';
+    }).join("");
+  }
+  $$("#perfSeg button").forEach(function(b){
+    b.addEventListener("click", function(){
+      perfMode = b.dataset.mode;
+      $$("#perfSeg button").forEach(function(x){ x.classList.toggle("on", x === b); });
+      renderTimeline();
+    });
+  });
+  $("#netSel").addEventListener("change", function(){
+    perfNet = this.value;
+    renderTimeline();
+    toast(perfNet === "office" ? "已切换到办公网 50Mbps 估算" : "已切换到 4G 20Mbps 估算");
+  });
+  $("#replayLoad").addEventListener("click", function(){
+    renderTimeline();
+    toast(perfMode === "now" ? "已重放现状基线加载（14.0s，模拟）" : "已重放目标方案加载（2.4s，模拟）");
+  });
+
+  /* ================= 2. 导入迁移 ================= */
+  var impStep = 1;
+  var IMP_FOOT = {
+    1: '<span class="muted" style="font-size:11px;">第 1 / 4 步 · 只读拉取，不回写源系统</span><span class="sp"></span><button class="btn primary" data-goto="2">下一步：字段映射</button>',
+    2: '<button class="btn" data-goto="1">上一步</button><span class="muted" style="font-size:11px;">第 2 / 4 步 · 必填字段均已映射</span><span class="sp"></span><button class="btn primary" data-goto="3">下一步：预览校验</button>',
+    3: '<button class="btn" data-goto="2">上一步</button><span class="muted" style="font-size:11px;">此时尚未写入任何数据</span><span class="sp"></span><button class="btn" data-toast="已导出校验明细 CSV（412 行）">导出校验明细</button><button class="btn primary" data-import-run>开始导入 396 条</button>',
+    4: '<span class="muted" style="font-size:11px;">批次 #IMP-20261216-01 已完成 · 可追溯、可回滚</span><span class="sp"></span><button class="btn" data-toast="已下载失败明细 CSV（4 条）">下载失败明细</button><button class="btn danger" data-import-undo>撤销本批次</button>'
+  };
+  function renderImp(){
+    [1,2,3,4].forEach(function(n){ $("#impStep" + n).hidden = n !== impStep; });
+    $$("#impSteps .step-b").forEach(function(b){
+      var n = parseInt(b.dataset.step, 10);
+      b.classList.toggle("on", n === impStep);
+      b.classList.toggle("done", n < impStep);
+    });
+    $("#impFoot").innerHTML = IMP_FOOT[impStep];
+  }
+  $$("#impSteps .step-b").forEach(function(b){
+    b.addEventListener("click", function(){
+      impStep = Math.min(parseInt(b.dataset.step, 10), 4);
+      renderImp();
+    });
+  });
+  document.addEventListener("click", function(e){
+    var g = e.target.closest("[data-goto]");
+    if(g && g.closest("#impFoot")){
+      impStep = parseInt(g.dataset.goto, 10);
+      renderImp();
+      return;
+    }
+    if(e.target.closest("[data-import-run]")){
+      impStep = 4;
+      renderImp();
+      toast("导入完成：成功 396 条、跳过 12 条、失败 4 条；已生成批次 #IMP-20261216-01", "查看结果", function(){ impStep = 4; renderImp(); });
+      return;
+    }
+    if(e.target.closest("[data-import-undo]")){
+      toast("撤销将删除本批次新建的 396 条对象（已被引用或已修改的除外），是否继续？", "确认撤销", function(){
+        toast("已撤销本批次导入，来源数据未受影响；可在导入历史查看记录");
+      });
+      return;
+    }
+    var src = e.target.closest(".src");
+    if(src){
+      $$(".src").forEach(function(s){ s.classList.toggle("on", s === src); });
+    }
+  });
+  renderImp();
+
+  /* ================= 3. Git 与制品 ================= */
+  var CHAINS = {
+    "a1f3c9d": ["a1f3c9d · feat(payment): 回调幂等键与重试队列", "李哲 · 12-16 10:12 · 分支 feat/D-218-idempotent-retry"],
+    "7c02e18": ["7c02e18 · fix(payment): 重试耗尽后触发告警", "王敏 · 12-16 09:48 · 分支 fix/BUG-104-callback-alert"],
+    "3e9b001": ["3e9b001 · chore(release): 准备 V1.2 制品构建", "张伟 · 12-16 09:30 · 分支 release/v1.2"],
+    "f10a77c": ["f10a77c · docs: 更新 README", "李娜 · 12-16 08:52 · 分支 main（未关联工作项）"]
+  };
+  $$(".commit").forEach(function(c){
+    c.addEventListener("click", function(){
+      $$(".commit").forEach(function(x){ x.classList.toggle("on", x === c); });
+      var d = CHAINS[c.dataset.sha];
+      if(d){
+        $("#chainSha").textContent = d[0];
+        $("#chainSha").nextElementSibling.textContent = d[1];
+        toast("证据链已切换到提交 " + c.dataset.sha);
+      }
+    });
+  });
+  function repoModal(show){ $("#repoModal").hidden = !show; }
+  $("#openRepoModal").addEventListener("click", function(){ repoModal(true); });
+  $("#closeRepoModal").addEventListener("click", function(){ repoModal(false); });
+  $("#cancelRepoModal").addEventListener("click", function(){ repoModal(false); });
+  $("#saveRepoModal").addEventListener("click", function(){
+    repoModal(false);
+    toast("仓库已保存并验证通过；Webhook 已创建，首次同步将在 1 分钟内完成");
+  });
+
+  /* ================= 4. 企业治理 ================= */
+  var dirty = 0;
+  function syncSave(){
+    var bar = $("#saveBar");
+    bar.classList.toggle("dirty", dirty > 0);
+    $("#saveText").textContent = dirty > 0 ? dirty + " 项更改未保存（保存后记入审计日志）" : "所有更改已保存";
+    $("#saveGov").disabled = dirty === 0;
+    $("#discardGov").disabled = dirty === 0;
+  }
+  $$(".switch[data-toggle]").forEach(function(sw){
+    sw.addEventListener("click", function(){
+      sw.classList.toggle("on");
+      dirty++;
+      syncSave();
+    });
+  });
+  $("#saveGov").addEventListener("click", function(){
+    var n = dirty;
+    dirty = 0;
+    syncSave();
+    toast("已保存 " + n + " 项治理配置变更，并记入审计日志（操作人：孔祥金）");
+  });
+  $("#discardGov").addEventListener("click", function(){
+    dirty = 0;
+    syncSave();
+    toast("已放弃未保存的更改");
+  });
+  syncSave();
+
+  /* ================= 5. 模板与角色 ================= */
+  var TPL = {
+    t1: {name:"电商版本发布", sub:"项目模板 · 官方预设 · 直播电商", rows:[["阶段","需求评审 → 排期 → 开发 → 提测 → 发布检查 → 记录发布（共 12 阶段）"],["默认对象","需求 / 缺陷 / 版本 / 测试计划 4 类对象"],["检查项","8 项（含发布前回归、缺陷清理、回滚方案）"],["角色预设","项目经理、测试负责人、开发、管理者"],["预计创建","1 条流程模板 + 8 个检查项 + 4 个角色预设"]], btn:"应用模板" },
+    t2: {name:"订单履约迭代", sub:"项目模板 · 官方预设 · 履约", rows:[["阶段","双周迭代 · 8 阶段"],["默认对象","需求 / 版本 / 测试计划"],["检查项","5 项（含库存一致性回归）"],["角色预设","项目经理、测试负责人、开发"],["预计创建","8 个阶段 + 5 个检查项 + 3 个角色预设"]], btn:"应用模板" },
+    t3: {name:"缺陷应急响应", sub:"项目模板 · 团队共享 · 王敏", rows:[["阶段","线上反馈 → 定位 → 修复 → 验证 → 复盘（5 阶段）"],["默认对象","缺陷 / 版本 / 文档"],["检查项","4 项（含回滚方案、值班人）"],["角色预设","值班负责人、开发、观察者"],["预计创建","5 个阶段 + 4 个检查项 + 3 个角色预设"]], btn:"应用模板" },
+    t4: {name:"新项目启动", sub:"项目模板 · 官方预设 · 通用", rows:[["阶段","规划 → 执行 → 测试 → 发布（4 阶段）"],["默认对象","需求 / 缺陷"],["检查项","2 项"],["角色预设","项目负责人、开发者（只读）"],["预计创建","4 个阶段 + 2 个检查项 + 2 个角色预设"]], btn:"应用模板" },
+    v1: {name:"标准版本发布", sub:"版本模板 · 官方预设", rows:[["流程","提测 → 测试轮次 → 发布检查 → 记录发布"],["检查项","5 项（范围确认、用例通过率、缺陷清理、证据齐全、回滚方案）"],["默认值","必填提测单、首次提测不可变"],["预计创建","4 步流程 + 5 个检查项"]], btn:"应用模板" },
+    v2: {name:"热修复发布", sub:"版本模板 · 团队共享 · 张伟", rows:[["流程","修复 → 快速验证 → 记录发布"],["检查项","4 项（缺陷关联、回滚方案、影响面确认、验证人）"],["默认值","跳过完整轮次"],["预计创建","3 步流程 + 4 个检查项"]], btn:"应用模板" },
+    c1: {name:"接口回归用例模板", sub:"用例模板 · 官方预设", rows:[["字段","标题、前置条件、请求、期望响应、优先级、模块"],["步骤结构","4 步：准备 → 调用 → 断言 → 清理"],["适用","接口回归、支付回调类功能"],["预计创建","6 个字段 + 4 个步骤结构"]], btn:"应用模板" },
+    c2: {name:"验收标准转用例", sub:"用例模板 · 官方预设", rows:[["字段","标题、关联需求、验收标准条目、预期结果"],["步骤结构","按验收标准逐条生成"],["适用","配合 ✦ 生成用例"],["预计创建","4 个字段 + 自动生成步骤"]], btn:"应用模板" },
+    role_pm: {name:"项目经理 / 负责人", sub:"角色预设", rows:[["可写","需求、版本、测试、成员"],["只读","空间设置、审计日志"],["默认首页","项目总览"],["说明","新建项目或邀请成员时默认套用，已有成员不受影响"]], btn:"设为默认角色" },
+    role_qa: {name:"测试负责人", sub:"角色预设", rows:[["可写","用例、测试计划、缺陷"],["只读","版本发布、空间设置"],["默认首页","测试计划"],["说明","新建项目或邀请成员时默认套用"]], btn:"设为默认角色" },
+    role_dev: {name:"开发", sub:"角色预设", rows:[["可写","自己负责的工作项、文档、缺陷"],["不可见","成员管理"],["默认首页","我的工作"],["说明","只写自己负责的范围，可申请加入其他项目"]], btn:"设为默认角色" },
+    role_mgr: {name:"管理者 / 观察者", sub:"角色预设", rows:[["可读","全部项目（只读）"],["可用","导出（按权限）"],["禁止","写入、审批、成员管理"],["默认首页","驾驶舱"]], btn:"设为默认角色" }
+  };
+  var curTpl = "t1";
+  function renderPreview(){
+    var t = TPL[curTpl];
+    if(!t) return;
+    $("#tplPreview").innerHTML = '<h3>' + t.name + '</h3><div class="psub">' + t.sub + '</div>' +
+      t.rows.map(function(r){ return '<div class="pv-row"><b>' + r[0] + '</b><span>' + r[1] + '</span></div>'; }).join("") +
+      '<div class="pv-foot"><button class="btn sm primary" id="applyTpl">' + t.btn + '</button><button class="btn sm" data-toast="打开结构预览（原型外）">预览结构</button></div>';
+    $("#applyTpl").addEventListener("click", function(){
+      toast("已应用「" + t.name + "」：仅写入默认配置，不修改任何已有对象");
+    });
+  }
+  function selectTpl(id){
+    curTpl = id;
+    $$(".tpl,.role").forEach(function(c){ c.classList.toggle("on", c.dataset.tpl === id || ("role_" + c.dataset.role) === id); });
+    renderPreview();
+  }
+  $$(".tpl").forEach(function(c){
+    c.addEventListener("click", function(){ selectTpl(c.dataset.tpl); });
+  });
+  $$(".role").forEach(function(c){
+    c.addEventListener("click", function(){ selectTpl("role_" + c.dataset.role); });
+  });
+  $$("#tplTabs button").forEach(function(b){
+    b.addEventListener("click", function(){
+      $$("#tplTabs button").forEach(function(x){ x.classList.toggle("on", x === b); });
+      ["project","version","case","role"].forEach(function(k){
+        $("#tt-" + k).hidden = k !== b.dataset.tt;
+      });
+      if(b.dataset.tt === "role") selectTpl("role_pm");
+      else if(b.dataset.tt === "project") selectTpl("t1");
+      else if(b.dataset.tt === "version") selectTpl("v1");
+      else selectTpl("c1");
+    });
+  });
+  renderPreview();
+
+  /* ---------------- 初始化 ---------------- */
+  renderTimeline();
+  var params = new URLSearchParams(location.search);
+  var initial = params.get("scene");
+  switchScene(initial || "perf");
+  if(params.get("imp")){ impStep = parseInt(params.get("imp"), 10) || 1; renderImp(); }
+  if(params.get("modal") === "repo"){ repoModal(true); }
+})();
+</script>
+</body>
+</html>
