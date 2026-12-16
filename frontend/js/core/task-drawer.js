@@ -8086,11 +8086,12 @@ function openAssocFact(kind, anchor){
   var sel = $(isDemand ? "iDemand" : "iBranch");
   if(!sel) return;
   var title = isDemand ? "关联需求" : "所属分支";
-  var clearLabel = isDemand ? "不关联" : "未设置";
+  var clearLabel = isDemand ? "不关联需求" : "未设置";
   var foot = isDemand
     ? "候选来自当前项目；已关闭、已完成需求不作为新关联。选中即保存。"
     : "候选来自当前项目分支；归档分支已标注。选中即保存。";
   var query = "";
+  var recState = isDemand ? "loading" : "idle", recItems = [], recSeq = 0;
   var aiBusy = false, aiError = "", aiCapBound = false;
   var el = document.createElement("div");
   el.className = "menu search-picker assoc-picker";
@@ -8129,20 +8130,40 @@ function openAssocFact(kind, anchor){
   }
   function matches(o){
     var q = query.trim().toLowerCase();
-    return !q || o.label.toLowerCase().indexOf(q) !== -1;
+    if(!q) return true;
+    if(!isDemand) return o.label.toLowerCase().indexOf(q) !== -1;
+    var hay = [o.title || o.label || "", DEMAND_ST_LABEL[o.status] || "", o.released ? "已发布" : ""].join(" ").toLowerCase();
+    return hay.indexOf(q) !== -1;
   }
   function statusLabel(s){ return (isDemand ? DEMAND_ST_LABEL : BRANCH_ST_LABEL)[s] || ""; }
-  function optHTML(o, curId){
-    var on = curId === o.id;
+  function metaHTML(o){
     var st = statusLabel(o.status);
     var meta = st ? '<span class="sp-tag ' + esc(o.status) + '">' + esc(st) + '</span>' : "";
     if(isDemand && o.released) meta += '<span class="sp-tag pass">已发布</span>';
     if(!isDemand && o.target) meta += '<span class="sp-target">→ ' + esc(o.target) + '</span>';
+    if(o.reason) meta += '<span class="sp-why">' + esc(o.reason) + '</span>';
+    if(o.reason && o.low) meta += '<span class="sp-weak">建议核对</span>';
+    return meta ? '<span class="sp-meta">' + meta + '</span>' : "";
+  }
+  function optHTML(o, curId){
+    var on = curId === o.id;
     return '<button class="search-picker-option' + (on ? " selected" : "") + '" type="button" role="option" aria-selected="' + on + '" data-pick="' + esc(o.id) + '">' +
       '<span class="sp-ico ' + (isDemand ? "demand" : "branch") + '" aria-hidden="true">' + icon(isDemand ? "demand" : "branch", 15) + '</span>' +
       '<span class="search-picker-option-main"><span class="sp-title">' + esc(o.title) + '</span>' +
-        (meta ? '<span class="sp-meta">' + meta + '</span>' : '') + '</span>' +
+        metaHTML(o) + '</span>' +
       (on ? '<span class="pp-check">' + icon("check", 14) + '当前</span>' : '') + '</button>';
+  }
+  function aiCreateBtnHTML(){
+    return '<button class="btn sm soft sp-ai-create' + (aiBusy ? " loading" : "") + '" type="button" data-ai-create-demand data-ai-cap="demand.from_task"' +
+      (aiBusy ? ' disabled aria-busy="true"' : '') +
+      ' title="用 AI 根据当前工作项起草一条需求，打开新建表单确认后创建并自动关联">' +
+      icon("ai", 14) + '<span>' + (aiBusy ? "AI 起草中…" : "AI 建需求并关联") + '</span></button>';
+  }
+  function aiErrHTML(){
+    if(!isDemand || !aiError) return "";
+    return '<div class="sp-ai-err">' + esc(aiError) +
+      (/配置|AI|Key|密钥|模型|额度|能力/.test(aiError) ? ' <a href="#/profile" target="_blank" rel="noopener">去 AI 设置</a>' : '') +
+      '</div>';
   }
   function render(){
     clearSearch.hidden = !query;
@@ -8152,35 +8173,96 @@ function openAssocFact(kind, anchor){
       results.innerHTML = '<div class="search-picker-empty">正在加载' + esc(title) + '候选…</div>';
       return;
     }
-    var opts = options(), filtered = opts.filter(matches), html = "";
-    if(!query.trim()){
+    var q = query.trim();
+    var opts = options();
+    if(!isDemand){
+      var filtered = opts.filter(matches), html = "";
+      if(!q){
+        var noneOn = !curId;
+        html += '<button class="search-picker-clear' + (noneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + noneOn + '" data-pick="">' +
+          '<span class="ci" aria-hidden="true">' + icon("ban", 14) + '</span><span>' + esc(clearLabel) + '</span>' +
+          (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
+      }
+      filtered.forEach(function(o){ html += optHTML(o, curId); });
+      if(!filtered.length){
+        html = '<div class="search-picker-empty">没有匹配「' + esc(q) + '」的分支' +
+          '<div class="sp-empty-acts"><button class="btn sm" type="button" data-clearq>清除搜索</button></div></div>';
+      }
+      results.innerHTML = html;
+      count.innerHTML = '<span class="pp-title">' + esc(title) + '</span>' + (q ? ("匹配 " + filtered.length + " 条") : (opts.length + " 条候选"));
+      return;
+    }
+    var collecting = recState === "loading";
+    var recAll = recState === "ready" ? recItems : [];
+    var recIds = {};
+    recAll.forEach(function(x){ recIds[x.id] = 1; });
+    var recFiltered = recAll.filter(matches);
+    var restBase = collecting ? opts : opts.filter(function(o){ return !recIds[o.id]; });
+    var restFiltered = restBase.filter(matches);
+    var emptyAll = !collecting && !recFiltered.length && !restFiltered.length;
+    var total = recFiltered.length + restFiltered.length;
+    var recCount = recFiltered.length;
+    var countText = q
+      ? ("匹配 " + total + " 条" + (recCount ? " · 推荐 " + recCount : ""))
+      : (collecting ? (total + " 条候选") : (total + " 条候选" + (recCount ? " · 推荐 " + recCount : "")));
+    var out = "";
+    if(!q){
       var noneOn = !curId;
-      html += '<button class="search-picker-clear' + (noneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + noneOn + '" data-pick="">' +
+      out += '<button class="search-picker-clear' + (noneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + noneOn + '" data-pick="">' +
         '<span class="ci" aria-hidden="true">' + icon("ban", 14) + '</span><span>' + esc(clearLabel) + '</span>' +
         (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
     }
-    filtered.forEach(function(o){ html += optHTML(o, curId); });
-    if(!filtered.length){
-      var aiBtn = isDemand
-        ? '<button class="btn sm soft sp-ai-create' + (aiBusy ? " loading" : "") + '" type="button" data-ai-create-demand data-ai-cap="demand.from_task"' +
-            (aiBusy ? ' disabled aria-busy="true"' : '') +
-            ' title="用 AI 根据当前工作项起草一条需求，打开新建表单确认后创建并自动关联">' +
-            icon("ai", 14) + '<span>' + (aiBusy ? "AI 起草中…" : "AI 建需求并关联") + '</span></button>'
-        : "";
-      var aiErr = isDemand && aiError
-        ? '<div class="sp-ai-err">' + esc(aiError) +
-            (/配置|AI|Key|密钥|模型|额度|能力/.test(aiError) ? ' <a href="#/profile" target="_blank" rel="noopener">去 AI 设置</a>' : '') +
-          '</div>'
-        : "";
-      html = '<div class="search-picker-empty">没有匹配「' + esc(query.trim()) + '」的' + (isDemand ? "需求" : "分支") +
-        '<div class="sp-empty-acts">' +
-          '<button class="btn sm" type="button" data-clearq>清除搜索</button>' + aiBtn +
-        '</div>' + aiErr + '</div>';
+    if(collecting){
+      out += '<div class="sp-rec-state"><span class="sp-rec-dots" aria-hidden="true"><i></i><i></i><i></i></span>正在匹配相关需求…</div>';
+    }else if(recFiltered.length){
+      out += '<div class="sp-rec" role="group" aria-label="推荐关联需求">'
+        + '<div class="sp-rec-head"><span class="sp-rec-title"><span class="sp-rec-mark" aria-hidden="true"></span>推荐关联需求</span>'
+        + '<span class="sp-rec-note" title="按标题与描述的字面相似度，仅供参考">按标题与描述的字面相似度，仅供参考</span></div>';
+      recFiltered.forEach(function(o){ out += optHTML(o, curId); });
+      out += '</div>';
     }
-    results.innerHTML = html;
-    count.innerHTML = '<span class="pp-title">' + esc(title) + '</span>' +
-      (query.trim() ? ("匹配 " + filtered.length + " 条") : (opts.length + " 条候选"));
-    if(isDemand) syncAiCreate();
+    if(emptyAll){
+      var acts = (q ? '<button class="btn sm" type="button" data-clearq>清除搜索</button>' : '') + aiCreateBtnHTML();
+      out += '<div class="search-picker-empty">' + (q ? "没有找到匹配的需求，换个关键词试试。" : "本项目需求池暂无需求。")
+        + '<div class="sp-empty-acts">' + acts + '</div>' + aiErrHTML() + '</div>';
+    }else if(restFiltered.length){
+      if(recFiltered.length && !collecting){
+        out += '<div class="search-picker-group">其余需求 · ' + restFiltered.length + ' 条</div>';
+      }
+      restFiltered.forEach(function(o){ out += optHTML(o, curId); });
+    }
+    results.innerHTML = out;
+    count.innerHTML = '<span class="pp-title">' + esc(title) + '</span> ' + esc(countText);
+    syncAiCreate();
+  }
+  function loadRec(){
+    if(!isDemand) return;
+    var projId = currentReqId();
+    var taskTitle = String((iTitle && iTitle.value) || readTask().title || "").trim();
+    var desc = taskDescText(getTaskDescContent() || readTask().description || "", 400);
+    var my = ++recSeq;
+    if(!projId || taskTitle.replace(/[^\p{L}\p{N}]/gu, "").length < 3){
+      recState = "ready";
+      recItems = [];
+      render();
+      return;
+    }
+    recState = "loading";
+    recItems = [];
+    API.get("/api/demands/link-suggestions", { projectId:projId, title:taskTitle, description:desc }).then(function(res){
+      if(my !== recSeq || !UI.popOpen(el) || currentReqId() !== projId) return;
+      recItems = ((res && res.items) || []).filter(function(it){ return it && it.id != null; }).map(function(it){
+        var name = it.title || "未命名需求";
+        return { id:String(it.id), title:name, label:name, status:it.status || "", reason:it.reason || "", low:!!it.lowConfidence };
+      });
+      recState = "ready";
+      render();
+    }).catch(function(){
+      if(my !== recSeq || !UI.popOpen(el)) return;
+      recState = "fail";
+      recItems = [];
+      render();
+    });
   }
   function decorateAiCreate(){
     var b = results.querySelector("[data-ai-create-demand]");
@@ -8317,16 +8399,50 @@ function openAssocFact(kind, anchor){
       render();
     });
   }
+  function findHit(id){
+    if(!id) return null;
+    var all = options().concat(recItems);
+    for(var i = 0; i < all.length; i++) if(all[i].id === id) return all[i];
+    return null;
+  }
   function commit(id){
+    var cur = sel.value || "";
     var next = id || "";
-    if((sel.value || "") === next){ UI.closeAllPops(); return; }
+    if(next === cur){
+      if(!next){ UI.closeAllPops(); return; }
+      next = "";
+    }
+    var hit = findHit(next);
+    if(isDemand && next){
+      var exists = false;
+      for(var oi = 0; oi < sel.options.length; oi++){ if(sel.options[oi].value === next){ exists = true; break; } }
+      if(!exists && hit){
+        var opt = document.createElement("option");
+        opt.value = next;
+        opt.setAttribute("data-req", currentReqId());
+        opt.setAttribute("data-status", hit.status || "");
+        opt.setAttribute("data-synthetic", "1");
+        opt.textContent = hit.title + (hit.status ? "（" + (statusLabel(hit.status) || hit.status) + "）" : "");
+        sel.appendChild(opt);
+      }
+    }
+    /* 推荐选中的隐藏/已关闭需求是靠临时 option 带进表单的：一旦切走或清除就撤掉，
+       否则它会以「普通候选」的身份留在本次抽屉会话的后续选择里 */
+    if(isDemand){
+      Array.prototype.slice.call(sel.options).forEach(function(o){
+        if(o.getAttribute("data-synthetic") === "1" && o.value !== next) sel.removeChild(o);
+      });
+    }
     sel.value = next;
     sel.dispatchEvent(new Event("change", { bubbles:true }));
     if(isDemand){ rt.formDemandId = next || null; syncAssocViewBtns(); }
     else syncAssocMore();
     UI.closeAllPops();
-    var hit = options().filter(function(o){ return o.id === next; })[0];
-    factSave("已更新" + title + "：" + (hit ? hit.label : clearLabel));
+    if(isDemand){
+      factSave(next ? ("已更新关联需求：" + (hit ? (hit.title || hit.label) : next)) : "已取消关联需求");
+    }else{
+      factSave("已更新" + title + "：" + (hit ? hit.label : clearLabel));
+    }
   }
   input.addEventListener("input", function(){ query = input.value; render(); });
   clearSearch.addEventListener("click", function(){ input.value = ""; query = ""; render(); input.focus(); });
@@ -8361,9 +8477,10 @@ function openAssocFact(kind, anchor){
   }
   UI.openPop(el, anchor, {
     align:"left", width:Math.min(344, window.innerWidth - 24), sheet:true,
-    onClose:function(){ if(mo) mo.disconnect(); el.remove(); }
+    onClose:function(){ recSeq++; if(mo) mo.disconnect(); el.remove(); }
   });
   render();
+  loadRec();
   setTimeout(function(){ if(UI.popOpen(el)) input.focus(); }, 40);
 }
 /* 所属史诗 / 关联文档就地编辑（读态）：候选复用抽屉里的 iEpic / iReqDoc，
@@ -8375,12 +8492,14 @@ function openEpicDocAssocPicker(kind, anchor){
   var sel = $(isEpic ? "iEpic" : "iReqDoc");
   if(!sel) return;
   var title = isEpic ? "所属史诗" : "关联文档";
-  var clearLabel = isEpic ? "无所属史诗" : "不关联";
+  var clearLabel = isEpic ? "无所属史诗" : "不关联文档";
   var foot = isEpic
     ? "候选为当前项目的史诗（不含本工作项）；选中即保存。"
     : "候选为当前项目与集内（含公共区）的文档；选中即建立引用，不改变所属项目。集外文档请到编辑态再改。";
   var projId = currentReqId();
   var query = "";
+  var docMeta = {}, docMetaReady = false;
+  var docRecState = isEpic ? "idle" : "loading", docRecItems = [], docLoadId = 0, docRetrying = false;
   var el = document.createElement("div");
   el.className = "menu search-picker assoc-picker";
   el.setAttribute("role", "dialog");
@@ -8414,24 +8533,164 @@ function openEpicDocAssocPicker(kind, anchor){
       var cross = !isEpic && docProj && docProj !== projId && !sameSet && o.value !== (sel.value || "");
       if(cross) return;   // 集外且非当前已关联：读态不提供，避免连带搬动工作项
       var label = (o.textContent || "").trim();
-      out.push({ id:o.value, label:label, other:!isEpic && !!docProj && docProj !== projId, common:!!(sameSet && docContainer) });
+      var common = !!(sameSet && docContainer);
+      if(!isEpic){
+        var meta = docMeta[String(o.value)] || null;
+        var parts = label.split(" · ");
+        var docTitle = meta ? (meta.title || label) : (parts.length > 1 ? parts.slice(1).join(" · ") : label);
+        var docType = meta ? docTypeName(meta.docType) : (parts.length > 1 ? parts[0] : "");
+        var groupDoc = meta || { reqId:docProj, reqSetId:docSet, reqContainerKind:docContainer };
+        out.push({
+          id:o.value, label:label, title:docTitle || label, docType:docType,
+          excerpt:meta ? String(meta.excerpt || "") : "",
+          groupLabel:reqDocGroupLabel(groupDoc)
+        });
+      }else{
+        out.push({ id:o.value, label:label, title:label, other:!!docProj && docProj !== projId, common:common });
+      }
     });
     return out;
   }
   function matches(o){
     var q = query.trim().toLowerCase();
-    return !q || o.label.toLowerCase().indexOf(q) !== -1;
+    if(!q) return true;
+    if(isEpic) return o.label.toLowerCase().indexOf(q) !== -1;
+    var hay = [o.title || "", o.docType || "", o.groupLabel || "", o.label || ""].join(" ").toLowerCase();
+    return hay.indexOf(q) !== -1;
   }
-  function optHTML(o, curId){
+  function docMetaHTML(o, rec){
+    if(isEpic){
+      var em = o.common ? '<span class="sp-tag">公共区 · 仅引用</span>'
+        : (o.other ? '<span class="sp-tag">集内 · 仅引用</span>' : "");
+      return em ? '<span class="sp-meta">' + em + '</span>' : "";
+    }
+    var meta = '<span class="sp-tag">' + esc(o.docType || "文档") + '</span>';
+    if(rec && o.reason){
+      meta += '<span class="sp-why">' + esc(o.reason) + '</span>';
+      if(o.low) meta += '<span class="sp-weak">建议核对</span>';
+    }
+    return meta ? '<span class="sp-meta">' + meta + '</span>' : "";
+  }
+  function optHTML(o, curId, rec){
     var on = curId === o.id;
-    var titleText = isEpic ? o.label : (o.label.split(" · ").pop() || o.label);
-    var meta = o.common ? '<span class="sp-tag">公共区 · 仅引用</span>'
-      : (o.other ? '<span class="sp-tag">集内 · 仅引用</span>' : "");
+    var titleText = isEpic ? o.label : (o.title || o.label);
     return '<button class="search-picker-option' + (on ? " selected" : "") + '" type="button" role="option" aria-selected="' + on + '" data-pick="' + esc(o.id) + '">' +
       '<span class="sp-ico ' + (isEpic ? "epic" : "doc") + '" aria-hidden="true">' + icon(isEpic ? "layers" : "docW", 15) + '</span>' +
       '<span class="search-picker-option-main"><span class="sp-title">' + esc(titleText) + '</span>' +
-        (meta ? '<span class="sp-meta">' + meta + '</span>' : '') + '</span>' +
+        docMetaHTML(o, rec) + '</span>' +
       (on ? '<span class="pp-check">' + icon("check", 14) + '当前</span>' : '') + '</button>';
+  }
+  /* 文档侧推荐：与后端 SimilarityText / DemandLinkScorer 同口径，按标题字面重合为主、摘要少量修正 */
+  function recNorm(raw){
+    return String(raw == null ? "" : raw).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  }
+  function recGrams(norm){
+    var out = {}, keys = [];
+    if(!norm) return { map:out, keys:keys };
+    if(norm.length === 1){
+      out[norm] = 1;
+      keys.push(norm);
+      return { map:out, keys:keys };
+    }
+    for(var i = 0; i < norm.length - 1; i++){
+      var g = norm.substring(i, i + 2);
+      if(!out[g]){ out[g] = 1; keys.push(g); }
+    }
+    return { map:out, keys:keys };
+  }
+  function recDice(a, b){
+    if(!a || !b) return 0;
+    if(a === b) return 1;
+    var ga = recGrams(a), gb = recGrams(b), inter = 0;
+    ga.keys.forEach(function(g){ if(gb.map[g]) inter++; });
+    return 2 * inter / (ga.keys.length + gb.keys.length);
+  }
+  function recTitleScore(a, b){
+    var na = recNorm(a), nb = recNorm(b);
+    if(!na || !nb) return 0;
+    if(na === nb) return 1;
+    var score = recDice(na, nb);
+    if(na.length >= 4 && nb.length >= 4 && (na.indexOf(nb) !== -1 || nb.indexOf(na) !== -1)){
+      var shortLen = Math.min(na.length, nb.length), longLen = Math.max(na.length, nb.length);
+      score = Math.max(score, 0.72 + 0.28 * shortLen / longLen);
+    }
+    return score;
+  }
+  function recRound(v){
+    v = v < 0 ? 0 : (v > 1 ? 1 : v);
+    return Math.round(v * 100) / 100;
+  }
+  function computeDocRecs(){
+    var taskTitle = String((iTitle && iTitle.value) || readTask().title || "").trim();
+    if(recNorm(taskTitle).length < 3){
+      docRecItems = [];
+      docRecState = "ready";
+      return;
+    }
+    var rawDesc = getTaskDescContent() || readTask().description || "";
+    var taskDesc = recNorm(taskDescText(rawDesc, 300));
+    var scored = [];
+    options().forEach(function(o){
+      var titleScore = recTitleScore(o.title, taskTitle);
+      var docDesc = recNorm(String(o.excerpt || "").slice(0, 300));
+      var descScore = taskDesc && docDesc ? recDice(taskDesc, docDesc) : 0;
+      var score = recRound(titleScore * 0.85 + descScore * 0.15);
+      if(score < 0.3) return;
+      scored.push({ o:o, score:score });
+    });
+    scored.sort(function(a, b){ return b.score - a.score; });
+    docRecItems = scored.slice(0, 3).map(function(x){
+      var o = x.o;
+      return {
+        id:o.id, title:o.title, label:o.title, docType:o.docType, groupLabel:o.groupLabel,
+        reason:"标题字面重合 " + Math.round(x.score * 100) + "%",
+        low:x.score < 0.6
+      };
+    });
+    docRecState = "ready";
+  }
+  function tryComputeDocRecs(){
+    if(isEpic || docRecState !== "loading" || !docMetaReady || !ready()) return;
+    computeDocRecs();
+  }
+  function fillDocMeta(m){
+    var map = {};
+    (m.reqDocList || []).forEach(function(d){ if(d && d.id) map[String(d.id)] = d; });
+    docMeta = map;
+    docMetaReady = true;
+  }
+  function loadDocMeta(force, id){
+    var mod = viewModule("requirements");
+    var p;
+    if(mod && mod.reqDocsLoaded && !force){
+      fillDocMeta(mod);
+      p = Promise.resolve();
+    }else{
+      p = loadView("requirements").then(function(m){
+        if(m.reqDocsLoaded && !force){ fillDocMeta(m); return; }
+        return m.loadReqDocs(!!force).then(function(){
+          if(m.reqDocsError) throw m.reqDocsError;
+          if(!m.reqDocsLoaded) throw new Error("文档加载失败");
+          fillDocMeta(m);
+        });
+      });
+    }
+    return p.then(function(){
+      if(id !== docLoadId) return;
+      docRetrying = false;
+      if(!UI.popOpen(el)) return;
+      docMetaReady = true;
+      tryComputeDocRecs();
+      render();
+    }, function(){
+      if(id !== docLoadId) return;
+      docRetrying = false;
+      if(!UI.popOpen(el)) return;
+      docRecState = "fail";
+      docRecItems = [];
+      render();
+      if(force) toast("刷新文档列表失败，请稍后重试", "warn");
+    });
   }
   function render(){
     clearSearch.hidden = !query;
@@ -8441,43 +8700,112 @@ function openEpicDocAssocPicker(kind, anchor){
       results.innerHTML = '<div class="search-picker-empty">正在加载' + esc(title) + '候选…</div>';
       return;
     }
-    var opts = options(), filtered = opts.filter(matches), html = "";
-    if(!query.trim()){
-      var noneOn = !curId;
-      html += '<button class="search-picker-clear' + (noneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + noneOn + '" data-pick="">' +
+    var q = query.trim();
+    var opts = options();
+    if(isEpic){
+      var filtered = opts.filter(matches), html = "";
+      if(!q){
+        var noneOn = !curId;
+        html += '<button class="search-picker-clear' + (noneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + noneOn + '" data-pick="">' +
+          '<span class="ci" aria-hidden="true">' + icon("ban", 14) + '</span><span>' + esc(clearLabel) + '</span>' +
+          (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
+      }
+      filtered.forEach(function(o){ html += optHTML(o, curId, false); });
+      if(!filtered.length){
+        html = '<div class="search-picker-empty">' + (q ? '没有匹配「' + esc(q) + '」的史诗' : "暂无可选史诗")
+          + (q ? '<div class="sp-empty-acts"><button class="btn sm" type="button" data-clearq>清除搜索</button></div>' : '') + '</div>';
+      }
+      results.innerHTML = html;
+      count.innerHTML = '<span class="pp-title">' + esc(title) + '</span>' + (q ? ("匹配 " + filtered.length + " 条") : (opts.length + " 条候选"));
+      return;
+    }
+    var collecting = docRecState === "loading";
+    var recAll = docRecState === "ready" ? docRecItems : [];
+    var recIds = {};
+    recAll.forEach(function(x){ recIds[x.id] = 1; });
+    var recFiltered = recAll.filter(matches);
+    var restBase = collecting ? opts : opts.filter(function(o){ return !recIds[o.id]; });
+    var restFiltered = restBase.filter(matches);
+    var emptyAll = !collecting && !recFiltered.length && !restFiltered.length;
+    var total = recFiltered.length + restFiltered.length;
+    var recCount = recFiltered.length;
+    var countText = q
+      ? ("匹配 " + total + " 条" + (recCount ? " · 推荐 " + recCount : ""))
+      : (collecting ? (total + " 条候选") : (total + " 条候选" + (recCount ? " · 推荐 " + recCount : "")));
+    var out = "";
+    if(!q){
+      var docNoneOn = !curId;
+      out += '<button class="search-picker-clear' + (docNoneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + docNoneOn + '" data-pick="">' +
         '<span class="ci" aria-hidden="true">' + icon("ban", 14) + '</span><span>' + esc(clearLabel) + '</span>' +
-        (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
+        (docNoneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
     }
-    filtered.forEach(function(o){ html += optHTML(o, curId); });
-    var canAi = !isEpic && taskDocAiAvailable();
-    if(!filtered.length){
-      var q = query.trim(), acts = "";
-      if(q) acts += '<button class="btn sm" type="button" data-clearq>清除搜索</button>';
-      if(canAi) acts += taskDocAiBtnHTML();
-      html = '<div class="search-picker-empty">'
-        + (q ? '没有匹配「' + esc(q) + '」的' + (isEpic ? "史诗" : "文档")
-          : (isEpic ? "暂无可选史诗" : "当前暂无可关联文档，可用 AI 把当前工作项整理成草稿并关联"))
+    if(collecting){
+      out += '<div class="sp-rec-state"><span class="sp-rec-dots" aria-hidden="true"><i></i><i></i><i></i></span>正在匹配相关文档…</div>';
+    }else if(recFiltered.length){
+      out += '<div class="sp-rec" role="group" aria-label="推荐关联文档">'
+        + '<div class="sp-rec-head"><span class="sp-rec-title"><span class="sp-rec-mark" aria-hidden="true"></span>推荐关联文档</span>'
+        + '<span class="sp-rec-note" title="按标题与主题匹配，仅供参考">按标题与主题匹配，仅供参考</span></div>';
+      recFiltered.forEach(function(o){ out += optHTML(o, curId, true); });
+      out += '</div>';
+    }
+    var canAi = taskDocAiAvailable();
+    if(emptyAll){
+      var acts = (q ? '<button class="btn sm" type="button" data-clearq>清除搜索与筛选</button>'
+        : '<button class="btn sm" type="button" data-doc-retry>刷新文档列表</button>')
+        + (canAi ? taskDocAiBtnHTML() : '');
+      out += '<div class="search-picker-empty">'
+        + (q ? "没有找到匹配文档，试试文档标题、项目名或文档类型。" : "当前暂无可关联文档，可用 AI 把当前工作项整理成草稿并关联")
         + (acts ? '<div class="sp-empty-acts">' + acts + '</div>' : '') + '</div>';
+    }else if(restFiltered.length){
+      var groups = [], groupMap = {};
+      restFiltered.forEach(function(o){
+        var key = o.groupLabel || "";
+        if(!groupMap[key]){ groupMap[key] = { label:key, items:[] }; groups.push(groupMap[key]); }
+        groupMap[key].items.push(o);
+      });
+      groups.forEach(function(gr){
+        out += '<div class="search-picker-group">' + esc(gr.label) + ' · ' + gr.items.length + ' 篇</div>';
+        gr.items.forEach(function(o){ out += optHTML(o, curId, false); });
+      });
     }
-    results.innerHTML = html;
-    if(!filtered.length && canAi) decorateTaskDocAi(results.querySelector("[data-req-doc-ai]"));
-    count.innerHTML = '<span class="pp-title">' + esc(title) + '</span>' +
-      (query.trim() ? ("匹配 " + filtered.length + " 条") : (opts.length + " 条候选"));
+    results.innerHTML = out;
+    if(emptyAll && canAi) decorateTaskDocAi(results.querySelector("[data-req-doc-ai]"));
+    count.innerHTML = '<span class="pp-title">' + esc(title) + '</span> ' + esc(countText);
   }
   function commit(id){
+    var cur = sel.value || "";
     var next = id || "";
-    if((sel.value || "") === next){ UI.closeAllPops(); return; }
+    if(next === cur){
+      if(!next || isEpic){ UI.closeAllPops(); return; }
+      next = "";
+    }
     sel.value = next;
     sel.dispatchEvent(new Event("change", { bubbles:true }));
     UI.closeAllPops();
-    var hit = options().filter(function(o){ return o.id === next; })[0];
-    var name = hit ? (isEpic ? hit.label : (hit.label.split(" · ").pop() || hit.label)) : clearLabel;
-    factSave("已更新" + title + "：" + name);
+    var all = options().concat(isEpic ? [] : docRecItems);
+    var hit = all.filter(function(o){ return o.id === next; })[0];
+    if(isEpic){
+      factSave("已更新" + title + "：" + (hit ? hit.label : clearLabel));
+    }else{
+      var docTitle = hit ? (hit.title || hit.label) : next;
+      factSave(next ? ("已更新关联文档：" + docTitle) : "已取消关联文档");
+    }
   }
   input.addEventListener("input", function(){ query = input.value; render(); });
   clearSearch.addEventListener("click", function(){ input.value = ""; query = ""; render(); input.focus(); });
   results.addEventListener("click", function(e){
     if(e.target.closest("[data-req-doc-ai]")){ e.preventDefault(); startTaskDocCompose(applyCreatedDocToRead); return; }
+    if(e.target.closest("[data-doc-retry]")){
+      e.preventDefault();
+      if(isEpic || docRetrying) return;
+      docRetrying = true;
+      docMetaReady = false;
+      docRecState = "loading";
+      docRecItems = [];
+      render();
+      loadDocMeta(true, ++docLoadId);
+      return;
+    }
     if(e.target.closest("[data-clearq]")){ input.value = ""; query = ""; render(); input.focus(); return; }
     var b = e.target.closest("[data-pick]");
     if(b && !b.disabled) commit(b.dataset.pick);
@@ -8501,7 +8829,7 @@ function openEpicDocAssocPicker(kind, anchor){
     if(isEpic) ensureEpic(sel.value || "", rt.editingId);
     else ensureReqDoc(sel.value || "");
     if(window.MutationObserver){
-      mo = new MutationObserver(function(){ if(ready()){ render(); if(mo){ mo.disconnect(); mo = null; } } });
+      mo = new MutationObserver(function(){ if(ready()){ tryComputeDocRecs(); render(); if(mo){ mo.disconnect(); mo = null; } } });
       mo.observe(sel, { attributes:true, attributeFilter:["data-ready"], childList:true });
     }
   }
@@ -8516,6 +8844,7 @@ function openEpicDocAssocPicker(kind, anchor){
     }
   });
   render();
+  if(!isEpic) loadDocMeta(false, ++docLoadId);
   /* 同集判定依赖 rt.reqList；未拉过项目时先补齐再重绘，否则集内文档会被当成集外隐藏 */
   if(!rt.reqsLoaded){
     loadReqs().then(function(){ if(UI.popOpen(el)) render(); }).catch(function(){ /* 保持当前候选 */ });

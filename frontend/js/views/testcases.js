@@ -9353,48 +9353,95 @@ function openCaseDemandPop(anchor, c){
   var target = casePickTarget();
   var el = document.createElement("div");
   el.className = "menu search-picker case-demand-pop";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-label", "关联需求");
   el.innerHTML = '<div class="search-picker-head"><div class="search-picker-search">' + icon("search", 15)
-    + '<input type="search" placeholder="搜索需求标题、描述或来源" aria-label="搜索需求" autocomplete="off" /></div>'
+    + '<input type="text" placeholder="搜索需求标题、描述或来源" aria-label="搜索需求" role="combobox" aria-expanded="true" autocomplete="off" spellcheck="false" />'
+    + '<button class="pp-clear-search" type="button" aria-label="清除搜索" hidden>' + icon("close", 12) + '</button></div>'
     + '<div class="search-picker-tools"><span class="search-picker-count" role="status"></span></div></div>'
-    + '<div class="search-picker-results"></div>'
+    + '<div class="search-picker-results" role="listbox" aria-label="关联需求"></div>'
     + '<div class="search-picker-foot">仅本项目需求池；输入关键词可搜索全部条目</div>';
+  var box = el.querySelector(".search-picker-results"), count = el.querySelector(".search-picker-count");
+  var input = el.querySelector("input"), clearSearch = el.querySelector(".pp-clear-search");
+  var seq = 0, timer = null, cache = {};
+  var lastState = null, aiBusy = false, aiError = "", aiSeq = 0;
+  var recSeq = 0, recState = "loading", recItems = [];
   UI.openPop(el, anchor, {
     width: 360,
     onClose: function(){
       aiSeq++;
+      recSeq++;
+      clearTimeout(timer);
       if(caseDemandDetailAiRefresher === refresher) caseDemandDetailAiRefresher = null;
     }
   });
-  var box = el.querySelector(".search-picker-results"), count = el.querySelector(".search-picker-count");
-  var seq = 0, timer = null, cache = {};
-  var lastState = null, aiBusy = false, aiError = "", aiSeq = 0;
   var refresher = function(){ if(UI.popOpen(el) && lastState) render(lastState.list, lastState.q); };
   caseDemandDetailAiRefresher = refresher;
+  function recMatches(it, q){
+    if(!q) return true;
+    var hay = [it.title || "", demandStatusLabel(it.status) || ""].join(" ").toLowerCase();
+    return hay.indexOf(String(q).toLowerCase()) !== -1;
+  }
+  function demandRowHTML(d, cur, rec){
+    var st = demandStatusLabel(d.status);
+    var meta = (st ? '<span class="sp-tag ' + esc(d.status || "") + '">' + esc(st) + '</span>' : "")
+      + (rec && d.reason ? '<span class="sp-why">' + esc(d.reason) + '</span>' : "")
+      + (rec && d.reason && d.low ? '<span class="sp-weak">建议核对</span>' : "");
+    return '<button type="button" class="search-picker-option' + (d.id === cur ? " selected" : "") + '" data-pick="' + esc(d.id) + '">'
+      + '<span class="search-picker-option-main"><span class="search-picker-option-title">' + esc(d.title || "未命名需求") + '</span>'
+      + (meta ? '<span class="sp-meta">' + meta + '</span>' : "")
+      + '</span>' + (d.id === cur ? '<span class="pp-check">' + icon("check", 15) + '</span>' : "") + '</button>';
+  }
   function render(list, q){
     lastState = { list: list, q: q };
     list.forEach(function(d){ cache[d.id] = d; });
     var cur = target.demandId || "";
     var canAi = caseWritable(c);
-    var html = '<button type="button" class="search-picker-clear' + (cur ? "" : " selected") + '" data-pick="">'
-      + icon("close", 13) + '<span>不关联需求</span></button>';
-    if(!list.length){
+    var collecting = recState === "loading";
+    var recAll = recState === "ready" ? recItems : [];
+    var recIds = {};
+    recAll.forEach(function(x){ recIds[x.id] = 1; });
+    var recFiltered = recAll.filter(function(x){ return recMatches(x, q); });
+    var rest = collecting ? list : list.filter(function(d){ return !recIds[d.id]; });
+    var emptyAll = !collecting && !recFiltered.length && !rest.length;
+    var total = recFiltered.length + rest.length;
+    var recCount = recFiltered.length;
+    var countText = q
+      ? ("匹配 " + total + " 条" + (recCount ? " · 推荐 " + recCount : ""))
+      : (collecting ? (total + " 条候选") : (total + " 条候选" + (recCount ? " · 推荐 " + recCount : "")));
+    var html = "";
+    if(!q){
+      var noneOn = !cur;
+      html += '<button type="button" class="search-picker-clear' + (noneOn ? " selected" : "") + '" role="option" aria-selected="' + noneOn + '" data-pick="">'
+        + '<span class="ci" aria-hidden="true">' + icon("ban", 14) + '</span><span>不关联需求</span>'
+        + (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
+    }
+    if(collecting){
+      html += '<div class="sp-rec-state"><span class="sp-rec-dots" aria-hidden="true"><i></i><i></i><i></i></span>正在匹配相关需求…</div>';
+    }else if(recFiltered.length){
+      html += '<div class="sp-rec" role="group" aria-label="推荐关联需求">'
+        + '<div class="sp-rec-head"><span class="sp-rec-title"><span class="sp-rec-mark" aria-hidden="true"></span>推荐关联需求</span>'
+        + '<span class="sp-rec-note" title="按用例标题与步骤的字面相似度，仅供参考">按用例标题与步骤的字面相似度，仅供参考</span></div>';
+      recFiltered.forEach(function(d){ html += demandRowHTML(d, cur, true); });
+      html += '</div>';
+    }
+    if(emptyAll){
+      var acts = (q ? '<button class="btn sm" type="button" data-clearq>清除搜索</button>' : "")
+        + (canAi ? caseDemandAiBtnHTML(aiBusy) : "");
       html += '<div class="search-picker-empty">'
         + (q ? "没有找到匹配的需求，换个关键词试试。" : "本项目需求池暂无需求。")
-        + (canAi
-          ? '<div class="sp-empty-acts">' + caseDemandAiBtnHTML(aiBusy) + '</div>' + caseDemandAiErrHTML(aiError)
-          : "")
+        + (acts ? '<div class="sp-empty-acts">' + acts + '</div>' : "")
+        + (canAi ? caseDemandAiErrHTML(aiError) : "")
         + '</div>';
-    }else{
-      html += list.map(function(d){
-        return '<button type="button" class="search-picker-option' + (d.id === cur ? " selected" : "") + '" data-pick="' + esc(d.id) + '">'
-          + '<span class="search-picker-option-main"><span class="search-picker-option-title">' + esc(d.title || "未命名需求") + '</span>'
-          + (demandMetaText(d) ? '<span class="search-picker-option-meta">' + esc(demandMetaText(d)) + '</span>' : "")
-          + '</span>' + (d.id === cur ? icon("check", 15) : "") + '</button>';
-      }).join("");
+    }else if(rest.length){
+      if(recFiltered.length && !collecting){
+        html += '<div class="search-picker-group">其余需求 · ' + rest.length + ' 条</div>';
+      }
+      rest.forEach(function(d){ html += demandRowHTML(d, cur, false); });
     }
     box.innerHTML = html;
-    count.textContent = list.length + " 条";
-    if(!list.length && canAi) decorateCaseDemandAi(box.querySelector("[data-demand-ai]"));
+    if(count) count.innerHTML = '<span class="pp-title">关联需求</span> ' + esc(countText);
+    if(canAi) decorateCaseDemandAi(box.querySelector("[data-demand-ai]"));
   }
   function load(q){
     var my = ++seq;
@@ -9409,12 +9456,56 @@ function openCaseDemandPop(anchor, c){
       count.textContent = "加载失败";
     });
   }
+  function loadRec(){
+    var pick = casePickTarget() || {};
+    var reqId = c.reqId || pick.reqId || "";
+    var title = String(pick.title || "").trim();
+    var my = ++recSeq;
+    if(!reqId || title.replace(/[^\p{L}\p{N}]/gu, "").length < 3){
+      recState = "ready";
+      recItems = [];
+      if(UI.popOpen(el) && lastState) render(lastState.list, lastState.q);
+      return;
+    }
+    recState = "loading";
+    recItems = [];
+    var stepsText = caseStepsBrief(caseStepsView(pick));
+    var testData = String(pick.testData || "").trim();
+    if(testData) stepsText = (("测试数据：" + testData + "\n").slice(0, 1000) + stepsText).slice(0, 4000);
+    var desc = ((String(pick.precondition || "").trim() + "\n") + stepsText).trim().slice(0, 400);
+    API.get("/api/demands/link-suggestions", { projectId: reqId, title: title, description: desc }).then(function(res){
+      if(my !== recSeq || !UI.popOpen(el)) return;
+      recItems = ((res && res.items) || []).filter(function(it){ return it && it.id != null; }).map(function(it){
+        return { id: String(it.id), title: it.title || "未命名需求", status: it.status || "", reason: it.reason || "", low: !!it.lowConfidence };
+      });
+      recItems.forEach(function(it){
+        var cur = cache[it.id];
+        if(cur){ cur.reason = it.reason; cur.low = it.low; }
+        else cache[it.id] = { id:it.id, title:it.title, status:it.status, reason:it.reason, low:it.low };
+      });
+      recState = "ready";
+      if(lastState) render(lastState.list, lastState.q);
+    }).catch(function(){
+      if(my !== recSeq || !UI.popOpen(el)) return;
+      recState = "fail";
+      recItems = [];
+      if(lastState) render(lastState.list, lastState.q);
+    });
+  }
   load("");
-  var input = el.querySelector("input");
+  loadRec();
   input.addEventListener("input", function(){
+    clearSearch.hidden = !input.value;
     clearTimeout(timer);
     var q = input.value.trim();
     timer = setTimeout(function(){ load(q); }, 250);
+  });
+  clearSearch.addEventListener("click", function(){
+    clearTimeout(timer);
+    input.value = "";
+    clearSearch.hidden = true;
+    load("");
+    input.focus();
   });
   function applyAiDemandToDetail(caseId, id, title, categoryId){
     if(caseDetailId !== caseId || !caseById(caseId)){
@@ -9502,10 +9593,23 @@ function openCaseDemandPop(anchor, c){
   }
   el.addEventListener("click", function(e){
     if(e.target.closest("[data-demand-ai]")){ e.preventDefault(); startAi(); return; }
+    if(e.target.closest("[data-clearq]")){
+      e.preventDefault();
+      clearTimeout(timer);
+      input.value = "";
+      clearSearch.hidden = true;
+      load("");
+      input.focus();
+      return;
+    }
     var b = e.target.closest("[data-pick]");
     if(!b) return;
     var id = b.getAttribute("data-pick") || "";
-    if(id === (casePickTarget().demandId || "")){ UI.closeAllPops(); return; }
+    var curId = casePickTarget().demandId || "";
+    if(id === curId){
+      if(!id){ UI.closeAllPops(); return; }
+      id = "";
+    }
     var picked = id ? cache[id] || null : null;
     var currentTasks = (casePickTarget().tasks || []).length;
     function apply(){

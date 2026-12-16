@@ -3142,6 +3142,27 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .assoc-picker .sp-ai-create.is-off,.search-picker .sp-ai-create.is-off{background:var(--surface-sunken);border-color:var(--border);color:var(--text-3);}
 .assoc-picker .sp-ai-err,.search-picker .sp-ai-err{margin-top:8px;font-size:12px;line-height:17px;color:var(--danger-fg);}
 .assoc-picker .sp-ai-err a,.search-picker .sp-ai-err a{color:var(--primary-fg);text-decoration:underline;text-underline-offset:2px;margin-left:2px;white-space:nowrap;}
+/* 选择器推荐置顶：关联需求/文档选择器布局微调 + 推荐分组、原因与弱匹配提示 */
+.case-demand-pop .search-picker-option-title{font-weight:500;}
+.case-demand-pop .search-picker-option{padding:8px 10px;align-items:flex-start;gap:8px;}
+.case-demand-pop .sp-meta{margin-top:2px;}
+.sp-rec{margin:2px 0 2px;padding:3px;border-radius:10px;
+  background:linear-gradient(90deg,var(--primary-soft),transparent 92%);
+  border:1px solid var(--primary-border);}
+.sp-rec-head{display:flex;align-items:center;gap:6px;padding:4px 8px 3px;min-width:0;}
+.sp-rec-title{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;font-size:12px;font-weight:650;line-height:17px;color:var(--primary-fg);}
+.sp-rec-mark{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--primary);}
+.sp-rec-note{font-size:11px;line-height:16px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+.sp-rec .search-picker-option{background:transparent;}
+.sp-rec .search-picker-option:hover,.sp-rec .search-picker-option:focus-visible{background:var(--surface);}
+.sp-rec .search-picker-option.selected{background:var(--primary-soft);}
+.sp-why{color:var(--text-3);}
+.sp-weak{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:var(--r-pill);
+  font-size:11px;line-height:16px;font-weight:600;background:var(--warning-soft);color:var(--warning-fg);white-space:nowrap;}
+.sp-rec-state{display:flex;align-items:center;gap:7px;padding:9px 10px;margin-bottom:2px;
+  border-bottom:1px solid var(--border);font-size:12px;line-height:17px;color:var(--text-3);}
+.sp-rec-dots{display:inline-flex;gap:3px;}
+.sp-rec-dots i{width:4px;height:4px;border-radius:50%;background:var(--text-3);opacity:.55;}
 /* 计划版本多选：勾选框替代文字「已选」，底部固定取消/保存 */
 .read-evidence dd.ev-vers{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow:visible;white-space:normal;}
 .read-evidence dd.ev-vers .assoc-edit{margin-left:2px;}
