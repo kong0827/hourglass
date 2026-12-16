@@ -1,4 +1,5 @@
 import { API } from "./api.js";
+import { normalizeRichHtmlForEditor } from "../lib/doc-markdown.js";
 
 let libraryPromise = null;
 const BUTTON_ALIASES = {
@@ -32,7 +33,11 @@ export function loadPurify() {
 
 export function sanitizeEditorHTML(html) {
   if (!window.DOMPurify) return html;
-  return window.DOMPurify.sanitize(html, { ADD_ATTR: ["contenteditable"] });
+  return window.DOMPurify.sanitize(html, {
+    ADD_ATTR: ["contenteditable"],
+    /* 站内文档引用 hgdoc:// 不在 DOMPurify 默认协议白名单里，与阅读端同口径放行 */
+    ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|hgdoc|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
+  });
 }
 
 /* 编辑器加载失败降级为纯文本编辑时用：HTML 转回可读文本，保留段落换行 */
@@ -184,6 +189,56 @@ function syncLegacyImageSizes(html) {
   return parsed.body.innerHTML;
 }
 
+function prepareEditorHTML(html) {
+  return normalizeLegacyImages(sanitizeEditorHTML(normalizeRichHtmlForEditor(html)));
+}
+
+/* SunEditor 的 html.set 会对内容强制 clean，把外部富文本的行内样式洗掉；
+   样式已由 normalizeRichHtmlForEditor 归一，这里按 set 的副作用顺序直接落 DOM */
+function applyEditorContent(editor, html) {
+  const $ = editor.$;
+  const editable = editorEditable($);
+  if (!editable || !$.ui || typeof $.ui.offCurrentController !== "function" ||
+      !$.selection || typeof $.selection.removeRange !== "function") {
+    $.html.set(html);
+    return;
+  }
+  const frame = $.frameContext;
+  if (frame && typeof frame.get === "function" && frame.get("isCodeView") &&
+      $.viewer && typeof $.viewer._setCodeView === "function" &&
+      $.html && typeof $.html._convertToCode === "function") {
+    $.ui.offCurrentController();
+    $.selection.removeRange();
+    $.viewer._setCodeView($.html._convertToCode(html, false));
+    return;
+  }
+  $.ui.offCurrentController();
+  $.selection.removeRange();
+  editable.innerHTML = html;
+  if ($.pluginManager && typeof $.pluginManager.resetFileInfo === "function") {
+    $.pluginManager.resetFileInfo();
+  }
+  if ($.history && typeof $.history.push === "function") $.history.push(false);
+}
+
+function pasteHTMLFromEvent(event) {
+  const clipboard = event && event.clipboardData;
+  if (!clipboard || typeof clipboard.getData !== "function") return "";
+  let html = "";
+  try { html = clipboard.getData("text/html") || ""; } catch (error) { return ""; }
+  return /<[a-z][\s\S]*>/i.test(html) ? html : "";
+}
+
+function normalizedPasteFromEvent(event) {
+  const html = pasteHTMLFromEvent(event);
+  if (!html) return undefined;
+  try {
+    return prepareEditorHTML(html);
+  } catch (error) {
+    return undefined;
+  }
+}
+
 export function createSunEditor(target, options) {
   const plugins = {};
   PLUGIN_NAMES.forEach(function(name) {
@@ -224,15 +279,20 @@ export function createSunEditor(target, options) {
   Object.defineProperties(editor, {
     setContents: { value: function(html) {
       const parsed = new DOMParser().parseFromString(html || "", "text/html");
+      const headStyles = Array.prototype.slice.call(parsed.head.querySelectorAll("style")).map(function(el) {
+        return el.outerHTML;
+      }).join("");
       const frame = parsed.body.firstElementChild;
       const content = frame && frame.classList.contains("sun-editor-editable") ? frame.innerHTML : parsed.body.innerHTML;
-      editor.$.html.set(normalizeLegacyImages(sanitizeEditorHTML(content)));
+      applyEditorContent(editor, prepareEditorHTML(headStyles + content));
     } },
     getContents: { value: function(withFrame) {
       const html = withFrame ? editor.$.html.get({ withFrame: true }) : editor.$.html.get();
       return syncLegacyImageSizes(html);
     } },
-    insertHTML: { value: function(html) { editor.$.html.insert(sanitizeEditorHTML(html)); } },
+    insertHTML: { value: function(html) {
+      editor.$.html.insert(prepareEditorHTML(html), { skipCleaning: true });
+    } },
     getText: { value: function() {
       const editable = getEditable();
       return editable ? editable.textContent || "" : "";
@@ -251,16 +311,14 @@ export function createSunEditor(target, options) {
 }
 
 export function bindEditorEvents(editor, handlers) {
-  Object.keys(handlers || {}).forEach(function(name) {
+  handlers = handlers || {};
+  Object.keys(handlers).forEach(function(name) {
     let handler = handlers[name];
+    if (name === "onPaste") return;
     if (name === "onImageUploadBefore") {
       handler = function(params) {
         if (!params || !params.info) return false;
         return handlers.onImageUploadBefore(params.info, params.handler, editor.$);
-      };
-    } else if (name === "onPaste") {
-      handler = function(params) {
-        return handlers.onPaste(params && params.event ? params.event : params);
       };
     } else if (name === "onImageUpload") {
       imageUploadCallbacks.set(editor.$, handlers.onImageUpload);
@@ -273,4 +331,20 @@ export function bindEditorEvents(editor, handlers) {
     if (name === "onImageUpload") editor.events.onFileManagerAction = handler;
     else editor.events[name] = handler;
   });
+  /* 粘贴的 HTML 先过富样式归一：调用方返回字符串（如纯文本偏好）优先，否则归一后的 HTML 覆盖 SunEditor 清洗结果 */
+  editor.events.onPaste = function(params) {
+    const event = params && params.event ? params.event : params;
+    if (typeof handlers.onPaste !== "function") return normalizedPasteFromEvent(event);
+    const custom = handlers.onPaste(event);
+    if (custom && typeof custom.then === "function") {
+      return custom.then(function(result) {
+        if (result === false) return false;
+        if (typeof result === "string") return result;
+        return normalizedPasteFromEvent(event);
+      });
+    }
+    if (custom === false) return false;
+    if (typeof custom === "string") return custom;
+    return normalizedPasteFromEvent(event);
+  };
 }

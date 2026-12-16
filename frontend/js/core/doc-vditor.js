@@ -1507,8 +1507,14 @@ function vdWrapInto(out, frag, props) {
 }
 function vdFragUseful(frag) {
   if (!frag || !frag.childNodes.length) return false;
-  if (frag.textContent) return true;
+  if (String(frag.textContent || "").replace(/\u200b/g, "")) return true;
   return !!frag.querySelector("img");
+}
+/* 只有 ZWSP 之类不可见占位节点时原样放回，别包成空样式芯片写进 Markdown */
+function vdPlaceInto(out, frag, props) {
+  if (!frag || !frag.childNodes.length) return;
+  if (vdFragUseful(frag)) { vdWrapInto(out, frag, props); return; }
+  while (frag.firstChild) out.appendChild(frag.firstChild);
 }
 /* 给一个块里的选区加/改内联样式：拆成 前/中/后 三段，各段按自己的样式重包 */
 function vdStyleBlock(block, nodes, from, to, prop, value) {
@@ -1536,22 +1542,15 @@ function vdStyleBlock(block, nodes, from, to, prop, value) {
     plan.push({ g: g, r: r, a: a, b: b, beforeR: beforeR, selR: selR, afterR: afterR });
   });
   if (!plan.length) return false;
-  /* 占位：摘完内容才知道往哪插 */
-  plan.forEach(function(p) {
-    const first = p.g.nodes[0];
-    if (!first || !first.parentNode) return;
-    p.marker = document.createComment("hg");
-    first.parentNode.insertBefore(p.marker, first);
-  });
-  /* 从后往前摘；Range 是活的，DOM 变了边界会自动跟着挪 */
+  /* 从后往前逐组改；每组在摘取前先记下组尾之后的插入锚点。
+     不能用注释占位：选区边界落在块级下标时 extractContents 会把占位节点一起摘走，
+     插入点跟着跑进碎片里，重包时抛 HierarchyRequestError，已摘出的文字直接丢掉 */
   for (let i = plan.length - 1; i >= 0; i--) {
     const p = plan[i];
-    p.after = vdExtractRange(p.afterR);
-    p.sel = vdExtractRange(p.selR);
-    p.before = vdExtractRange(p.beforeR);
-  }
-  plan.forEach(function(p) {
-    const base = p.g.props;
+    const g = p.g;
+    const tail = g.close || g.nodes[g.nodes.length - 1] || g.open || null;
+    const anchor = tail && tail.parentNode === block ? tail.nextSibling : null;
+    const base = g.props;
     const merged = Object.assign({}, base || {});
     if (prop === "*") {
       Object.keys(merged).forEach(function(k) { delete merged[k]; });
@@ -1560,20 +1559,24 @@ function vdStyleBlock(block, nodes, from, to, prop, value) {
     } else {
       delete merged[prop];
     }
+    /* Range 是活的，DOM 变了边界会自动跟着挪；组内先摘后段再摘前段 */
+    p.after = vdExtractRange(p.afterR);
+    p.sel = vdExtractRange(p.selR);
+    p.before = vdExtractRange(p.beforeR);
     const out = document.createDocumentFragment();
-    if (vdFragUseful(p.before)) vdWrapInto(out, p.before, base);
-    if (vdFragUseful(p.sel)) vdWrapInto(out, p.sel, merged);
-    if (vdFragUseful(p.after)) vdWrapInto(out, p.after, base);
-    const host = p.marker && p.marker.parentNode ? p.marker.parentNode : null;
-    if (host) {
-      if (out.childNodes.length) host.insertBefore(out, p.marker);
-      p.marker.remove();
-    } else {
-      while (out.firstChild) block.appendChild(out.firstChild);
+    vdPlaceInto(out, p.before, base);
+    vdPlaceInto(out, p.sel, merged);
+    vdPlaceInto(out, p.after, base);
+    if (g.open && g.open.parentNode) g.open.remove();
+    if (g.close && g.close.parentNode) g.close.remove();
+    if (!out.childNodes.length) continue;
+    try {
+      if (anchor && anchor.parentNode === block) block.insertBefore(out, anchor);
+      else block.appendChild(out);
+    } catch (e) {
+      block.appendChild(out);
     }
-    if (p.g.open && p.g.open.parentNode) p.g.open.remove();
-    if (p.g.close && p.g.close.parentNode) p.g.close.remove();
-  });
+  }
   vdCleanEmptyInline(block);
   return true;
 }
@@ -3739,15 +3742,32 @@ function vdBindImageResize(root, getEl, meta, onChange) {
    普通富文本（标题、加粗、列表、代码块、无合并表格）仍交给 Vditor 原生粘贴。 */
 function vdNeedsRichPaste(html) {
   if (!html) return false;
-  if (!/rowspan|colspan|<mark[\s>]|<u[\s>]|<font[\s>]|style\s*=|width\s*=|height\s*=/i.test(html)) return false;
+  if (!/rowspan|colspan|<mark[\s>]|<u[\s>]|<font[\s>]|<table[\s>]|<style[\s>]|style\s*=|width\s*=|height\s*=|bgcolor\s*=|align\s*=|valign\s*=|cellspacing\s*=|cellpadding\s*=|colgroup/i.test(html)) return false;
   const box = document.createElement("div");
   box.innerHTML = html;
   if (box.querySelector("table [rowspan], table [colspan]")) return true;
   if (box.querySelector("mark, u, font[color]")) return true;
   /* 图片自带宽高（企微 / 网页排版）：原生粘贴会把尺寸一起丢掉 */
   if (box.querySelector("img[width], img[height], img[style]")) return true;
+  /* <style> 规则可能作用在正文段落 / 列表上，不只表格 */
+  if (box.querySelector("style")) return true;
+  if (box.querySelector("p[align], div[align], h1[align], h2[align], h3[align], h4[align], h5[align], h6[align], li[align]")) return true;
+  const tables = box.querySelectorAll("table");
+  for (let i = 0; i < tables.length; i += 1) {
+    const table = tables[i];
+    const ownStyle = String(table.getAttribute("style") || "").trim();
+    if (ownStyle) return true;
+    for (const name of ["width", "height", "border", "bgcolor", "align", "cellpadding", "cellspacing"]) {
+      if (table.hasAttribute(name)) return true;
+    }
+    if (table.querySelector("caption, colgroup, col, tfoot, font")) return true;
+    if (table.querySelector("[bgcolor], [align], [valign], [width], [height], [nowrap], [border]")) return true;
+    if (Array.prototype.some.call(table.querySelectorAll("[style]"), function(el) {
+      return !!String(el.getAttribute("style") || "").trim();
+    })) return true;
+  }
   return Array.prototype.some.call(box.querySelectorAll("[style]"), function(el) {
-    return /(^|;)\s*(color|background(-color)?|font-size|font-family|font-weight|text-decoration)\s*:/i.test(el.getAttribute("style") || "");
+    return /(^|;)\s*(color|background(-color)?|font-size|font-family|font-weight|font-style|text-decoration(-line)?|text-align|text-indent|line-height|letter-spacing|text-transform|white-space|vertical-align)\s*:/i.test(el.getAttribute("style") || "");
   });
 }
 /* 行内反引号包住的文字原样保留，别把代码示例里的 <mark> 也当标记处理 */
@@ -3929,6 +3949,14 @@ export async function openVditorDocView(opts) {
 
   function contentEl() {
     return vd && vd.vditor && vd.vditor.wysiwyg ? vd.vditor.wysiwyg.element : null;
+  }
+  /* 直接改 DOM 的格式操作 Vditor 不会自己记撤销栈：改完显式打一个点，Ctrl+Z 才能退回 */
+  function vdRecordUndo() {
+    try {
+      if (vd && vd.vditor && vd.vditor.undo && typeof vd.vditor.undo.addToUndoStack === "function") {
+        vd.vditor.undo.addToUndoStack(vd.vditor);
+      }
+    } catch (e) { /* 旧版无撤销接口时忽略 */ }
   }
   /* 题注显示层（[data-hg-cap]）只是渲染层：Vditor 每次 spin 都会把正文整体过一遍 Lute 再写回，
      留在正文里会被当普通段落复制出一段文字。在按键 / 工具条 / 粘贴等会触发 Vditor 重排的命令前摘掉，
@@ -4190,6 +4218,9 @@ export async function openVditorDocView(opts) {
     });
   }, true);
   vdSyncLayers(true);
+  /* Vditor 用 value 构造正文时不会把初始内容写进撤销栈：先打一个基线点，
+     首次输入后栈里才有两条记录，Ctrl+Z 才能退回打开时的内容 */
+  vdRecordUndo();
 
   /* 整篇替换（导入文件）：先把 hg-table 元数据摘出来，Vditor 只吃 pipe table，
      换完正文再按元数据把合并 / 列宽重放回去 */
@@ -4533,13 +4564,14 @@ export async function openVditorDocView(opts) {
       }
       if (!el.contains(range.commonAncestorContainer)) return false;
       /* 内联字号 / 颜色也是格式：一起清掉，芯片对才不留在 Markdown 里 */
-      const inlineCleared = this.applyInlineStyle("*", "");
+      const inlineCleared = this.applyInlineStyle("*", "", true);
       let nativeCleared = false;
       try { nativeCleared = document.execCommand("removeFormat"); } catch (e) { /* 内联样式仍已清除 */ }
+      if (inlineCleared || nativeCleared) vdRecordUndo();
       return inlineCleared || nativeCleared;
     },
     /* 字号 / 颜色：Markdown 存成 <span style="…">，事实层是芯片对 */
-    applyInlineStyle: function(prop, value) {
+    applyInlineStyle: function(prop, value, skipUndo) {
       const el = contentEl();
       if (!el) return false;
       const range = vdCurrentRange(el, vd);
@@ -4568,6 +4600,7 @@ export async function openVditorDocView(opts) {
           sel.addRange(again);
         }
       }
+      if (!skipUndo) vdRecordUndo();
       if (opts.onDirty) opts.onDirty();
       return true;
     },

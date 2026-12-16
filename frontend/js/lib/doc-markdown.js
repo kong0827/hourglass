@@ -173,23 +173,19 @@ export function htmlToMarkdown(html){
    kramdown IAL 字面量（正文里留下 not found render function 字样）。
    这里不追求「纯 Markdown」：颜色 / 字号 / 底色保留成 <span style>，合并单元格的
    表格整块保留为 HTML 表格；其余照常转成标准 Markdown。 */
-var RICH_INLINE_PROPS = ["color", "background-color", "font-size", "font-family", "font-weight", "text-decoration"];
+var RICH_INLINE_PROPS = ["color", "background-color", "font-size", "font-family", "font-weight",
+  "font-style", "line-height", "letter-spacing", "text-decoration", "text-decoration-line",
+  "text-transform", "vertical-align", "white-space"];
 function pickRichStyle(el){
-  var style = el.getAttribute("style") || "";
   var out = [];
-  style.split(";").forEach(function(part){
-    var i = part.indexOf(":");
-    if(i < 0) return;
-    var k = part.slice(0, i).trim().toLowerCase();
-    var v = part.slice(i + 1).trim();
-    if(!k || !v) return;
-    if(k === "background") k = "background-color";
-    if(RICH_INLINE_PROPS.indexOf(k) < 0) return;
-    var pair = k + ":" + v;
+  parseTableStyleDecls(el.getAttribute("style") || "").forEach(function(d){
+    if(RICH_INLINE_PROPS.indexOf(d[0]) < 0) return;
+    var pair = d[0] + ":" + d[1];
     if(out.indexOf(pair) < 0) out.push(pair);
   });
   if(!out.length && el.nodeName === "FONT" && el.getAttribute("color")){
-    out.push("color:" + el.getAttribute("color"));
+    var color = String(el.getAttribute("color") || "").trim();
+    if(color && tableStyleSafe(color)) out.push("color:" + color);
   }
   return out.join(";");
 }
@@ -202,22 +198,615 @@ function richAttr(value){
 /* 企微正文常把颜色 / 字号写在 <p style>、<li style> 上，Turndown 只保留行内标签的样式：
    先把叶子块的子节点包进带样式的 <span>，块级样式才不会随块标签一起丢掉。
    含块级后代的容器不包，避免嵌套列表 / 表格被整段拉成一行。
-   表格单元格不包：无表头的表格会整表保留 HTML，td 样式本来就在；
-   有表头的管道表格也无法承载单元格样式。 */
+   表格内不包：带样式 / 布局信息的表格会整表保留 HTML，单元格里的标签样式原样带过去；
+   纯内容管道表格本来就承载不了行内样式。 */
 var RICH_BLOCK_TAGS = "p,div,li,h1,h2,h3,h4,h5,h6,dt,dd,figcaption,blockquote";
 var RICH_BLOCK_DESCENDANTS = "p,div,li,h1,h2,h3,h4,h5,h6,td,th,table,ul,ol,blockquote,pre,figure,section,article";
+/* 对齐 / 首行缩进无法靠行内 <span> 表达（span 上的 text-align 不生效），
+   这类块要整块保留 HTML；纯行内样式（颜色、字号、行高）仍走 span 包裹保持 Markdown 语义 */
+function blockNeedsHtml(el){
+  var decls = parseTableStyleDecls(el.getAttribute("style") || "");
+  for(var i = 0; i < decls.length; i += 1){
+    var prop = decls[i][0];
+    var value = String(decls[i][1]).trim().toLowerCase();
+    if(prop === "text-align" && /^(center|right|justify|end)$/.test(value)) return true;
+    if(prop === "text-indent"){
+      var n = parseFloat(value);
+      if(isFinite(n) && n !== 0) return true;
+    }
+  }
+  var align = String(el.getAttribute("align") || "").trim().toLowerCase();
+  return /^(center|right|justify)$/.test(align);
+}
+function listNeedsHtml(list){
+  if(blockNeedsHtml(list)) return true;
+  var items = list.querySelectorAll("li, p, div, h1, h2, h3, h4, h5, h6");
+  for(var i = 0; i < items.length; i += 1){
+    var el = items[i];
+    if(el.closest && el.closest("table")) continue;
+    if(blockNeedsHtml(el)) return true;
+  }
+  return false;
+}
+var RICH_INLINE_BLOCK_TAGS = {
+  "p": 1, "div": 1, "ul": 1, "ol": 1, "li": 1, "h1": 1, "h2": 1, "h3": 1, "h4": 1, "h5": 1, "h6": 1,
+  "table": 1, "blockquote": 1, "pre": 1, "figure": 1, "section": 1, "article": 1, "dl": 1,
+  "dt": 1, "dd": 1, "header": 1, "footer": 1, "main": 1, "aside": 1, "nav": 1, "address": 1, "hr": 1
+};
+function isRichBlockChild(node){
+  return node.nodeType === 1 && !!RICH_INLINE_BLOCK_TAGS[node.nodeName.toLowerCase()];
+}
+/* 含块级后代（如带嵌套列表的 li）不能整段包 span，但直属的行内片段仍要保留块上的样式 */
+function wrapInlineRuns(el, st){
+  var child = el.firstChild;
+  while(child){
+    if(isRichBlockChild(child)){
+      child = child.nextSibling;
+      continue;
+    }
+    var run = [], hasContent = false, cur = child;
+    while(cur && !isRichBlockChild(cur)){
+      if(cur.nodeType === 1) hasContent = true;
+      else if(cur.nodeType === 3 && cur.nodeValue && cur.nodeValue.trim()) hasContent = true;
+      run.push(cur);
+      cur = cur.nextSibling;
+    }
+    if(hasContent){
+      var span = document.createElement("span");
+      span.setAttribute("style", st);
+      el.insertBefore(span, run[0]);
+      for(var j = 0; j < run.length; j += 1) span.appendChild(run[j]);
+    }
+    child = cur;
+  }
+}
 function wrapBlockStyles(box){
   var blocks = box.querySelectorAll(RICH_BLOCK_TAGS);
   for(var i = 0; i < blocks.length; i += 1){
     var el = blocks[i];
+    if(el.closest && el.closest("table")) continue;
+    if(blockNeedsHtml(el)) continue;
+    var list = el.closest && el.closest("ul, ol");
+    if(list && listNeedsHtml(list)) continue;
     var st = pickRichStyle(el);
     if(!st) continue;
-    if(el.querySelector(RICH_BLOCK_DESCENDANTS)) continue;
+    if(el.querySelector(RICH_BLOCK_DESCENDANTS)){
+      wrapInlineRuns(el, st);
+      continue;
+    }
     var span = document.createElement("span");
     span.setAttribute("style", st);
     while(el.firstChild) span.appendChild(el.firstChild);
     el.appendChild(span);
   }
+}
+
+/* ---------- 带样式表格：内联 CSS / 表现属性后整表保留 HTML ----------
+   文档里的 GFM 管道表只能表达文字内容。企微 / 网页表格的背景色、文字颜色、边框、
+   对齐、列宽、class 样式表全在样式里，转成管道表会全部丢失，因此只要表格带
+   视觉或布局信息就整表保留为 HTML 块（与合并单元格表格同一条路径）。
+   保留前把 <style> 规则按选择器权重内联到表格后代，把 bgcolor / align / width /
+   cellpadding 等老旧表现属性转成行内样式，并按白名单清洗，避免带入脚本类样式。 */
+var TABLE_STYLE_ALLOW = {
+  "color": 1, "background-color": 1, "text-align": 1, "vertical-align": 1,
+  "font": 1, "font-size": 1, "font-weight": 1, "font-style": 1, "font-family": 1, "line-height": 1,
+  "text-decoration": 1, "text-decoration-line": 1, "text-indent": 1, "text-transform": 1,
+  "white-space": 1, "word-break": 1, "overflow-wrap": 1, "letter-spacing": 1,
+  "padding": 1, "padding-top": 1, "padding-right": 1, "padding-bottom": 1, "padding-left": 1,
+  "margin": 1, "margin-top": 1, "margin-right": 1, "margin-bottom": 1, "margin-left": 1,
+  "border": 1, "border-top": 1, "border-right": 1, "border-bottom": 1, "border-left": 1,
+  "border-width": 1, "border-style": 1, "border-color": 1,
+  "border-top-width": 1, "border-top-style": 1, "border-top-color": 1,
+  "border-right-width": 1, "border-right-style": 1, "border-right-color": 1,
+  "border-bottom-width": 1, "border-bottom-style": 1, "border-bottom-color": 1,
+  "border-left-width": 1, "border-left-style": 1, "border-left-color": 1,
+  "border-collapse": 1, "border-spacing": 1, "border-radius": 1,
+  "width": 1, "height": 1, "min-width": 1, "max-width": 1, "min-height": 1, "max-height": 1,
+  "table-layout": 1, "box-sizing": 1
+};
+var TABLE_STYLE_BLOCK = ["url(", "expression", "javascript:", "@import", "behavior", "binding", "attr(", "\\"];
+var TABLE_DROP_TAGS = "script,style,link,meta,title,iframe,frame,frameset,object,embed,applet,form,input,button,select,textarea,svg,math,video,audio,source,track,canvas";
+var TABLE_DROP_LIST = TABLE_DROP_TAGS.split(",");
+var TABLE_FONT_SIZE = { "1": "x-small", "2": "small", "3": "medium", "4": "large", "5": "x-large", "6": "xx-large", "7": "xxx-large" };
+
+function tableStyleSafe(value){
+  if(!value) return false;
+  var s = String(value).trim();
+  if(!s || s.length > 200) return false;
+  var lower = s.toLowerCase();
+  for(var i = 0; i < TABLE_STYLE_BLOCK.length; i += 1){
+    if(lower.indexOf(TABLE_STYLE_BLOCK[i]) !== -1) return false;
+  }
+  for(var j = 0; j < s.length; j += 1){
+    var c = s.charCodeAt(j);
+    if(c < 32 || c === 127 || s.charAt(j) === "<" || s.charAt(j) === ">" || s.charAt(j) === "{" || s.charAt(j) === "}") return false;
+  }
+  return true;
+}
+
+/* 按顶层分隔符切分声明 / 选择器列表，括号与引号里的分隔符不算 */
+function splitCssParts(text, sep){
+  var out = [], cur = "", quote = "", depth = 0;
+  var str = String(text || "");
+  for(var i = 0; i < str.length; i += 1){
+    var c = str.charAt(i);
+    if(quote){
+      cur += c;
+      if(c === quote && str.charAt(i - 1) !== "\\") quote = "";
+      continue;
+    }
+    if(c === '"' || c === "'"){ quote = c; cur += c; continue; }
+    if(c === "(" || c === "[") depth += 1;
+    else if(c === ")" || c === "]") depth = Math.max(0, depth - 1);
+    if(c === sep && depth === 0){ out.push(cur); cur = ""; continue; }
+    cur += c;
+  }
+  if(cur.trim()) out.push(cur);
+  return out.map(function(v){ return v.trim(); }).filter(function(v){ return !!v; });
+}
+
+function parseCssVarDecls(styleText, map){
+  splitCssParts(styleText, ";").forEach(function(part){
+    var idx = part.indexOf(":");
+    if(idx <= 0) return;
+    var prop = part.slice(0, idx).trim();
+    if(prop.indexOf("--") !== 0) return;
+    var value = part.slice(idx + 1).trim();
+    if(!value) return;
+    map[prop] = value;
+  });
+}
+
+function resolveCssVars(value, varMap, depth){
+  var out = String(value || "");
+  if(out.indexOf("var(") < 0) return out;
+  if((depth || 0) > 4) return "";
+  for(var guard = 0; guard < 32 && out.indexOf("var(") >= 0; guard += 1){
+    var start = out.indexOf("var(");
+    var i = start + 4, level = 1, end = -1;
+    for(; i < out.length; i += 1){
+      var c = out.charAt(i);
+      if(c === "(") level += 1;
+      else if(c === ")"){
+        level -= 1;
+        if(level === 0){ end = i; break; }
+      }
+    }
+    if(end < 0) return "";
+    var inner = out.slice(start + 4, end);
+    var comma = -1, pd = 0;
+    for(var k = 0; k < inner.length; k += 1){
+      var ch = inner.charAt(k);
+      if(ch === "(") pd += 1;
+      else if(ch === ")") pd = Math.max(0, pd - 1);
+      else if(ch === "," && pd === 0){ comma = k; break; }
+    }
+    var name = (comma >= 0 ? inner.slice(0, comma) : inner).trim();
+    var fallback = comma >= 0 ? inner.slice(comma + 1).trim() : "";
+    var raw = varMap && Object.prototype.hasOwnProperty.call(varMap, name) ? varMap[name] : "";
+    if(!raw) raw = fallback;
+    if(!raw) return "";
+    var resolved = resolveCssVars(raw, varMap, (depth || 0) + 1);
+    if(!resolved) return "";
+    out = out.slice(0, start) + resolved + out.slice(end + 1);
+  }
+  return out.indexOf("var(") >= 0 ? "" : out;
+}
+
+function parseTableStyleDecls(styleText, varMap, allow){
+  var allowMap = allow || TABLE_STYLE_ALLOW;
+  var out = [];
+  splitCssParts(styleText, ";").forEach(function(part){
+    var idx = part.indexOf(":");
+    if(idx <= 0) return;
+    var prop = part.slice(0, idx).trim().toLowerCase();
+    var value = part.slice(idx + 1).trim();
+    if(!prop || !value) return;
+    if(value.indexOf("var(") >= 0){
+      value = resolveCssVars(value, varMap, 0);
+      if(!value) return;
+    }
+    if(prop === "background"){
+      /* 只认纯色背景，渐变 / 背景图不保留，避免把 url() 之类带进正文 */
+      if(!/^(?:#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|[a-z]+)$/i.test(value)) return;
+      prop = "background-color";
+    }
+    if(!allowMap[prop]) return;
+    if(!tableStyleSafe(value)) return;
+    out.push([prop, value]);
+  });
+  return out;
+}
+
+function declsToText(decls){
+  return decls.map(function(d){ return d[0] + ":" + d[1]; }).join(";");
+}
+
+/* 选择器权重只用来决定 <style> 规则之间的覆盖顺序，按 id/类/标签粗略计分即可 */
+function cssSelectorSpecificity(sel){
+  var s = String(sel || "");
+  var ids = (s.match(/#[A-Za-z0-9_-]+/g) || []).length;
+  var attrs = (s.match(/\[[^\]]*\]/g) || []).length;
+  var classes = (s.match(/\.[A-Za-z0-9_-]+/g) || []).length;
+  var pseudos = (s.match(/:[A-Za-z0-9_-]+/g) || []).length;
+  var tags = (s
+    .replace(/\[[^\]]*\]/g, "")
+    .replace(/#[A-Za-z0-9_-]+/g, "")
+    .replace(/\.[A-Za-z0-9_-]+/g, "")
+    .match(/(?:^|[\s>+~,(])([a-zA-Z][A-Za-z0-9-]*)/g) || []).length;
+  return ids * 10000 + (classes + attrs + pseudos) * 100 + tags;
+}
+
+function collectCssRawRules(rules, out){
+  if(!rules) return;
+  for(var i = 0; i < rules.length; i += 1){
+    var rule = rules[i];
+    if(rule.selectorText && rule.style){
+      var styleText = rule.style.cssText || "";
+      if(!styleText.trim()) continue;
+      splitCssParts(rule.selectorText, ",").forEach(function(sel){
+        if(sel.indexOf("::") !== -1) return;
+        out.push({ selector: sel, styleText: styleText });
+      });
+    }else if(rule.cssRules){
+      /* @media / @container 取决于浏览端环境，粘贴时固化下来会写死一套断点 / 配色 */
+      if(rule.media) continue;
+      if(rule.conditionText){
+        var ok = false;
+        try { ok = !!(window.CSS && typeof CSS.supports === "function" && CSS.supports(rule.conditionText)); } catch(e){ ok = false; }
+        if(!ok) continue;
+      }
+      collectCssRawRules(rule.cssRules, out);
+    }
+  }
+}
+
+function readTableCssRules(styleTexts){
+  var raw = [], cleanup = [];
+  styleTexts.forEach(function(text){
+    var css = String(text || "").replace(/@import[^;]*;?/gi, "");
+    if(!css.trim()) return;
+    var rules = null;
+    try {
+      if(window.CSSStyleSheet && CSSStyleSheet.prototype && CSSStyleSheet.prototype.replaceSync){
+        var sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        rules = sheet.cssRules;
+      }
+    } catch(e){ rules = null; }
+    if(!rules){
+      try {
+        var styleEl = document.createElement("style");
+        styleEl.textContent = css;
+        document.head.appendChild(styleEl);
+        rules = styleEl.sheet ? styleEl.sheet.cssRules : null;
+        cleanup.push(styleEl);
+      } catch(e2){ rules = null; }
+    }
+    if(rules) collectCssRawRules(rules, raw);
+  });
+  cleanup.forEach(function(el){ if(el.parentNode) el.parentNode.removeChild(el); });
+  var varMap = {};
+  raw.forEach(function(entry){ parseCssVarDecls(entry.styleText, varMap); });
+  var out = [];
+  raw.forEach(function(entry){
+    var decls = parseTableStyleDecls(entry.styleText, varMap);
+    if(!decls.length) return;
+    out.push({ selector: entry.selector, specificity: cssSelectorSpecificity(entry.selector), order: out.length, decls: decls });
+  });
+  return out;
+}
+
+/* 粘贴片段是脱离文档的：body p / html body .x 这类以文档根为起点的选择器匹配不到，
+   片段本身相当于 body 的子内容，把根前缀剥掉再匹配；单独的 body / html / :root 规则
+   落到片段根容器上，靠继承传给后代 */
+function stripDocScopeSelector(sel){
+  var s = String(sel || "").trim();
+  var rootRe = /^(?::root|html|body)(?:[.#][A-Za-z0-9_-]+|\[[^\]]*\]|:[A-Za-z0-9_-]+(?:\([^)]*\))?)*/i;
+  while(s){
+    var m = rootRe.exec(s);
+    if(!m) break;
+    var rest = s.slice(m[0].length);
+    if(!rest.trim()) return "";
+    var sep = /^\s*>\s*/.exec(rest);
+    if(sep){ s = rest.slice(sep[0].length); continue; }
+    sep = /^\s+/.exec(rest);
+    if(sep){ s = rest.slice(sep[0].length); continue; }
+    break;
+  }
+  return s;
+}
+function cssSelectorMatches(el, sel){
+  if(!sel) return false;
+  try { return el.matches(sel); } catch(e){ return false; }
+}
+
+/* 把 <style> 规则按选择器权重内联到粘贴片段的所有元素：表格与正文段落一视同仁，
+   否则 class / 标签选择器上的颜色、字号、对齐只在浏览器里有效，转 Markdown 时丢失 */
+function inlinePastedCss(box, styleTexts){
+  var rules = readTableCssRules(styleTexts);
+  if(!rules.length) return;
+  var rootMatched = [];
+  rules.forEach(function(rule){
+    var stripped = stripDocScopeSelector(rule.selector);
+    if(!stripped){
+      rule.rootOnly = true;
+      rootMatched.push(rule);
+    }else if(stripped !== rule.selector){
+      rule.extraSelector = stripped;
+    }
+  });
+  if(rootMatched.length){
+    rootMatched.sort(function(a, b){ return a.specificity - b.specificity || a.order - b.order; });
+    var rootPrefix = [];
+    rootMatched.forEach(function(rule){
+      rule.decls.forEach(function(d){ rootPrefix.push(d); });
+    });
+    var rootExisting = String(box.getAttribute("style") || "");
+    if(rootPrefix.length) box.setAttribute("style", declsToText(rootPrefix) + (rootExisting.trim() ? ";" + rootExisting : ""));
+  }
+  var els = box.querySelectorAll("*");
+  for(var i = 0; i < els.length; i += 1){
+    var el = els[i];
+    if(el.nodeType !== 1) continue;
+    var matched = [];
+    for(var j = 0; j < rules.length; j += 1){
+      var rule = rules[j];
+      if(rule.rootOnly) continue;
+      var ok = cssSelectorMatches(el, rule.selector);
+      if(!ok && rule.extraSelector) ok = cssSelectorMatches(el, rule.extraSelector);
+      if(ok) matched.push(rule);
+    }
+    if(!matched.length) continue;
+    matched.sort(function(a, b){
+      return a.specificity - b.specificity || a.order - b.order;
+    });
+    var prefix = [];
+    matched.forEach(function(rule){
+      rule.decls.forEach(function(d){ prefix.push(d); });
+    });
+    var existing = String(el.getAttribute("style") || "");
+    var merged = declsToText(prefix) + (existing.trim() ? ";" + existing : "");
+    if(merged) el.setAttribute("style", merged);
+  }
+}
+
+/* 外层容器上的可继承样式（颜色、字号、字体、对齐等）在真实渲染里会作用到后代，
+   但 Markdown / 保留的 HTML 片段只认元素自身 style：先把祖先可继承值补到后代元素上，
+   自身已声明的属性不覆盖（原有 style 排在后面） */
+var PASTE_INHERIT_PROPS = {
+  "color": 1, "font-family": 1, "font-size": 1, "font-weight": 1, "font-style": 1,
+  "line-height": 1, "letter-spacing": 1, "text-align": 1, "text-indent": 1,
+  "white-space": 1, "word-break": 1, "overflow-wrap": 1, "text-transform": 1
+};
+var PASTE_INHERIT_TARGETS = {
+  "p": 1, "div": 1, "li": 1, "dt": 1, "dd": 1, "figcaption": 1, "blockquote": 1, "pre": 1,
+  "h1": 1, "h2": 1, "h3": 1, "h4": 1, "h5": 1, "h6": 1,
+  "table": 1, "thead": 1, "tbody": 1, "tfoot": 1, "tr": 1, "td": 1, "th": 1, "caption": 1,
+  "ul": 1, "ol": 1, "section": 1, "article": 1, "header": 1, "footer": 1, "main": 1,
+  "aside": 1, "nav": 1, "address": 1
+};
+function inheritPastedStyles(box){
+  var visit = function(el, inherited){
+    var own = {};
+    parseTableStyleDecls(el.getAttribute("style") || "").forEach(function(d){ own[d[0]] = d[1]; });
+    var cur = {};
+    Object.keys(inherited).forEach(function(k){ cur[k] = inherited[k]; });
+    Object.keys(own).forEach(function(k){ if(PASTE_INHERIT_PROPS[k]) cur[k] = own[k]; });
+    var tag = el.tagName ? el.tagName.toLowerCase() : "";
+    if(PASTE_INHERIT_TARGETS[tag]){
+      var prefix = [];
+      Object.keys(cur).forEach(function(k){
+        if(own[k] != null) return;
+        if((k === "font-size" || k === "font-weight" || k === "font-style" || k === "font-family" || k === "line-height") && own.font != null) return;
+        prefix.push([k, cur[k]]);
+      });
+      if(prefix.length){
+        var existing = String(el.getAttribute("style") || "");
+        el.setAttribute("style", declsToText(prefix) + (existing.trim() ? ";" + existing : ""));
+      }
+    }
+    for(var i = 0; i < el.children.length; i += 1){
+      var child = el.children[i];
+      if(!child.tagName) continue;
+      if(TABLE_DROP_LIST.indexOf(child.tagName.toLowerCase()) !== -1) continue;
+      visit(child, cur);
+    }
+  };
+  var seed = {};
+  parseTableStyleDecls(box.getAttribute("style") || "").forEach(function(d){
+    if(PASTE_INHERIT_PROPS[d[0]]) seed[d[0]] = d[1];
+  });
+  for(var i = 0; i < box.children.length; i += 1){
+    var child = box.children[i];
+    if(!child.tagName) continue;
+    if(TABLE_DROP_LIST.indexOf(child.tagName.toLowerCase()) !== -1) continue;
+    visit(child, seed);
+  }
+}
+
+var TABLE_VISUAL_ATTRS = ["style", "bgcolor", "align", "valign", "width", "height", "border", "cellpadding", "cellspacing", "nowrap"];
+function tableElementHasVisual(el){
+  for(var i = 0; i < TABLE_VISUAL_ATTRS.length; i += 1){
+    var name = TABLE_VISUAL_ATTRS[i];
+    if(!el.hasAttribute(name)) continue;
+    if(name === "style" && !String(el.getAttribute(name) || "").trim()) continue;
+    return true;
+  }
+  var tag = el.tagName.toLowerCase();
+  if(tag === "font" && (el.hasAttribute("color") || el.hasAttribute("face") || el.hasAttribute("size"))) return true;
+  return false;
+}
+function tableNeedsHtml(table){
+  if(tableHasMergedCells(table)) return true;
+  if(table.querySelector("caption, colgroup, col, tfoot")) return true;
+  var all = [table].concat(Array.prototype.slice.call(table.querySelectorAll("*")));
+  for(var i = 0; i < all.length; i += 1){
+    var el = all[i];
+    if(el.nodeType !== 1) continue;
+    if(tableElementHasVisual(el)) return true;
+  }
+  return false;
+}
+
+function cssDimValue(value){
+  var s = String(value || "").trim();
+  if(!s) return "";
+  if(/^\d+(?:\.\d+)?$/.test(s)) return s + "px";
+  if(/^\d+(?:\.\d+)?(?:px|%|em|rem|pt)$/i.test(s)) return s;
+  return "";
+}
+
+/* HTML 表现属性（bgcolor / align / width / cellspacing / nowrap 等）按老渲染语义转成样式 */
+function tableAttrDecls(el, tag){
+  var decls = [];
+  function add(prop, value){
+    parseTableStyleDecls(prop + ":" + value).forEach(function(d){ decls.push(d); });
+  }
+  var bg = el.getAttribute("bgcolor");
+  if(bg) add("background-color", bg);
+  var w = cssDimValue(el.getAttribute("width"));
+  var h = cssDimValue(el.getAttribute("height"));
+  if(w && (tag === "table" || tag === "td" || tag === "th" || tag === "tr" || tag === "col" || tag === "colgroup")) add("width", w);
+  if(h && (tag === "table" || tag === "td" || tag === "th" || tag === "tr")) add("height", h);
+  var align = String(el.getAttribute("align") || "").trim().toLowerCase();
+  if(tag === "table" && align === "center"){
+    decls.push(["margin-left", "auto"]);
+    decls.push(["margin-right", "auto"]);
+  }else if(/^(left|right|center|justify)$/.test(align) && (tag === "td" || tag === "th" || tag === "tr" || tag === "thead" || tag === "tbody" || tag === "tfoot" || tag === "caption" || tag === "p" || tag === "div" || tag === "li" || /^h[1-6]$/.test(tag))){
+    add("text-align", align);
+  }
+  var valign = String(el.getAttribute("valign") || "").trim().toLowerCase();
+  if(/^(top|middle|bottom|baseline)$/.test(valign) && (tag === "td" || tag === "th" || tag === "tr" || tag === "thead" || tag === "tbody" || tag === "tfoot")){
+    add("vertical-align", valign);
+  }
+  if(el.hasAttribute("nowrap") && (tag === "table" || tag === "td" || tag === "th" || tag === "tr")) add("white-space", "nowrap");
+  if(tag === "table" && /^\d{1,3}$/.test(String(el.getAttribute("cellspacing") || "").trim())){
+    add("border-spacing", String(el.getAttribute("cellspacing")).trim() + "px");
+  }
+  if(tag === "table" && parseInt(el.getAttribute("border") || "", 10) > 0) add("border-collapse", "collapse");
+  return decls;
+}
+
+function removePastedComments(root){
+  var walker = document.createTreeWalker(root, 128, null, false);
+  var list = [], node;
+  while((node = walker.nextNode())) list.push(node);
+  list.forEach(function(n){ if(n.parentNode) n.parentNode.removeChild(n); });
+}
+
+function convertTableFonts(root){
+  var fonts = Array.prototype.slice.call(root.querySelectorAll("font"));
+  fonts.forEach(function(font){
+    if(!font.parentNode) return;
+    var decls = [];
+    function add(prop, value){
+      parseTableStyleDecls(prop + ":" + value).forEach(function(d){ decls.push(d); });
+    }
+    var color = font.getAttribute("color");
+    if(color) add("color", color);
+    var face = font.getAttribute("face");
+    if(face) add("font-family", face);
+    var size = font.getAttribute("size");
+    if(size && TABLE_FONT_SIZE[String(size).trim()]) add("font-size", TABLE_FONT_SIZE[String(size).trim()]);
+    decls = decls.concat(parseTableStyleDecls(font.getAttribute("style") || ""));
+    var span = font.ownerDocument.createElement("span");
+    if(decls.length) span.setAttribute("style", declsToText(decls));
+    while(font.firstChild) span.appendChild(font.firstChild);
+    font.parentNode.replaceChild(span, font);
+  });
+}
+
+function cleanPastedAttrs(el, tag){
+  var out = {};
+  var style = el.getAttribute("style");
+  if(style && String(style).trim()) out.style = style;
+  if(tag === "td" || tag === "th"){
+    ["colspan", "rowspan"].forEach(function(name){
+      if(!el.hasAttribute(name)) return;
+      var n = parseInt(el.getAttribute(name), 10);
+      if(n >= 1 && n <= 1000) out[name] = String(n);
+    });
+  }else if(tag === "col" || tag === "colgroup"){
+    if(el.hasAttribute("span")){
+      var span = parseInt(el.getAttribute("span"), 10);
+      if(span >= 1 && span <= 1000) out.span = String(span);
+    }
+  }else if(tag === "a"){
+    var href = String(el.getAttribute("href") || "").trim();
+    if(href && !/^\s*(?:javascript|vbscript|data):/i.test(href)){
+      out.href = href;
+      out.target = "_blank";
+      out.rel = "noopener noreferrer";
+    }
+    var title = el.getAttribute("title");
+    if(title) out.title = title;
+  }else if(tag === "img"){
+    var src = String(el.getAttribute("src") || "").trim();
+    if(src && (/^(?:https?:|blob:|data:image\/)/i.test(src) || /^\/(?!\/)/.test(src))) out.src = src;
+    ["alt", "title", "width", "height"].forEach(function(name){
+      if(el.hasAttribute(name)) out[name] = el.getAttribute(name);
+    });
+  }else if(tag === "ol"){
+    var start = String(el.getAttribute("start") || "").trim();
+    if(/^\d{1,6}$/.test(start)) out.start = start;
+  }
+  while(el.attributes.length) el.removeAttribute(el.attributes[0].name);
+  Object.keys(out).forEach(function(name){ el.setAttribute(name, out[name]); });
+}
+
+function serializePastedNode(node, extraDecls){
+  var clone = node.cloneNode(true);
+  removePastedComments(clone);
+  convertTableFonts(clone);
+  var all = [clone].concat(Array.prototype.slice.call(clone.querySelectorAll("*")));
+  for(var i = 0; i < all.length; i += 1){
+    var el = all[i];
+    if(el.nodeType !== 1) continue;
+    if(el !== clone && !el.parentNode) continue;
+    var tag = el.tagName.toLowerCase();
+    /* 整块保留时 Turndown 不再处理内部 input：勾选框先转成可见符号，别跟着清理规则一起丢 */
+    if(tag === "input"){
+      var type = String(el.getAttribute("type") || "").toLowerCase();
+      if(type === "checkbox" && el.parentNode){
+        var boxMark = el.hasAttribute("checked") ? "☑ " : "☐ ";
+        el.parentNode.replaceChild(clone.ownerDocument.createTextNode(boxMark), el);
+        continue;
+      }
+    }
+    if(TABLE_DROP_LIST.indexOf(tag) !== -1){
+      if(el.parentNode) el.parentNode.removeChild(el);
+      continue;
+    }
+    var decls = [];
+    if(extraDecls) decls = decls.concat(extraDecls(el, tag));
+    decls = decls.concat(tableAttrDecls(el, tag));
+    decls = decls.concat(parseTableStyleDecls(el.getAttribute("style") || ""));
+    if(decls.length) el.setAttribute("style", declsToText(decls));
+    else el.removeAttribute("style");
+    cleanPastedAttrs(el, tag);
+  }
+  return clone.outerHTML;
+}
+
+function serializePastedTable(node){
+  var cellPadding = "";
+  var cp = String(node.getAttribute("cellpadding") || "").trim();
+  if(/^\d{1,3}$/.test(cp) && parseInt(cp, 10) > 0) cellPadding = parseInt(cp, 10) + "px";
+  var tableBorder = parseInt(node.getAttribute("border") || "", 10);
+  if(!(tableBorder > 0)) tableBorder = 0;
+  return serializePastedNode(node, function(el, tag){
+    var extras = [];
+    if(tag === "td" || tag === "th"){
+      if(cellPadding) extras.push(["padding", cellPadding]);
+      if(tableBorder > 0) extras.push(["border", tableBorder + "px solid #d0d7de"]);
+    }
+    return extras;
+  });
+}
+
+function serializePastedBlock(node){
+  return serializePastedNode(node, null);
 }
 /* 企微 / 网页图片常靠 width / style.width 排版，纯 Markdown 图片放不下尺寸：
    有宽度时保留成 <img> HTML，和编辑器里拖拽过的图片走同一套宽度回写 */
@@ -250,7 +839,12 @@ export function htmlToMarkdownRich(html){
   return loadTurndown().then(function(){
     var box = document.createElement("div");
     box.innerHTML = String(html || "");
+    var styleTexts = [];
+    box.querySelectorAll("style").forEach(function(el){ styleTexts.push(el.textContent || ""); });
     box.querySelectorAll("script,style,link,meta,title").forEach(function(el){ el.remove(); });
+    inlinePastedCss(box, styleTexts);
+    convertTableFonts(box);
+    inheritPastedStyles(box);
     wrapBlockStyles(box);
     var td = new window.TurndownService({
       headingStyle: "atx",
@@ -267,13 +861,34 @@ export function htmlToMarkdownRich(html){
       filter: ["del", "s", "strike"],
       replacement: function(content){ return "~~" + content + "~~"; }
     });
-    /* 合并单元格无法用 pipe table 表达：整张表原样落成 HTML 块，行列合并都保住 */
-    td.addRule("hgMergedTable", {
-      filter: function(node){ return node.nodeName === "TABLE" && tableHasMergedCells(node); },
+    /* 带样式 / 布局信息或合并单元格的表格无法用 pipe table 表达：
+       整张表清洗后原样落成 HTML 块，背景、颜色、边框、列宽、行列合并都保住 */
+    td.addRule("hgStyledTable", {
+      filter: function(node){ return node.nodeName === "TABLE" && tableNeedsHtml(node); },
       replacement: function(content, node){
-        var clone = node.cloneNode(true);
-        clone.removeAttribute("class");
-        return "\n\n" + clone.outerHTML + "\n\n";
+        return "\n\n" + serializePastedTable(node) + "\n\n";
+      }
+    });
+    /* 带对齐 / 首行缩进的段落、标题、引用无法用 Markdown 表达，整块保留 HTML */
+    td.addRule("hgStyledBlock", {
+      filter: function(node){
+        if(!/^(P|DIV|H[1-6]|BLOCKQUOTE)$/.test(node.nodeName)) return false;
+        if(node.closest && node.closest("table")) return false;
+        if(node.nodeName === "DIV" && node.querySelector(RICH_BLOCK_DESCENDANTS)) return false;
+        return blockNeedsHtml(node);
+      },
+      replacement: function(content, node){
+        return "\n\n" + serializePastedBlock(node) + "\n\n";
+      }
+    });
+    td.addRule("hgStyledList", {
+      filter: function(node){
+        if(node.nodeName !== "UL" && node.nodeName !== "OL") return false;
+        if(node.closest && node.closest("table")) return false;
+        return listNeedsHtml(node);
+      },
+      replacement: function(content, node){
+        return "\n\n" + serializePastedBlock(node) + "\n\n";
       }
     });
     /* 高亮默认给文档编辑器的黄色底纹，和工具条里的「黄」一致 */
@@ -282,7 +897,7 @@ export function htmlToMarkdownRich(html){
       replacement: function(content, node){
         var st = pickRichStyle(node);
         if(st.indexOf("background") < 0) st = "background-color:#FEF0C7" + (st ? ";" + st : "");
-        return '<span style="' + st + '">' + content + "</span>";
+        return '<span style="' + richAttr(st) + '">' + content + "</span>";
       }
     });
     td.addRule("hgUnderline", {
@@ -297,7 +912,7 @@ export function htmlToMarkdownRich(html){
       replacement: function(content, node){
         var st = pickRichStyle(node);
         if(!content) return "";
-        return '<span style="' + st + '">' + content + "</span>";
+        return '<span style="' + richAttr(st) + '">' + content + "</span>";
       }
     });
     td.addRule("hgTaskCheckbox", {
@@ -324,4 +939,229 @@ export function htmlToMarkdownRich(html){
     var md = td.turndown(box.innerHTML);
     return md.replace(/\n{3,}/g, "\n\n").trim() + "\n";
   });
+}
+
+/* ---------- 富文本编辑器（SunEditor）通道归一 ----------
+   SunEditor 的 html.set / 粘贴都会走自身 clean：只允许少量标签与行内样式，
+   会把 p 的颜色 / 字号 / 背景、span 的 font-weight、mark / font、td 的 padding 等洗掉。
+   这里复用富粘贴的样式内联管线，把样式归一到编辑器可直接存的 HTML：
+   表现属性转行内样式、<style> 规则与继承样式内联、补全表格边框/内边距，
+   再把标签结构收敛到编辑器认得的集合；编辑器组件 class 与 data-* 元数据保留。 */
+function editorStyleAllowMap(){
+  var allow = {};
+  Object.keys(TABLE_STYLE_ALLOW).forEach(function(k){ allow[k] = 1; });
+  ["list-style-type", "list-style", "float", "caption-side"].forEach(function(k){ allow[k] = 1; });
+  return allow;
+}
+var EDITOR_STYLE_ALLOW = editorStyleAllowMap();
+var EDITOR_DROP_TAGS = "script,style,link,meta,title,noscript,template,iframe,frame,frameset,object,embed,applet,form,input,button,select,textarea,canvas,track";
+var EDITOR_KEEP_TAGS = {
+  p: 1, div: 1, br: 1, hr: 1, h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1,
+  blockquote: 1, pre: 1, code: 1, ul: 1, ol: 1, li: 1,
+  table: 1, thead: 1, tbody: 1, tr: 1, th: 1, td: 1, caption: 1, colgroup: 1, col: 1,
+  figure: 1, figcaption: 1, img: 1, a: 1,
+  b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, del: 1, ins: 1, sub: 1, sup: 1, span: 1, var: 1,
+  details: 1, summary: 1, svg: 1, math: 1, video: 1, audio: 1, source: 1
+};
+var EDITOR_BLOCK_ALIAS = {
+  section: "div", article: "div", header: "div", footer: "div", main: "div",
+  aside: "div", nav: "div", address: "div", hgroup: "div", center: "div",
+  dl: "div", dt: "div", dd: "div", tfoot: "tbody"
+};
+var EDITOR_INLINE_ALIAS = {
+  small: "span", big: "span", abbr: "span", acronym: "span", time: "span",
+  cite: "span", q: "span", label: "span", nobr: "span", tt: "span",
+  kbd: "span", samp: "span", dfn: "span", bdi: "span", bdo: "span",
+  ruby: "span", rt: "span", rp: "span", wbr: "span"
+};
+var EDITOR_TAG_ATTRS = {
+  td: "colspan|rowspan|scope",
+  th: "colspan|rowspan|scope",
+  col: "span",
+  colgroup: "span",
+  ol: "start",
+  a: "href|target|rel|download",
+  img: "src|alt|width|height|loading",
+  video: "src|poster|width|height|controls|autoplay|loop|muted|playsinline|preload|crossorigin|controlslist|disableremoteplayback",
+  audio: "src|controls|autoplay|loop|muted|preload|crossorigin|controlslist|disableremoteplayback",
+  source: "src|type|crossorigin",
+  details: "open"
+};
+function editorStyleHas(el, prop){
+  var re = new RegExp("(?:^|;)\\s*" + prop + "\\s*:", "i");
+  return re.test(String(el.getAttribute("style") || ""));
+}
+function prependEditorStyle(el, prop, value){
+  if(editorStyleHas(el, prop)) return;
+  var existing = String(el.getAttribute("style") || "").trim();
+  el.setAttribute("style", prop + ":" + value + (existing ? ";" + existing : ""));
+}
+function convertEditorMarks(root){
+  Array.prototype.slice.call(root.querySelectorAll("mark")).forEach(function(mark){
+    var span = root.ownerDocument.createElement("span");
+    Array.prototype.slice.call(mark.attributes).forEach(function(attr){
+      span.setAttribute(attr.name, attr.value);
+    });
+    prependEditorStyle(span, "background-color", "#FEF0C7");
+    while(mark.firstChild) span.appendChild(mark.firstChild);
+    mark.parentNode.replaceChild(span, mark);
+  });
+}
+function normalizeEditorStructure(root){
+  var doc = root.ownerDocument;
+  var walk = function(parent){
+    Array.prototype.slice.call(parent.childNodes).forEach(function(node){
+      if(node.nodeType !== 1) return;
+      var tag = node.tagName.toLowerCase();
+      if(tag === "svg" || tag === "math") return;
+      walk(node);
+      tag = node.tagName.toLowerCase();
+      var target = EDITOR_BLOCK_ALIAS[tag] || EDITOR_INLINE_ALIAS[tag];
+      if(target){
+        var el = doc.createElement(target);
+        Array.prototype.slice.call(node.attributes).forEach(function(attr){
+          el.setAttribute(attr.name, attr.value);
+        });
+        if(tag === "center") prependEditorStyle(el, "text-align", "center");
+        if(tag === "nobr") prependEditorStyle(el, "white-space", "nowrap");
+        if(tag === "tt" || tag === "kbd" || tag === "samp") prependEditorStyle(el, "font-family", "monospace");
+        while(node.firstChild) el.appendChild(node.firstChild);
+        node.parentNode.replaceChild(el, node);
+      }else if(!EDITOR_KEEP_TAGS[tag]){
+        var host = node.parentNode;
+        while(node.firstChild) host.insertBefore(node.firstChild, node);
+        host.removeChild(node);
+      }
+    });
+  };
+  walk(root);
+}
+function collectEditorTableExtras(root){
+  var extras = new Map();
+  Array.prototype.slice.call(root.querySelectorAll("table")).forEach(function(table){
+    var cellPadding = "";
+    var cp = String(table.getAttribute("cellpadding") || "").trim();
+    if(/^\d{1,3}$/.test(cp) && parseInt(cp, 10) > 0) cellPadding = parseInt(cp, 10) + "px";
+    var border = parseInt(table.getAttribute("border") || "", 10);
+    if(!(border > 0)) border = 0;
+    if(!cellPadding && !border) return;
+    Array.prototype.slice.call(table.querySelectorAll("td,th")).forEach(function(cell){
+      if(cell.closest("table") !== table) return;
+      var decls = [];
+      if(cellPadding) decls.push(["padding", cellPadding]);
+      if(border > 0) decls.push(["border", border + "px solid #d0d7de"]);
+      extras.set(cell, decls);
+    });
+  });
+  return extras;
+}
+function filterEditorClass(value){
+  return String(value || "").split(/\s+/).filter(function(name){
+    return !!name && /^(?:se-|__se__|language-[A-Za-z0-9+#.-]+$|katex|MathJax)/.test(name);
+  }).join(" ");
+}
+function editorAttrValue(tag, name, value){
+  var raw = value == null ? "" : String(value);
+  var v = raw.trim();
+  if(name === "colspan" || name === "rowspan" || name === "span"){
+    var n = parseInt(v, 10);
+    if(!(n >= 1 && n <= 1000)) return null;
+    return String(n);
+  }
+  if(name === "start") return /^\d{1,6}$/.test(v) ? v : null;
+  if(name === "width" || name === "height") return /^\d+(?:\.\d+)?(?:px|%)?$/i.test(v) ? v : null;
+  if(name === "id") return /^[^\s"'<>]+$/.test(v) ? raw : null;
+  if(name === "dir") return /^(?:ltr|rtl|auto)$/i.test(v) ? v : null;
+  if(name === "lang") return /^[A-Za-z0-9-]{1,20}$/.test(v) ? v : null;
+  if(name === "href"){
+    var ch = v.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+    if(/^(?:javascript|vbscript|data):/.test(ch)) return null;
+    return raw;
+  }
+  if(name === "src" || name === "poster"){
+    var compact = v.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+    if(editorUriDanger(compact)) return null;
+    if(/^data:/.test(compact) && !/^data:image\//.test(compact)) return null;
+    return raw;
+  }
+  if(name === "target") return /^_(?:blank|self|parent|top)$/i.test(v) ? v : null;
+  if(name === "scope") return /^(?:row|col|rowgroup|colgroup)$/i.test(v) ? v : null;
+  if(name === "loading") return /^(?:lazy|eager)$/i.test(v) ? v : null;
+  if(name === "preload") return /^(?:none|metadata|auto)$/i.test(v) ? v : null;
+  if(name === "type") return /^[a-z0-9.+\-/]+$/i.test(v) ? v : null;
+  if(name === "controls" || name === "autoplay" || name === "loop" || name === "muted" || name === "playsinline" || name === "open") return "";
+  return raw;
+}
+function editorUriDanger(compact){
+  return /^(?:javascript|vbscript):/.test(compact);
+}
+function cleanEditorTree(root, extraMap){
+  var all = Array.prototype.slice.call(root.querySelectorAll("*"));
+  for(var i = 0; i < all.length; i += 1){
+    var el = all[i];
+    if(el.nodeType !== 1 || !el.parentNode) continue;
+    if(el.closest && el.closest("svg,math")){
+      Array.prototype.slice.call(el.attributes).forEach(function(attr){
+        var lower = attr.name.toLowerCase();
+        if(lower.indexOf("on") === 0){ el.removeAttribute(attr.name); return; }
+        if(lower === "href" || lower === "xlink:href" || lower === "src"){
+          var compact = String(attr.value || "").replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+          if(editorUriDanger(compact)) el.removeAttribute(attr.name);
+        }
+      });
+      continue;
+    }
+    var tag = el.tagName.toLowerCase();
+    var decls = [];
+    if(extraMap && extraMap.has(el)) decls = decls.concat(extraMap.get(el));
+    decls = decls.concat(tableAttrDecls(el, tag));
+    decls = decls.concat(parseTableStyleDecls(el.getAttribute("style") || "", null, EDITOR_STYLE_ALLOW));
+    var styleText = decls.length ? declsToText(decls) : "";
+    var keep = {};
+    var tagAllow = "|" + (EDITOR_TAG_ATTRS[tag] || "") + "|";
+    Array.prototype.slice.call(el.attributes).forEach(function(attr){
+      var name = attr.name;
+      var lower = name.toLowerCase();
+      if(lower === "style") return;
+      if(lower.indexOf("on") === 0) return;
+      if(lower.indexOf("data-") === 0){ keep[name] = attr.value; return; }
+      if(lower === "class"){
+        var cls = filterEditorClass(attr.value);
+        if(cls) keep[name] = cls;
+        return;
+      }
+      if(lower === "title" || lower === "id" || lower === "dir" || lower === "lang"){
+        if(lower === "title"){ keep[name] = attr.value; return; }
+        var gv = editorAttrValue(tag, lower, attr.value);
+        if(gv != null) keep[lower] = gv;
+        return;
+      }
+      if(tagAllow.indexOf("|" + lower + "|") === -1) return;
+      var val = editorAttrValue(tag, lower, attr.value);
+      if(val != null) keep[lower] = val;
+    });
+    while(el.attributes.length) el.removeAttribute(el.attributes[0].name);
+    if(styleText) el.setAttribute("style", styleText);
+    Object.keys(keep).forEach(function(name){ el.setAttribute(name, keep[name]); });
+  }
+}
+export function normalizeRichHtmlForEditor(html){
+  var box = document.createElement("div");
+  box.innerHTML = String(html == null ? "" : html);
+  var styleTexts = [];
+  box.querySelectorAll("style").forEach(function(el){ styleTexts.push(el.textContent || ""); });
+  box.querySelectorAll(EDITOR_DROP_TAGS).forEach(function(el){
+    if(el.parentNode) el.parentNode.removeChild(el);
+  });
+  removePastedComments(box);
+  inlinePastedCss(box, styleTexts);
+  convertTableFonts(box);
+  convertEditorMarks(box);
+  if(styleTexts.length || String(box.getAttribute("style") || "").trim()){
+    inheritPastedStyles(box);
+  }
+  var extraMap = collectEditorTableExtras(box);
+  normalizeEditorStructure(box);
+  cleanEditorTree(box, extraMap);
+  return box.innerHTML;
 }
