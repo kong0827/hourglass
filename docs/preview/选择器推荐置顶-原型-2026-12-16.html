@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>选择器推荐置顶 · 原型 2026-12-16</title>
+<!-- 直接引用前端真实样式：选择器、标签、按钮与弹出层与实现同源 -->
+<link rel="stylesheet" href="../../frontend/css/tokens.css" />
+<link rel="stylesheet" href="../../frontend/css/base.css" />
+<link rel="stylesheet" href="../../frontend/css/components.css" />
+<style>
+  html, body{height:auto; min-height:100%; overflow:hidden; display:block; background:var(--bg-app);}
+  .proto{width:1120px; height:772px; margin:0 auto; background:var(--surface); position:relative; overflow:hidden;}
+  @media (max-width:1120px){ .proto{width:100%;} }
+
+  /* —— 抽屉背景（工作项 / 测试用例详情，紧凑排版给选择器留出高度） —— */
+  .wd-head{position:relative; display:flex; align-items:center; gap:11px; padding:11px 16px 9px 22px; background:var(--surface);}
+  .wd-head .head-txt h2{font-size:16px; line-height:1.3; font-weight:650; letter-spacing:-.01em;}
+  .wd-head .head-title-line{gap:10px;}
+  .wd-head .ds-status{background:var(--warning-soft); border-color:var(--warning-border); color:var(--warning-fg);}
+  .wd-head .ds-status i{background:var(--warning);}
+  .wd-head .ds-status svg{color:var(--warning-fg);}
+  .wd-head .ds-status.is-info{background:var(--info-soft); border-color:var(--info-border); color:var(--info-fg);}
+  .wd-head .ds-status.is-info i{background:var(--info);}
+  .wd-tabs{display:flex; align-items:center; gap:2px; height:38px; padding:0 20px; border-bottom:1px solid var(--border); background:var(--surface);}
+  .wd-tabs .drawer-tab{height:36px; display:inline-flex; align-items:center; gap:5px;}
+  .wd-main{padding:12px 16px 16px; background:var(--bg-app);}
+  .wd-card{background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:14px 22px 16px;}
+  .wd-card-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;}
+  .wd-card-head h3{font-size:14px; line-height:1.4; font-weight:650; color:var(--text); margin:0;}
+  .wd-card-head span{font-size:12px; color:var(--text-3);}
+  .wd-ev{display:grid; grid-template-columns:56px minmax(0,1fr); gap:8px 14px; margin:0; font-size:13px; line-height:19px;}
+  .wd-ev dt{color:var(--text-3); white-space:nowrap;}
+  .wd-ev dd{margin:0; display:flex; align-items:center; gap:6px; min-width:0; color:var(--text);}
+  .wd-ev dd .ev-link{color:var(--primary-fg); cursor:pointer; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:360px;}
+  .wd-ev dd .ev-link:hover{text-decoration:underline; text-underline-offset:2px;}
+  .wd-ev dd .ev-link.is-empty{color:var(--text-3);}
+  .wd-ev .pencil{display:inline-grid; place-items:center; width:22px; height:22px; border-radius:6px; color:var(--text-3); opacity:.8; flex:0 0 auto;}
+  .wd-ev .pencil:hover{background:var(--surface-hover); color:var(--text-2); opacity:1;}
+  .wd-ev .ev-deps{color:var(--primary-fg);}
+  .wd-ev dd.ev-text{display:block; color:var(--text-2); font-size:12px; line-height:18px;}
+
+  #pickerHost{position:absolute; z-index:60;}
+  #pickerHost .search-picker{width:100%; max-height:none; animation:none;}
+  #pickerHost .search-picker-results{padding:6px;}
+  .case-demand-pop .search-picker-option-title{font-weight:500;}
+  .case-demand-pop .search-picker-option{padding:8px 10px; align-items:flex-start; gap:8px;}
+  .case-demand-pop .sp-meta{margin-top:2px;}
+
+  /* —— 推荐置顶（拟新增到 components.css 的样式，这里先按原型验证） —— */
+  .sp-rec{margin:2px 0 2px; padding:3px; border-radius:10px;
+    background:linear-gradient(90deg, var(--primary-soft), transparent 92%);
+    border:1px solid var(--primary-border);}
+  .sp-rec-head{display:flex; align-items:center; gap:6px; padding:4px 8px 3px; min-width:0;}
+  .sp-rec-title{display:inline-flex; align-items:center; gap:4px; flex:0 0 auto; font-size:12px; font-weight:650; line-height:17px; color:var(--primary-fg);}
+  .sp-rec-mark{display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--primary);}
+  .sp-rec-note{font-size:11px; line-height:16px; color:var(--text-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;}
+  .sp-rec .search-picker-option{background:transparent;}
+  .sp-rec .search-picker-option:hover,.sp-rec .search-picker-option:focus-visible{background:var(--surface);}
+  .sp-rec .search-picker-option.selected{background:var(--primary-soft);}
+  .sp-why{color:var(--text-3);}
+  .sp-weak{display:inline-flex; align-items:center; height:16px; padding:0 5px; border-radius:var(--r-pill);
+    font-size:11px; line-height:16px; font-weight:600; background:var(--warning-soft); color:var(--warning-fg); white-space:nowrap;}
+  .sp-rec-state{display:flex; align-items:center; gap:7px; padding:9px 10px; margin-bottom:2px;
+    border-bottom:1px solid var(--border); font-size:12px; line-height:17px; color:var(--text-3);}
+  .sp-rec-dots{display:inline-flex; gap:3px;}
+  .sp-rec-dots i{width:4px; height:4px; border-radius:50%; background:var(--text-3); opacity:.55;}
+
+  /* —— 演示控制条（截图时加 ?clean=1 隐藏） —— */
+  .demo-bar{
+    position:fixed; left:50%; bottom:12px; transform:translateX(-50%); z-index:400;
+    display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 32px);
+    padding:7px 10px; border:1px solid var(--border); border-radius:12px;
+    background:var(--surface); box-shadow:var(--shadow-lg); font-size:12px; color:var(--text-2);
+  }
+  .demo-bar .lbl{font-weight:650; color:var(--text-3); margin:0 2px;}
+  .demo-bar button{height:26px; padding:0 9px; border-radius:7px; font-size:12px; color:var(--text-2); border:1px solid transparent;}
+  .demo-bar button:hover{background:var(--surface-hover);}
+  .demo-bar button.on{background:var(--primary-soft); border-color:var(--primary-border); color:var(--primary-fg); font-weight:600;}
+  .demo-bar .sep{width:1px; height:16px; background:var(--border); margin:0 3px;}
+  body.clean .demo-bar{display:none;}
+  .proto-hint{position:absolute; left:24px; bottom:10px; font-size:11px; line-height:16px; color:var(--text-4); max-width:860px;}
+  body.clean .proto-hint{display:none;}
+  .toast-layer .toast{animation:none;}
+  .toast-layer{z-index:450;}
+</style>
+</head>
+<body>
+<div class="proto" id="proto">
+  <!-- 场景 A/C：工作项详情读态 · 关联页签 -->
+  <div class="scene-bg" data-bg="task">
+    <header class="wd-head">
+      <span class="head-icon t-task" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="2.6" width="11.6" height="12.8" rx="2.4"/><path d="M6.2 9.2l1.9 1.9 3.7-4"/></svg>
+      </span>
+      <div class="head-txt">
+        <div class="head-title-line">
+          <h2>消息发送类型枚举使用纯数字易造成合并冲突…</h2>
+          <button class="ds-status" type="button" aria-haspopup="listbox"><i></i>待处理
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.6 6 7.6l3-3"/></svg>
+          </button>
+          <span class="drawer-no">WI-002</span>
+        </div>
+        <div class="head-sub">流程引擎-公共（公共） · 孔祥劲</div>
+      </div>
+      <div class="head-tools">
+        <button class="btn sm ghost ai-action" type="button">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l1.4 4 4 1.4-4 1.4L8 12.6 6.6 8.6l-4-1.4 4-1.4L8 1.8Z"/><path d="M12.8 11.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z" fill="currentColor" stroke="none"/></svg>
+          AI
+        </button>
+        <button class="btn sm" type="button">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg>
+          编辑
+        </button>
+        <button class="btn sm" type="button">提醒</button>
+        <button class="btn sm ghost" type="button" aria-label="更多">…</button>
+      </div>
+    </header>
+    <nav class="wd-tabs" role="tablist" aria-label="工作项页签">
+      <button class="drawer-tab" role="tab" aria-selected="false" type="button">概览</button>
+      <button class="drawer-tab" role="tab" aria-selected="false" type="button">执行</button>
+      <button class="drawer-tab" role="tab" aria-selected="true" type="button">关联</button>
+      <button class="drawer-tab" role="tab" aria-selected="false" type="button">动态 <span class="tab-cnt">1</span></button>
+    </nav>
+    <main class="wd-main">
+      <section class="wd-card">
+        <div class="wd-card-head">
+          <h3>计划与归属</h3>
+          <span>关联需求或文档</span>
+        </div>
+        <dl class="wd-ev">
+          <dt>所属项目</dt>
+          <dd>流程引擎-公共
+            <button class="pencil" type="button" aria-label="编辑所属项目"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+          </dd>
+          <dt>分类</dt>
+          <dd>消息通知
+            <button class="pencil" type="button" aria-label="编辑分类"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+          </dd>
+          <dt>负责人</dt>
+          <dd>孔祥劲
+            <button class="pencil" type="button" aria-label="编辑负责人"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+          </dd>
+          <dt>计划版本</dt>
+          <dd>待规划
+            <button class="pencil" type="button" aria-label="编辑计划版本"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+          </dd>
+          <dt>关联需求</dt>
+          <dd class="ev-assoc"><span class="ev-link is-empty" id="demandVal">未关联</span>
+            <button class="pencil" type="button" id="assocPencil" aria-label="编辑关联需求"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+          </dd>
+          <dt>所属史诗</dt>
+          <dd>未设置</dd>
+          <dt>所属分支</dt>
+          <dd>未设置</dd>
+          <dt>依赖关系</dt>
+          <dd><span class="ev-deps">暂无依赖</span></dd>
+          <dt>关联文档</dt>
+          <dd class="ev-assoc"><span class="ev-link is-empty" id="docVal">未设置</span>
+            <button class="pencil" type="button" id="docPencil" aria-label="编辑关联文档"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+          </dd>
+        </dl>
+      </section>
+    </main>
+  </div>
+
+  <!-- 场景 B：测试用例详情 -->
+  <div class="scene-bg" data-bg="case" hidden>
+    <header class="wd-head">
+      <span class="head-icon t-task" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.2h10v10H4z"/><path d="M6.6 8.6l1.6 1.6 3-3.2"/></svg>
+      </span>
+      <div class="head-txt">
+        <div class="head-title-line">
+          <h2>消息发送失败后重试仍失败</h2>
+          <button class="ds-status is-info" type="button" aria-haspopup="listbox"><i></i>待执行
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.6 6 7.6l3-3"/></svg>
+          </button>
+          <span class="drawer-no">TC-018</span>
+        </div>
+        <div class="head-sub">流程引擎-公共 · 功能测试 · P2</div>
+      </div>
+      <div class="head-tools">
+        <button class="btn sm ghost ai-action" type="button">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l1.4 4 4 1.4-4 1.4L8 12.6 6.6 8.6l-4-1.4 4-1.4L8 1.8Z"/><path d="M12.8 11.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z" fill="currentColor" stroke="none"/></svg>
+          AI
+        </button>
+        <button class="btn sm" type="button">记录执行</button>
+        <button class="btn sm primary" type="button">编辑</button>
+      </div>
+    </header>
+    <nav class="wd-tabs" role="tablist" aria-label="用例页签">
+      <button class="drawer-tab" role="tab" aria-selected="true" type="button">概览</button>
+      <button class="drawer-tab" role="tab" aria-selected="false" type="button">执行历史 <span class="tab-cnt">3</span></button>
+      <button class="drawer-tab" role="tab" aria-selected="false" type="button">缺陷 <span class="tab-cnt">0</span></button>
+      <button class="drawer-tab" role="tab" aria-selected="false" type="button">评论 <span class="tab-cnt">2</span></button>
+    </nav>
+    <main class="wd-main">
+      <section class="wd-card">
+        <div class="wd-card-head">
+          <h3>用例信息</h3>
+          <span>先挂需求，再从需求下挑验证工作项</span>
+        </div>
+        <dl class="wd-ev">
+          <dt>所属项目</dt>
+          <dd>流程引擎-公共</dd>
+          <dt>关联需求</dt>
+          <dd class="ev-assoc"><span class="ev-link is-empty" id="caseDemandVal">未关联</span>
+            <button class="pencil" type="button" id="caseDemandPencil" aria-label="编辑关联需求"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.6l2.6 2.6-7.4 7.4-3.2.6.6-3.2 7.4-7.4Z"/></svg></button>
+          </dd>
+          <dt>验证工作项</dt>
+          <dd>未关联需求，暂不可选</dd>
+          <dt>前置条件</dt>
+          <dd class="ev-text">已开启站内信与企微通道；存在一条待发送消息（发送通道返回一次可重试错误）</dd>
+          <dt>步骤与预期</dt>
+          <dd class="ev-text">1. 触发消息发送 → 首次发送失败，进入重试队列<br>2. 等待重试执行 → 重试成功后消息状态更新为已发送</dd>
+          <dt>分类</dt>
+          <dd>消息通知</dd>
+        </dl>
+      </section>
+    </main>
+  </div>
+
+  <div id="pickerHost"></div>
+  <div class="proto-hint" id="protoHint"></div>
+</div>
+
+<div class="toast-layer" aria-live="polite"><div class="toast" id="toast" hidden></div></div>
+
+<div class="demo-bar" id="demoBar">
+  <span class="lbl">场景</span>
+  <button type="button" data-scene="task-demand">工作项 → 需求</button>
+  <button type="button" data-scene="case-demand">用例 → 需求</button>
+  <button type="button" data-scene="task-doc">工作项 → 文档</button>
+  <span class="sep"></span>
+  <span class="lbl">状态</span>
+  <button type="button" data-state="ready">有推荐</button>
+  <button type="button" data-state="selected">选中推荐</button>
+  <button type="button" data-state="search">搜索过滤</button>
+  <button type="button" data-state="weak">仅弱匹配</button>
+  <button type="button" data-state="norec">无推荐</button>
+  <button type="button" data-state="recloading">推荐加载中</button>
+  <button type="button" data-state="recfail">推荐失败静默</button>
+  <button type="button" data-state="empty">空态</button>
+  <span class="sep"></span>
+  <button type="button" id="btnTheme">切换深色</button>
+</div>
+
+<script>
+(function(){
+  var params = new URLSearchParams(location.search);
+  if(params.get("clean") === "1") document.body.classList.add("clean");
+  if(params.get("theme") === "dark") document.documentElement.setAttribute("data-theme", "dark");
+
+  var AI_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l1.4 4 4 1.4-4 1.4L8 12.6 6.6 8.6l-4-1.4 4-1.4L8 1.8Z"/><path d="M12.8 11.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z" fill="currentColor" stroke="none"/></svg>';
+  var SEARCH_ICON = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 13.6 13.6"/></svg>';
+  var CLOSE_ICON = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>';
+  var CHECK_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4l3.1 3.1 6.5-6.8"/></svg>';
+  var DEMAND_ICON = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.5h6l3 3v8h-9z"/><path d="M5.6 7.4h4.8M5.6 9.9h3.4"/></svg>';
+  var DOC_ICON = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.6h5.2L12 5.4v8H4z"/><path d="M6 8h4M6 10.4h4"/></svg>';
+  var BAN_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="5.4"/><path d="M4.3 4.3l7.4 7.4"/></svg>';
+
+  var STATUS_TEXT = { review: "待评审", pass: "已通过", plan: "已排期" };
+
+  var SCENES = {
+    "task-demand": {
+      bg: "task", kind: "demand", assoc: true,
+      width: 344, left: 176, top: 300, maxH: 300,
+      searchPlaceholder: "搜索需求标题…",
+      clearLabel: "不关联需求",
+      foot: "候选来自当前项目；已关闭、已完成需求不作为新关联。选中即保存。",
+      targetId: "demandVal", targetEmpty: "未关联",
+      recLabel: "推荐关联需求",
+      recNote: "按标题与描述的字面相似度，仅供参考",
+      aiLabel: "AI 建需求并关联",
+      emptyText: function(q){ return q ? "没有找到匹配的需求，换个关键词试试。" : "本项目需求池暂无需求。"; },
+      emptyActs: function(q){
+        return (q ? '<button class="btn sm" type="button" data-reset>清除搜索</button>' : '')
+          + '<button class="btn sm soft sp-ai-create" type="button" data-ai>' + AI_ICON + '<span>' + "AI 建需求并关联" + '</span></button>';
+      },
+      items: [
+        { id: "d1", title: "消息发送类型枚举改为字符串常量", status: "plan", reason: "标题字面重合 78%", rec: true },
+        { id: "d2", title: "通知渠道配置独立管理", status: "review", reason: "标题字面重合 42%", rec: true, low: true },
+        { id: "d3", title: "流程节点超时提醒支持按角色配置", status: "pass" },
+        { id: "d4", title: "站内信未读红点偶发不消失", status: "plan" },
+        { id: "d5", title: "消息推送失败重试策略", status: "pass" },
+        { id: "d6", title: "分支合并后自动清理临时环境", status: "plan" },
+        { id: "d7", title: "版本发布记录补充回滚人", status: "review" }
+      ]
+    },
+    "case-demand": {
+      bg: "case", kind: "demand", assoc: false,
+      width: 360, left: 176, top: 182, maxH: 300,
+      searchPlaceholder: "搜索需求标题、描述或来源",
+      clearLabel: "不关联需求",
+      foot: "仅本项目需求池；输入关键词可搜索全部条目",
+      targetId: "caseDemandVal", targetEmpty: "未关联",
+      recLabel: "推荐关联需求",
+      recNote: "按用例标题与步骤的字面相似度，仅供参考",
+      aiLabel: "AI 建需求并关联",
+      emptyText: function(q){ return q ? "没有找到匹配的需求，换个关键词试试。" : "本项目需求池暂无需求。"; },
+      emptyActs: function(q){
+        return (q ? '<button class="btn sm" type="button" data-reset>清除搜索</button>' : '')
+          + '<button class="btn sm soft sp-ai-create" type="button" data-ai>' + AI_ICON + '<span>' + "AI 建需求并关联" + '</span></button>';
+      },
+      items: [
+        { id: "c1", title: "消息发送类型枚举改为字符串常量", status: "plan", reason: "标题字面重合 58%", rec: true, low: true },
+        { id: "c2", title: "消息推送失败重试策略", status: "pass", reason: "标题字面重合 46%", rec: true },
+        { id: "c3", title: "站内信未读红点偶发不消失", status: "plan" },
+        { id: "c4", title: "流程节点超时提醒支持按角色配置", status: "pass" },
+        { id: "c5", title: "分支合并后自动清理临时环境", status: "plan" },
+        { id: "c6", title: "版本发布记录补充回滚人", status: "review" }
+      ]
+    },
+    "task-doc": {
+      bg: "task", kind: "doc", assoc: true,
+      width: 344, left: 176, top: 404, maxH: 186,
+      searchPlaceholder: "搜索文档标题…",
+      clearLabel: "不关联文档",
+      foot: "候选为当前项目与集内（含公共区）的文档；选中即建立引用，不改变所属项目。集外文档请到编辑态再改。",
+      targetId: "docVal", targetEmpty: "未设置",
+      recLabel: "推荐关联文档",
+      recNote: "按标题与主题匹配，仅供参考（接口待接）",
+      aiLabel: "AI 建文档并关联",
+      groupLabel: function(n){ return "流程引擎-公共 · 当前项目 · " + n + " 篇"; },
+      emptyText: function(q){ return q ? "没有找到匹配文档，试试文档标题、项目名或文档类型。" : "当前暂无可关联文档，可用 AI 把当前工作项整理成草稿并关联"; },
+      emptyActs: function(q){
+        return (q ? '<button class="btn sm" type="button" data-reset>清除搜索与筛选</button>'
+            : '<button class="btn sm" type="button" data-retry>刷新文档列表</button>')
+          + '<button class="btn sm soft sp-ai-create" type="button" data-ai>' + AI_ICON + '<span>' + "AI 建文档并关联" + '</span></button>';
+      },
+      items: [
+        { id: "doc1", title: "消息发送渠道设计说明", docType: "需求文档", reason: "标题字面重合 64%", rec: true },
+        { id: "doc2", title: "消息通知模板变量约定", docType: "需求文档", reason: "标题字面重合 38%", rec: true, low: true },
+        { id: "doc3", title: "流程引擎公共模块说明", docType: "技术文档" },
+        { id: "doc4", title: "发布与回滚操作手册", docType: "交付文档" },
+        { id: "doc5", title: "站内信改版需求文档", docType: "需求文档" },
+        { id: "doc6", title: "消息通道配置说明", docType: "技术文档" }
+      ]
+    }
+  };
+
+  var sceneKey = params.get("scene") || "task-demand";
+  if(!SCENES[sceneKey]) sceneKey = "task-demand";
+  var state = params.get("state") || "ready";
+  if(["ready","selected","search","weak","norec","recloading","recfail","empty"].indexOf(state) === -1) state = "ready";
+  var query = "";
+  var selectedId = "";
+  var host = document.getElementById("pickerHost");
+  var proto = document.getElementById("proto");
+  var hint = document.getElementById("protoHint");
+  var toastEl = document.getElementById("toast");
+  var toastLayer = document.querySelector(".toast-layer");
+  var bar = document.getElementById("demoBar");
+
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
+    });
+  }
+  function sc(){ return SCENES[sceneKey]; }
+  function toast(msg, kind){
+    toastEl.className = "toast" + (kind ? " " + kind : "");
+    toastEl.innerHTML = '<span class="tmsg">' + esc(msg) + '</span>';
+    toastEl.hidden = false;
+    toastLayer.hidden = false;
+  }
+  function hideToast(){
+    toastEl.hidden = true;
+  }
+  function recAll(){
+    var c = sc();
+    if(state === "norec" || state === "recfail" || state === "empty" || state === "recloading") return [];
+    if(state === "weak") return c.items.filter(function(x){ return x.rec && x.low; });
+    return c.items.filter(function(x){ return x.rec; });
+  }
+  function matches(item, q){
+    if(!q) return true;
+    var hay = [item.title, item.docType || "", item.status ? (STATUS_TEXT[item.status] || "") : ""].join(" ").toLowerCase();
+    return hay.indexOf(q.toLowerCase()) !== -1;
+  }
+  function optionHTML(o, cur){
+    var c = sc();
+    var on = cur === o.id;
+    var statusHtml = "";
+    if(c.kind === "demand"){
+      statusHtml = '<span class="sp-tag ' + esc(o.status || "") + '">' + esc(STATUS_TEXT[o.status] || "") + '</span>';
+    }else{
+      statusHtml = '<span class="sp-tag">' + esc(o.docType || "文档") + '</span>';
+    }
+    var reasonHtml = o.reason ? '<span class="sp-why">' + esc(o.reason) + '</span>' : "";
+    var weakHtml = o.reason && o.low ? '<span class="sp-weak">建议核对</span>' : "";
+    var meta = '<span class="sp-meta">' + statusHtml + reasonHtml + weakHtml + '</span>';
+    var iconCls = c.kind === "demand" ? "demand" : "doc";
+    var iconSvg = c.assoc
+      ? '<span class="sp-ico ' + iconCls + '" aria-hidden="true">' + (c.kind === "demand" ? DEMAND_ICON : DOC_ICON) + '</span>'
+      : "";
+    var titleHtml = c.assoc
+      ? '<span class="sp-title">' + esc(o.title) + '</span>'
+      : '<span class="search-picker-option-title">' + esc(o.title) + '</span>';
+    return '<button class="search-picker-option' + (on ? " selected" : "") + '" type="button" role="option" aria-selected="' + on + '" data-pick="' + esc(o.id) + '">'
+      + iconSvg
+      + '<span class="search-picker-option-main">' + titleHtml + meta + '</span>'
+      + (on ? '<span class="pp-check">' + (c.assoc ? CHECK_ICON + '当前' : CHECK_ICON) + '</span>' : '')
+      + '</button>';
+  }
+  function render(){
+    var c = sc();
+    document.querySelectorAll(".scene-bg").forEach(function(b){ b.hidden = b.getAttribute("data-bg") !== c.bg; });
+    var q = query.trim();
+    var collecting = state === "recloading";
+    var recSetAll = recAll();
+    var recIds = {};
+    recSetAll.forEach(function(x){ recIds[x.id] = 1; });
+    var recFiltered = recSetAll.filter(function(x){ return matches(x, q); });
+    var restBase = state === "empty" ? [] : c.items.filter(function(x){
+      return state === "weak" ? !x.rec : !recIds[x.id];
+    });
+    var restFiltered = restBase.filter(function(x){ return matches(x, q); });
+    var emptyAll = state !== "recloading" && recFiltered.length === 0 && restFiltered.length === 0;
+    var total = state === "recloading" ? (c.items.filter(function(x){ return matches(x, q); }).length) : (recFiltered.length + restFiltered.length);
+    var recCount = recFiltered.length;
+    var countText = q
+      ? ("匹配 " + total + " 条" + (recCount ? " · 推荐 " + recCount : ""))
+      : (state === "recloading" ? (total + " 条候选") : (total + " 条候选" + (recCount ? " · 推荐 " + recCount : "")));
+
+    var label = c.kind === "demand" ? "关联需求" : "关联文档";
+    var html = '<div class="menu search-picker ' + (c.assoc ? "assoc-picker" : "case-demand-pop") + '" role="dialog" aria-label="' + label + '">'
+      + '<div class="search-picker-head">'
+      + '<div class="search-picker-search">' + SEARCH_ICON
+      + '<input type="text" id="pSearch" placeholder="' + esc(c.searchPlaceholder) + '" aria-label="搜索" role="combobox" aria-expanded="true" autocomplete="off" spellcheck="false" value="' + esc(query) + '">'
+      + '<button class="pp-clear-search" type="button" id="pClear" aria-label="清除搜索"' + (query ? '' : ' hidden') + '>' + CLOSE_ICON + '</button>'
+      + '</div>'
+      + '<div class="search-picker-tools"><span class="search-picker-count"><span class="pp-title">' + label + '</span> ' + esc(countText) + '</span></div>'
+      + '</div>'
+      + '<div class="search-picker-results" id="pResults" role="listbox" aria-label="' + (c.kind === "demand" ? "关联需求" : "关联文档") + '" style="max-height:' + c.maxH + 'px;">';
+
+    if(!query.trim()){
+      var noneOn = !selectedId;
+      html += '<button class="search-picker-clear' + (noneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + noneOn + '" data-pick="">'
+        + '<span class="ci" aria-hidden="true">' + BAN_ICON + '</span><span>' + esc(c.clearLabel) + '</span>'
+        + (noneOn ? '<span class="pp-check" style="margin-left:auto">' + CHECK_ICON + '当前</span>' : '') + '</button>';
+    }
+
+    if(collecting){
+      html += '<div class="sp-rec-state"><span class="sp-rec-dots" aria-hidden="true"><i></i><i></i><i></i></span>正在匹配相关' + (c.kind === "demand" ? "需求" : "文档") + '…</div>';
+    }else if(recFiltered.length){
+      html += '<div class="sp-rec" role="group" aria-label="' + esc(c.recLabel) + '">'
+        + '<div class="sp-rec-head"><span class="sp-rec-title"><span class="sp-rec-mark" aria-hidden="true"></span>' + esc(c.recLabel) + '</span>'
+        + '<span class="sp-rec-note" title="' + esc(c.recNote) + '">' + esc(c.recNote) + '</span></div>';
+      recFiltered.forEach(function(o){ html += optionHTML(o, selectedId); });
+      html += '</div>';
+    }
+
+    if(!emptyAll){
+      if(c.kind === "doc"){
+        if(restFiltered.length){
+          html += '<div class="search-picker-group">' + esc(c.groupLabel(restFiltered.length)) + '</div>';
+          restFiltered.forEach(function(o){ html += optionHTML(o, selectedId); });
+        }
+      }else{
+        var restItems = collecting ? c.items.filter(function(x){ return matches(x, q); }) : restFiltered;
+        if(restItems.length){
+          if(recFiltered.length && !collecting){
+            html += '<div class="search-picker-group">其余需求 · ' + restItems.length + ' 条</div>';
+          }
+          restItems.forEach(function(o){ html += optionHTML(o, selectedId); });
+        }
+      }
+    }else{
+      html += '<div class="search-picker-empty">' + esc(c.emptyText(q))
+        + '<div class="sp-empty-acts">' + c.emptyActs(q) + '</div></div>';
+    }
+
+    html += '</div><div class="search-picker-foot">' + esc(c.foot) + '</div></div>';
+    host.innerHTML = html;
+    host.style.left = c.left + "px";
+    host.style.top = c.top + "px";
+    host.style.width = c.width + "px";
+    syncTarget();
+  }
+  function syncTarget(){
+    var c = sc();
+    var el = document.getElementById(c.targetId);
+    if(!el) return;
+    var hit = c.items.filter(function(x){ return x.id === selectedId; })[0];
+    if(hit){
+      el.className = "ev-link";
+      el.textContent = hit.title;
+      el.title = hit.title;
+    }else{
+      el.className = "ev-link is-empty";
+      el.textContent = c.targetEmpty;
+      el.removeAttribute("title");
+    }
+  }
+  function pick(id){
+    var c = sc();
+    if(id === selectedId){
+      selectedId = "";
+      toast(c.kind === "demand" ? "已取消关联需求" : "已取消关联文档");
+    }else if(!id){
+      selectedId = "";
+      toast(c.kind === "demand" ? "已取消关联需求" : "已取消关联文档");
+    }else{
+      selectedId = id;
+      var hit = c.items.filter(function(x){ return x.id === id; })[0];
+      toast("已更新" + (c.kind === "demand" ? "关联需求" : "关联文档") + "：" + (hit ? hit.title : id));
+    }
+    state = state === "empty" ? "ready" : state;
+    render();
+    syncBar();
+  }
+  function applyState(name, keepQuery){
+    state = name;
+    selectedId = "";
+    query = "";
+    if(name === "search"){
+      var c = sc();
+      query = c.kind === "demand" ? "消息" : "消息";
+    }else if(name === "selected"){
+      var recs = recAll();
+      selectedId = recs.length ? recs[0].id : (sc().items[0] ? sc().items[0].id : "");
+    }
+    render();
+    syncBar();
+    if(name === "selected" && selectedId){
+      var hit = sc().items.filter(function(x){ return x.id === selectedId; })[0];
+      toast("已更新" + (sc().kind === "demand" ? "关联需求" : "关联文档") + "：" + (hit ? hit.title : ""));
+    }else{
+      hideToast();
+    }
+    updateHint();
+  }
+  function updateHint(){
+    var c = sc();
+    var base = "原型：docs/preview/选择器推荐置顶-原型-2026-12-16.html · 数据为示例；需求侧规则复用 /api/demands/link-suggestions（标题与描述字面相似度，lowConfidence 标「建议核对」）；文档侧推荐口径待接。";
+    if(state === "recfail") base += " 当前状态：推荐请求失败，静默处理，不提示错误，完整列表照常可选。";
+    if(state === "recloading") base += " 当前状态：推荐请求进行中，列表先出，推荐到达后置顶并去重。";
+    if(state === "empty") base += " 当前状态：无候选；推荐块不占位，空态保留「" + c.aiLabel + "」。";
+    if(state === "weak") base += " 当前状态：仅低置信候选，标「建议核对」。";
+    if(state === "search") base += " 当前状态：搜索时推荐块一并过滤；无命中则隐藏，不与下方列表重复。";
+    if(state === "norec") base += " 当前状态：没有推荐候选，推荐块整体隐藏，不留空位。";
+    hint.textContent = base;
+  }
+  function syncBar(){
+    Array.prototype.forEach.call(bar.querySelectorAll("button[data-scene]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-scene") === sceneKey);
+    });
+    Array.prototype.forEach.call(bar.querySelectorAll("button[data-state]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-state") === state);
+    });
+  }
+
+  /* 选择器内交互（事件委托：重绘后仍生效） */
+  host.addEventListener("click", function(e){
+    var pickBtn = e.target.closest("[data-pick]");
+    if(pickBtn){ pick(pickBtn.getAttribute("data-pick") || ""); return; }
+    if(e.target.closest("[data-reset]")){ query = ""; render(); focusSearch(); return; }
+    if(e.target.closest("[data-retry]")){ toast("已刷新文档列表（原型示意）"); render(); return; }
+    if(e.target.closest("[data-ai]")){
+      var label = state === "empty" ? host.querySelector("[data-ai] span") : null;
+      toast("打开「" + (sc().aiLabel) + "」新建表单（原型示意，见工作项AI建需求并关联原型）");
+      return;
+    }
+    if(e.target.closest("#pClear")){ query = ""; render(); focusSearch(); return; }
+  });
+  host.addEventListener("input", function(e){
+    if(e.target && e.target.id === "pSearch"){
+      query = e.target.value;
+      if(state === "empty") state = "ready";
+      var pos = e.target.selectionStart;
+      render();
+      var input = document.getElementById("pSearch");
+      if(input){ input.focus(); try{ input.setSelectionRange(pos, pos); }catch(err){} }
+    }
+  });
+  host.addEventListener("keydown", function(e){
+    if(e.target && e.target.id === "pSearch" && e.key === "Escape"){
+      query = ""; render();
+    }
+  });
+  function focusSearch(){
+    var input = document.getElementById("pSearch");
+    if(input) input.focus();
+  }
+
+  /* 场景切换：当前状态在新场景上重放 */
+  Array.prototype.forEach.call(bar.querySelectorAll("button[data-scene]"), function(b){
+    b.addEventListener("click", function(){
+      sceneKey = b.getAttribute("data-scene");
+      var c = sc();
+      if(state === "search") query = "消息";
+      render();
+      syncBar();
+      updateHint();
+    });
+  });
+  Array.prototype.forEach.call(bar.querySelectorAll("button[data-state]"), function(b){
+    b.addEventListener("click", function(){ applyState(b.getAttribute("data-state")); });
+  });
+  document.getElementById("btnTheme").addEventListener("click", function(){
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+    this.textContent = dark ? "切换深色" : "切换浅色";
+  });
+  document.getElementById("assocPencil").addEventListener("click", function(){ applyState("ready"); });
+  document.getElementById("docPencil").addEventListener("click", function(){ sceneKey = "task-doc"; applyState("ready"); });
+  document.getElementById("caseDemandPencil").addEventListener("click", function(){ sceneKey = "case-demand"; applyState("ready"); });
+
+  if(params.get("theme") === "dark") document.getElementById("btnTheme").textContent = "切换浅色";
+  applyState(state);
+})();
+</script>
+</body>
+</html>
