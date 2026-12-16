@@ -23741,9 +23741,9 @@ function populateReqDocSelect(keep){
       var fi = e.target.closest && e.target.closest("#rrdRelAttFile");
       if(!fi) return;
       var docId = splitDocId;
-      var files = fi.files;
+      var files = fi.files ? Array.prototype.slice.call(fi.files) : [];
       fi.value = "";
-      if(docId) uploadReqDocAttachments(files, { reader: true, docId: docId, list: $("rrdRelAtts") });
+      if(docId && files.length) uploadReqDocAttachments(files, { reader: true, docId: docId, list: $("rrdRelAtts") });
     });
     split.addEventListener("click", function(e){
       /* 结论块「查看讨论」与结论卡动作：先于其余阅读区动作拦截 */
