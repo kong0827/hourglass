@@ -376,7 +376,7 @@ class AiStage2ServiceTest {
         assertTrue(body.getValue().contains("今天做什么"));
         assertTrue(body.getValue().contains("· 任务A（今天截止）"));
         verify(mailDeliveryService, times(1)).enqueue(eq("a@b.com"), eq("[沙漏] 今日 AI 简报 · 12-15"),
-                anyString(), eq("daily_digest"), eq(WS));
+                anyString(), eq("daily_digest"), eq(WS), eq(WS));
         verify(weComNotifyService, times(1)).enqueueForUser(eq(WS), eq(USER), eq("daily_digest"),
                 eq("[沙漏] 今日 AI 简报 · 12-15"), anyString(), eq("/#/mine"));
         assertEquals(3, db.deliveries.size());
@@ -391,7 +391,7 @@ class AiStage2ServiceTest {
         assertEquals(0, second.get("sent"));
         assertEquals(0, second.get("skipped"));
         verify(appNotificationService, times(1)).pushImmediate(any(), any(), any(), any(), any(), any(), any(), any(), any());
-        verify(mailDeliveryService, times(1)).enqueue(anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(mailDeliveryService, times(1)).enqueue(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
         verify(weComNotifyService, times(1)).enqueueForUser(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
 
         Map<String, Object> nextDay = service.runBriefDeliveries(LocalDateTime.of(2026, 12, 16, 9, 5));
@@ -488,7 +488,7 @@ class AiStage2ServiceTest {
         assertEquals(0, res.get("sent"));
         assertEquals(2, res.get("skipped"));
         verify(appNotificationService, never()).pushImmediate(any(), any(), any(), any(), any(), any(), any(), any(), any());
-        verify(mailDeliveryService, never()).enqueue(anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(mailDeliveryService, never()).enqueue(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
         for (Map<String, Object> d : db.deliveries.values()) {
             assertEquals("skipped", d.get("status"));
             assertEquals("没有需要关注的事项", d.get("detail"));
@@ -535,7 +535,7 @@ class AiStage2ServiceTest {
         Map<String, Object> noEmail = service.runBriefDeliveries(LocalDateTime.of(2026, 12, 15, 9, 0));
         assertEquals(1, noEmail.get("skipped"));
 
-        when(mailDeliveryService.enqueue(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(mailDeliveryService.enqueue(anyString(), anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
         db.userEmail = "a@b.com";
         Map<String, Object> mailOff = service.runBriefDeliveries(LocalDateTime.of(2026, 12, 16, 9, 0));
         assertEquals(1, mailOff.get("skipped"));
@@ -629,7 +629,7 @@ class AiStage2ServiceTest {
         db.workspaceInApp = 1;
         when(appNotificationService.pushImmediate(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(AppNotificationService.PushResult.INSERTED);
-        when(mailDeliveryService.enqueue(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(mailDeliveryService.enqueue(anyString(), anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         when(weComNotifyService.enqueueForUser(anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(1);
     }

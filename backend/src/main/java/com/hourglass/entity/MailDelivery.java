@@ -9,6 +9,8 @@ import java.time.LocalDateTime;
 public class MailDelivery {
 
     private Long id;
+    /** 所属空间 ID；账号级邮件（如账号安全通知）为空 */
+    private String workspaceId;
     private String recipient;
     private String subject;
     private String body;

@@ -960,7 +960,7 @@ public class AiStage2Service {
                 if (email == null) {
                     finishBriefDelivery(wsId, userId, channel, frequency, periodKey, "skipped", itemCount, "未配置邮箱");
                     r.put("skipped", toInt(r.get("skipped")) + 1);
-                } else if (mailDeliveryService.enqueue(email, title, body, "daily_digest", wsId)) {
+                } else if (mailDeliveryService.enqueue(email, title, body, "daily_digest", wsId, wsId)) {
                     finishBriefDelivery(wsId, userId, channel, frequency, periodKey, "delivered", itemCount, null);
                     r.put("sent", toInt(r.get("sent")) + 1);
                 } else {

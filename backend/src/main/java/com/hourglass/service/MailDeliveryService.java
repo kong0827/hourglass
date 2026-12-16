@@ -41,13 +41,15 @@ public class MailDeliveryService {
      * 返回是否真的写入了 outbox：SMTP 未启用、收件人为空或写库失败都返回 false，
      * 避免调用方把「尝试投递」计成「已送达」。
      */
-    public boolean enqueue(String recipient, String subject, String body, String eventType, String referenceId) {
+    public boolean enqueue(String recipient, String subject, String body, String eventType, String referenceId,
+                           String workspaceId) {
         String to = Texts.trimToNull(recipient);
         if (to == null || !smtp.isEnabled()) {
             return false;
         }
         try {
             MailDelivery d = new MailDelivery();
+            d.setWorkspaceId(Texts.trimToNull(workspaceId));
             d.setRecipient(to);
             d.setSubject(cut(subject, 255));
             d.setBody(cut(body, 4000));

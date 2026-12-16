@@ -612,7 +612,7 @@ public class NotificationEventService {
                         : linkSuffix(workspaceId, kind, id, notificationType, refSubId);
                 String text = withActorPrefix(body, mailActor) + suffix;
                 return mailDeliveryService.enqueue(user.getEmail(), title,
-                        text, eventType, Texts.trimToNull(refTaskId) != null ? refTaskId : refId);
+                        text, eventType, Texts.trimToNull(refTaskId) != null ? refTaskId : refId, workspaceId);
             }
         } catch (Exception e) {
             log.warn("事件邮件入队失败（不影响主业务）：user={} event={}", recipientUserId, eventType, e);

@@ -343,7 +343,7 @@ class ReportServiceTest {
                 .thenReturn("\n\n打开我的工作：https://host/hourglass/#/go?kind=mywork&ws=W&type=weekly_report");
         when(notificationEvents.goPath("W", "mywork", null, "weekly_report", null))
                 .thenReturn("/#/go?kind=mywork&ws=W&type=weekly_report");
-        when(mail.enqueue(eq("u@example.com"), anyString(), anyString(), eq("weekly_report"), eq("W")))
+        when(mail.enqueue(eq("u@example.com"), anyString(), anyString(), eq("weekly_report"), eq("W"), eq("W")))
                 .thenReturn(true);
         when(wecom.enqueueForUser(eq("W"), eq("U"), eq("weekly_report"), anyString(), anyString(),
                 eq("/#/go?kind=mywork&ws=W&type=weekly_report"))).thenReturn(1);
@@ -357,7 +357,7 @@ class ReportServiceTest {
         assertEquals("已发送站内通知，邮件与企业微信已入队", res.get("message"));
         verify(mail).enqueue(eq("u@example.com"), anyString(),
                 contains("https://host/hourglass/#/go?kind=mywork&ws=W&type=weekly_report"),
-                eq("weekly_report"), eq("W"));
+                eq("weekly_report"), eq("W"), eq("W"));
         verify(wecom).enqueueForUser(eq("W"), eq("U"), eq("weekly_report"), anyString(), anyString(),
                 eq("/#/go?kind=mywork&ws=W&type=weekly_report"));
     }

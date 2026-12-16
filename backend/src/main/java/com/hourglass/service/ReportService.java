@@ -490,7 +490,7 @@ public class ReportService {
         if (allowsEmail(channels)) {
             String to = Texts.trimToNull(user.getEmail());
             if (to != null) {
-                email = mail.enqueue(to, title, mailBody(body, ws.getId(), refKind, refId), type, refId);
+                email = mail.enqueue(to, title, mailBody(body, ws.getId(), refKind, refId), type, refId, ws.getId());
             }
         }
         if (allowsWecom(channels)) {

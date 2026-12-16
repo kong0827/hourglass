@@ -29,6 +29,7 @@ import { loadBoard, loadReqs } from "./board.js";
 import { ganttState, syncGanttUndoUI } from "./gantt.js";
 import { loadReqDocs } from "./requirements.js";
 import { renderSpacePanel as renderWeComSpace, wecomSpaceDirty, saveWecomSpaceCorps, discardWecomSpaceEdits } from "../lib/wecom.js";
+import { renderMessageRecords } from "../lib/message-records.js";
 
 var wsNameInput = $("wsNameInput"), wsWebhook = $("wsWebhook"), wsIdInput = $("wsIdInput"),
     wsMemberList = $("wsMemberList"), wsMemberName = $("wsMemberName"),
@@ -327,7 +328,7 @@ function syncSettingsPageHead(){
   var isManager = isOwner || rt.currentWs.myRole === "admin";
   var titles = {
     space: "空间", members: "成员与角色", visibility: "项目可见范围", workflow: "工作流",
-    integration: "通知与集成", data: "数据与审计", governance: "关联治理", platform: "平台"
+    integration: "通知与集成", records: "消息记录", data: "数据与审计", governance: "关联治理", platform: "平台"
   };
   var subs = {
     space: "设置 · 仅空间主与管理员可修改名称与推送目标。",
@@ -335,6 +336,7 @@ function syncSettingsPageHead(){
     visibility: "设置 · 空间主与管理员默认可见全部项目，只需配置成员例外。",
     workflow: "设置 · 这里只配置规则；卡片放到哪一列仍在工作项里操作。",
     integration: "设置 · 站内通知始终可用；外部渠道失败不会影响站内消息。",
+    records: "设置 · 汇总本空间发出的企业微信消息与邮件；企微失败可重发，邮件由后台自动重试。",
     data: "设置 · 导出按用途分组；导入与清空属于破坏性操作，单独放在下方。",
     governance: "设置 · 列出需求与工作项的关联缺口；AI 只给建议，写入前逐项确认。",
     platform: "设置 · 平台设置只对平台管理员开放。"
@@ -522,6 +524,7 @@ function enterSettingsView(){
   updateInviteAccountHint(isAdmin);
   if($("setTabPlatform")) $("setTabPlatform").hidden = !isAdmin;
   if($("navSetPlatform")) $("navSetPlatform").hidden = !isAdmin;
+  if($("setTabRecords")) $("setTabRecords").hidden = !isManager;
   var canSeeAccess = isManager && !isPersonal;
   if($("setTabVisibility")) $("setTabVisibility").hidden = !canSeeAccess;
   if($("navSetVisibility")) $("navSetVisibility").hidden = !canSeeAccess;
@@ -606,6 +609,7 @@ function setSettingsTab(tab){
   if(tab === "activity") tab = "data";
   if(tab === "platform" && !isAdmin) tab = "space";
   if(tab === "visibility" && !(isManager && !isPersonal)) tab = "space";
+  if(tab === "records" && !isManager) tab = "space";
   if(legacyPlatformTab) platformTab = legacyPlatformTab;
   settingsTab = tab;
   document.querySelectorAll("#setTabs [data-set-tab]").forEach(function(b){
@@ -636,6 +640,7 @@ function setSettingsTab(tab){
   if(tab === "integration" && isAdmin){ loadMailSettings(); loadTeamAiSettings(); loadAiUsage(); loadAiQuality(); }
   if(tab === "platform" && isAdmin) setPlatformTab(platformTab);
   if(tab === "workflow") setWorkflowTab(wfTab);
+  if(tab === "records") renderMessageRecords();
   syncSettingsPageHead();
   try{ window.dispatchEvent(new CustomEvent("ds:settings-tab", {detail:tab})); }catch(e){ /* 非浏览器环境 */ }
 }

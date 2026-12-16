@@ -170,14 +170,14 @@ class MailDeliveryServiceTest {
     @Test
     void enqueueReportsWhetherOutboxRowWasWritten() {
         when(smtp.isEnabled()).thenReturn(false);
-        assertEquals(false, service.enqueue("u@example.com", "s", "b", "release_prep", "P1"),
+        assertEquals(false, service.enqueue("u@example.com", "s", "b", "release_prep", "P1", "W1"),
                 "SMTP 未启用时不能假装已投递");
         verify(mapper, never()).insert(any(MailDelivery.class));
 
         when(smtp.isEnabled()).thenReturn(true);
-        assertEquals(false, service.enqueue("  ", "s", "b", "release_prep", "P1"), "空收件人也算未写入");
+        assertEquals(false, service.enqueue("  ", "s", "b", "release_prep", "P1", "W1"), "空收件人也算未写入");
         when(mapper.insert(any(MailDelivery.class))).thenThrow(new RuntimeException("db down"));
-        assertEquals(false, service.enqueue("u@example.com", "s", "b", "release_prep", "P1"),
+        assertEquals(false, service.enqueue("u@example.com", "s", "b", "release_prep", "P1", "W1"),
                 "写库失败同样返回 false，供调用方如实计数");
     }
 
@@ -185,7 +185,7 @@ class MailDeliveryServiceTest {
     void enqueueInsertsWhenSmtpEnabled() {
         when(smtp.isEnabled()).thenReturn(true);
 
-        assertEquals(true, service.enqueue("u@example.com", "s", "b", "release_prep", "P1"));
+        assertEquals(true, service.enqueue("u@example.com", "s", "b", "release_prep", "P1", "W1"));
         verify(mapper).insert(any(MailDelivery.class));
     }
 

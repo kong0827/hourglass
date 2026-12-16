@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.MessageRecordMapper">
+
+  <select id="count" resultType="int">
+    SELECT
+    <choose>
+      <when test="channel == 'wecom'">
+        (SELECT COUNT(*) FROM wecom_msg_log WHERE workspace_id = #{workspaceId})
+      </when>
+      <when test="channel == 'email'">
+        (SELECT COUNT(*) FROM mail_delivery WHERE workspace_id = #{workspaceId})
+      </when>
+      <otherwise>
+        (SELECT COUNT(*) FROM wecom_msg_log WHERE workspace_id = #{workspaceId})
+        + (SELECT COUNT(*) FROM mail_delivery WHERE workspace_id = #{workspaceId})
+      </otherwise>
+    </choose>
+  </select>
+
+  <!-- 两张表的 ID 规则不同：企微是字符串 ID，邮件是自增数字，统一转成字符串用于稳定排序与分页 -->
+  <select id="selectPage" resultType="com.hourglass.dto.MessageRecord">
+    SELECT r.channel, r.id, r.created_at, r.title, r.recipient, r.corp_id,
+           r.event_type, r.status, r.error_message, r.attempts
+    FROM (
+      SELECT 'wecom' AS channel, w.id AS id, w.created_at AS created_at, w.title AS title,
+             w.touser_text AS recipient, w.corp_id AS corp_id, w.event_type AS event_type,
+             w.status AS status, w.errmsg AS error_message, w.attempts AS attempts
+      FROM wecom_msg_log w
+      WHERE w.workspace_id = #{workspaceId}
+      UNION ALL
+      SELECT 'email' AS channel, CAST(m.id AS CHAR(32)) COLLATE utf8mb4_unicode_ci AS id,
+             m.created_at AS created_at, m.subject AS title,
+             m.recipient AS recipient, NULL AS corp_id, m.event_type AS event_type,
+             m.status AS status, m.last_error AS error_message, m.attempts AS attempts
+      FROM mail_delivery m
+      WHERE m.workspace_id = #{workspaceId}
+    ) r
+    <where>
+      <if test="channel != null and channel != ''">AND r.channel = #{channel}</if>
+    </where>
+    ORDER BY r.created_at DESC, r.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+</mapper>

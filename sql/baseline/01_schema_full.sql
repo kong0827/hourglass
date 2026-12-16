@@ -760,6 +760,7 @@ DROP TABLE IF EXISTS `mail_delivery`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mail_delivery` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '所属空间ID；账号级邮件（如账号安全通知）为空',
   `recipient` varchar(254) NOT NULL,
   `subject` varchar(255) NOT NULL,
   `body` text,
@@ -773,7 +774,8 @@ CREATE TABLE `mail_delivery` (
   `sent_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_mail_delivery_due` (`status`,`next_attempt_at`,`id`),
-  KEY `idx_mail_delivery_reference` (`event_type`,`reference_id`)
+  KEY `idx_mail_delivery_reference` (`event_type`,`reference_id`),
+  KEY `idx_mail_delivery_workspace` (`workspace_id`,`created_at`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='事件邮件持久化 outbox';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `mail_setting`;
@@ -2462,7 +2464,8 @@ CREATE TABLE `wecom_msg_log` (
   `updated_at` datetime NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_wecom_msg_corp_created` (`corp_id`,`created_at`),
-  KEY `idx_wecom_msg_status_retry` (`status`,`next_retry_at`)
+  KEY `idx_wecom_msg_status_retry` (`status`,`next_retry_at`),
+  KEY `idx_wecom_msg_workspace_created` (`workspace_id`,`created_at`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='企业微信应用消息发送日志';;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wecom_group_robot`;

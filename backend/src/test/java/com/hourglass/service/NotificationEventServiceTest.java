@@ -47,7 +47,7 @@ class NotificationEventServiceTest {
         verify(inApp).pushImmediate("U1", "W1", UserNotificationPreferenceService.TASK_ASSIGNED,
                 "assigned", "body", "K1", null, null, null, null);
         verify(deliveries).enqueue("u1@example.com", "assigned", "body",
-                UserNotificationPreferenceService.TASK_ASSIGNED, "K1");
+                UserNotificationPreferenceService.TASK_ASSIGNED, "K1", "W1");
     }
 
     @Test
@@ -98,7 +98,7 @@ class NotificationEventServiceTest {
                 "updated", "body", "K1");
 
         verify(deliveries).enqueue("u1@example.com", "updated", "body",
-                UserNotificationPreferenceService.TASK_UPDATED, "K1");
+                UserNotificationPreferenceService.TASK_UPDATED, "K1", "W1");
         verifyNoInteractions(inApp);
     }
 
@@ -145,7 +145,7 @@ class NotificationEventServiceTest {
         verify(inApp).pushImmediate("U1", "W1", NotificationEventService.MEMBER_REMOVED,
                 "removed", "body", null, null, null);
         verify(deliveries).enqueue("u1@example.com", "removed", "body",
-                NotificationEventService.MEMBER_REMOVED, null);
+                NotificationEventService.MEMBER_REMOVED, null, "W1");
         verify(wecom).enqueueForUser("W1", "U1", NotificationEventService.MEMBER_REMOVED,
                 "removed", "body", null);
         verifyNoInteractions(preferences, projectAccess, members);
@@ -167,7 +167,7 @@ class NotificationEventServiceTest {
         verify(inApp).pushImmediate("U1", "W1", NotificationEventService.MEMBER_REMOVED,
                 "removed", "body", null, null, null);
         verify(deliveries).enqueue("u1@example.com", "removed", "操作人：王五\n\nbody",
-                NotificationEventService.MEMBER_REMOVED, null);
+                NotificationEventService.MEMBER_REMOVED, null, "W1");
         verify(wecom).enqueueForUser("W1", "U1", NotificationEventService.MEMBER_REMOVED,
                 "removed", "操作人：王五\n\nbody", null);
         verifyNoInteractions(preferences, projectAccess, members);
@@ -191,7 +191,7 @@ class NotificationEventServiceTest {
         verify(deliveries).enqueue(org.mockito.ArgumentMatchers.eq("u1@example.com"),
                 org.mockito.ArgumentMatchers.eq("comment"), body.capture(),
                 org.mockito.ArgumentMatchers.eq(UserNotificationPreferenceService.TASK_COMMENT),
-                org.mockito.ArgumentMatchers.eq("K1"));
+                org.mockito.ArgumentMatchers.eq("K1"), org.mockito.ArgumentMatchers.eq("W1"));
         org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
                 .endsWith("打开工作项：https://host/hourglass/#/go?kind=task&id=K1&ws=W1&type=task_comment"));
     }
@@ -212,7 +212,7 @@ class NotificationEventServiceTest {
 
         verify(deliveries).enqueue("u1@example.com", "需求已更新",
                 "正文\n\n打开需求：https://host/hourglass/#/go?kind=demand&id=R1&ws=W1&type=demand_status",
-                UserNotificationPreferenceService.DEMAND_STATUS, "R1");
+                UserNotificationPreferenceService.DEMAND_STATUS, "R1", "W1");
     }
 
     @Test
@@ -233,7 +233,7 @@ class NotificationEventServiceTest {
                 "文档有新评论", "正文", null, "doc", "D1", "R1", "C1");
         verify(deliveries).enqueue("u1@example.com", "文档有新评论",
                 "正文\n\n打开文档：https://host/hourglass/#/go?kind=doc&id=D1&ws=W1&type=task_comment&sub=C1",
-                UserNotificationPreferenceService.TASK_COMMENT, "D1");
+                UserNotificationPreferenceService.TASK_COMMENT, "D1", "W1");
     }
 
     @Test
@@ -252,7 +252,7 @@ class NotificationEventServiceTest {
 
         verify(deliveries).enqueue("u1@example.com", "周报",
                 "正文\n\n打开我的工作：https://host/hourglass/#/go?kind=mywork&ws=W1&type=weekly_report",
-                UserNotificationPreferenceService.DAILY_DIGEST, null);
+                UserNotificationPreferenceService.DAILY_DIGEST, null, "W1");
     }
 
     @Test
@@ -304,7 +304,7 @@ class NotificationEventServiceTest {
                 "任务负责人变更：修复登录超时", "任务「修复登录超时」已指派给你", "K1", null, null, null, null);
         verify(deliveries).enqueue("u1@example.com", "王五 把「修复登录超时」转派给你",
                 "王五 把工作项转派给你：\n\n标题：修复登录超时\n\n打开工作项：https://host/hourglass/#/go?kind=task&id=K1&ws=W1&type=task_assigned",
-                UserNotificationPreferenceService.TASK_ASSIGNED, "K1");
+                UserNotificationPreferenceService.TASK_ASSIGNED, "K1", "W1");
     }
 
     @Test
@@ -321,7 +321,7 @@ class NotificationEventServiceTest {
                 "comment", "body", "K1");
 
         verify(deliveries).enqueue("u1@example.com", "comment", "body",
-                UserNotificationPreferenceService.TASK_COMMENT, "K1");
+                UserNotificationPreferenceService.TASK_COMMENT, "K1", "W1");
     }
 
     @Test
@@ -336,7 +336,7 @@ class NotificationEventServiceTest {
         /* 偏好仍读评论开关，站内类型写成 task_mention，供「提及我」筛选命中 */
         verify(inApp).pushImmediate("U1", "W1", NotificationEventService.MENTION_TYPE,
                 "「Task」提到了你", "body", "K1", null, null, "R1", null);
-        verify(deliveries, never()).enqueue(anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(deliveries, never()).enqueue(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -455,7 +455,7 @@ class NotificationEventServiceTest {
                 "updated", "body", "K1", null, null, null, null);
         verify(deliveries).enqueue("u1@example.com", "updated",
                 "操作人：王五\n\nbody\n\n打开工作项：https://host/hourglass/#/go?kind=task&id=K1&ws=W1&type=task_updated",
-                UserNotificationPreferenceService.TASK_UPDATED, "K1");
+                UserNotificationPreferenceService.TASK_UPDATED, "K1", "W1");
     }
 
     @Test
@@ -477,7 +477,7 @@ class NotificationEventServiceTest {
 
         verify(deliveries).enqueue("u1@example.com", "需求已更新",
                 "操作人：王五\n\n正文\n\n打开需求：https://host/hourglass/#/go?kind=demand&id=R1&ws=W1&type=demand_status",
-                UserNotificationPreferenceService.DEMAND_STATUS, "R1");
+                UserNotificationPreferenceService.DEMAND_STATUS, "R1", "W1");
     }
 
     @Test
@@ -494,7 +494,7 @@ class NotificationEventServiceTest {
                 "updated", "body", "K1", null);
 
         verify(deliveries).enqueue("u1@example.com", "updated", "body",
-                UserNotificationPreferenceService.TASK_UPDATED, "K1");
+                UserNotificationPreferenceService.TASK_UPDATED, "K1", "W1");
     }
 
     @Test

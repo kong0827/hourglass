@@ -127,29 +127,6 @@ function renderProfile() {
 }
 
 /* ---------------- 空间设置：启用哪些企业 ---------------- */
-function wecomMsgRowHtml(m) {
-  var tone = m.status === "success" ? "full" : (m.status === "partial" ? "today" : "over");
-  var label = m.status === "success" ? "已送达" : (m.status === "partial" ? "部分失败" : (m.status === "failed" ? "失败" : "排队中"));
-  return "<tr><td>" + esc(String(m.createdAt || "").replace("T", " ").slice(0, 16)) + "</td>"
-    + "<td><code>" + esc(m.corpId) + "</code></td><td>" + esc(m.title || "—") + "</td>"
-    + "<td><code>" + esc(m.touserText || "") + "</code></td>"
-    + '<td><span class="meta ' + tone + '">' + esc(label) + "</span>"
-    + (m.errmsg ? '<span class="tiny"> · ' + esc(m.errmsg) + "</span>" : "") + "</td>"
-    + "<td>" + (m.attempts == null ? 0 : m.attempts) + "</td>"
-    + '<td class="row-actions"><button class="btn link" type="button" data-wecom-retry="' + esc(m.id) + '">重发</button></td></tr>';
-}
-function bindWeComRetry(root) {
-  root.querySelectorAll("[data-wecom-retry]").forEach(function (btn) {
-    if (btn.dataset.wecomRetryBound) return;
-    btn.dataset.wecomRetryBound = "1";
-    btn.addEventListener("click", function () {
-      btn.disabled = true;
-      API.post("/api/wecom/workspace/messages/" + encodeURIComponent(btn.getAttribute("data-wecom-retry")) + "/retry", {})
-        .then(function () { toast("已重新排队", "fs"); renderSpacePanel(); })
-        .catch(function (ex) { btn.disabled = false; toast(ex.message || "重发失败", "warn"); });
-    });
-  });
-}
 var spaceCorpsDirty = false;
 export function wecomSpaceDirty() { return spaceCorpsDirty; }
 export function discardWecomSpaceEdits() { renderSpacePanel(); }
@@ -222,18 +199,6 @@ function renderSpacePanel() {
     } else if (robots.length) {
       html += '<p class="set-hint" style="margin-top:12px">本空间已配置 ' + robots.length + " 个企业微信群机器人。</p>";
     }
-    var messages = (data && data.messages) || [];
-    var msgTotal = data && typeof data.messagesTotal === "number" ? data.messagesTotal : messages.length;
-    var msgHasMore = !!(data && data.messagesHasMore);
-    if (data && data.canManage) {
-      html += '<div class="panel-head" style="margin-top:18px"><h3>最近发送</h3><span class="meta-right">按企业分别发送 · 失败可重发</span></div>';
-      html += messages.length
-        ? '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>时间</th><th>企业</th><th>标题</th><th>接收人</th><th>状态</th><th>次数</th><th></th></tr></thead><tbody id="wecomMsgBody">'
-          + messages.map(wecomMsgRowHtml).join("") + "</tbody></table></div>"
-          + (msgHasMore ? '<div class="set-actions"><button class="btn" type="button" id="wecomMsgMore">加载更多（已显示 '
-            + messages.length + " / " + msgTotal + "）</button></div>" : "")
-        : '<p class="set-hint">还没有发送记录。绑定成员收到指派、测试计划指派或发布准备提醒后会出现在这里。</p>';
-    }
     html += '<div id="wecomAdminBox"></div>';
     box.innerHTML = html;
     box.querySelectorAll("[data-wecom-corp]").forEach(function (cb) {
@@ -243,31 +208,6 @@ function renderSpacePanel() {
     if (save) {
       save.addEventListener("click", function () {
         saveWecomSpaceCorps().catch(function () { /* 已 toast，保留勾选草稿 */ });
-      });
-    }
-    bindWeComRetry(box);
-    var msgMore = $("wecomMsgMore");
-    if (msgMore) {
-      msgMore.addEventListener("click", function () {
-        var body = $("wecomMsgBody");
-        if (!body) return;
-        msgMore.disabled = true;
-        API.get("/api/wecom/workspace/messages", { offset: body.querySelectorAll("tr").length, limit: 20 }).then(function (page) {
-          var rows = (page && page.items) || [];
-          body.insertAdjacentHTML("beforeend", rows.map(wecomMsgRowHtml).join(""));
-          bindWeComRetry(body);
-          var loaded = body.querySelectorAll("tr").length;
-          var total = page && typeof page.total === "number" ? page.total : loaded;
-          if (page && page.hasMore) {
-            msgMore.disabled = false;
-            msgMore.textContent = "加载更多（已显示 " + loaded + " / " + total + "）";
-          } else {
-            msgMore.remove();
-          }
-        }).catch(function (ex) {
-          msgMore.disabled = false;
-          toast(ex.message || "加载更多失败", "warn");
-        });
       });
     }
     wireGroupRobots(robots, enabled);

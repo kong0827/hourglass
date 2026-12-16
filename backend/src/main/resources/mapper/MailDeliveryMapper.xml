@@ -4,9 +4,9 @@
 
   <insert id="insert" useGeneratedKeys="true" keyProperty="id">
     INSERT INTO mail_delivery
-      (recipient, subject, body, event_type, reference_id, status, attempts, next_attempt_at)
+      (workspace_id, recipient, subject, body, event_type, reference_id, status, attempts, next_attempt_at)
     VALUES
-      (#{recipient}, #{subject}, #{body}, #{eventType}, #{referenceId}, 'pending', 0, NOW())
+      (#{workspaceId}, #{recipient}, #{subject}, #{body}, #{eventType}, #{referenceId}, 'pending', 0, NOW())
   </insert>
 
   <!-- sending 是发送中的抢占标记：下次扫描只回收超时未落库的行，避免多实例重复发送 -->

@@ -310,7 +310,7 @@ public class ReleasePrepService {
                         && mail.enqueue(user.getEmail(), title,
                         actorLine + personalBody(facts, counts.get(target), note, true)
                                 + deepLinkSuffix(workspaceId, planId, true),
-                        UserNotificationPreferenceService.RELEASE_PREP, planId)) {
+                        UserNotificationPreferenceService.RELEASE_PREP, planId, workspaceId)) {
                     prepMapper.markRecipientEmail(push.getId(), target);
                     emailCount++;
                 }

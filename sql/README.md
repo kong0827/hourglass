@@ -270,3 +270,5 @@ python3 tools/check_baseline_drift.py
 `215_table_collation_unify.sql` 把早期建表未显式写 `COLLATE` 而落到 `utf8mb4_0900_ai_ci` 的六张表统一转为 `utf8mb4_unicode_ci`：`mail_setting` / `mail_delivery`（26 号脚本，早期基线亦如此；`app_user.email = mail_delivery.recipient` 等关联报 `ERROR 1267`，如 `countRecentDocNotify`）、`delivery_note` / `delivery_note_snapshot` / `delivery_note_share`（81 号脚本）与 `delivery_note_plan`（134 号脚本）。只做 `CONVERT TO CHARACTER SET`，幂等、不改表数（仍 159 张表）；表不存在时跳过；`81` / `134` 与基线已同步显式写 `COLLATE=utf8mb4_unicode_ci`，`check_baseline_drift.py` 增加门禁，后续增量漏写 COLLATE 会直接报错。
 
 `216_wecom_corp_push_only.sql` 放宽 `wecom_corp.callback_base_url` 为可空：留空即「仅消息推送」，该企业不开企微免登、自助绑定与入口短链，成员由平台管理员在「成员」里录入企微 UserID，应用消息照常发送。消息卡片跳转链接优先用该企业回调根地址，为空时回退全局站点地址 `SITE_BASE_URL`（未配回退 `MAIL_BASE_URL`），都未配时降级为不含链接的文本消息。不回填存量登记（原回调地址不变），不改表数（仍 159 张表）；列已可空时跳过。已有库先执行本脚本，再启动新 jar。
+
+`217_message_record_workspace.sql` 给 `mail_delivery` 增可空列 `workspace_id`（所属空间 ID；账号安全通知等账号级邮件为空）并给 `mail_delivery` / `wecom_msg_log` 各增 `(workspace_id, created_at, id)` 索引，供设置页「消息记录」按空间合并分页查询企微消息与事件邮件。只增列与索引、不回填存量行（历史邮件不归属任何空间、不出现在消息记录页），不改表数（仍 159 张表）；列/索引已存在时跳过。已有库先执行本脚本，再启动新 jar。

@@ -91,7 +91,7 @@ public class AccountSecurityMailService {
     }
 
     private void enqueue(String recipient, String subject, String body) {
-        mailDeliveryService.enqueue(recipient, subject, body, EVENT_TYPE, null);
+        mailDeliveryService.enqueue(recipient, subject, body, EVENT_TYPE, null, null);
     }
 
     private void notifyUser(AppUser user, String email, String subject, String body) {

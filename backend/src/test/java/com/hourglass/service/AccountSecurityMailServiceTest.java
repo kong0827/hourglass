@@ -22,7 +22,7 @@ class AccountSecurityMailServiceTest {
         service.passwordReset(user("u2@example.com"));
 
         verify(deliveries).enqueue(eq("u2@example.com"), eq("你的登录密码已被管理员重置"),
-                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
     }
 
     @Test
@@ -30,7 +30,7 @@ class AccountSecurityMailServiceTest {
         service.passwordChanged(user("u2@example.com"));
 
         verify(deliveries).enqueue(eq("u2@example.com"), eq("你的登录密码已修改"),
-                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
     }
 
     @Test
@@ -38,9 +38,9 @@ class AccountSecurityMailServiceTest {
         service.emailChanged(user("new@example.com"), "old@example.com", "new@example.com");
 
         verify(deliveries).enqueue(eq("old@example.com"), eq("你的登录邮箱已变更"),
-                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
         verify(deliveries).enqueue(eq("new@example.com"), eq("你的登录邮箱已变更"),
-                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
         verify(wecom, org.mockito.Mockito.times(1)).enqueueForUserAccount(eq("U1"),
                 eq(AccountSecurityMailService.EVENT_TYPE), eq("你的登录邮箱已变更"),
                 anyString(), eq("/login.html"));
@@ -51,8 +51,8 @@ class AccountSecurityMailServiceTest {
         service.emailChanged(user(null), "old@example.com", null);
 
         verify(deliveries).enqueue(eq("old@example.com"), eq("你的登录邮箱已变更"),
-                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
-        verify(deliveries, never()).enqueue(isNull(), anyString(), anyString(), anyString(), isNull());
+                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
+        verify(deliveries, never()).enqueue(isNull(), anyString(), anyString(), anyString(), isNull(), isNull());
     }
 
     @Test
@@ -68,7 +68,7 @@ class AccountSecurityMailServiceTest {
         service.passwordReset(user(null));
 
         verify(deliveries).enqueue(isNull(), eq("你的登录密码已被管理员重置"),
-                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
     }
 
     @Test
@@ -76,7 +76,7 @@ class AccountSecurityMailServiceTest {
         service.welcome(user("new@example.com"));
 
         verify(deliveries).enqueue(eq("new@example.com"), eq("你的账号已创建"),
-                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                anyString(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
     }
 
     @Test
@@ -87,7 +87,7 @@ class AccountSecurityMailServiceTest {
         service.welcome(user("new@example.com"));
 
         verify(deliveries).enqueue(eq("new@example.com"), eq("你的账号已创建"),
-                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
         org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
                 .endsWith("登录地址：https://host/hourglass/login.html"));
     }
@@ -100,7 +100,7 @@ class AccountSecurityMailServiceTest {
         service.passwordReset(user("u2@example.com"));
 
         verify(deliveries).enqueue(eq("u2@example.com"), eq("你的登录密码已被管理员重置"),
-                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
         org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
                 .endsWith("登录地址：https://host/hourglass/login.html"));
     }
@@ -113,7 +113,7 @@ class AccountSecurityMailServiceTest {
         service.passwordChanged(user("u2@example.com"));
 
         verify(deliveries).enqueue(eq("u2@example.com"), eq("你的登录密码已修改"),
-                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
         org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
                 .endsWith("登录地址：https://host/hourglass/login.html"));
     }
@@ -126,7 +126,7 @@ class AccountSecurityMailServiceTest {
         service.emailChanged(user("new@example.com"), "old@example.com", "new@example.com");
 
         verify(deliveries).enqueue(eq("new@example.com"), eq("你的登录邮箱已变更"),
-                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull(), isNull());
         org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
                 .endsWith("登录地址：https://host/hourglass/login.html"));
     }
