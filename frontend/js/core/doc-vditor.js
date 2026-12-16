@@ -871,9 +871,8 @@ function normalizeExportHtml(html) {
   if (!root) return "";
   exportCallouts(root);
   exportTaskLists(root);
-  const wrap = document.createElement("div");
-  wrap.appendChild(root);
-  return wrap.innerHTML;
+  /* 直接序列化 template 内容：挪进游离 div 会让带相对 /api 地址的 img 发起请求 */
+  return tpl.innerHTML;
 }
 export async function markdownToExportHtml(markdown) {
   const md = repairStrongEmMd(String(markdown == null ? "" : markdown));
@@ -1511,16 +1510,9 @@ function vdTableApply(table, meta) {
   if (!rows.length || !count) return;
   meta.merges = vdTableMerges(meta, rows.length, count);
   table.setAttribute("data-hg-table-meta", JSON.stringify(meta));
-  const old = table.querySelector("colgroup[data-hg-table-layout]");
-  if (old) old.remove();
-  const group = document.createElement("colgroup");
-  group.setAttribute("data-hg-table-layout", "1");
-  vdTableWidths(meta, count).forEach(function(width) {
-    const col = document.createElement("col");
-    col.style.width = width + "%";
-    group.appendChild(col);
-  });
-  table.insertBefore(group, table.firstChild);
+  /* 不能用 <colgroup> 表达列宽：Vditor 每次输入都会对当前块调 SpinVditorDOM，
+     Lute 遇到 colgroup 直接吐空串，整张表会被删掉 */
+  table.querySelectorAll("colgroup[data-hg-table-layout]").forEach(function(el) { el.remove(); });
   rows.forEach(function(row, r) {
     const height = Number(meta.rows && meta.rows[r]);
     if (height >= 28) row.style.height = Math.round(height) + "px";
@@ -1531,6 +1523,7 @@ function vdTableApply(table, meta) {
       cell.removeAttribute("colspan");
       cell.removeAttribute("data-hg-merge");
       cell.removeAttribute("data-hg-covered");
+      cell.style.removeProperty("width");
       if (covered) {
         cell.removeAttribute("aria-hidden");
         cell.style.removeProperty("display");
@@ -1556,6 +1549,17 @@ function vdTableApply(table, meta) {
       }
     }
   });
+  /* 表格 CSS 已是 table-layout:fixed，列宽落在首行单元格上（跨列的单元格取所跨列宽之和） */
+  const widths = vdTableWidths(meta, count);
+  let col = 0;
+  vdTableCells(rows[0]).forEach(function(cell) {
+    if (cell.hasAttribute("data-hg-covered")) return;
+    const span = Math.max(1, parseInt(cell.getAttribute("colspan") || "1", 10) || 1);
+    let sum = 0;
+    for (let k = col; k < col + span && k < count; k++) sum += widths[k] || 0;
+    cell.style.width = (Math.round(sum * 100) / 100) + "%";
+    col += span;
+  });
 }
 function vdTableCleanClone(root) {
   root.querySelectorAll("table[data-hg-table-meta]").forEach(function(el) { el.removeAttribute("data-hg-table-meta"); });
@@ -1568,6 +1572,7 @@ function vdTableCleanClone(root) {
     cell.removeAttribute("data-hg-merge");
     cell.removeAttribute("data-hg-selected");
     cell.removeAttribute("data-hg-covered");
+    cell.style.removeProperty("width");
     if (covered) {
       cell.removeAttribute("aria-hidden");
       cell.style.removeProperty("display");
@@ -1758,8 +1763,10 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   function closeCtx() {
     ctx.hidden = true;
     ctx.classList.remove("open");
+    document.documentElement.classList.remove("hg-vd-ctx-open");
     ctxMode = "";
     ctxSide = "";
+    if(selected && selected.table && selected.table.isConnected) placeMenu();
   }
   let ctxX = 0;
   let ctxY = 0;
@@ -1769,6 +1776,9 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     /* 重新右键 = 重新开菜单，之前的子面板（插入/筛选）不再延续 */
     ctxMode = "";
     renderCtx();
+    /* 右键时只留这一层菜单，表格操作条先收起，避免两个工具框叠在一起 */
+    document.documentElement.classList.add("hg-vd-ctx-open");
+    menu.hidden = true;
   }
   /* 选区里的文字：按行分列、制表符分隔，粘到 Excel / 表格文档能直接对上 */
   function selectedText() {
@@ -2157,7 +2167,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     buttons["col-delete"].disabled = vdTableColumnCount(selected.table) - cSpan < 1;
   }
   function placeMenu() {
-    if (!enabled || !selected || !selected.table.isConnected) { menu.hidden = true; return; }
+    if (!enabled || !selected || !selected.table.isConnected || (ctx && !ctx.hidden)) { menu.hidden = true; return; }
     const rr = root.getBoundingClientRect();
     const rows = vdTableRows(selected.table);
     let box = null;
@@ -2753,6 +2763,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     },
     dispose: function() {
       setEditable(false);
+      document.documentElement.classList.remove("hg-vd-ctx-open");
       if (el) {
         el.removeEventListener("mousemove", onMove);
         el.removeEventListener("mousedown", onDown);
@@ -3027,6 +3038,7 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   };
   const onDown = function(e) {
     if (dead || frame.contains(e.target)) return;
+    if (e.button != null && e.button !== 0) { hide(); return; }
     const img = e.target && e.target.closest ? e.target.closest("img") : null;
     if (img && el0.contains(img)) {
       active = img;
@@ -3059,7 +3071,7 @@ function vdBindImageResize(root, getEl, widths, onChange) {
   window.addEventListener("scroll", place, true);
   window.addEventListener("resize", place);
   observeSizes();
-  return { dispose: function() {
+  return { hide: hide, dispose: function() {
     if (dead) return;
     dead = true;
     dragging = false;
@@ -3512,6 +3524,7 @@ export async function openVditorDocView(opts) {
       });
     },
     openTableMenu: function() { return tableTools ? tableTools.openAtCaret() : false; },
+    hideImageFrame: function() { if (imgResize && imgResize.hide) imgResize.hide(); },
     setReadOnly: function(on) {
       readOnly = !!on;
       if (tableTools) tableTools.setEditable(!on);
@@ -4018,7 +4031,7 @@ export async function openVditorDocView(opts) {
         section: headingSection(nodes, start)
       };
     },
-    replaceRange: function(start, end, expected, text) {
+    replaceRange: function(start, end, expected, text, plain) {
       const el = contentEl();
       if (!el) return false;
       const nodes = textNodes(el);
@@ -4028,16 +4041,32 @@ export async function openVditorDocView(opts) {
       if (expected && full.slice(from, to) !== expected) return false;
       const range = rangeAt(nodes, from, to);
       if (!range) return false;
-      let html = "";
-      try { html = vd.vditor.lute.Md2HTML(String(text == null ? "" : text)); } catch (e) { html = ""; }
-      const tpl = document.createElement("template");
-      tpl.innerHTML = html || String(text == null ? "" : text);
-      const frag = tpl.content;
+      const raw = String(text == null ? "" : text);
+      let frag;
+      if (plain) {
+        frag = document.createDocumentFragment();
+        if (raw) frag.appendChild(document.createTextNode(raw));
+      } else {
+        let html = "";
+        try { html = vd.vditor.lute.Md2HTML(raw); } catch (e) { html = ""; }
+        const tpl = document.createElement("template");
+        tpl.innerHTML = html || raw;
+        frag = tpl.content;
+        /* Md2HTML 把行内文本包成单个 <p>，直接塞进段落里会破坏嵌套并让 Markdown 多出换行 */
+        const kids = Array.from(frag.childNodes);
+        const elems = kids.filter(n => n.nodeType === 1);
+        const strayText = kids.some(n => n.nodeType === 3 && n.textContent.trim());
+        if (elems.length === 1 && elems[0].tagName === "P" && !strayText) {
+          const inline = document.createDocumentFragment();
+          while (elems[0].firstChild) inline.appendChild(elems[0].firstChild);
+          frag = inline;
+        }
+      }
       const last = frag.lastChild;
       range.deleteContents();
-      range.insertNode(frag);
+      if (frag.childNodes.length) range.insertNode(frag);
       const sel = window.getSelection();
-      if (sel && last) {
+      if (sel && last && last.parentNode) {
         try {
           const after = document.createRange();
           after.setStartAfter(last);
