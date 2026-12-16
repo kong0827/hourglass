@@ -857,12 +857,15 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 .rsp-search{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border:1px solid var(--border);
   border-radius:var(--r-sm);background:var(--surface-sunken);transition:border-color .15s,box-shadow .15s,background .15s;}
 .rsp-search:hover{border-color:var(--border-strong);}
-.rsp-search:focus-within{border-color:var(--primary);background:var(--surface);box-shadow:0 0 0 2px var(--primary-soft);}
-.rsp-search-ic{flex:none;display:grid;place-items:center;color:var(--text-3);}
-.rsp-search input{flex:1;min-width:0;height:100%;border:none;background:none;outline:none;font:inherit;font-size:12px;color:var(--text);}
-.rsp-search input::placeholder{color:var(--text-4);}
+.rsp-search:focus-within{border-color:var(--primary);background:var(--surface);box-shadow:var(--ring-focus);}
+.rsp-search:focus-within .rsp-search-ic{color:var(--primary);}
+.rsp-search-ic{flex:none;display:grid;place-items:center;color:var(--text-3);transition:color .15s;}
+.rsp-search input{flex:1;min-width:0;height:100%;border:none;background:none;outline:none;box-shadow:none;font:inherit;font-size:12px;color:var(--text);}
+.rsp-search input:focus,.rsp-search input:focus-visible{outline:none;box-shadow:none;}
+.rsp-search input::placeholder{color:var(--text-3);}
 .rsp-search input::-webkit-search-cancel-button{display:none;}
-.rsp-kbd{flex:none;font-size:10px;line-height:16px;padding:0 5px;border:1px solid var(--border);border-radius:4px;color:var(--text-4);background:var(--surface);}
+.rsp-kbd{flex:none;display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;font-size:10px;line-height:1;
+  border:1px solid var(--border);border-radius:5px;color:var(--text-3);background:var(--surface);}
 .rsp-search:focus-within .rsp-kbd,.rsp-search.has-q .rsp-kbd{display:none;}
 .rsp-search-x{flex:none;width:18px;height:18px;display:grid;place-items:center;padding:0;border:none;border-radius:4px;background:none;color:var(--text-3);cursor:pointer;}
 .rsp-search-x:hover{background:var(--surface-active);color:var(--text);}
@@ -1281,7 +1284,7 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
     border-left:0;border-top:1px solid var(--border);padding:12px 0 0;
     scroll-margin-top:calc(var(--rrd-bar-h,44px) + 10px);}
   /* 评论改为正文下方后，回到顶部不再按评论栏宽度左移 */
-  body.doc-cmt-open .rrd-top{right:24px;}
+  body.doc-cmt-open .rrd-top,body.doc-cmt-open .rrd-bottom{right:24px;}
   /* 点「评论」把侧栏带进视口后闪一下描边，明确反馈已经打开 */
   #reqDocReader .rrd-comments.rrdc-reveal{animation:rrdcReveal 1.6s var(--ease-out);}
   @keyframes rrdcReveal{
@@ -2655,21 +2658,22 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 .pp-dir{font-size:11px;color:var(--text-3);}
 .pp-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;color:var(--text);}
 
-/* 回到顶部 + 右侧阅读进度（避开右下角 AI 入口） */
-.rrd-top{
+/* 回到顶部 / 到底部 + 右侧阅读进度（避开右下角 AI 入口） */
+.rrd-top,.rrd-bottom{
   position:fixed;right:24px;bottom:calc(88px + var(--app-foot-h));z-index:99;
   display:grid;place-items:center;width:36px;height:36px;padding:0;
   border:1px solid var(--border);border-radius:50%;background:var(--surface);color:var(--text-2);
   box-shadow:var(--shadow-md);cursor:pointer;
 }
-.rrd-top:hover{color:var(--text);background:var(--surface-hover);}
-.rrd-top[hidden]{display:none;}
-/* 评论侧栏展开时按实际栏宽左移「回到顶部」，避免悬浮按钮压住「发表评论」 */
-body.doc-cmt-open .rrd-top{right:calc(24px + var(--rrd-cmt-w,340px) + 18px);}
+.rrd-top{bottom:calc(132px + var(--app-foot-h));}
+.rrd-top:hover,.rrd-bottom:hover{color:var(--text);background:var(--surface-hover);}
+.rrd-top[hidden],.rrd-bottom[hidden]{display:none;}
+/* 评论侧栏展开时按实际栏宽左移悬浮按钮，避免压住「发表评论」 */
+body.doc-cmt-open .rrd-top,body.doc-cmt-open .rrd-bottom{right:calc(24px + var(--rrd-cmt-w,340px) + 18px);}
 .rrd-progress{position:fixed;top:0;right:0;bottom:var(--app-foot-h);width:3px;z-index:98;pointer-events:none;}
 .rrd-progress[hidden]{display:none;}
 .rrd-progress i{display:block;width:100%;height:100%;background:var(--primary);opacity:.55;transform:scaleY(0);transform-origin:top;}
-@media (max-width:900px){.rrd-top,.rrd-progress{display:none;}}
+@media (max-width:900px){.rrd-top,.rrd-bottom,.rrd-progress{display:none;}}
 
 /* ===== 目录重排预览（AI 草稿 → 确认才写入） ===== */
 .modal-layer.side .reqdoc-toc-dlg{width:min(780px,100vw);max-width:none;}

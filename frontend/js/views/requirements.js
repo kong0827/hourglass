@@ -4191,6 +4191,11 @@ function setRrdTocDepthOnly(on){
   renderRrdToc();
   refreshRrdTocActive();
 }
+/* Vditor 把内联 HTML（如导入正文里的 <span style>）显示成隐藏的标签芯片，
+   芯片文字是标签源码，不算标题文字 */
+function rrdTocHeadingText(el){
+  return rrdContentText(el).replace(/\s+/g, " ").trim();
+}
 /* noAnchor=true（可编辑正文）：不改标题 DOM、不插「复制本节链接」按钮。
    可编辑正文里任何注入节点都会被 Vditor 序列化进 Markdown */
 function collectRrdToc(root, noAnchor){
@@ -4201,7 +4206,7 @@ function collectRrdToc(root, noAnchor){
   var items = [];
   for(var i = 0; i < hs.length; i++){
     var el = hs[i];
-    var text = (el.textContent || "").replace(/\s+/g, " ").trim();
+    var text = rrdTocHeadingText(el);
     if(!text) continue;
     var anchor = "r" + items.length;
     var tag = el.tagName.toUpperCase();
@@ -4455,7 +4460,7 @@ function flashRrdHeading(anchor){
     for(var i = 0; i < rrdTocItems.length; i++) if(rrdTocItems[i].anchor === anchor){ idx = i; break; }
     if(idx < 0) return;
     var hs = Array.prototype.filter.call(body.querySelectorAll("h1,h2,h3,h4,h5,h6"), function(h){
-      return (h.textContent || "").trim();
+      return rrdTocHeadingText(h);
     });
     el = hs[idx] || null;
   }
@@ -4483,13 +4488,14 @@ function applyRrdEntryScroll(id){
   }
   updateRrdScrollUI();
 }
-/* ---------- 回到顶部 + 右侧阅读进度 ---------- */
+/* ---------- 回到顶部 / 到底部 + 右侧阅读进度 ---------- */
 function updateRrdScrollUI(){
   var rd = $("reqDocReader");
-  var topBtn = $("rrdTop"), prog = $("rrdProgress"), fill = $("rrdProgressFill");
+  var topBtn = $("rrdTop"), bottomBtn = $("rrdBottom"), prog = $("rrdProgress"), fill = $("rrdProgressFill");
   var sc = rrdScrollRoot();
   if(!rd || !sc || !rd.offsetParent){
     if(topBtn) topBtn.hidden = true;
+    if(bottomBtn) bottomBtn.hidden = true;
     if(prog) prog.hidden = true;
     return;
   }
@@ -4498,12 +4504,20 @@ function updateRrdScrollUI(){
   if(fill) fill.style.transform = "scaleY(" + y.toFixed(4) + ")";
   if(prog) prog.hidden = max < 240;
   if(topBtn) topBtn.hidden = sc.scrollTop < 320;
+  if(bottomBtn) bottomBtn.hidden = max - sc.scrollTop < 320;
 }
 function scrollRrdTop(){
   var sc = rrdScrollRoot();
   if(!sc) return;
   try{ sc.scrollTo({ top: 0, behavior: "smooth" }); }
   catch(e){ sc.scrollTop = 0; }
+}
+function scrollRrdBottom(){
+  var sc = rrdScrollRoot();
+  if(!sc) return;
+  var top = sc.scrollHeight - sc.clientHeight;
+  try{ sc.scrollTo({ top: top, behavior: "smooth" }); }
+  catch(e){ sc.scrollTop = top; }
 }
 /* ---------- 阅读页动作：复制正文 / 复制链接 / 打印 / 代码全屏 / 上一篇下一篇 ---------- */
 function rrdHashParam(name){
@@ -4546,14 +4560,14 @@ function rrdPlainText(){
   /* 按钮文案（复制 / 语言标签）不属于正文；.rrd-inline-mount 是不可见的预热副本。
      克隆到屏外取 innerText，保留换行与列表结构 */
   var clone = body.cloneNode(true);
-  clone.querySelectorAll(".rrd-inline-mount,.code-head,.code-tools,.code-lang,.rrd-anchor,.vditor-toolbar,.vditor-panel,.vditor-tip,.vditor-counter,.vditor-outline,.vditor-resize").forEach(function(n){ n.remove(); });
+  clone.querySelectorAll(".rrd-inline-mount,.code-head,.code-tools,.code-lang,.rrd-anchor,code[data-type=\"html-inline\"],.vditor-toolbar,.vditor-panel,.vditor-tip,.vditor-counter,.vditor-outline,.vditor-resize").forEach(function(n){ n.remove(); });
   var host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-9999px;top:0;width:760px;";
   host.appendChild(clone);
   document.body.appendChild(host);
   var text = clone.innerText || clone.textContent || "";
   host.remove();
-  return text;
+  return text.replace(/\u200b/g, "");
 }
 function copyRrdBody(){
   var text = String(rrdPlainText()).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -4589,13 +4603,16 @@ function printRrdDoc(){
   var title = (rrdDocDetail && rrdDocDetail.title) || "文档";
   var write = function(relHtml){
     var clone = body.cloneNode(true);
-    clone.querySelectorAll(".rrd-inline-mount,.code-head,.code-tools,.code-btn,.code-lang,.rrd-anchor,.vditor-toolbar,.vditor-panel,.vditor-tip,.vditor-counter,.vditor-outline,.vditor-resize").forEach(function(n){ n.remove(); });
+    clone.querySelectorAll(".rrd-inline-mount,.code-head,.code-tools,.code-btn,.code-lang,.rrd-anchor,code[data-type=\"html-inline\"],.vditor-toolbar,.vditor-panel,.vditor-tip,.vditor-counter,.vditor-outline,.vditor-resize").forEach(function(n){ n.remove(); });
     /* 划线评论的高亮只是屏幕上的定位线索，打印成黄色底纹反而干扰交付件；
        查找高亮同理，都是临时 DOM，不能进打印件 */
     clone.querySelectorAll("mark.rrd-hl,mark.rrd-hit").forEach(function(m){
       m.replaceWith(document.createTextNode(m.textContent));
     });
     clone.normalize();
+    var tw = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+    var tn;
+    while((tn = tw.nextNode())){ if(tn.nodeValue.indexOf("\u200b") >= 0) tn.nodeValue = tn.nodeValue.replace(/\u200b/g, ""); }
     var win = window.open("", "_blank");
     if(!win){ toast("浏览器阻止了弹出窗口，请允许后重试", "warn"); return; }
     win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title>'
@@ -4780,7 +4797,7 @@ function refreshRrdTocActive(){
   var liveHeads = null;
   if(rrdInline && rrdInline.live){
     liveHeads = Array.prototype.filter.call(root.querySelectorAll("h1,h2,h3,h4,h5,h6"), function(h){
-      return (h.textContent || "").trim();
+      return rrdTocHeadingText(h);
     });
   }
   for(var i = 0; i < rrdTocItems.length; i++){
@@ -4883,8 +4900,9 @@ function rrdRunFind(query){
       if(!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
       if(!host || host.nodeType !== 1) return NodeFilter.FILTER_REJECT;
       /* .rrd-inline-mount 是预热用的隐形副本，.vditor-wysiwyg__pre 是代码块源码镜像，
-         两者都不可见，计入会翻倍；mark 内部也不能重扫 */
-      if(host.closest("mark.rrd-hit,.rrd-inline-mount,.vditor-wysiwyg__pre,[data-hg-cap]")) return NodeFilter.FILTER_REJECT;
+         两者都不可见，计入会翻倍；mark 内部也不能重扫；
+         内联 HTML 芯片里是标签源码，同样不能命中 */
+      if(host.closest("mark.rrd-hit,.rrd-inline-mount,.vditor-wysiwyg__pre,[data-hg-cap],code[data-type=\"html-inline\"]")) return NodeFilter.FILTER_REJECT;
       if(host.closest(".vditor-toolbar,.vditor-panel,.vditor-tip,.vditor-counter,.vditor-outline,.vditor-resize")) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     }
@@ -4986,6 +5004,11 @@ function rrdFindOffsetNodes(root){
   var n;
   while((n = walker.nextNode())){ out.push({ node: n, start: pos, text: n.nodeValue }); pos += n.nodeValue.length; }
   return out;
+}
+/* 正文可读纯文本：跳过 Vditor 内联 HTML 芯片、锚点按钮、图片题注等辅助节点 */
+function rrdContentText(root){
+  if(!root) return "";
+  return rrdFindOffsetNodes(root).map(function(n){ return n.text; }).join("").replace(/\u200b/g, "");
 }
 function rrdFindOffsetsOf(hit){
   var content = rrdVditorReadContent();
@@ -5357,7 +5380,7 @@ function rrdMetaParts(doc){
 function updateRrdDocStats(fragment){
   var el = $("rrdDocStats");
   if(!el) return;
-  var text = fragment ? String(fragment.textContent || "") : "";
+  var text = fragment ? rrdContentText(fragment) : "";
   text = text.replace(/\s+/g, " ").trim();
   if(!text){ el.hidden = true; el.textContent = ""; return; }
   var cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
@@ -6425,6 +6448,7 @@ function renderReqDocReader(doc){
         : "") +
     '</section>' +
     '<button class="rrd-top" id="rrdTop" type="button" title="回到顶部" aria-label="回到顶部" hidden>' + icon("up", 16) + '</button>' +
+    '<button class="rrd-bottom" id="rrdBottom" type="button" title="到底部" aria-label="到底部" hidden>' + icon("down", 16) + '</button>' +
     '<div class="rrd-progress" id="rrdProgress" hidden aria-hidden="true"><i id="rrdProgressFill"></i></div>' +
     '</div>' +
     '<div class="rrd-resizer" id="rrdResizer" role="separator" aria-orientation="vertical" aria-label="拖动调整评论栏宽度，双击复位" aria-valuemin="' + RRD_W_MIN + '" aria-valuemax="' + RRD_W_MAX + '" aria-valuenow="' + rrdCommentWidth + '" title="拖动调整宽度 · 双击复位" tabindex="0"><span class="wchip">' + rrdCommentWidth + 'px</span></div>' +
@@ -6594,14 +6618,14 @@ function renderReqDocReader(doc){
             /* 可编辑正文里不插锚点按钮：DOM 注入会被 Vditor 序列化进 Markdown */
             collectRrdToc(contentEl, live);
             updateRrdDocStats(contentEl);
-            rrdQuickPlain = contentEl ? String(contentEl.textContent || "") : "";
+            rrdQuickPlain = contentEl ? rrdContentText(contentEl) : "";
             if(live){
               rrdLiveAttach(doc, view);
               rrdInlineBindInlineBubble();
             }
           }
         }else if(!empty && prepared.fragment){
-          rrdQuickPlain = String(prepared.fragment.textContent || "");
+          rrdQuickPlain = rrdContentText(prepared.fragment);
         }
         /* 空文档只有一个主操作：正文空态「开始写正文」保留 primary，标题行「编辑」降为次级 */
         if(readerBox) readerBox.classList.toggle("is-empty-doc", !!empty);
@@ -8109,7 +8133,7 @@ function rrdInlineAnchorScreenY(body, landing){
     if(landing.blockText){
       var list = body.querySelectorAll("p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th");
       for(var i = 0; i < list.length; i++){
-        var t = (list[i].textContent || "").replace(/\s+/g, " ").trim();
+        var t = rrdContentText(list[i]).replace(/\s+/g, " ").trim();
         if(t === landing.blockText || (landing.blockText.length >= 2000 && t.slice(0, 2000) === landing.blockText)){
           return list[i].getBoundingClientRect().top;
         }
@@ -8179,7 +8203,7 @@ function rrdDblEditBlocked(t){
 }
 function rrdDblEditLanding(body, node){
   var block = node.closest ? node.closest("p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th") : null;
-  var text = block ? (block.textContent || "").replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  var text = block ? rrdContentText(block).replace(/\s+/g, " ").trim().slice(0, 300) : "";
   /* 顺序扫标题：node 落在某个标题里就取它，否则取文档顺序里最近的前一个标题 */
   var anchor = "";
   var heads = body.querySelectorAll("[data-rtoc]");
@@ -8197,7 +8221,7 @@ function rrdDblEditLanding(body, node){
     landing.viewTop = Math.round(nr.top);
     landing.offsetTop = Math.round(nr.top - br.top + body.scrollTop);
     /* 全文用于布局切换后重新找到这一块（landing.text 截了 300 字给定位用） */
-    landing.blockText = block ? (block.textContent || "").replace(/\s+/g, " ").trim().slice(0, 2000) : "";
+    landing.blockText = block ? rrdContentText(block).replace(/\s+/g, " ").trim().slice(0, 2000) : "";
   }catch(e){ /* 忽略 */ }
   return landing;
 }
@@ -9146,7 +9170,7 @@ function rrdCtxTextAt(target){
   if(text.trim()) return text.trim();
   var block = target && target.closest
     ? target.closest("p,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,pre") : null;
-  if(block) return String(block.textContent || "").replace(/\s+/g, " ").trim();
+  if(block) return rrdContentText(block).replace(/\s+/g, " ").trim();
   return "";
 }
 function onRrdReaderContextMenu(e){
@@ -12935,7 +12959,7 @@ function rrdHeadingStarts(body, nodes){
     var w = document.createTreeWalker(hs[i], NodeFilter.SHOW_TEXT, null);
     var t = w.nextNode();
     while(t && !starts.has(t)) t = w.nextNode();
-    if(t) out.push({ start: starts.get(t), text: (hs[i].textContent || "").replace(/\s+/g, " ").trim() });
+    if(t) out.push({ start: starts.get(t), text: rrdTocHeadingText(hs[i]) });
   }
   out.sort(function(a, b){ return a.start - b.start; });
   return out;
@@ -13555,7 +13579,7 @@ function rrdBodyTextNodes(root){
   var out = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: function(n){
       if(!n.nodeValue) return NodeFilter.FILTER_REJECT;
-      if(n.parentNode && n.parentNode.closest && n.parentNode.closest(".rrd-anchor")) return NodeFilter.FILTER_REJECT;
+      if(n.parentNode && n.parentNode.closest && n.parentNode.closest('.rrd-anchor,code[data-type="html-inline"]')) return NodeFilter.FILTER_REJECT;
       /* 图片题注是显示层辅助文字，不属于正文 */
       if(n.parentNode && n.parentNode.closest && n.parentNode.closest("[data-hg-cap]")) return NodeFilter.FILTER_REJECT;
       /* 预热副本与代码块源码镜像都不可见，混进来会让引用区间与「多处同文」判断失真 */
@@ -13631,7 +13655,7 @@ function rrdSelContextOf(anchor){
     var walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT, null);
     var t = walker.nextNode();
     if(!t || !startMap.has(t)) return;
-    if(startMap.get(t) <= start) section = (h.textContent || "").trim();
+    if(startMap.get(t) <= start) section = rrdTocHeadingText(h);
   });
   return {
     text: anchor.quoteText,
@@ -25247,6 +25271,7 @@ function populateReqDocSelect(keep){
       var cex = e.target.closest("[data-code-expand]");
       if(cex){ openCodeFullscreen(cex.closest(".code-block")); return; }
       if(e.target.closest("#rrdTop")){ scrollRrdTop(); return; }
+      if(e.target.closest("#rrdBottom")){ scrollRrdBottom(); return; }
       var crumb = e.target.closest("[data-rrd-crumb]");
       if(crumb){ loadReqDocSplitDoc(crumb.dataset.rrdCrumb); return; }
       var b = e.target.closest("[data-rrd-edit]");

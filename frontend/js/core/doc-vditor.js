@@ -250,7 +250,7 @@ function headingSection(nodes, offset) {
   nodes.forEach(function(n) { startOfNode.set(n.node, n.start); });
   const heads = [];
   root.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach(function(h) {
-    const content = (h.textContent || "").replace(/\s+/g, " ").trim();
+    const content = joinedText(textNodes(h)).replace(/\s+/g, " ").trim();
     if (!content) return;
     const w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT, null);
     let t = w.nextNode();
@@ -2037,7 +2037,7 @@ function vdTableState(raw) {
 }
 function vdTableSignature(table) {
   return vdTableRows(table).length + ":" + vdTableColumnCount(table) + ":"
-    + String(table.textContent || "").replace(/\s+/g, " ").trim();
+    + joinedText(textNodes(table)).replace(/\s+/g, " ").trim();
 }
 
 /* 阅读正文可带 CSS zoom（阅读页「正文缩放」）：rect 给的是缩放后的屏幕像素，
@@ -2234,7 +2234,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       const line = [];
       for(let c = selected.c0; c <= selected.c1; c++) {
         const cell = cells[c];
-        line.push(cell ? String(cell.textContent || "").replace(/\s*\n\s*/g, " ").trim() : "");
+        line.push(cell ? joinedText(textNodes(cell)).replace(/\s*\n\s*/g, " ").trim() : "");
       }
       lines.push(line.join("\t"));
     }
@@ -4705,7 +4705,7 @@ export async function openVditorDocView(opts) {
       /* 多段插入时 Vditor 会重建块节点：p 断开属正常，内容已经进正文；
          只有“新段落还在、却被插成空段”才需要清掉占位，不能重插一次，
          否则正文会出现两份附件链接 */
-      if (p.isConnected && !p.textContent.trim() && !p.querySelector("img,input")) {
+      if (p.isConnected && !joinedText(textNodes(p)).trim() && !p.querySelector("img,input")) {
         if (p.parentNode) p.parentNode.removeChild(p);
       }
       if (opts.onDirty) opts.onDirty();
