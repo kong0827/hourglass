@@ -5,6 +5,7 @@ import { $ } from "../core/dom.js";
 import { showView } from "../core/router.js";
 import { rt } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
+import { readAiPref, openAssistantLazy } from "../core/ai-entry.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { avatarHTML } from "../lib/format.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
@@ -18,6 +19,7 @@ function riskSortDir(){ return filter.sortDir === "asc" || filter.sortDir === "d
 var extra = { overdue:[], blocked:[], stagnant:[] };
 var moreLoading = {};
 var qTimer = null;
+var risksAiDismissed = {};
 var KIND_META = {
   overdue: { title:"逾期", cls:"overdue" },
   blocked: { title:"被阻塞", cls:"blocked" },
@@ -176,11 +178,109 @@ function railHTML(){
     '<div class="risk-rail-note">' + icon("clock", 13) + '<span>每天 18:30 自动刷新快照</span></div>' +
   '</aside>';
 }
+/* AI 主动建议：先用规则筛出逾期/阻塞/停滞信号，用户点击后才把当前范围事实交给助手；不自动调模型 */
+function risksAiStats(){
+  if(!cache) return null;
+  var c = cache.counts || {};
+  var overdue = typeof c.overdue === "number" ? c.overdue : (cache.overdue || []).length;
+  var blocked = typeof c.blocked === "number" ? c.blocked : (cache.blocked || []).length;
+  var stagnant = typeof c.stagnant === "number" ? c.stagnant : (cache.stagnant || []).length;
+  return { overdue:overdue, blocked:blocked, stagnant:stagnant, overloaded:cache.overloaded || [] };
+}
+function risksAiScopeLabel(){
+  var bits = [filter.scope === "mine" ? "我负责" : "全部项目"];
+  if(filter.owner) bits.push("负责人 " + filter.owner);
+  if(filter.q) bits.push("搜索“" + filter.q + "”");
+  return bits.join(" · ");
+}
+function risksAiSig(){
+  var s = risksAiStats();
+  if(!s) return "";
+  return [filter.scope || "all", cache.today || "", s.overdue, s.blocked, s.stagnant, s.overloaded.length].join("|");
+}
+function risksAiAdviceHTML(){
+  var s = risksAiStats();
+  if(!s || (!s.overdue && !s.blocked && !s.stagnant)) return "";
+  var sig = risksAiSig();
+  if(risksAiDismissed[sig]) return "";
+  var aiOn = readAiPref();
+  var tags = [];
+  if(s.overdue) tags.push('<span class="mini-tag over">逾期 ' + s.overdue + ' 项</span>');
+  if(s.blocked) tags.push('<span class="mini-tag warn">被阻塞 ' + s.blocked + ' 项</span>');
+  if(s.stagnant) tags.push('<span class="mini-tag mute">7 天未动 ' + s.stagnant + ' 项</span>');
+  if(s.overloaded.length) tags.push('<span class="mini-tag over">' + s.overloaded.length + ' 人超载</span>');
+  return '<section class="ai-advice" data-risks-ai-card aria-label="AI 逾期与阻塞建议">'
+    + '<div class="ai-advice-head"><span class="ai-advice-badge"><span class="spark" aria-hidden="true">✦</span>AI 建议</span>'
+    + '<span class="tag tag-ghost">规则检测 · 只读</span>'
+    + '<span class="ai-advice-meta">只给建议，不会自动催办、改派或修改工作项</span>'
+    + '<span class="ai-advice-sp"></span>'
+    + '<button class="icon-btn xs" type="button" data-risks-ai-dismiss aria-label="收起本次建议" title="收起本次建议">' + icon("close", 12) + '</button></div>'
+    + '<div class="ai-advice-body">'
+    + '<div class="ai-advice-verdict"><span>当前范围（' + esc(risksAiScopeLabel()) + '）有 ' + (s.overdue + s.blocked + s.stagnant) + ' 项次风险信号</span>' + tags.join("") + '</div>'
+    + '<p class="ai-advice-text">可以让 AI 根据当前范围的逾期、阻塞、停滞清单与超载成员事实，给出今日处理顺序、具体动作和沟通对象；只输出草稿，由你确认后自行处理。</p>'
+    + (aiOn
+        ? '<div class="ai-advice-acts"><button class="btn sm primary" type="button" data-risks-ai-advice><span class="spark" aria-hidden="true">✦</span> 让 AI 给出今日处理建议</button>'
+          + '<span class="ai-advice-foot">会带上当前范围的前几项清单、逾期/阻塞天数与超载成员汇总</span></div>'
+        : '<div class="ai-advice-degraded">' + icon("alert", 13)
+          + '<span>AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用。</span></div>')
+    + '</div></section>';
+}
+function paintRisksAdvice(){
+  var box = $("risksAiAdvice");
+  if(!box) return;
+  var html = risksAiAdviceHTML();
+  box.innerHTML = html;
+  box.hidden = !html;
+}
+function risksAdvicePrompt(){
+  if(!cache) return "";
+  var s = risksAiStats();
+  if(!s || (!s.overdue && !s.blocked && !s.stagnant)) return "";
+  var lines = [];
+  lines.push("请基于以下逾期、阻塞与停滞事实，给出今日处理顺序与推进建议（只输出建议草稿，由我人工确认后操作）：");
+  lines.push("- 统计范围：" + risksAiScopeLabel() + "（快照 " + (cache.today || "") + "）");
+  lines.push("- 分组计数（同一工作项可能同时计入逾期、阻塞或停滞）：逾期 " + s.overdue + " 项，被阻塞 " + s.blocked + " 项，7 天未动 " + s.stagnant + " 项");
+  var maxDays = cache.stats ? Number(cache.stats.overdueMaxDays) || 0 : 0;
+  if(maxDays) lines.push("- 最长逾期：" + maxDays + " 天");
+  function taskLine(t, kind){
+    var bits = [t.title || "未命名", t.reqName || "未归类", t.owner ? "负责人 " + t.owner : "未指派"];
+    if(t.priority) bits.push("优先级 " + t.priority);
+    if(kind === "overdue") bits.push((t.dueDate ? "截止 " + t.dueDate + "，" : "") + riskText(t, kind, cache.today));
+    else if(kind === "blocked") bits.push("阻塞原因：" + (t.blockedReason || "未填写"));
+    else bits.push(riskText(t, kind, cache.today));
+    return bits.join("，");
+  }
+  var top = railTop();
+  if(top.length){
+    lines.push("- 今天先做（规则排序前 " + top.length + " 项）：" + top.map(function(x, i){
+      return (i + 1) + ") " + taskLine(x.t, x.kind);
+    }).join("；"));
+  }
+  ["overdue", "blocked", "stagnant"].forEach(function(kind){
+    var rows = rowsOf(kind);
+    if(!rows.length) return;
+    var list = rows.slice(0, 6);
+    lines.push("- " + KIND_META[kind].title + "工作项（当前清单已加载 " + rows.length + " 项，列出前 " + list.length + " 项）："
+      + list.map(function(t){ return taskLine(t, kind); }).join("；"));
+  });
+  if(s.overloaded.length){
+    lines.push("- 超载成员（全空间负载，不随本页筛选变化）：" + s.overloaded.slice(0, 5).map(function(m){
+      var gap = m.capacityGapMinutes != null ? Number(m.capacityGapMinutes) || 0 : 0;
+      return m.name + "（负载 " + (Number(m.loadPct) || 0) + "%，待完成 " + Math.round((Number(m.remainingMinutes) || 0) / 60 * 10) / 10 + "h"
+        + (gap < 0 ? "，缺口 " + Math.round(-gap / 60 * 10) / 10 + "h" : "") + "）";
+    }).join("；"));
+  }
+  lines.push("");
+  lines.push("请输出：1）今天最该先处理的 2–3 项及理由（结合逾期天数、阻塞、停滞与负责人负载）；2）每项建议的具体动作（催办、转风险登记、拆分或请人协助）与沟通对象；3）哪些可以延后；4）需要人工确认的风险点。");
+  lines.push("只输出建议草稿供人工确认：不要创建或修改任何对象，不要编造未列出的对象、数字或人名。");
+  return lines.join("\n");
+}
 function renderRiskLists(){
   var main = $("riskMain");
   if(main) main.innerHTML = riskGroupHTML("overdue") + riskGroupHTML("blocked") + riskGroupHTML("stagnant");
   var rail = $("riskRail");
   if(rail) rail.innerHTML = railHTML();
+  paintRisksAdvice();
   syncFilterUi();
 }
 function syncFilterUi(){
@@ -209,6 +309,7 @@ function syncFilterUi(){
 }
 function renderRisks(){
   var today = cache.today, over = cache.overloaded || [];
+  var aiCard = risksAiAdviceHTML();
   var overdueN = cache.totals && cache.totals.all ? Number(cache.totals.all.overdue) || 0 : (cache.overdue || []).length;
   var nudgeAll = canManage()
     ? '<button class="btn sm" type="button" data-nudge-all ' + (overdueN ? '' : 'disabled') + '>' + icon("bell", 13) + '催办逾期 ' + overdueN + '</button>'
@@ -251,6 +352,7 @@ function renderRisks(){
       '</select>' +
       '<button class="btn sm ghost smart-sort-dir" type="button" data-risk-sortdir aria-label="切换排序方向" title="' + (riskSortDir() === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' + (riskSortDir() === "desc" ? "↓" : "↑") + '</button>' +
     '</div>' +
+    '<div id="risksAiAdvice"' + (aiCard ? '' : ' hidden') + '>' + aiCard + '</div>' +
     '<div class="risk-layout"><div id="riskMain"></div><div id="riskRail"></div></div>';
   syncFilterUi();
   renderRiskLists();
@@ -356,6 +458,19 @@ function nudge(ids){
     .catch(function(ex){toast(ex.message||"催办失败","bad");}).then(function(){sending=false;});
 }
 if($("risksBody"))$("risksBody").addEventListener("click",function(e){
+  if(e.target.closest("[data-risks-ai-dismiss]")){
+    var aiSig = risksAiSig();
+    if(aiSig) risksAiDismissed[aiSig] = true;
+    paintRisksAdvice();
+    return;
+  }
+  if(e.target.closest("[data-risks-ai-advice]")){
+    if(!readAiPref()){ toast("AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用", "warn"); return; }
+    var aiPrompt = risksAdvicePrompt();
+    if(!aiPrompt) return;
+    openAssistantLazy(aiPrompt, { send:true }).catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
+    return;
+  }
   if(e.target.closest("[data-empty-action]")){loadRisks();return;}
   if(e.target.closest("[data-risk-overload]")){showView("workload");return;}
   if(e.target.closest("[data-risk-register]")){showView("riskregister");return;}

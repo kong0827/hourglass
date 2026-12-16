@@ -316,13 +316,19 @@ function aiRiskPrefillForm(key){
 function ignoreAiRisk(key){
   var it = aiRiskByKey(key);
   if(!it) return;
+  var idx = aiRiskState.items.indexOf(it), scope = aiRiskState.scope;
   aiRiskState.items = aiRiskState.items.filter(function(x){ return x.key !== key; });
   aiRiskState.total = Math.max(0, aiRiskState.total - 1);
   paintRiskAiCard();
   API.post("/api/ai/insights/action/ignore", { insightKey: key }).then(function(){
     toast("已忽略这条建议", "fs");
   }).catch(function(ex){
-    toast(ex && ex.message || "忽略失败，已先从列表移除", "warn");
+    if(aiRiskState.scope === scope && !aiRiskByKey(key)){
+      aiRiskState.items.splice(Math.min(idx, aiRiskState.items.length), 0, it);
+      aiRiskState.total += 1;
+      paintRiskAiCard();
+    }
+    toast(ex && ex.message ? ex.message + "；已恢复该条建议" : "忽略失败，已恢复该条建议", "warn");
   });
 }
 function removeAiRiskByTask(taskId){
@@ -583,6 +589,7 @@ function openRiskForm(risk){
   formReq.addEventListener("change", function(){
     current.versionId = "";
     current.demandId = "";
+    current.taskId = "";
     refreshOptions();
   });
   layer.addEventListener("click", function(e){
