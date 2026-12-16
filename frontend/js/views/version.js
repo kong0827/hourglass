@@ -134,6 +134,11 @@ var TAB_KEYS = ["overview", "log"].concat(TABS.map(function(t){ return t.key; })
 var DEFAULT_TAB = "home";
 var SORTS = [["default","风险优先"],["actual","实际工时"],["estimate","预估工时"],["due","截止日期"],["title","标题"]];
 var SORT_KEYS = SORTS.map(function(s){ return s[0]; });
+var VERSION_SORT_DEFAULT_DIR = { "default":"asc", actual:"desc", estimate:"desc", due:"asc", title:"asc" };
+function vdSortDir(f){
+  if(f.sortDir === "asc" || f.sortDir === "desc") return f.sortDir;
+  return VERSION_SORT_DEFAULT_DIR[f.sort] || "asc";
+}
 var STATUS_FILTERS = [["","全部状态"],["done","已完成"],["moving","进行中"],["idle","未开始"],["open","未完成"],["over","已逾期"],["pre","上线前归入"]];
 var TYPE_FILTERS = [["","全部类型"],["story","需求"],["task","任务"],["bug","缺陷"],["epic","史诗"]];
 var PUB_FILTERS = [["","全部发布状态"],["published","已发布"],["unpublished","未发布"]];
@@ -690,7 +695,7 @@ function undoAiInline(){
    与其他页面一致：点「问沙漏」或快捷问法都只打开右下角浮层，不再在版本页右侧停靠抽屉。 */
 /* 联动筛选：从关联实体（模块 / 分支 / 需求 / 阶段 / 负责人）点进来时落在这些字段上，
    与手工筛选共用同一份状态和同一串 hash，分享出去的链接能还原同一份明细 */
-function blankFilters(){ return { q:"", status:"", owner:"", type:"", pub:"", sort:"default", cat:"", branch:"", demand:"", stage:"", project:"" }; }
+function blankFilters(){ return { q:"", status:"", owner:"", type:"", pub:"", sort:"default", sortDir:"", cat:"", branch:"", demand:"", stage:"", project:"" }; }
 /* 有发布事实即算已发布：正式记录的当前生效/部分/回滚/覆盖未知，或人工补录 */
 function isPublishedTask(t){
   return !!(t.publishedAt || t.everPublished === true || t.manualPublished === true
@@ -795,6 +800,7 @@ function filterQuery(){
   if(f.stage) parts.push("sg=" + encodeURIComponent(f.stage));
   if(f.project) parts.push("pj=" + encodeURIComponent(f.project));
   if(f.sort !== "default") parts.push("sort=" + encodeURIComponent(f.sort));
+  if(f.sortDir === "asc" || f.sortDir === "desc") parts.push("sd=" + f.sortDir);
   return parts.join("&");
 }
 function routeHash(){
@@ -836,7 +842,8 @@ function parseRoute(){
       demand: p.get("dm") || "",
       stage: p.get("sg") || "",
       project: p.get("pj") || "",
-      sort: SORT_KEYS.indexOf(sort) >= 0 ? sort : "default"
+      sort: SORT_KEYS.indexOf(sort) >= 0 ? sort : "default",
+      sortDir: p.get("sd") === "asc" || p.get("sd") === "desc" ? p.get("sd") : ""
     }
   };
 }
@@ -2984,14 +2991,27 @@ function filteredTasks(){
     return true;
   });
   var sort = f.sort;
-  if(sort === "actual") rows.sort(function(a, b){ return actOf(b) - actOf(a); });
-  else if(sort === "estimate") rows.sort(function(a, b){ return estOf(b) - estOf(a); });
-  else if(sort === "title") rows.sort(function(a, b){ return String(a.title || "").localeCompare(String(b.title || ""), "zh-CN"); });
-  else if(sort === "due") rows.sort(function(a, b){ return String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999")); });
+  var sign = vdSortDir(f) === "desc" ? -1 : 1;
+  function valCmp(x, y){ return x === y ? 0 : (x < y ? -1 : 1) * sign; }
+  function titleCmp(a, b){
+    var na = String(a.title || ""), nb = String(b.title || "");
+    if(!na && nb) return 1;
+    if(na && !nb) return -1;
+    return na.localeCompare(nb, "zh-CN") * sign;
+  }
+  if(sort === "actual") rows.sort(function(a, b){ return valCmp(actOf(a), actOf(b)) || String(a.title || "").localeCompare(String(b.title || ""), "zh-CN"); });
+  else if(sort === "estimate") rows.sort(function(a, b){ return valCmp(estOf(a), estOf(b)) || String(a.title || "").localeCompare(String(b.title || ""), "zh-CN"); });
+  else if(sort === "title") rows.sort(titleCmp);
+  else if(sort === "due") rows.sort(function(a, b){
+    var da = a.dueDate ? String(a.dueDate) : "", db = b.dueDate ? String(b.dueDate) : "";
+    if(!da && db) return 1;
+    if(da && !db) return -1;
+    return valCmp(da, db) || String(a.title || "").localeCompare(String(b.title || ""), "zh-CN");
+  });
   else rows.sort(function(a, b){
     /* 风险优先：逾期 → 未完成 → 已完成；同档按实际工时降序 */
     var ra = isOver(a) ? 0 : (isDone(a) ? 2 : 1), rb = isOver(b) ? 0 : (isDone(b) ? 2 : 1);
-    return ra - rb || actOf(b) - actOf(a);
+    return valCmp(ra, rb) || valCmp(actOf(b), actOf(a));
   });
   return rows;
 }
@@ -3022,6 +3042,9 @@ function scopeFiltersHTML(){
     + selectHTML("type", TYPE_FILTERS, f.type, "按类型筛选")
     + selectHTML("pub", PUB_FILTERS, f.pub, "按发布状态筛选")
     + selectHTML("sort", SORTS, f.sort, "排序方式")
+    + '<button class="btn sm ghost smart-sort-dir" type="button" data-vd-sortdir aria-label="切换排序方向" title="'
+      + (vdSortDir(f) === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">'
+      + (vdSortDir(f) === "desc" ? "↓" : "↑") + '</button>'
     + '<span class="sp"></span>'
     + '<button class="btn sm ghost" type="button" data-vd-filter-reset>清空筛选</button>'
     + (writable() && !readOnly()
@@ -6363,6 +6386,11 @@ function wire(){
       renderAll();
       return;
     }
+    if(e.target.closest("[data-vd-sortdir]")){
+      st.filters.sortDir = vdSortDir(st.filters) === "desc" ? "asc" : "desc";
+      applyFilters();
+      return;
+    }
     if(e.target.closest("[data-vd-project]")){
       showProjectCockpit(st.reqId);
       return;
@@ -6546,7 +6574,9 @@ function wire(){
     if(demSub){ demTable.subgroup = demSub.value; paintDemandTables(); return; }
     var f = e.target.closest("[data-vd-filter]");
     if(f){
-      st.filters[f.getAttribute("data-vd-filter")] = f.value;
+      var fk = f.getAttribute("data-vd-filter");
+      st.filters[fk] = f.value;
+      if(fk === "sort") st.filters.sortDir = VERSION_SORT_DEFAULT_DIR[f.value] || "asc";
       applyFilters();
     }
   });

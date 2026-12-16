@@ -1,8 +1,9 @@
 /* core/sheet-editor · Univer 电子表格文档编辑器/阅读器（vendor 懒加载，含筛选/排序/条件格式/数据校验/超链接/查找替换） */
 
 import { API } from "./api.js";
-import { esc } from "./ui.js";
+import { esc, toast } from "./ui.js";
 import { createSheetMention } from "./sheet-mention.js";
+import { openAttPreview, copyImageElement } from "./att-preview.js";
 /* doc-editor 约 215KB，只有「查找替换」用得到：静态引入会让所有挂表格的页面
    （含文档目录）陪它一起下载编译，改为点开查找时再加载 */
 import { uiScriptUrl } from "./univer-ui-patch.js";
@@ -14,7 +15,8 @@ var CSS_FILES = [
   "css/sheets-ui.css", "css/sheets-formula-ui.css", "css/sheets-numfmt-ui.css",
   "css/sheets-filter-ui.css", "css/sheets-sort-ui.css",
   "css/sheets-conditional-formatting-ui.css", "css/sheets-data-validation-ui.css",
-  "css/sheets-hyper-link-ui.css", "css/sheets-drawing-ui.css"
+  "css/sheets-hyper-link-ui.css", "css/drawing-ui.css",
+  "css/docs-drawing-ui.css", "css/sheets-drawing-ui.css"
 ];
 
 /* 依赖顺序与官方 UMD 示例一致；ok 用来判断上一个模块是否已由文档编辑器/附件预览加载过 */
@@ -77,6 +79,7 @@ var SCRIPTS = [
   ["locale/sheets.js", function(){ return !!window.UniverSheetsZhCN; }],
   ["locale/sheets-ui.js", function(){ return !!window.UniverSheetsUiZhCN; }],
   ["locale/docs-ui.js", function(){ return !!window.UniverDocsUiZhCN; }],
+  ["locale/drawing-ui.js", function(){ return !!window.UniverDrawingUiZhCN; }],
   ["locale/sheets-formula-ui.js", function(){ return !!window.UniverSheetsFormulaUiZhCN; }],
   ["locale/sheets-numfmt-ui.js", function(){ return !!window.UniverSheetsNumfmtUiZhCN; }],
   ["locale/sheets-filter.js", function(){ return !!window.UniverSheetsFilterZhCN; }],
@@ -136,7 +139,8 @@ function localePack(){
   var U = window.UniverCore;
   var packs = [
     window.UniverDesignZhCN, window.UniverUiZhCN, window.UniverSheetsZhCN, window.UniverSheetsUiZhCN,
-    window.UniverDocsUiZhCN, window.UniverSheetsFormulaUiZhCN, window.UniverSheetsNumfmtUiZhCN,
+    window.UniverDocsUiZhCN, window.UniverDrawingUiZhCN, window.UniverSheetsFormulaUiZhCN,
+    window.UniverSheetsNumfmtUiZhCN,
     window.UniverSheetsFilterZhCN, window.UniverSheetsFilterUiZhCN, window.UniverSheetsSortUiZhCN,
     window.UniverSheetsConditionalFormattingZhCN, window.UniverSheetsConditionalFormattingUiZhCN,
     window.UniverDataValidationZhCN, window.UniverSheetsDataValidationZhCN,
@@ -252,6 +256,107 @@ export function parseCellRef(ref){
   return { sheetName: sheetName, a1: a1 };
 }
 
+/* ---------- 表格图片预览 / 右键菜单 ---------- */
+
+var SHEET_IMG_MENU_STYLE_ID = "hgSheetImgMenuStyle";
+var sheetImgMenuEl = null;
+var sheetImgMenuOff = null;
+
+function previewSpecOfImageSrc(src){
+  var s = String(src || "");
+  if(!s) return null;
+  var m = s.match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
+  if(m) return { attachment: { id: m[1], filename: "图片.png" } };
+  if(/^(?:data:image\/|blob:|https?:\/\/)/i.test(s)) return { src: s, filename: "图片.png" };
+  return null;
+}
+
+/* 表格内图片（单元格图 / 浮动图）点开大图：站内附件走附件 id，其余按地址显示 */
+function openSheetImagePreview(src, scope){
+  var spec = previewSpecOfImageSrc(src);
+  if(!spec) return false;
+  openAttPreview({
+    attachment: spec.attachment,
+    src: spec.src,
+    filename: spec.filename,
+    kind: "image",
+    scope: scope
+  });
+  return true;
+}
+
+function copySheetImage(src){
+  var img = document.createElement("img");
+  img.setAttribute("src", src);
+  img.setAttribute("alt", "图片.png");
+  copyImageElement(img).then(function(mode){
+    toast(mode === "url" ? "图片地址已复制" : "图片已复制", "fs");
+  }).catch(function(ex){
+    toast(ex && ex.message ? ex.message : "复制图片失败", "bad");
+  });
+}
+
+function ensureSheetImageMenuStyle(){
+  if(document.getElementById(SHEET_IMG_MENU_STYLE_ID)) return;
+  var st = document.createElement("style");
+  st.id = SHEET_IMG_MENU_STYLE_ID;
+  st.textContent =
+    ".hg-sheet-imgmenu{position:fixed;z-index:420;min-width:148px;padding:4px;border:1px solid var(--border);" +
+    "border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow-md);}" +
+    ".hg-sheet-imgmenu button{display:flex;align-items:center;width:100%;height:30px;padding:0 10px;border:0;" +
+    "border-radius:var(--r-xs);background:none;color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer;}" +
+    ".hg-sheet-imgmenu button:hover{background:var(--surface-hover);}" +
+    ".hg-sheet-imgmenu button.danger{color:var(--danger);}";
+  document.head.appendChild(st);
+}
+
+function closeSheetImageMenu(){
+  if(sheetImgMenuOff){ try{ sheetImgMenuOff(); }catch(e){ /* 忽略 */ } sheetImgMenuOff = null; }
+  if(sheetImgMenuEl && sheetImgMenuEl.parentNode) sheetImgMenuEl.parentNode.removeChild(sheetImgMenuEl);
+  sheetImgMenuEl = null;
+}
+
+function openSheetImageMenu(x, y, items){
+  closeSheetImageMenu();
+  ensureSheetImageMenuStyle();
+  var el = document.createElement("div");
+  el.className = "hg-sheet-imgmenu";
+  el.setAttribute("role", "menu");
+  items.forEach(function(it){
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = it.label;
+    if(it.danger) btn.className = "danger";
+    btn.addEventListener("click", function(){ closeSheetImageMenu(); it.onClick(); });
+    el.appendChild(btn);
+  });
+  el.style.left = "0px";
+  el.style.top = "0px";
+  document.body.appendChild(el);
+  var w = el.offsetWidth, h = el.offsetHeight;
+  var vw = window.innerWidth || document.documentElement.clientWidth;
+  var vh = window.innerHeight || document.documentElement.clientHeight;
+  el.style.left = Math.max(8, Math.min(x, vw - w - 8)) + "px";
+  el.style.top = Math.max(8, Math.min(y, vh - h - 8)) + "px";
+  sheetImgMenuEl = el;
+  var onDown = function(ev){
+    if(el && ev.target && el.contains(ev.target)) return;
+    closeSheetImageMenu();
+  };
+  var onKey = function(ev){ if(ev.key === "Escape") closeSheetImageMenu(); };
+  var onClose = function(){ closeSheetImageMenu(); };
+  window.addEventListener("pointerdown", onDown, true);
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("blur", onClose);
+  window.addEventListener("resize", onClose);
+  sheetImgMenuOff = function(){
+    window.removeEventListener("pointerdown", onDown, true);
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("blur", onClose);
+    window.removeEventListener("resize", onClose);
+  };
+}
+
 /**
  * 在 container 内挂载一个 Univer 工作簿视图。
  * opts: { container, snapshot, readOnly, onDirty, mention, onUploadImage }
@@ -286,9 +391,11 @@ export async function openSheetView(opts){
 
   /* 表格查找替换 provider 挂在插件的 onSteady，要等约 3 秒才注册；
      提前取一次控制器，让打开表格后立刻能 Ctrl+F（控制器本身幂等） */
+  var injector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
+  var UC = window.UniverCore;
+  var ER = window.UniverEngineRender;
   try{
     var findCtl = window.UniverSheetsFindReplace && window.UniverSheetsFindReplace.SheetsFindReplaceController;
-    var injector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
     if(findCtl && injector) injector.get(findCtl);
   }catch(e){ /* 版本差异时退回插件自带的 onSteady 注册 */ }
 
@@ -296,9 +403,7 @@ export async function openSheetView(opts){
      编辑态把上传入口换成站内附件，快照里只存 URL（与富文本正文图片同口径） */
   if(!opts.readOnly && typeof opts.onUploadImage === "function"){
     try{
-      var imgInjector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
-      var UC = window.UniverCore;
-      var imageIo = imgInjector && UC && UC.IImageIoService ? imgInjector.get(UC.IImageIoService) : null;
+      var imageIo = injector && UC && UC.IImageIoService ? injector.get(UC.IImageIoService) : null;
       if(imageIo && typeof imageIo.saveImage === "function"){
         imageIo.saveImage = function(file){
           return Promise.resolve(opts.onUploadImage(file)).then(function(img){
@@ -316,6 +421,137 @@ export async function openSheetView(opts){
       }
     }catch(ex){ /* 版本差异：退回编辑器自带的 base64 粘贴 */ }
   }
+
+  function currentRenderUnit(){
+    try{
+      var rm = injector && ER && ER.IRenderManagerService ? injector.get(ER.IRenderManagerService) : null;
+      var is = injector && UC && UC.IUniverInstanceService ? injector.get(UC.IUniverInstanceService) : null;
+      if(!rm || !is || !ER || typeof ER.getCurrentTypeOfRenderer !== "function") return null;
+      return ER.getCurrentTypeOfRenderer(UC.UniverInstanceType.UNIVER_SHEET, is, rm);
+    }catch(e){ return null; }
+  }
+
+  /* 命中坐标处的图片：浮动图优先（叠在单元格之上），其次单元格图片 */
+  function imageAtEvent(ev){
+    if(!ev || !ev.target || ev.target.tagName !== "CANVAS" || !host.contains(ev.target)) return null;
+    try{
+      var x = ev.offsetX, y = ev.offsetY;
+      var ru = currentRenderUnit();
+      var scene = ru && ru.scene;
+      if(!scene) return null;
+      var DSUI = window.UniverSheetsDrawingUi;
+      if(DSUI && DSUI.SheetDrawingHitTestService){
+        var hitSvc = injector.get(DSUI.SheetDrawingHitTestService);
+        var fh = hitSvc && typeof hitSvc.hitTestCurrentSheet === "function" ? hitSvc.hitTestCurrentSheet(x, y) : null;
+        var fd = fh && fh.drawing;
+        if(fd) return { kind: "float", source: fd.source || "" };
+      }
+      var skMgr = ru.with && window.UniverSheetsUi && window.UniverSheetsUi.SheetSkeletonManagerService
+        ? ru.with(window.UniverSheetsUi.SheetSkeletonManagerService) : null;
+      var sk = skMgr && typeof skMgr.getCurrentSkeleton === "function" ? skMgr.getCurrentSkeleton() : null;
+      if(!sk) return null;
+      var vp = scene.getCoordRelativeToViewport(ER.Vector2.FromArray([x, y]));
+      var scroll = scene.getScrollXYInfoByViewport(vp);
+      var scale = scene.getAncestorScale();
+      var cell = sk.getCellWithCoordByOffset(vp.x, vp.y, scale.scaleX, scale.scaleY, scroll);
+      if(!cell) return null;
+      var range = cell.isMerged && cell.mergeInfo
+        ? { startRow: cell.mergeInfo.startRow, endRow: cell.mergeInfo.endRow,
+            startColumn: cell.mergeInfo.startColumn, endColumn: cell.mergeInfo.endColumn }
+        : { startRow: cell.actualRow, endRow: cell.actualRow,
+            startColumn: cell.actualColumn, endColumn: cell.actualColumn };
+      var is = injector.get(UC.IUniverInstanceService);
+      var unit = is && is.getCurrentUnitOfType(UC.UniverInstanceType.UNIVER_SHEET);
+      var ws = unit && unit.getActiveSheet();
+      var raw = ws && typeof ws.getCellRaw === "function" ? ws.getCellRaw(range.startRow, range.startColumn) : null;
+      var doc = raw && raw.p;
+      if(!doc || !window.UniverSheets || typeof window.UniverSheets.isCellImage !== "function" || !window.UniverSheets.isCellImage(doc)) return null;
+      var order = doc.drawingsOrder || [];
+      var drawing = order.length && doc.drawings ? doc.drawings[order[0]] : null;
+      if(!drawing || !drawing.source) return null;
+      return {
+        kind: "cell", source: drawing.source,
+        unitId: unit.getUnitId(), subUnitId: ws.getSheetId(), range: range
+      };
+    }catch(e){ return null; }
+  }
+
+  /* 粘贴图片默认落为当前单元格的单元格图片（按格宽高等比缩放，行列尺寸变化时随格重排）；
+     一次粘贴多张时保留原生浮动图（同一格放不下多张）；工具栏「浮动图片」入口不带 files，仍插浮动图 */
+  var pasteCellSub = null;
+  var cmdService = injector && UC && UC.ICommandService ? injector.get(UC.ICommandService) : null;
+  if(!opts.readOnly && cmdService && typeof cmdService.beforeCommandExecuted === "function"){
+    try{
+      var DSUI = window.UniverSheetsDrawingUi;
+      var floatCmdId = DSUI && DSUI.InsertFloatImageCommand ? DSUI.InsertFloatImageCommand.id : "sheet.command.insert-float-image";
+      pasteCellSub = cmdService.beforeCommandExecuted(function(command){
+        if(!command || command.id !== floatCmdId) return;
+        var params = command.params;
+        var files = params && params.files;
+        if(!files || files.length !== 1) return;
+        var ru = currentRenderUnit();
+        var ctrl = ru && DSUI && DSUI.SheetDrawingUpdateController && ru.with
+          ? ru.with(DSUI.SheetDrawingUpdateController) : null;
+        if(!ctrl || typeof ctrl.insertCellImageByFile !== "function") return;
+        params.files = [];
+        Promise.resolve(ctrl.insertCellImageByFile(files[0])).catch(function(){ /* 上传失败时 onUploadImage 已提示 */ });
+      });
+    }catch(ex){ pasteCellSub = null; }
+  }
+
+  function onImagePreviewClick(ev){
+    if(!opts.readOnly) return;
+    var hit = imageAtEvent(ev);
+    if(!hit || !openSheetImagePreview(hit.source, container)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  function onImagePreviewDblClick(ev){
+    if(opts.readOnly) return;
+    var hit = imageAtEvent(ev);
+    if(!hit || !openSheetImagePreview(hit.source, container)) return;
+    /* 拦在画布之前，阻止 Univer 双击进入单元格编辑 */
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  var pendingCellMenu = null;
+  function onImagePointerDown(ev){
+    if(ev.button !== 2){ pendingCellMenu = null; return; }
+    var hit = imageAtEvent(ev);
+    if(!hit || hit.kind !== "cell"){ pendingCellMenu = null; return; }
+    /* 只截单元格图片：浮动图右键仍交给 Univer 原生菜单（裁剪/翻转/排列/组合等） */
+    pendingCellMenu = hit;
+    ev.stopPropagation();
+  }
+  function onImageContextMenu(ev){
+    var hit = pendingCellMenu || imageAtEvent(ev);
+    pendingCellMenu = null;
+    if(!hit || hit.kind !== "cell") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var items = [
+      { label: "查看大图", onClick: function(){ openSheetImagePreview(hit.source, container); } },
+      { label: "复制图片", onClick: function(){ copySheetImage(hit.source); } }
+    ];
+    if(!opts.readOnly){
+      items.push({
+        label: "删除图片", danger: true,
+        onClick: function(){
+          try{
+            if(!cmdService || !window.UniverSheets || !window.UniverSheets.ClearSelectionContentCommand) return;
+            cmdService.executeCommand(window.UniverSheets.ClearSelectionContentCommand.id, {
+              unitId: hit.unitId, subUnitId: hit.subUnitId, ranges: [hit.range]
+            });
+          }catch(e){ /* 命令失败时保留单元格内容 */ }
+        }
+      });
+    }
+    openSheetImageMenu(ev.clientX, ev.clientY, items);
+  }
+  container.addEventListener("click", onImagePreviewClick, true);
+  container.addEventListener("dblclick", onImagePreviewDblClick, true);
+  container.addEventListener("pointerdown", onImagePointerDown, true);
+  container.addEventListener("contextmenu", onImageContextMenu, true);
 
   var dirtySub = null;
   var dirtyTimer = null;
@@ -351,9 +587,6 @@ export async function openSheetView(opts){
   }
   if(!opts.readOnly && typeof opts.onDirty === "function"){
     /* 实例本身没有 onCommandExecuted：命令事件在 ICommandService 上，旧写法恒为 undefined（改动不置脏） */
-    var cmdInjector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
-    var UC = window.UniverCore;
-    var cmdService = cmdInjector && UC && UC.ICommandService ? cmdInjector.get(UC.ICommandService) : null;
     if(cmdService && typeof cmdService.onCommandExecuted === "function"){
       userInputEvents.forEach(function(ev){ container.addEventListener(ev, noteUserInput, true); });
       lastSig = sheetDataSig();
@@ -448,6 +681,17 @@ export async function openSheetView(opts){
       mention = null;
       if(dirtyTimer){ clearTimeout(dirtyTimer); dirtyTimer = null; }
       userInputEvents.forEach(function(ev){ container.removeEventListener(ev, noteUserInput, true); });
+      container.removeEventListener("click", onImagePreviewClick, true);
+      container.removeEventListener("dblclick", onImagePreviewDblClick, true);
+      container.removeEventListener("pointerdown", onImagePointerDown, true);
+      container.removeEventListener("contextmenu", onImageContextMenu, true);
+      pendingCellMenu = null;
+      closeSheetImageMenu();
+      if(pasteCellSub){
+        if(typeof pasteCellSub === "function"){ try{ pasteCellSub(); }catch(e){ /* 忽略 */ } }
+        else if(typeof pasteCellSub.dispose === "function"){ try{ pasteCellSub.dispose(); }catch(e){ /* 忽略 */ } }
+      }
+      pasteCellSub = null;
       if(dirtySub){
         if(typeof dirtySub === "function"){ try{ dirtySub(); }catch(e){ /* 忽略 */ } }
         else if(typeof dirtySub.dispose === "function"){ try{ dirtySub.dispose(); }catch(e){ /* 忽略 */ } }

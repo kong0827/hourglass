@@ -884,6 +884,176 @@ body.ai-release-open{overflow:hidden;}
   .ai-release-foot{flex-wrap:wrap;}
 }
 
+/* ===== 评论 AI：一键总结 / 逐条建议 / 回复草稿（公共，首屏可用） =====
+   原先只在文档视图按需样式里，工作项抽屉 / 需求抽屉 / 需求池评论也使用同一套 DOM；
+   文档阅读页评论侧栏专属的高度约束仍留在 views-req-docs.css。 */
+.cmtai-summary-btn{
+  flex:none;height:28px;padding:0 9px;border:1px solid var(--primary-border);border-radius:var(--r-xs);
+  background:var(--primary-soft);color:var(--primary-fg);font:inherit;font-size:12px;font-weight:600;
+  display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;
+}
+.cmtai-summary-btn:hover{background:var(--surface);border-color:var(--primary);}
+.cmtai-summary-btn.is-off{opacity:.55;cursor:not-allowed;}
+.cmtai-summary-btn[hidden]{display:none;}
+.cmtai-slot{flex:none;margin:0 0 8px;}
+.cmtai-slot[hidden]{display:none;}
+.cmtai-card{
+  border:1px solid var(--primary-border);border-radius:var(--r-md);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--primary-soft) 45%,var(--surface)) 0%,var(--surface) 55%);
+  padding:11px 12px 10px;box-shadow:var(--shadow-sm);
+  display:flex;flex-direction:column;max-height:min(62vh,540px);
+}
+.cmtai-card.loading{max-height:none;background:var(--surface);border-style:dashed;border-color:var(--border-strong);}
+.cmtai-card.error{max-height:none;background:var(--danger-soft);border-color:var(--danger-border);}
+/* 展开补充要求时把卡片放宽，保证正文仍有可读高度；矮屏由侧栏整体滚动兜底 */
+.cmtai-card.req-open{max-height:min(76vh,640px);}
+/* 结果多时正文区自己滚动，标题与底部操作（重新总结等）始终可见 */
+.cmtai-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  margin-right:-4px;padding-right:4px;}
+.cmtai-body::-webkit-scrollbar{width:6px;}
+.cmtai-body::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px;}
+.cmtai-body::-webkit-scrollbar-track{background:transparent;}
+.cmtai-head{display:flex;align-items:center;gap:7px;margin-bottom:8px;flex:none;}
+.cmtai-ico{
+  width:22px;height:22px;border-radius:6px;background:var(--primary);color:#fff;flex:none;
+  display:inline-flex;align-items:center;justify-content:center;font-size:12px;line-height:1;
+}
+.cmtai-title{font-size:12.5px;font-weight:650;color:var(--text);}
+.cmtai-sub{font-size:11px;color:var(--text-4);margin-top:1px;}
+.cmtai-head .sp{flex:1;}
+.cmtai-x{
+  flex:none;width:20px;height:20px;padding:0;border:none;border-radius:4px;background:transparent;
+  color:var(--text-4);font-size:15px;line-height:1;cursor:pointer;
+}
+.cmtai-x:hover{background:var(--surface-hover);color:var(--text-2);}
+.cmtai-sec{margin-top:8px;}
+.cmtai-sec h5{
+  margin:0 0 4px;font-size:11px;letter-spacing:.2px;color:var(--text-3);font-weight:650;
+  display:flex;align-items:center;gap:5px;
+}
+.cmtai-sec h5 i{width:5px;height:5px;border-radius:50%;background:var(--primary);display:block;flex:none;}
+.cmtai-sec.open h5 i{background:var(--warning);}
+.cmtai-sec.todo h5 i{background:var(--success);}
+.cmtai-sec ul{margin:0;padding:0 0 0 2px;list-style:none;display:flex;flex-direction:column;gap:4px;}
+.cmtai-sec li{position:relative;padding-left:10px;font-size:12.5px;line-height:1.6;color:var(--text-2);overflow-wrap:anywhere;}
+.cmtai-sec li::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:var(--border-strong);}
+.cmtai-sec li .who{font-size:11px;color:var(--text-4);margin-left:4px;}
+/* 待办逐条隔开：长文本在窄侧栏里不会糊成一片；负责人做成小胶囊跟在句末 */
+.cmtai-todo{display:flex;align-items:flex-start;gap:6px;padding:6px 0;font-size:12.5px;line-height:1.65;color:var(--text-2);}
+.cmtai-todo + .cmtai-todo{border-top:1px dashed var(--border);}
+.cmtai-todo .tx{flex:1;min-width:0;overflow-wrap:anywhere;}
+.cmtai-todo .tx em{display:inline-block;margin-left:6px;padding:0 6px;border-radius:var(--r-pill);
+  background:var(--surface-hover);color:var(--text-3);font-size:11px;line-height:17px;font-style:normal;vertical-align:1px;}
+.cmtai-todo .risk{
+  flex:none;padding:0 5px;border:1px solid var(--warning-border);border-radius:4px;
+  background:var(--warning-soft);color:var(--warning-fg);font-size:10.5px;line-height:16px;
+}
+.cmtai-link{
+  flex:none;padding:0;border:none;background:transparent;color:var(--primary-fg);
+  font:inherit;font-size:11.5px;line-height:inherit;cursor:pointer;white-space:nowrap;
+}
+.cmtai-link:hover{text-decoration:underline;}
+.cmtai-foot{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin-top:9px;padding-top:8px;border-top:1px dashed var(--border);
+}
+.cmtai-foot .src{flex:1 1 140px;min-width:140px;font-size:10.5px;color:var(--text-4);line-height:1.4;}
+.cmtai-foot .acts{display:flex;gap:8px;flex:none;margin-left:auto;}
+.cmtai-foot .acts button{
+  padding:0;border:none;background:transparent;color:var(--text-3);font:inherit;font-size:11.5px;cursor:pointer;
+}
+.cmtai-foot .acts button:hover{color:var(--primary-fg);}
+.cmtai-loading{display:flex;align-items:center;gap:8px;padding:2px 0;font-size:12.5px;color:var(--text-2);}
+.cmtai-loading .spin{
+  width:16px;height:16px;flex:none;border-radius:50%;
+  border:2px solid var(--primary-border);border-top-color:var(--primary);
+  animation:cmtai-spin .8s linear infinite;
+}
+@keyframes cmtai-spin{to{transform:rotate(360deg);}}
+.cmtai-step{margin-left:auto;font-size:11px;color:var(--text-4);font-variant-numeric:tabular-nums;}
+.cmtai-hint{margin-top:6px;font-size:10.5px;color:var(--text-4);line-height:1.5;}
+/* 补充要求：只调整这次的整理方式与详略；要求随请求发送，不落库 */
+.ai-reqbox{margin-top:0;}
+.cmtai-reqtag{
+  display:flex;align-items:center;gap:6px;margin:-2px 0 8px;padding:5px 8px;flex:none;
+  border:1px dashed var(--primary-border);border-radius:var(--r-xs);background:var(--primary-soft);
+  font-size:11.5px;color:var(--primary-fg);
+}
+.cmtai-reqtag .lb{flex:none;font-weight:650;}
+.cmtai-reqtag .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2);}
+.cmtai-reqtag .lnk{
+  flex:none;padding:0;border:none;background:transparent;color:var(--primary-fg);
+  font:inherit;font-size:11.5px;cursor:pointer;
+}
+.cmtai-reqtag .lnk:hover{text-decoration:underline;}
+.cmtai-reqbox{
+  flex:none;margin-top:8px;padding:8px 9px 9px;
+  border:1px solid var(--primary-border);border-radius:var(--r-sm);background:var(--surface);
+}
+.cmtai-reqbox .ttl{font-size:11.5px;font-weight:650;color:var(--text-2);margin-bottom:5px;}
+.cmtai-req-input{
+  width:100%;box-sizing:border-box;min-height:44px;max-height:88px;resize:vertical;
+  padding:6px 8px;border:1px solid var(--border-strong);border-radius:var(--r-xs);
+  background:var(--surface);color:var(--text);font:inherit;font-size:12px;line-height:1.5;
+}
+.cmtai-req-input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft);}
+.cmtai-req-chips{display:flex;gap:6px;margin-top:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;}
+.cmtai-req-chips::-webkit-scrollbar{display:none;}
+.cmtai-req-chips .chip{
+  flex:none;padding:0 8px;height:22px;border:1px solid var(--border-strong);border-radius:var(--r-pill);
+  background:var(--surface);color:var(--text-3);font:inherit;font-size:11px;line-height:20px;
+  cursor:pointer;white-space:nowrap;
+}
+.cmtai-req-chips .chip:hover{border-color:var(--primary-border);color:var(--primary-fg);}
+.cmtai-req-chips .chip.on{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+.cmtai-req-acts{display:flex;align-items:center;gap:8px;margin-top:7px;}
+.cmtai-req-acts .hint{flex:1;min-width:0;font-size:10.5px;color:var(--text-4);}
+.cmtai-req-acts .ghost{
+  padding:0 8px;height:24px;border:none;border-radius:var(--r-xs);background:transparent;
+  color:var(--text-3);font:inherit;font-size:11.5px;cursor:pointer;
+}
+.cmtai-req-acts .ghost:hover{background:var(--surface-hover);color:var(--text-2);}
+.cmtai-req-acts .go{
+  flex:none;padding:0 12px;height:26px;border:1px solid var(--primary);border-radius:var(--r-xs);
+  background:var(--primary);color:#fff;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;
+}
+.cmtai-req-acts .go:hover{filter:brightness(.96);}
+.cmtai-req-echo{
+  display:flex;align-items:baseline;gap:6px;margin-bottom:7px;padding:5px 8px;
+  border-radius:var(--r-xs);background:var(--surface-hover);font-size:11.5px;color:var(--text-2);
+}
+.cmtai-req-echo .lb{flex:none;font-weight:650;color:var(--text-3);}
+.cmtai-req-echo .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cmtai-error{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.6;color:var(--danger-fg);}
+.cmtai-error .acts{margin-left:auto;display:flex;gap:8px;flex:none;}
+.cmtai-error .acts button{
+  padding:0;border:none;background:transparent;color:var(--danger-fg);
+  font:inherit;font-size:11.5px;text-decoration:underline;cursor:pointer;
+}
+.cmtai-sug{
+  display:flex;align-items:flex-start;gap:7px;margin-top:9px;padding:7px 8px;
+  border:1px dashed var(--primary-border);border-radius:var(--r-xs);
+  background:color-mix(in srgb,var(--primary-soft) 25%,var(--surface));
+}
+.cmtai-sug .ico{flex:none;margin-top:2px;font-size:11px;line-height:1;color:var(--primary);}
+.cmtai-sug .tx{flex:1;min-width:0;font-size:11.5px;line-height:1.6;color:var(--text-2);}
+.cmtai-sug .tx b{color:var(--text);font-weight:650;}
+.cmtai-sug .acts{display:flex;gap:8px;flex:none;}
+.cmtai-sug .acts button{
+  padding:0;border:none;background:transparent;color:var(--primary-fg);font:inherit;font-size:11px;cursor:pointer;
+}
+.cmtai-sug .acts button.ghost{color:var(--text-3);}
+.cmtai-sug .acts button:hover{text-decoration:underline;}
+.cmtai-draft-tag{
+  align-self:flex-start;display:inline-flex;align-items:center;gap:4px;margin-bottom:6px;
+  padding:0 6px;border:1px solid var(--primary-border);border-radius:var(--r-pill);
+  background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;line-height:16px;
+}
+.cmtai-draft-tag[hidden]{display:none;}
+@media (max-width:640px){
+  .cmtai-foot{flex-direction:column;align-items:flex-start;}
+  .cmtai-foot .acts{width:100%;justify-content:flex-end;}
+}
 /* ---------- 文件附件：输入区文件条 + 用户气泡文件条 ---------- */
 .ai-attach-file{
   display:inline-flex;align-items:center;gap:6px;max-width:240px;height:36px;padding:0 6px 0 9px;

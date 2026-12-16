@@ -52,6 +52,8 @@ public class DemandQuery {
     private boolean watchingOnly;
     /** default/priority/expect/wsjf/created */
     private String sort = "default";
+    /** asc/desc，空 = 按 sort 的默认方向 */
+    private String sortDir;
     private int offset;
     private int limit = 50;
     /** 项目可见范围：null 表示不过滤（owner/admin/viewer） */

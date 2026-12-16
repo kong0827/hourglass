@@ -75,6 +75,7 @@ var BOARD_PAGE_SIZE = 20;
 /* 列内排序只影响看板展示，不改服务端保存的手动顺序；自动排序下该列停用拖拽 */
 var COL_SORTS = ["manual", "due", "priority"];
 var COL_SORT_LABEL = { manual: "手动", due: "截止日期", priority: "优先级" };
+var COL_SORT_DEFAULT_DIR = { manual: "asc", due: "asc", priority: "asc" };
 var COL_SORT_KEY = "ds.boardColSort.v1";
 /* 回到顶部按钮在列内滚过约一屏后出现 */
 var COL_TOP_AT = 360;
@@ -281,15 +282,32 @@ function colSortKey(){
 function readColSorts(){
   try{ return JSON.parse(localStorage.getItem(colSortKey()) || "{}") || {}; }catch(e){ return {}; }
 }
-function colSortOf(colId){
+function colSortEntry(colId){
   var v = readColSorts()[colId];
-  return COL_SORTS.indexOf(v) >= 0 ? v : "manual";
+  if(v && typeof v === "object"){
+    var m = COL_SORTS.indexOf(v.mode) >= 0 ? v.mode : "manual";
+    var d = v.dir === "asc" || v.dir === "desc" ? v.dir : COL_SORT_DEFAULT_DIR[m];
+    return { mode: m, dir: d };
+  }
+  var old = COL_SORTS.indexOf(v) >= 0 ? v : "manual";
+  return { mode: old, dir: COL_SORT_DEFAULT_DIR[old] };
 }
-function setColSort(colId, mode){
+function colSortOf(colId){
+  return colSortEntry(colId).mode;
+}
+function colSortDirOf(colId){
+  return colSortEntry(colId).dir;
+}
+function colSortLabelOf(colId){
+  var e = colSortEntry(colId);
+  if(e.mode === "manual") return COL_SORT_LABEL.manual;
+  return COL_SORT_LABEL[e.mode] + (e.dir === "desc" ? " ↓" : " ↑");
+}
+function setColSort(colId, mode, dir){
   if(COL_SORTS.indexOf(mode) === -1) return;
   var all = readColSorts();
   if(mode === "manual") delete all[colId];
-  else all[colId] = mode;
+  else all[colId] = { mode: mode, dir: dir === "asc" || dir === "desc" ? dir : COL_SORT_DEFAULT_DIR[mode] };
   try{ localStorage.setItem(colSortKey(), JSON.stringify(all)); }catch(e){ /* 受限环境忽略 */ }
 }
 function colSortRank(code){
@@ -301,18 +319,26 @@ function sortColumnItems(items, colId){
   if(colId === "done") return items;
   var mode = colSortOf(colId);
   if(mode === "manual") return items;
+  var dir = colSortDirOf(colId);
+  var sign = dir === "desc" ? -1 : 1;
   var arr = items.slice();
   if(mode === "due"){
     arr.sort(function(a, b){
       var ad = a.dueDate ? parseDate(a.dueDate) : null;
       var bd = b.dueDate ? parseDate(b.dueDate) : null;
-      var av = ad ? ad.getTime() : Infinity;
-      var bv = bd ? bd.getTime() : Infinity;
+      if(!ad && !bd) return 0;
+      if(!ad) return 1;
+      if(!bd) return -1;
+      var av = ad.getTime(), bv = bd.getTime();
       if(av === bv) return 0;
-      return av < bv ? -1 : 1;
+      return (av < bv ? -1 : 1) * sign;
     });
   }else if(mode === "priority"){
-    arr.sort(function(a, b){ return colSortRank(a.priority) - colSortRank(b.priority); });
+    arr.sort(function(a, b){
+      var ar = colSortRank(a.priority), br = colSortRank(b.priority);
+      if(ar === br) return 0;
+      return (ar < br ? -1 : 1) * sign;
+    });
   }
   return arr;
 }
@@ -1591,7 +1617,7 @@ function openColMenu(anchor, colId){
       : '');
   if(!col.done){
     html += '<button class="menu-item" type="button" data-col-menu-sort="' + esc(colId) + '">' +
-      '<span>列内排序：' + COL_SORT_LABEL[colSortOf(colId)] + '</span></button>';
+      '<span>列内排序：' + colSortLabelOf(colId) + '</span></button>';
   }
   html += '<button class="menu-item" type="button" data-col-menu-fold="' + esc(colId) + '">' +
     '<span>' + (state.collapsedCols[colId] ? "展开列" : "折叠列") + '</span></button>';
@@ -1654,15 +1680,23 @@ function openColMenu(anchor, colId){
 }
 function openColSortMenu(anchor, colId){
   var cur = colSortOf(colId);
+  var curDir = colSortDirOf(colId);
   var cd = state.board && state.board.columns[colId];
   var loaded = cd && cd.items ? cd.items.length : 0;
   var matched = (cd && cd.matched) || 0;
   var html = '<div class="menu-title">列内排序</div>';
   COL_SORTS.forEach(function(mode){
+    var on = mode === cur;
+    var dirTag = on && mode !== "manual" ? (curDir === "desc" ? " ↓" : " ↑") : "";
     html += '<button class="menu-item" type="button" data-colsort-pick="' + mode + '">' +
-      '<span>' + COL_SORT_LABEL[mode] + '</span>' +
-      (mode === cur ? '<span class="k">当前</span>' : '') + '</button>';
+      '<span>' + COL_SORT_LABEL[mode] + dirTag + '</span>' +
+      (on ? '<span class="k">当前</span>' : '') + '</button>';
   });
+  if(cur !== "manual"){
+    html += '<button class="menu-item" type="button" data-colsort-dir>' +
+      '<span>' + (curDir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '</span>' +
+      '<span class="k">' + (curDir === "desc" ? "↓" : "↑") + '</span></button>';
+  }
   html += '<div class="menu-note">' +
     (loaded < matched ? "只对已加载的 " + loaded + " 条排序 · " : "") +
     "自动排序下不能拖动卡片</div>";
@@ -1670,10 +1704,21 @@ function openColSortMenu(anchor, colId){
   el.className = "menu";
   el.innerHTML = html;
   el.addEventListener("click", function(e){
+    var dirBtn = e.target.closest("[data-colsort-dir]");
+    if(dirBtn){
+      UI.closeAllPops();
+      setColSort(colId, cur, curDir === "desc" ? "asc" : "desc");
+      var db = board.querySelector('.board-col[data-col="' + colId + '"] .board-col-body');
+      if(db) db.scrollTop = 0;
+      render({animate:false});
+      return;
+    }
     var b = e.target.closest("[data-colsort-pick]");
     if(!b) return;
     UI.closeAllPops();
-    setColSort(colId, b.dataset.colsortPick);
+    var picked = b.dataset.colsortPick;
+    if(picked !== "manual" && picked === cur) setColSort(colId, picked, curDir === "desc" ? "asc" : "desc");
+    else setColSort(colId, picked);
     /* 换了排序就看新顺序的开头，不沿用旧滚动位置 */
     var bodyEl = board.querySelector('.board-col[data-col="' + colId + '"] .board-col-body');
     if(bodyEl) bodyEl.scrollTop = 0;

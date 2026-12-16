@@ -68,7 +68,7 @@ var cache = null, seq = 0, loading = false, filterWorkspace = "";
 var viewMode = "person";
 var workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"", open:false }, workloadOptions = {};
 var workloadReqSetIds = [];
-var ui = { q:"", status:"", group:"none", sort:"load", shown:24 };
+var ui = { q:"", status:"", group:"none", sort:"load", sortDir:"desc", shown:24 };
 var memberUi = { key:"", openedHere:false, taskFilter:"all", projectId:"", pub:"all", taskShown:20, logScope:"week", dayIdx:"", logShown:20, focus:"" };
 /* 成员工作台内的「手里的工作项」与计时明细均走服务端分页，这里保存当前页游标 */
 var memberTasks = { key:"", projectId:"", pub:"all", filter:"all", items:[], total:0, hasMore:false, loading:false, seq:0, ready:false };
@@ -86,7 +86,9 @@ var STATUS_META = {
   ok:   { label:"正常", cls:"ok" },
   idle: { label:"空闲", cls:"idle" }
 };
-var SORT_OPTIONS = [["load","负载从高到低"],["remaining","待完成工时从多到少"],["overdue","逾期工作项从多到少"],["name","姓名"]];
+var SORT_OPTIONS = [["load","负载"],["remaining","待完成工时"],["overdue","逾期工作项"],["name","姓名"]];
+var SORT_DEFAULT_DIR = { load:"desc", remaining:"desc", overdue:"desc", name:"asc" };
+function wlSortDir(){ return ui.sortDir === "asc" || ui.sortDir === "desc" ? ui.sortDir : (SORT_DEFAULT_DIR[ui.sort] || "asc"); }
 var GROUP_OPTIONS = [["none","不分组"],["company","按公司"],["role","按角色"],["project","按项目"],["status","按状态"]];
 
 function loadPrefs(){
@@ -97,11 +99,12 @@ function loadPrefs(){
     if(pref.mode === "person" || pref.mode === "week") viewMode = pref.mode;
     if(GROUP_OPTIONS.some(function(o){ return o[0] === pref.group; })) ui.group = pref.group;
     if(SORT_OPTIONS.some(function(o){ return o[0] === pref.sort; })) ui.sort = pref.sort;
+    if(pref.sortDir === "asc" || pref.sortDir === "desc") ui.sortDir = pref.sortDir;
     if(PERIOD_OPTIONS.some(function(o){ return o[0] === pref.period; })) period = pref.period;
   }catch(e){ /* 本机偏好损坏时按默认展示 */ }
 }
 function savePrefs(){
-  try{ localStorage.setItem(PREF_KEY, JSON.stringify({ mode:viewMode, group:ui.group, sort:ui.sort, period:period })); }catch(e){ /* 隐私模式忽略 */ }
+  try{ localStorage.setItem(PREF_KEY, JSON.stringify({ mode:viewMode, group:ui.group, sort:ui.sort, sortDir:wlSortDir(), period:period })); }catch(e){ /* 隐私模式忽略 */ }
 }
 loadPrefs();
 
@@ -191,6 +194,7 @@ function workloadFiltersHTML(){
     + (person
       ? '<label>分组 <select class="mini-select' + (ui.group !== "none" ? ' is-filtered' : '') + '" data-wl-group>' + GROUP_OPTIONS.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === ui.group ? ' selected' : '') + '>' + o[1] + '</option>'; }).join("") + '</select></label>'
         + '<label>排序 <select class="mini-select' + (ui.sort !== "load" ? ' is-filtered' : '') + '" data-wl-sort>' + SORT_OPTIONS.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === ui.sort ? ' selected' : '') + '>' + o[1] + '</option>'; }).join("") + '</select></label>'
+        + '<button class="btn sm ghost smart-sort-dir" type="button" data-wl-sortdir aria-label="切换排序方向" title="' + (wlSortDir() === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' + (wlSortDir() === "desc" ? "↓" : "↑") + '</button>'
       : '')
     + '<button class="btn sm soft" type="button" data-workload-clear>' + icon("close", 13) + '清除筛选</button>';
   var html = '<div class="wl-filterbar' + (open ? ' is-open' : '') + '">'
@@ -620,10 +624,18 @@ function memberMatchesSearch(mv, terms){
   return terms.every(function(t){ return hay.indexOf(t) !== -1; });
 }
 function compareViews(a, b){
-  if(ui.sort === "remaining") return loadRemainingOf(b.m) - loadRemainingOf(a.m) || String(a.m.name || "").localeCompare(String(b.m.name || ""), "zh");
-  if(ui.sort === "overdue") return b.counts.overdue - a.counts.overdue || (Number(b.m.loadPct) || 0) - (Number(a.m.loadPct) || 0);
-  if(ui.sort === "name") return String(a.m.name || "").localeCompare(String(b.m.name || ""), "zh");
-  return (Number(b.m.loadPct) || 0) - (Number(a.m.loadPct) || 0) || String(a.m.name || "").localeCompare(String(b.m.name || ""), "zh");
+  var sign = wlSortDir() === "desc" ? -1 : 1;
+  function cmpNum(x, y){ return x === y ? 0 : (x < y ? -1 : 1) * sign; }
+  function byName(){ return String(a.m.name || "").localeCompare(String(b.m.name || ""), "zh"); }
+  if(ui.sort === "remaining") return cmpNum(loadRemainingOf(a.m), loadRemainingOf(b.m)) || byName();
+  if(ui.sort === "overdue") return cmpNum(Number(a.counts.overdue) || 0, Number(b.counts.overdue) || 0) || cmpNum(Number(a.m.loadPct) || 0, Number(b.m.loadPct) || 0) || byName();
+  if(ui.sort === "name"){
+    var na = String(a.m.name || ""), nb = String(b.m.name || "");
+    if(!na && nb) return 1;
+    if(na && !nb) return -1;
+    return na.localeCompare(nb, "zh") * sign;
+  }
+  return cmpNum(Number(a.m.loadPct) || 0, Number(b.m.loadPct) || 0) || byName();
 }
 function memberStatusTag(status){
   var meta = STATUS_META[status] || STATUS_META.ok;
@@ -1598,6 +1610,13 @@ if($("workloadBody")) $("workloadBody").addEventListener("click", function(e){
   if(e.target.closest("[data-empty-action]")){ loadWorkload(); return; }
   if(e.target.closest("[data-member-export]")){ exportMember(); return; }
 
+  if(e.target.closest("[data-wl-sortdir]")){
+    ui.sortDir = wlSortDir() === "desc" ? "asc" : "desc";
+    ui.shown = LIST_PAGE;
+    savePrefs();
+    renderRosterOnly();
+    return;
+  }
   var statusChip = e.target.closest("[data-member-status]");
   if(statusChip){ ui.status = ui.status === statusChip.dataset.memberStatus ? "" : statusChip.dataset.memberStatus; ui.shown = LIST_PAGE; renderRosterOnly(); return; }
   var more = e.target.closest("[data-member-more]");
@@ -1679,7 +1698,10 @@ if($("workloadBody")) $("workloadBody").addEventListener("change", function(e){
     return;
   }
   if(e.target.closest("[data-wl-sort]")){
-    ui.sort = e.target.value; savePrefs();
+    ui.sort = e.target.value;
+    ui.sortDir = SORT_DEFAULT_DIR[ui.sort] || "asc";
+    ui.shown = LIST_PAGE;
+    savePrefs();
     renderRosterOnly();
     return;
   }

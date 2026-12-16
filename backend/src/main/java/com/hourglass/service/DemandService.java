@@ -248,8 +248,10 @@ public class DemandService {
     public DemandBoardResponse board(String workspaceId, String userId, DemandQuery base) {
         prepare(workspaceId, userId, base);
         normalizeFilters(base);
-        /* 看板按列内手动顺序展示；未排过序（sort_rank=0）时仍回落到优先级/创建时间 */
-        base.setSort("rank");
+        /* 默认/手动排序按列内 sort_rank；时间、优先级、WSJF 等排序由服务端整列排好再截首屏，
+           否则前端只能重排已加载的 limit 条，超出首屏的最新/最久条目排不进来 */
+        String sort = validChoice(base.getSort(), DEMAND_BOARD_SORTS);
+        base.setSort(sort == null ? "rank" : sort);
         int safeLimit = Math.max(1, Math.min(MAX_PAGE_SIZE, base.getLimit() <= 0 ? 50 : base.getLimit()));
         base.setLimit(safeLimit);
         /* 列头计数不随阶段筛选变化：筛选只作用于该阶段所属的列，另一列仍展示全部 */
@@ -293,6 +295,7 @@ public class DemandService {
 
     private static final String[] DEMAND_STATUSES = {"review", "pass", "plan", "done", "closed"};
     private static final String[] DELIVERY_STAGES = {"waiting", "active", "donePending", "delivered"};
+    private static final String[] DEMAND_BOARD_SORTS = {"rank", "priority", "expect", "wsjf", "created", "updated"};
 
     /** 主状态工作页：页签总量不受当前筛选影响，指标和分页卡片响应当前筛选。 */
     public com.hourglass.dto.DemandWorkpageResponse workpage(String workspaceId, String userId, DemandQuery query) {
@@ -1154,6 +1157,7 @@ public class DemandService {
         q.setWatchingOnly(src.isWatchingOnly());
         q.setLite(src.isLite());
         q.setSort(src.getSort());
+        q.setSortDir(src.getSortDir());
         q.setOffset(src.getOffset());
         q.setLimit(src.getLimit());
         q.setViewerId(src.getViewerId());

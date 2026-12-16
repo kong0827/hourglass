@@ -14,8 +14,8 @@ import java.util.Set;
  */
 public final class AppLimits {
 
-    /** 单个附件 / 导入文件上限（字节），默认 10MB */
-    public static final long UPLOAD_MAX_BYTES = 10L * 1024 * 1024;
+    /** 单个附件 / 导入文件上限（字节），默认 50MB */
+    public static final long UPLOAD_MAX_BYTES = 50L * 1024 * 1024;
     /** 附件框一次最多选几个文件 */
     public static final int UPLOAD_MAX_FILES = 20;
     /** 评论附件一次最多几个（比任务附件更严，避免评论区被附件淹没） */

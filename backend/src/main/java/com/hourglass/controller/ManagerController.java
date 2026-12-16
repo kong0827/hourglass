@@ -164,8 +164,9 @@ public class ManagerController {
                                                 @RequestParam(required = false) String owner,
                                                 @RequestParam(required = false) String q,
                                                 @RequestParam(required = false) String sort,
+                                                @RequestParam(required = false) String sortDir,
                                                 @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(managerService.risks(ctx.getWsId(), ctx.getUserId(), scope, owner, q, sort));
+        return ApiResult.ok(managerService.risks(ctx.getWsId(), ctx.getUserId(), scope, owner, q, sort, sortDir));
     }
 
     /** 风险列表分页：type=overdue|blocked|stagnant，配合范围/负责人/关键字/排序筛选。 */
@@ -176,11 +177,12 @@ public class ManagerController {
             @RequestParam(required = false) String owner,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String sortDir,
             @RequestParam(required = false) Integer offset,
             @RequestParam(required = false) Integer limit,
             @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(managerService.riskTasks(ctx.getWsId(), ctx.getUserId(),
-                type, scope, owner, q, sort, offset, limit));
+                type, scope, owner, q, sort, sortDir, offset, limit));
     }
 
     @GetMapping("/investment")

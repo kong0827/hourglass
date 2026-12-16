@@ -6,9 +6,7 @@
 .sv-set-label{font-size:12px;color:var(--text-3);}
 .sv-set-select{max-width:280px;}
 .sv-strong{font-weight:600;color:var(--text);}
-.sv-sub{font-size:12px;line-height:18px;color:var(--text-3);}
-.sv-sub.ok{color:var(--success-fg);}
-.sv-sub.warn{color:var(--warning-fg);}
+/* .sv-sub / .ok / .warn 已迁入首屏 components.css：版本引导页未加载本文件 */
 .sv-test{font-weight:550;color:var(--text);}
 .sv-test.ok{color:var(--success-fg);}
 .sv-test.warn{color:var(--warning-fg);}

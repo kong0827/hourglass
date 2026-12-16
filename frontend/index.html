@@ -1851,10 +1851,9 @@
                     <span>正文格式</span>
                     <select id="newReqDocFormat">
                       <option value="markdown">Markdown（默认）</option>
-                      <option value="univer">文档（富文本）</option>
                       <option value="sheet">表格（Excel）</option>
                     </select>
-                    <small id="newReqDocFormatHint">Markdown：保存为 .md，阅读与老阅读都能直接编辑；富文本：像 Word 一样所见即所得。</small>
+                    <small id="newReqDocFormatHint">Markdown：保存为 .md，阅读与老阅读都能直接编辑。</small>
                   </label>
                 </div>
                 <div class="nd-src-body" id="newReqDocTemplateBody" hidden>
@@ -1869,7 +1868,7 @@
                   <label class="doc-pick">
                     <span>选择文件</span>
                     <input id="newReqDocFile" type="file" accept=".docx,.doc,.md,.markdown,.txt,.html,.htm,.xlsx">
-                    <small>支持 Word / Markdown / TXT / HTML / Excel(.xlsx)；Word 与 HTML 转为静态富文本，脚本、外链样式与相对路径资源不导入</small>
+                    <small>支持 Word / Markdown / TXT / HTML / Excel(.xlsx)；Word 与 HTML 转为 Markdown，表格与图片保留，字体、颜色、合并单元格等样式按 Markdown 降级</small>
                   </label>
                   <div class="doc-import-inline" id="newReqDocPreview" hidden>
                     <div class="doc-import-inline-bar">
@@ -1925,8 +1924,8 @@
                     <span>正文格式</span>
                     <select id="docTplNewFormat">
                       <option value="markdown">Markdown</option>
-                      <option value="html">富文本</option>
                     </select>
+                    <small>模板统一使用 Markdown；存量富文本模板在套用时会自动转换</small>
                   </label>
                 </div>
                 <label class="reqdoc-dlg-field">
@@ -3862,6 +3861,20 @@
               </div>
             </div>
 
+            <div class="panel" data-set-pane="space" id="set-docformats" hidden>
+              <div class="panel-head">
+                <h3>新建文档格式</h3>
+                <span class="meta-right" id="docFormatsHint">全空间统一 · 空间主可改</span>
+              </div>
+              <p class="set-hint">决定新建文档时能选择的正文格式和它们的显示名称。名称留空即用默认名。富文本（Univer）是旧格式，默认关闭；关闭后新建、导入与模板都使用 Markdown。表格是独立格式，不受 Markdown 关闭影响。</p>
+              <div id="setDocFormatsList"></div>
+              <div class="set-actions set-actions-pagehead">
+                <button class="btn primary" type="button" id="btnDocFormatsSave">保存设置</button>
+                <button class="btn ghost" type="button" id="btnDocFormatsReset">恢复默认</button>
+                <span class="foot-note" id="docFormatsState"></span>
+              </div>
+            </div>
+
             <div class="panel set-danger-zone" data-set-pane="space" id="set-ws-danger">
               <div class="panel-head">
                 <h3>退出或删除空间</h3>
@@ -5610,7 +5623,7 @@
         <div class="field">
           <div class="demand-lbl"><label for="dAccept">验收标准</label><span class="demand-opt" id="dAcceptOpt">建议填写</span><span class="demand-count" id="dAcceptCount" aria-live="polite">0/2000</span></div>
           <textarea id="dAccept" maxlength="2000" placeholder="做到什么程度算完成…&#10;例如：1. 项目设置可开启覆盖，并显示当前继承来源&#10;2. 覆盖只影响该项目，其他项目仍按空间设置"></textarea>
-          <span class="hint">写得可验收，评审、排期和测试都会直接引用；留空时提交前体检会提醒。</span>
+          <span class="hint">写得可验收，评审、排期和测试都会直接引用；留空也能提交，提交时会提醒。</span>
         </div>
         <div class="field" id="fDemandAtts">
           <div class="demand-lbl"><label>附件</label><span class="demand-opt">选填</span></div>
@@ -5697,7 +5710,7 @@
       </section>
     </div>
     <div class="demand-foot">
-      <p class="foot-note" id="demandFootNote">提交后进入待评审。提交前体检只提示不拦截。</p>
+      <p class="foot-note" id="demandFootNote">提交后进入待评审。缺验收标准、描述过短或相似需求只做提醒，仍会继续提交。</p>
       <button class="link-btn" type="button" id="demandCheckResume" hidden title="重新开启提交前体检">恢复体检</button>
       <button class="btn" type="button" id="btnCancelDemand">取消</button>
       <button class="btn primary" type="button" id="btnSaveDemand">提交评审</button>

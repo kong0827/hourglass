@@ -6291,16 +6291,23 @@ function startInlineDescEdit(el){
     ed.setContents(descHtmlForEditor(st.before), false);
     var area = inlineDescEditable();
     if(!area){ endInlineDescEdit(false); return; }
-    area.addEventListener("focusout", function(){
-      /* 点图片手柄时 SunEditor 已拦截 mousedown，不会走到这里；
-         其余失焦要等一拍，确认焦点没有落在编辑器外壳里（滚动 / 缩放条）再收尾 */
+    area.addEventListener("focusout", function(e){
+      /* 点图片/手柄时 SunEditor 会先移走焦点（activeElement 回落 BODY），
+         要等一拍确认焦点既没落在编辑器外壳里、也不是这次点击引起的失焦，再收尾 */
       setTimeout(function(){
         if(inlineDesc !== st) return;
         var active = document.activeElement;
-        if(box && active && box.contains(active)) return;
+        if(active && (box.contains(active) || (active.closest && active.closest(".se-modal-area")))) return;
+        if(!e.relatedTarget && (!active || active === document.body)) return;
         endInlineDescEdit(true);
       }, 0);
     });
+    st.onPointerDown = function(e){
+      if(inlineDesc !== st) return;
+      if(box.contains(e.target) || (e.target.closest && e.target.closest(".se-modal-area"))) return;
+      endInlineDescEdit(true);
+    };
+    document.addEventListener("pointerdown", st.onPointerDown, true);
     if(box) box.addEventListener("keydown", function(e){
       if(inlineDesc !== st) return;
       if(e.key === "Escape"){
@@ -6363,6 +6370,10 @@ function endInlineDescEdit(save){
   var st = inlineDesc;
   if(!st) return;
   inlineDesc = null;
+  if(st.onPointerDown){
+    document.removeEventListener("pointerdown", st.onPointerDown, true);
+    st.onPointerDown = null;
+  }
   var val = "";
   if(st.ed){
     try{ val = descHtmlForSave(st.ed.getContents(true)); }catch(e){ val = ""; }

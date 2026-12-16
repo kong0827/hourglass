@@ -136,9 +136,40 @@ function bindWeComRetry(root) {
     });
   });
 }
+var spaceCorpsDirty = false;
+export function wecomSpaceDirty() { return spaceCorpsDirty; }
+export function discardWecomSpaceEdits() { renderSpacePanel(); }
+function collectWecomCorpIds() {
+  var box = $("setWeCom");
+  var ids = [];
+  if (!box) return ids;
+  box.querySelectorAll("[data-wecom-corp]").forEach(function (cb) {
+    if (cb.checked) ids.push(cb.getAttribute("data-wecom-corp"));
+  });
+  return ids;
+}
+/* 返回 Promise：成功 resolve(true)，接口失败 reject(Error)；silent 时不弹单面板 toast */
+export function saveWecomSpaceCorps(opts) {
+  var silent = !!(opts && opts.silent);
+  var box = $("setWeCom");
+  if (!box || !box.querySelector("[data-wecom-corp]")) return Promise.resolve(false);
+  var save = $("btnWeComSpaceSave");
+  if (save) save.disabled = true;
+  return API.put("/api/wecom/workspace/corps", { corpIds: collectWecomCorpIds() }).then(function () {
+    spaceCorpsDirty = false;
+    renderSpacePanel();
+    if (!silent) toast("已保存本空间启用的企业", "fs");
+    return true;
+  }, function (ex) {
+    if (save) save.disabled = false;
+    if (!silent) toast(ex.message || "保存失败", "warn");
+    throw ex;
+  });
+}
 function renderSpacePanel() {
   var box = $("setWeCom");
   if (!box) return;
+  spaceCorpsDirty = false;
   box.innerHTML = '<p class="tiny">加载中…</p>';
   API.get("/api/wecom/workspace").then(function (data) {
     var enabled = (data && data.enabledCorps) || [];
@@ -148,7 +179,12 @@ function renderSpacePanel() {
     var html = "";
     if (data && data.canManage) {
       if (!all.length) {
-        html += '<p class="set-hint" style="margin-top:0">还没有登记任何企业。请平台管理员先在下方「企业登记（平台管理员）」里添加企业微信企业。</p>';
+        var isPlatformAdmin = !!(rt.currentUser && rt.currentUser.role === "admin");
+        html += '<p class="set-hint" style="margin-top:0">'
+          + (isPlatformAdmin
+            ? "还没有登记任何企业。请在下方「企业登记（平台管理员）」里添加企业微信企业。"
+            : "还没有登记任何企业。请联系平台管理员在平台侧登记企业微信企业后再回来启用。")
+          + "</p>";
       } else {
         html += '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>启用</th><th>企业</th><th>CorpID</th><th>状态</th></tr></thead><tbody>'
           + all.map(function (c) {
@@ -186,22 +222,13 @@ function renderSpacePanel() {
     }
     html += '<div id="wecomAdminBox"></div>';
     box.innerHTML = html;
+    box.querySelectorAll("[data-wecom-corp]").forEach(function (cb) {
+      cb.addEventListener("change", function () { spaceCorpsDirty = true; });
+    });
     var save = $("btnWeComSpaceSave");
     if (save) {
       save.addEventListener("click", function () {
-        var ids = [];
-        box.querySelectorAll("[data-wecom-corp]").forEach(function (cb) {
-          if (cb.checked) ids.push(cb.getAttribute("data-wecom-corp"));
-        });
-        save.disabled = true;
-        API.put("/api/wecom/workspace/corps", { corpIds: ids }).then(function () {
-          toast("已保存本空间启用的企业", "fs");
-          renderSpacePanel();
-        }).catch(function (ex) {
-          save.disabled = false;
-          toast(ex.message || "保存失败", "warn");
-          renderSpacePanel();
-        });
+        saveWecomSpaceCorps().catch(function () { /* 已 toast，保留勾选草稿 */ });
       });
     }
     bindWeComRetry(box);

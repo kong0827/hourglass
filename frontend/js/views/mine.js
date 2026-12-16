@@ -242,6 +242,7 @@ var mw = {
   pri: "all",
   blocked: false,
   sort: { pending: "updated", created: "updated", watched: "updated" },
+  sortDir: { pending: "desc", created: "desc", watched: "desc" },
   recent: loadRecent(),
   group: loadGroup(),
   gfold: loadGfold(),
@@ -886,29 +887,46 @@ function devStatusRank(r) {
   var v = DEV_STATUS_ORDER[r.col];
   return v === undefined ? 5 : v;
 }
+var MW_SORT_DEFAULT_DIR = { updated: "desc", priority: "asc", expect: "asc", due: "asc" };
+function mwSortKey(tab) { return mw.sort[tab] || "updated"; }
+function mwSortDir(tab) {
+  var d = mw.sortDir[tab];
+  return d === "asc" || d === "desc" ? d : (MW_SORT_DEFAULT_DIR[mwSortKey(tab)] || "asc");
+}
 function sortRows(rows, devStatusOrder) {
   var tab = currentTab();
-  var key = mw.sort[tab] || "updated";
+  var key = mwSortKey(tab);
+  var sign = mwSortDir(tab) === "desc" ? -1 : 1;
   var arr = rows.slice();
   function byTitle(a, b) { return String(a.title).localeCompare(String(b.title), "zh-Hans-CN"); }
+  function cmpVal(x, y) {
+    if (x === y) return 0;
+    return (x < y ? -1 : 1) * sign;
+  }
   function keyCmp(a, b) {
     if (key === "priority") {
       var x = PRI_RANK[a.pri], y = PRI_RANK[b.pri];
-      return (x === undefined ? 9 : x) - (y === undefined ? 9 : y) || byTitle(a, b);
+      var xr = x === undefined ? 9 : x, yr = y === undefined ? 9 : y;
+      if (xr === yr) return byTitle(a, b);
+      if (xr === 9) return 1;
+      if (yr === 9) return -1;
+      return cmpVal(xr, yr) || byTitle(a, b);
     }
     if (key === "expect") {
       /* 需求看期望上线，工作项看截止日期：合并列表按「最近的时间节点」排，未定的排最后 */
       var xv = a.expect || a.dueDate, yv = b.expect || b.dueDate;
-      var x = xv ? parseDate(xv).getTime() : Infinity;
-      var y = yv ? parseDate(yv).getTime() : Infinity;
-      return x - y || byTitle(a, b);
+      if (!xv && !yv) return byTitle(a, b);
+      if (!xv) return 1;
+      if (!yv) return -1;
+      return cmpVal(parseDate(xv).getTime(), parseDate(yv).getTime()) || byTitle(a, b);
     }
     if (key === "due" && tab === "pending") {
-      var dx = a.dueDate ? parseDate(a.dueDate).getTime() : Infinity;
-      var dy = b.dueDate ? parseDate(b.dueDate).getTime() : Infinity;
-      return dx - dy || byTitle(a, b);
+      if (!a.dueDate && !b.dueDate) return byTitle(a, b);
+      if (!a.dueDate) return 1;
+      if (!b.dueDate) return -1;
+      return cmpVal(parseDate(a.dueDate).getTime(), parseDate(b.dueDate).getTime()) || byTitle(a, b);
     }
-    return (b.updatedTs || 0) - (a.updatedTs || 0) || byTitle(a, b);
+    return cmpVal(b.updatedTs || 0, a.updatedTs || 0) || byTitle(a, b);
   }
   if (devStatusOrder) {
     arr.sort(function (a, b) { return devStatusRank(a) - devStatusRank(b) || keyCmp(a, b); });
@@ -1760,7 +1778,8 @@ function renderToolbar() {
     }
   }
   if (mineDisplayMenu) {
-    var current = mw.sort[tab] || "updated";
+    var current = mwSortKey(tab);
+    var curDir = mwSortDir(tab);
     var gcur = groupDim(tab);
     var gitems = [{ key: "none", label: "不分组" }].concat(groupItemsFor(tab));
     mineDisplayMenu.innerHTML = '<h4>分组</h4>' + gitems.map(function (g) {
@@ -1769,6 +1788,9 @@ function renderToolbar() {
       '<hr><h4>排序</h4>' + sortOptions(tab).map(function (o) {
         return '<label class="mw-check"><input type="radio" name="mw-sort" value="' + o.key + '"' + (current === o.key ? " checked" : "") + '>' + o.label + '</label>';
       }).join("") +
+      '<button type="button" class="btn sm ghost smart-sort-dir" data-mw-sortdir aria-label="切换排序方向" title="' +
+        (curDir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' +
+        (curDir === "desc" ? "↓ 降序" : "↑ 升序") + '</button>' +
       '<div class="mw-popnote">分组按页签记住，排序切换页签后保留；分组头可点击折叠，页签计数不随分组变化。</div>';
   }
 }
@@ -2851,6 +2873,14 @@ function initEvents() {
       var el = e.target.closest('input[name="mw-sort"]');
       if (!el) return;
       mw.sort[currentTab()] = el.value;
+      mw.sortDir[currentTab()] = MW_SORT_DEFAULT_DIR[el.value] || "asc";
+      render();
+    });
+    mineDisplayMenu.addEventListener("click", function (e) {
+      var dirBtn = e.target.closest("[data-mw-sortdir]");
+      if (!dirBtn) return;
+      var t = currentTab();
+      mw.sortDir[t] = mwSortDir(t) === "desc" ? "asc" : "desc";
       render();
     });
   }

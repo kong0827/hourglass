@@ -758,7 +758,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
               <div class="att-chips" id="attachPendingChips" hidden></div>
               <div class="row row-gap" style="margin-top:8px">
                 <button class="btn sm" type="button" id="btnAttach">上传文件（可多选 / 拖入 / 粘贴截图）</button>
-                <span class="foot-note">支持 <span data-file-types>jpg/png/gif/webp/pdf/txt/md/html/zip/7z/rar/xlsx/xls/doc/docx/ppt/pptx</span> · 单个 ≤<span data-file-max>10MB</span></span>
+                <span class="foot-note">支持 <span data-file-types>jpg/png/gif/webp/pdf/txt/md/html/zip/7z/rar/xlsx/xls/doc/docx/ppt/pptx</span> · 单个 ≤<span data-file-max>50MB</span></span>
                 <input type="file" id="iAttachFile" hidden multiple />
               </div>
               <p class="sub-hint">复现步骤 / 环境 / 备注等输入框里粘贴截图，也会作为附件上传。</p>
@@ -918,7 +918,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
                   </div>
                   <div class="comment-attach-chips" id="commentAttachChips" hidden></div>
                   <div class="comment-compose-actions">
-                    <button class="btn sm soft" type="button" id="btnCommentAttach" data-file-max-title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤{size}）" title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤10MB）">
+                    <button class="btn sm soft" type="button" id="btnCommentAttach" data-file-max-title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤{size}）" title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤50MB）">
                       <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 6.4 7.2 11.8a2.2 2.2 0 0 0 3.1 3.1l5.4-5.4a3.8 3.8 0 0 0-5.4-5.4L4.8 9.6a5.4 5.4 0 0 0 7.6 7.6l3.4-3.4"/></svg>
                       附件
                     </button>

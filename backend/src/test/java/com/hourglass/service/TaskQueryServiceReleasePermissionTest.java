@@ -179,7 +179,8 @@ class TaskQueryServiceReleasePermissionTest {
     void listStillLoadsVersionBindingsInBatchWithoutPerTaskPublicationChecks() {
         Task second = task("T2");
         when(tasks.countTaskList(eq(WS), any(GanttQuery.class))).thenReturn(2);
-        when(tasks.selectTaskList(eq(WS), any(GanttQuery.class), anyList(), eq("due"), anyInt(), anyInt()))
+        when(tasks.selectTaskList(eq(WS), any(GanttQuery.class), anyList(), eq("due"),
+                org.mockito.ArgumentMatchers.isNull(), anyInt(), anyInt()))
                 .thenReturn(Arrays.asList(task, second));
         when(versions.selectVersionRowsByTaskIds(WS, Arrays.asList("T1", "T2")))
                 .thenReturn(Collections.emptyList());

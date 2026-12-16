@@ -128,9 +128,10 @@ public class TaskController {
                                                                      @RequestParam String col,
                                                                      @RequestParam(required = false) String range,
                                                                      @RequestParam(required = false) String sort,
+                                                                     @RequestParam(required = false) String sortDir,
                                                                      @RequestParam(required = false) Integer offset,
                                                                      @RequestParam(required = false) Integer limit) {
-        return ApiResult.ok(queryService.workpage(ctx.getWsId(), ctx.getUserId(), query, col, range, sort,
+        return ApiResult.ok(queryService.workpage(ctx.getWsId(), ctx.getUserId(), query, col, range, sort, sortDir,
                 offset == null ? 0 : offset, limit == null ? 0 : limit));
     }
 
@@ -139,6 +140,7 @@ public class TaskController {
     public ResponseEntity<ApiResult<TaskListResponse>> list(@CurrentWorkspace WorkspaceCtx ctx,
                                             @BoardFilter BoardQuery query,
                                             @RequestParam(required = false) String sort,
+                                            @RequestParam(required = false) String sortDir,
                                             @RequestParam(required = false) Integer offset,
                                             @RequestParam(required = false) Integer limit,
                                             @RequestParam(required = false) Boolean open,
@@ -152,7 +154,7 @@ public class TaskController {
         }
         return ResponseEntity.ok().header(HttpHeaders.ETAG, etag)
                 .header(HttpHeaders.CACHE_CONTROL, "private, no-cache")
-                .body(ApiResult.ok(queryService.list(wsId, ctx.getUserId(), query, sort,
+                .body(ApiResult.ok(queryService.list(wsId, ctx.getUserId(), query, sort, sortDir,
                         offset == null ? 0 : offset, limit == null ? 0 : limit, !Boolean.TRUE.equals(open))));
     }
 

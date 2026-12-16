@@ -107,22 +107,9 @@
 .manager-epic-sub{font-size:12px;color:var(--text-2);text-align:right;cursor:pointer;}
 .manager-epic-sub:hover{color:var(--primary-fg);text-decoration:underline;}
 .manager-epic-sub:focus-visible{outline:none;box-shadow:var(--ring-focus);border-radius:var(--r-xs);}
-.manager-tbl{width:100%;border-collapse:collapse;font-size:13px;}
-.manager-tbl th{height:34px;padding:0 10px;background:var(--tbl-head);border-bottom:1px solid var(--border);color:var(--text-3);font-size:11px;font-weight:550;text-align:left;white-space:nowrap;}
-.manager-tbl td{padding:var(--space-3) 10px;border-bottom:1px solid var(--border);color:var(--text-2);vertical-align:middle;}
-.manager-tbl tbody tr:last-child td{border-bottom:none;}
-/* 表格内的分组行（项目集 / 下钻分组 / 驾驶舱分组）与列头同为 --surface-sunken 时层级会消失，
-   统一改用分组带令牌：浅蓝底 + 首格左侧 3px 主色条 */
-.manager-tbl tbody tr.pf-set-row td{background:var(--group-band);font-weight:600;font-size:12px;color:var(--text-2);padding:var(--space-2) 10px;}
-.manager-tbl tbody tr.pf-set-row td:first-child{box-shadow:inset 3px 0 0 0 var(--group-band-bar);}
-.manager-tbl tbody tr[data-open-task],.manager-tbl tbody tr[data-member-key]{cursor:pointer;}
-.manager-tbl tbody tr[data-open-task]:hover,.manager-tbl tbody tr[data-member-key]:hover{background:var(--surface-hover);}
-.manager-tbl .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;}
-/* 需求编号（DM-004）：短号在 47px 列里会被连字符折成两行 */
-.manager-tbl .dem-no{white-space:nowrap;font-variant-numeric:tabular-nums;}
-.manager-task-title{max-width:320px;display:flex;align-items:center;gap:5px;color:var(--text);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.manager-task-title>.tag{flex:0 0 auto;}
-.manager-person{display:inline-flex;align-items:center;gap:7px;min-width:0;white-space:nowrap;}
+/* .manager-tbl*/.manager-task-title/.manager-person/.manager-empty-cell/.manager-more-cell/
+   .manager-drill-sheet/.manager-search* 已迁至首屏 components.css：
+   我的工作/周回顾等未加载 manager.css 的下钻弹窗同样使用 */
 /* 成员头像跳工作台：只头像可点，行内其余区域仍走原有点击 */
 .member-avatar-link{display:inline-flex;border-radius:50%;cursor:pointer;transition:box-shadow var(--dur-fast) var(--ease-out);}
 .member-avatar-link:hover{box-shadow:0 0 0 2px var(--primary-ring, rgba(51,112,255,.28));}
@@ -133,33 +120,6 @@
 .manager-load.hot .progress>i{background:var(--warning)}.manager-load.over .progress>i{background:var(--danger)}
 .manager-load.over b{color:var(--danger-fg)}
 .mini-tag.ok{background:var(--success-soft);color:var(--success-fg)}.mini-tag.warn{background:var(--warning-soft);color:var(--warning-fg)}.mini-tag.over{background:var(--danger-soft);color:var(--danger-fg)}
-.manager-empty-cell{padding:var(--empty-table-pad)!important;text-align:center!important;color:var(--text-3)!important;font-size:13px;}
-.manager-more-cell{padding:var(--space-2)!important;border-bottom:none!important;}
-/* .sheet 默认 max-width:480px 会把下钻表格截断，这里必须显式放开 */
-.manager-drill-sheet{max-width:none;width:min(1080px,94vw);}
-/* 下钻表行数多：头/搜索栏固定、正文内部滚动，长表不再把弹层顶出视口（窄屏整屏） */
-.modal-layer .sheet.manager-drill-sheet{
-  display:flex;flex-direction:column;overflow:hidden;
-  max-height:calc(100vh - 80px);
-}
-.modal-layer .sheet.manager-drill-sheet .sheet-head,
-.modal-layer .sheet.manager-drill-sheet .manager-search-bar{flex:0 0 auto;}
-.modal-layer .sheet.manager-drill-sheet .sheet-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;}
-.manager-drill-sheet .tbl-wrap{width:100%;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch;}
-.manager-drill-sheet .manager-tbl{min-width:660px;}
-@media (max-width:700px){
-  .modal-layer:has(> .sheet.manager-drill-sheet){padding:0;overflow:hidden;}
-  .modal-layer .sheet.manager-drill-sheet{width:100%;height:100vh;max-height:none;border-radius:0;border:0;}
-  .modal-layer .sheet.manager-drill-sheet .sheet-head{border-radius:0;padding:var(--space-3) 14px;}
-  .manager-drill-sheet .manager-search-bar{padding:0 14px 10px;}
-  .manager-drill-sheet .sheet-body{padding:var(--space-3) 14px var(--space-4);}
-  .manager-drill-sheet .manager-tbl{min-width:600px;}
-}
-.manager-search-bar{display:flex;align-items:center;gap:var(--space-2);padding:0 20px 12px;border-bottom:1px solid var(--border);}
-.manager-search{flex:1 1 auto;min-width:0;width:100%;height:34px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text);font-size:13px;outline:none;}
-.manager-search-bar .mini-select{flex:none;margin-left:auto;}
-.manager-search:focus{border-color:var(--primary);box-shadow:var(--focus-ring-sm);}
-.manager-search::placeholder{color:var(--text-3);}
 /* 成员负载：名册卡片 → 成员工作台子页面（项目 / 工作项 / 计时明细） */
 .member-sheet{width:min(880px,94vw);}
 .member-sheet-id{display:flex;align-items:center;gap:var(--space-3);min-width:0;}
@@ -425,8 +385,7 @@
 .manager-delivery>div.total{cursor:default;color:var(--text-3);border-top:1px dashed var(--border);border-radius:0;margin-top:2px;padding-top:9px;}
 .manager-delivery>div.total:hover{background:none;}
 .manager-delivery>div.total b{color:var(--text-2);font-weight:600;}
-.manager-cell-link{padding:2px 4px;color:var(--primary-fg);font-weight:600;border-radius:var(--r-xs);}
-.manager-cell-link:hover{background:var(--primary-soft);}
+/* .manager-cell-link 基础已迁入首屏 components.css；下方 .pivot-tbl 覆盖保留 */
 .manager-matrix{min-width:900px;}
 .manager-risk-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-3);align-items:start;}
 .manager-risk-col{min-width:0;padding:10px;display:flex;flex-direction:column;gap:9px;background:var(--surface-sunken);border-radius:var(--r-lg);}
@@ -1210,4 +1169,45 @@ button.hg-trend-item:hover .hg-trend-main b{color:var(--primary-fg);}
   .hg-trend-grid{grid-template-columns:1fr;}
   .hg-trend-item{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:2px 8px;padding:7px 10px;}
   .hg-trend-foot{margin-left:auto;}
+}
+
+/* 分析图表壳（views/analysis.js；原在 views-projects-settings.css，分析视图只加载 manager.css）
+   左侧刻度 + 虚线网格 + 柱顶数值；窄屏只保留首尾刻度 */
+.sc-plot{position:relative;}
+.sc-yaxis{position:absolute;left:0;top:18px;bottom:32px;width:32px;pointer-events:none;}
+.sc-yaxis span{
+  position:absolute;right:4px;transform:translateY(-50%);
+  font-size:var(--fs-micro);line-height:1;color:var(--text-3);font-variant-numeric:tabular-nums;
+}
+.sc-lines{position:absolute;left:34px;right:4px;top:18px;bottom:32px;pointer-events:none;}
+.sc-lines i{position:absolute;left:0;right:0;border-top:1px dashed var(--border);}
+.sc-lines i.base{border-top-style:solid;border-top-color:var(--border-strong);}
+.chart{display:flex;align-items:flex-end;gap:var(--space-3);height:230px;padding:18px 4px 0 34px;position:relative;}
+.chart .c{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;}
+.chart .bars{display:flex;align-items:flex-end;justify-content:center;gap:var(--space-1);flex:1 1 auto;width:100%;min-height:0;}
+.chart .bars .bar{
+  position:relative;display:flex;align-items:flex-end;justify-content:center;
+  height:100%;width:20px;max-width:40%;min-width:0;
+  /* ANA-1：.bar 是通用进度条的类名，这里只当柱子的定位容器用，不能继承灰色轨道和圆角 */
+  background:none;border-radius:0;overflow:visible;
+}
+.chart .bars .bar i{display:block;width:100%;min-height:2px;border-radius:var(--r-xs) var(--r-xs) 0 0;}
+.chart .bars .bar b{
+  position:absolute;left:50%;transform:translateX(-50%);
+  font-size:var(--fs-micro);line-height:12px;font-weight:600;color:var(--text-2);
+  font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;
+}
+.chart .bars i[data-stat-drill]{cursor:pointer;}
+.chart .bars i[data-stat-drill]:hover{filter:brightness(1.08);}
+.chart .b-new{background:var(--info);}
+.chart .b-done{background:var(--success);}
+.chart .cl{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap;height:26px;line-height:26px;}
+.chart-legend{display:flex;gap:var(--space-4);justify-content:center;margin-top:4px;}
+.chart-legend span{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);}
+.chart-legend i{width:8px;height:8px;border-radius:50%;display:inline-block;}
+.chart-legend .b-new{background:var(--info);}
+.chart-legend .b-done{background:var(--success);}
+@media(max-width:760px){
+  .sc-yaxis span:not(:first-child):not(:last-child){display:none;}
+  .chart .bars .bar b{font-size:var(--fs-micro);}
 }

@@ -143,6 +143,7 @@ public class SavedViewService {
         }
         /* 甘特图视图：筛选之外还要记住布局，应用视图时原样恢复 */
         copyEnum(root, out, "ganttSort", "start", "due", "priority", "owner", "progress");
+        copyEnum(root, out, "ganttSortDir", "asc", "desc");
         copyEnum(root, out, "ganttGroup", "none", "project", "owner", "status", "category", "priority");
         copyEnum(root, out, "ganttGroup2", "none", "project", "owner", "status", "category", "priority");
         copyEnum(root, out, "ganttDensity", "comfortable", "compact", "minimal");

@@ -12,7 +12,9 @@ import { icon } from "../core/icons.js";
 import { daysBetween, downloadCsv, fmtDate } from "./manager-shared.js";
 
 var cache = null, seq = 0, sending = false;
-var filter = { scope:"all", owner:"", q:"", sort:"urgent" };
+var filter = { scope:"all", owner:"", q:"", sort:"urgent", sortDir:"desc" };
+var RISK_SORT_DEFAULT_DIR = { urgent:"desc", due:"asc" };
+function riskSortDir(){ return filter.sortDir === "asc" || filter.sortDir === "desc" ? filter.sortDir : (RISK_SORT_DEFAULT_DIR[filter.sort] || "asc"); }
 var extra = { overdue:[], blocked:[], stagnant:[] };
 var moreLoading = {};
 var qTimer = null;
@@ -28,6 +30,7 @@ function riskParams(){
   if(filter.owner) p.owner = filter.owner;
   if(filter.q) p.q = filter.q;
   if(filter.sort && filter.sort !== "urgent") p.sort = filter.sort;
+  if(filter.sortDir === "asc" || filter.sortDir === "desc") p.sortDir = filter.sortDir;
   return p;
 }
 function resetExtras(){
@@ -192,6 +195,17 @@ function syncFilterUi(){
   var allBtn = $("riskScopeAll"), mineBtn = $("riskScopeMine");
   if(allBtn){ allBtn.textContent = "全部项目 " + all; allBtn.setAttribute("aria-pressed", filter.scope === "all" ? "true" : "false"); }
   if(mineBtn){ mineBtn.textContent = "我负责 " + mine; mineBtn.setAttribute("aria-pressed", filter.scope === "mine" ? "true" : "false"); }
+  var body = $("risksBody");
+  if(body){
+    var sortSel = body.querySelector("[data-risk-sort]");
+    if(sortSel && sortSel.value !== filter.sort) sortSel.value = filter.sort;
+    var dirBtn = body.querySelector("[data-risk-sortdir]");
+    if(dirBtn){
+      var dir = riskSortDir();
+      dirBtn.textContent = dir === "desc" ? "↓" : "↑";
+      dirBtn.title = dir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序";
+    }
+  }
 }
 function renderRisks(){
   var today = cache.today, over = cache.overloaded || [];
@@ -235,6 +249,7 @@ function renderRisks(){
         '<option value="urgent"' + (filter.sort === "urgent" ? ' selected' : '') + '>按紧迫度排序</option>' +
         '<option value="due"' + (filter.sort === "due" ? ' selected' : '') + '>按截止日期排序</option>' +
       '</select>' +
+      '<button class="btn sm ghost smart-sort-dir" type="button" data-risk-sortdir aria-label="切换排序方向" title="' + (riskSortDir() === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' + (riskSortDir() === "desc" ? "↓" : "↑") + '</button>' +
     '</div>' +
     '<div class="risk-layout"><div id="riskMain"></div><div id="riskRail"></div></div>';
   syncFilterUi();
@@ -351,6 +366,7 @@ if($("risksBody"))$("risksBody").addEventListener("click",function(e){
   if(more){loadMoreRisk(more.dataset.riskMore);return;}
   var scope=e.target.closest("[data-risk-scope]");
   if(scope){filter.scope=scope.dataset.riskScope;reloadRiskLists();return;}
+  if(e.target.closest("[data-risk-sortdir]")){filter.sortDir=riskSortDir()==="desc"?"asc":"desc";reloadRiskLists();return;}
   if(e.target.closest("[data-nudge-all]")){
     var ids=(cache.overdue||[]).map(function(t){return t.id;});
     var overdueN = cache.totals && cache.totals.all ? Number(cache.totals.all.overdue) || 0 : ids.length;
@@ -368,7 +384,7 @@ if($("risksBody"))$("risksBody").addEventListener("change",function(e){
   var owner=e.target.closest("[data-risk-owner]");
   if(owner){filter.owner=owner.value;reloadRiskLists();return;}
   var sort=e.target.closest("[data-risk-sort]");
-  if(sort){filter.sort=sort.value;reloadRiskLists();}
+  if(sort){filter.sort=sort.value;filter.sortDir=RISK_SORT_DEFAULT_DIR[filter.sort]||"asc";reloadRiskLists();}
 });
 if($("risksBody"))$("risksBody").addEventListener("input",function(e){
   var q=e.target.closest("[data-risk-q]");

@@ -1,5 +1,5 @@
 -- ============================================================================
--- 208_req_doc_history_summary.sql · 文档历史快照属性与变更摘要（2026-12-15）
+-- 213_req_doc_history_summary.sql · 文档历史快照属性与变更摘要（2026-12-15）
 --
 -- 背景：历史版本页要在列表里展示「这一版改了什么」，并支持阅读态按
 --       「显示更改」高亮本版相对上一版的新增 / 修改 / 删除与属性变化。
@@ -11,7 +11,7 @@
 --               published / initial / reason），由保存时一次算好，仅用于展示。
 -- 范围：只给 requirement_doc_history 扩三列，不新建表、不回填历史数据；
 --       存量快照三列为 NULL，页面按无摘要降级展示。
--- 执行：mysql -uroot -p --default-character-set=utf8mb4 < sql/208_req_doc_history_summary.sql
+-- 执行：mysql -uroot -p --default-character-set=utf8mb4 < sql/213_req_doc_history_summary.sql
 -- 可重复执行：列已存在时跳过 ALTER。
 -- ============================================================================
 

@@ -150,11 +150,14 @@ var demBoardStage = "all";
 var demBoardBar = null, demBoardInput = null, demBoardTimer = null;
 /* 工作页两种形态：卡片保留上下文，列表一屏扫完一个批次。只记本机，不占用服务端列表偏好
    DEM_WORK_LAYOUTS 必须先于 demWork 初始化，否则 demWorkLayoutPref() 读到 undefined 直接抛错 */
+var DEM_SORT_DEFAULT_DIR = { rank:"asc", priority:"asc", expect:"asc", wsjf:"desc", created:"desc", updated:"desc" };
+function demDefaultSortDir(sort){ return DEM_SORT_DEFAULT_DIR[sort] || "asc"; }
+function demFlipSortDir(dir){ return dir === "desc" ? "asc" : "desc"; }
 var DEM_WORK_LAYOUTS = ["card", "list"];
 var demWork = {
   active:false, status:"plan", stage:"all", reqId:null, q:"", pris:[],
   versionId:"all", closeReason:"all", closeStage:"all", focus:"all",
-  group:"version", sort:"expect", layout:demWorkLayoutPref(),
+  group:"version", sort:"expect", sortDir:"asc", layout:demWorkLayoutPref(),
   items:[], total:0, hasMore:false,
   response:null, seq:0, timer:null
 };
@@ -384,9 +387,11 @@ function readDemandRoute(){
     demWork.focus = "all";
     demWork.group = status === "plan" || status === "done" ? "version" : (status === "closed" ? "reason" : "project");
     demWork.sort = status === "pass" ? "wsjf" : (status === "closed" ? "created" : "expect");
+    demWork.sortDir = demDefaultSortDir(demWork.sort);
     if(isConfirm){
       demWork.group = "project";
       demWork.sort = "updated";
+      demWork.sortDir = demDefaultSortDir("updated");
       demConfirm.filter = "all";
       demConfirm.q = "";
       demConfirm.mine = false;
@@ -474,6 +479,7 @@ function openDemandWorkpage(status, stage){
   demWork.focus = "all";
   demWork.group = status === "plan" || status === "done" ? "version" : (status === "closed" ? "reason" : "project");
   demWork.sort = status === "pass" ? "wsjf" : (status === "closed" ? "created" : "expect");
+  demWork.sortDir = demDefaultSortDir(demWork.sort);
   demWork.active = true;
   demWork.stage = demStageKeys(status).indexOf(stage) >= 0 ? stage : "all";
   demWork.items = [];
@@ -549,6 +555,8 @@ function loadDemands(opts){
   Promise.all([
     API.get("/api/demands/board", {
       reqId: boardScope.reqId, reqs: reqs, limit: DEMAND_BOARD_PAGE,
+      sort: demBoardServerSort(),
+      sortDir: demSmart.sort === "default" ? null : demSmart.sortDir,
       q: demSmart.q || null,
       pris: demSmart.pris.join(","),
       kinds: demSmart.kinds.join(","),
@@ -701,6 +709,7 @@ function demandPageParams(offset, limit){
     reqs: demSmart.reqs.join(","),
     sort: demSmart.sort,
     watching: demSmart.watching ? 1 : null,
+    sortDir: demSmart.sort === "default" ? null : demSmart.sortDir,
     offset: offset,
     limit: limit
   };
@@ -815,6 +824,8 @@ function loadMoreDemandColumn(status){
     reqId: scope.reqId, status: status, offset: col.items.length + extra.length,
     reqs: scope.reqs.join(","),
     limit: DEMAND_BOARD_PAGE,
+    sort: demBoardServerSort(),
+    sortDir: demSmart.sort === "default" ? null : demSmart.sortDir,
     q: demSmart.q || null,
     pris: demSmart.pris.join(","),
     kinds: demSmart.kinds.join(","),
@@ -1346,8 +1357,9 @@ function demWorkParams(offset, limit){
     closeReason:demWork.status === "closed" && demWork.closeReason !== "all" ? demWork.closeReason : null,
     closeStage:demWork.status === "closed" && demWork.closeStage !== "all" ? demWork.closeStage : null,
     focus:demWork.focus !== "all" ? demWork.focus : null,
-    watching:demSmart.watching ? 1 : null,
+    watching: demSmart.watching ? 1 : null,
     sort:demWork.sort,
+    sortDir: demWork.sortDir,
     offset:offset,
     limit:Math.min(100, limit)
   };
@@ -1800,7 +1812,8 @@ function demWorkFiltersHTML(){
     var focus = demWork.status === "review" ? "high" : "dueSoon";
     html += '<select class="mini-select" data-dem-work-filter="focus" aria-label="筛选重点关注"><option value="all">全部需求</option><option value="' + focus + '"' + (demWork.focus === focus ? " selected" : "") + '>' + (focus === "high" ? "只看高优先级" : "30 天内期望") + '</option></select>'
       + '<select class="mini-select" data-dem-work-filter="group" aria-label="泳道分组"><option value="project"' + (demWork.group === "project" ? " selected" : "") + '>按项目分组</option><option value="priority"' + (demWork.group === "priority" ? " selected" : "") + '>按优先级分组</option></select>'
-      + '<select class="mini-select" data-dem-work-filter="sort" aria-label="需求排序"><option value="expect"' + (demWork.sort === "expect" ? " selected" : "") + '>按期望交付</option><option value="wsjf"' + (demWork.sort === "wsjf" ? " selected" : "") + '>按 WSJF</option><option value="priority"' + (demWork.sort === "priority" ? " selected" : "") + '>按优先级</option></select>';
+      + '<select class="mini-select" data-dem-work-filter="sort" aria-label="需求排序"><option value="expect"' + (demWork.sort === "expect" ? " selected" : "") + '>按期望交付</option><option value="wsjf"' + (demWork.sort === "wsjf" ? " selected" : "") + '>按 WSJF</option><option value="priority"' + (demWork.sort === "priority" ? " selected" : "") + '>按优先级</option></select>'
+      + '<button class="btn sm ghost smart-sort-dir" type="button" data-dem-work-sortdir aria-label="切换排序方向" title="' + (demWork.sortDir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' + (demWork.sortDir === "desc" ? "↓" : "↑") + '</button>';
   }
   return html + '<button class="chip' + (demSmart.watching ? " is-on" : "") + '" type="button" data-dem-work-watching aria-pressed="' + (demSmart.watching ? "true" : "false") + '" title="只看我关注的需求">' + icon("star", 12) + ' 我关注的</button>'
     + '<button class="btn sm" type="button" data-dem-work-reset>清除筛选</button></div>';
@@ -1867,9 +1880,7 @@ var DEM_WORK_COL_DEFS = {
   proposed:{ label:"业务提出", w:"84px", min:84 },
   created:{ label:"提交时间", w:"104px", min:104, align:"right" }
 };
-/* 排序方向由服务端 SQL 固定（WSJF 倒序，优先级/期望交付正序），表头只切列、不翻转方向；
-   可排序列与筛选行的排序下拉同一套词表，两处始终保持一致 */
-var DEM_WORK_SORT_DIR = { priority:"asc", expect:"asc", wsjf:"desc" };
+/* 可排序列与筛选行的排序下拉同一套词表；默认方向按列区分（WSJF 倒序，其余正序），表头与方向按钮都可翻转 */
 var DEM_WORK_STATUS_COLS = {
   plan:["title","kind","category","priority","stage","evidence","version","planned","expect","source","proposed"],
   done:["title","kind","category","priority","stage","evidence","version","planned","expect","source","proposed"],
@@ -1893,10 +1904,10 @@ function demWorkHeadCellHTML(c){
   var cls = c.align === "right" ? ' class="ta-r"' : '';
   if(!c.sort) return '<span' + cls + '>' + esc(c.label) + '</span>';
   var active = demWork.sort === c.sort;
-  var desc = DEM_WORK_SORT_DIR[c.sort] === "desc";
+  var desc = active && demWork.sortDir === "desc";
   return '<span aria-sort="' + (active ? (desc ? "descending" : "ascending") : "none") + '"' + cls + '>' +
     '<button class="lh-sort' + (active ? " on" : "") + '" type="button" data-dem-work-sort="' + c.sort + '"' +
-      ' title="按「' + esc(c.label) + '」排序">' + esc(c.label) +
+      ' title="按「' + esc(c.label) + '」' + (active ? (desc ? "降序，点击切换升序" : "升序，点击切换降序") : "排序") + '">' + esc(c.label) +
       '<i class="lh-ind" aria-hidden="true">' + (active ? (desc ? "↓" : "↑") : "") + '</i></button></span>';
 }
 function demWorkListHTML(gs){
@@ -2648,8 +2659,12 @@ var DEM_GROUPS = ["none","status","priority","set","project","kind"];
 var DEM_SORTS = ["default","rank","priority","expect","wsjf","created"];
 var DEM_GROUP_LABELS = { none:"不分组", status:"按状态", priority:"按优先级", set:"按项目集", project:"按项目", kind:"按类型" };
 var DEM_SORT_LABELS = { default:"默认排序", rank:"手动排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
+/* 看板默认排序等价于手动顺序（sort_rank 未排过时回落优先级/创建时间），整列排序下推服务端 */
+function demBoardServerSort(){
+  return demSmart.sort === "default" ? "rank" : demSmart.sort;
+}
 var DEM_STATE_KEY = "ds.demandView.v2";
-var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", watching:false, collapsed:{} };
+var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", sortDir:"asc", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", watching:false, collapsed:{} };
 /* 各状态条数由服务端聚合（忽略状态条件，其余筛选生效），列表/甘特首屏与翻页时更新 */
 var demStatusCounts = null;
 function normalizeDemPreset(value){
@@ -2706,20 +2721,31 @@ function demBaseRows(){
   });
 }
 function demCompare(a, b){
-  /* 手动顺序：已排过序（>0）在前，其余回落到默认顺序 */
+  var dir = demSmart.sortDir === "desc" ? "desc" : "asc";
+  /* 手动顺序：已排过序（>0）在前，其余回落到默认顺序；倒序只翻转已排序项 */
   if(demSmart.sort === "rank"){
     var ra = Number(a.sortRank) || 0, rb = Number(b.sortRank) || 0;
-    if(ra && rb) return ra - rb;
+    if(ra && rb) return dir === "desc" ? rb - ra : ra - rb;
     if(ra) return -1;
     if(rb) return 1;
     return demCompareDefault(a, b);
   }
-  if(demSmart.sort === "priority") return priRank(a.priority) - priRank(b.priority)
-    || String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
-  if(demSmart.sort === "expect") return String(a.expectDate || "9999").localeCompare(String(b.expectDate || "9999"));
-  if(demSmart.sort === "wsjf") return (Number(b.wsjfScore) || 0) - (Number(a.wsjfScore) || 0);
-  if(demSmart.sort === "created") return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+  if(demSmart.sort === "priority"){
+    var pr = priRank(a.priority) - priRank(b.priority);
+    return (dir === "desc" ? -pr : pr) || String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+  }
+  if(demSmart.sort === "expect") return demSortValCmp(a.expectDate, b.expectDate, dir);
+  if(demSmart.sort === "wsjf") return demSortValCmp(a.wsjfScore, b.wsjfScore, dir);
+  if(demSmart.sort === "created") return demSortValCmp(a.createdAt, b.createdAt, dir);
   return demCompareDefault(a, b);
+}
+/* 空值任何方向都排最后；数字按大小、其余按本地化字符串比较 */
+function demSortValCmp(x, y, dir){
+  var xe = x === null || x === undefined || x === "", ye = y === null || y === undefined || y === "";
+  if(xe || ye) return xe && ye ? 0 : (xe ? 1 : -1);
+  var r = (typeof x === "number" && typeof y === "number")
+    ? x - y : String(x).localeCompare(String(y));
+  return dir === "desc" ? -r : r;
 }
 function demCompareDefault(a, b){
   return (STATUS_ORDER[a.status] === undefined ? 9 : STATUS_ORDER[a.status]) - (STATUS_ORDER[b.status] === undefined ? 9 : STATUS_ORDER[b.status])
@@ -2917,6 +2943,12 @@ function syncDemControls(){
     if(sg){ sg.value = demSmart.subgroup; sg.disabled = demSmart.group === "none"; }
     var s = demSmartBar.querySelector("[data-dem-sort]");
     if(s) s.value = demSmart.sort;
+    var sd = demSmartBar.querySelector("[data-dem-sortdir]");
+    if(sd){
+      sd.hidden = demSmart.sort === "default";
+      sd.textContent = demSmart.sortDir === "desc" ? "↓" : "↑";
+      sd.title = demSmart.sortDir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序";
+    }
     if(demSearchInput) demSearchInput.value = demSmart.q;
     var fc = demSmartBar.querySelector("[data-dem-fcount]");
     if(fc){ var n = demFilterCount(); fc.hidden = n === 0; fc.textContent = n; }
@@ -2930,6 +2962,12 @@ function syncDemControls(){
     if(bsg){ bsg.value = demSmart.subgroup; bsg.disabled = demSmart.group === "none"; }
     var bs = demBoardBar.querySelector("[data-demb-sort]");
     if(bs) bs.value = demSmart.sort;
+    var bsd = demBoardBar.querySelector("[data-demb-sortdir]");
+    if(bsd){
+      bsd.hidden = demSmart.sort === "default";
+      bsd.textContent = demSmart.sortDir === "desc" ? "↓" : "↑";
+      bsd.title = demSmart.sortDir === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序";
+    }
     var echo = demBoardBar.querySelector("[data-demb-echo]");
     if(echo) echo.textContent = DEM_GROUP_LABELS[demSmart.group] || "不分组";
     var bfc = demBoardBar.querySelector("[data-demb-fcount]");
@@ -3005,7 +3043,7 @@ function saveDemState(){
       userId: user,
       wsId: ws,
       view: {
-        current: demSmart.current, preset: demSmart.preset, group: demSmart.group, subgroup: demSmart.subgroup, sort: demSmart.sort,
+        current: demSmart.current, preset: demSmart.preset, group: demSmart.group, subgroup: demSmart.subgroup, sort: demSmart.sort, sortDir: demSmart.sortDir,
         /* 关键词属于临时查询上下文，不跨会话恢复 */
         statuses: demSmart.statuses.slice(),
         pris: demSmart.pris.slice(), kinds: demSmart.kinds.slice(),
@@ -3046,6 +3084,7 @@ function restoreDemState(){
   demSmart.group = DEM_GROUPS.indexOf(v.group) !== -1 ? v.group : "none";
   demSmart.subgroup = (demSmart.group !== "none" && DEM_GROUPS.indexOf(v.subgroup) !== -1 && v.subgroup !== demSmart.group) ? v.subgroup : "none";
   demSmart.sort = DEM_SORTS.indexOf(v.sort) !== -1 ? v.sort : "default";
+  demSmart.sortDir = v.sortDir === "desc" ? "desc" : (v.sortDir === "asc" ? "asc" : demDefaultSortDir(demSmart.sort));
   demSmart.statuses = demSmart.preset === "all" ? normalizeDemStatuses(demStrArr(v.statuses)) : [];
   demSmart.pris = demStrArr(v.pris);
   demSmart.kinds = demStrArr(v.kinds);
@@ -3077,6 +3116,11 @@ function demStateChanged(opts){
   loadDemands({ silent: !!(opts && opts.silent) });
   saveDemState();
 }
+function toggleDemSortDir(){
+  if(demSmart.sort === "default") return;
+  demSmart.sortDir = demFlipSortDir(demSmart.sortDir);
+  demStateChanged();
+}
 function activateDemPreset(id){
   var ok = false;
   DEM_PRESETS.forEach(function(p){ if(p[0] === id) ok = true; });
@@ -3087,6 +3131,7 @@ function activateDemPreset(id){
   demSmart.group = "none";
   demSmart.subgroup = "none";
   demSmart.sort = "default";
+  demSmart.sortDir = "asc";
   demSmart.statuses = [];
   demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = []; demSmart.q = "";
   demSmart.watching = false;
@@ -3105,6 +3150,7 @@ function applyDemView(v){
   demSmart.group = DEM_GROUPS.indexOf(p.group) !== -1 ? p.group : "none";
   demSmart.subgroup = (demSmart.group !== "none" && DEM_GROUPS.indexOf(p.subgroup) !== -1 && p.subgroup !== demSmart.group) ? p.subgroup : "none";
   demSmart.sort = DEM_SORTS.indexOf(p.sort) !== -1 ? p.sort : "default";
+  demSmart.sortDir = p.sortDir === "desc" ? "desc" : (p.sortDir === "asc" ? "asc" : demDefaultSortDir(demSmart.sort));
   demSmart.statuses = demSmart.preset === "all" ? normalizeDemStatuses(demStrArr(p.statuses)) : [];
   demSmart.pris = demStrArr(p.pris);
   demSmart.kinds = demStrArr(p.kinds);
@@ -3143,7 +3189,7 @@ function saveDemView(){
     var overwrite = savedViewsFor("demand").some(function(v){ return v.name === name; });
     var params = JSON.stringify({
       scope:"demand",
-      preset:demSmart.preset, group:demSmart.group, subgroup:demSmart.subgroup, sort:demSmart.sort,
+      preset:demSmart.preset, group:demSmart.group, subgroup:demSmart.subgroup, sort:demSmart.sort, sortDir:demSmart.sortDir,
       q:demSmart.q, statuses:demSmart.statuses.slice(), pris:demSmart.pris.slice(), kinds:demSmart.kinds.slice(),
       cats:demSmart.cats.slice(), creators:demSmart.creators.slice(), reqs:demSmart.reqs.slice(), watching:!!demSmart.watching
     });
@@ -3502,7 +3548,8 @@ function demExportQueryBody(){
     cats: demSmart.cats.slice(),
     creators: demSmart.creators.slice(),
     watchingOnly: !!demSmart.watching,
-    sort: ["default", "priority", "expect", "wsjf", "created"].indexOf(demSmart.sort) !== -1 ? demSmart.sort : "default"
+    sort: ["default", "priority", "expect", "wsjf", "created"].indexOf(demSmart.sort) !== -1 ? demSmart.sort : "default",
+    sortDir: demSmart.sort === "default" ? null : demSmart.sortDir
   };
   /* 看板按当前项目范围导出；列表/甘特用服务端同一套筛选条件 */
   if(!demWork.active && listPrefs.viewMode("demand-pool") === "board"){
@@ -3679,9 +3726,10 @@ function initDemSmartBar(){
           '<label class="gantt-more-row"><span class="gantt-more-label">二级</span><select class="mini-select" data-dem-subgroup aria-label="二级分组方式">' +
             '<option value="none">不分组</option><option value="status">按状态</option><option value="priority">按优先级</option>' +
             '<option value="set">按项目集</option><option value="project">按项目</option><option value="kind">按类型</option></select></label>' +
-          '<label class="gantt-more-row"><span class="gantt-more-label">排序</span><select class="mini-select" data-dem-sort aria-label="排序方式">' +
+          '<div class="gantt-more-row"><span class="gantt-more-label">排序</span><select class="mini-select" data-dem-sort aria-label="排序方式">' +
             '<option value="default">默认排序</option><option value="rank">手动排序</option><option value="priority">按优先级</option>' +
-            '<option value="expect">按期望交付</option><option value="wsjf">按 WSJF</option><option value="created">按提交时间</option></select></label>' +
+            '<option value="expect">按期望交付</option><option value="wsjf">按 WSJF</option><option value="created">按提交时间</option></select>' +
+            '<button class="btn sm ghost smart-sort-dir" type="button" data-dem-sortdir aria-label="切换排序方向" hidden>↑</button></div>' +
           '<div class="mine-display-note">二级分组只在分组之后生效；排序决定同一组内的先后。</div>' +
         '</div>' +
       '</details>' +
@@ -3714,8 +3762,9 @@ function initDemSmartBar(){
           DEM_GROUPS.map(function(g){ return '<option value="' + g + '">' + DEM_GROUP_LABELS[g] + '</option>'; }).join("") + '</select></label>' +
         '<label class="gantt-more-row"><span class="gantt-more-label">二级</span><select class="mini-select" data-demb-subgroup aria-label="列内二级分组方式">' +
           DEM_GROUPS.map(function(g){ return '<option value="' + g + '">' + DEM_GROUP_LABELS[g] + '</option>'; }).join("") + '</select></label>' +
-        '<label class="gantt-more-row"><span class="gantt-more-label">排序</span><select class="mini-select" data-demb-sort aria-label="列内排序方式">' +
-          DEM_SORTS.map(function(s){ return '<option value="' + s + '">' + DEM_SORT_LABELS[s] + '</option>'; }).join("") + '</select></label>' +
+        '<div class="gantt-more-row"><span class="gantt-more-label">排序</span><select class="mini-select" data-demb-sort aria-label="列内排序方式">' +
+          DEM_SORTS.map(function(s){ return '<option value="' + s + '">' + DEM_SORT_LABELS[s] + '</option>'; }).join("") + '</select>' +
+          '<button class="btn sm ghost smart-sort-dir" type="button" data-demb-sortdir aria-label="切换列内排序方向" hidden>↑</button></div>' +
         '<div class="mine-display-note">列始终是需求状态；分组只决定卡片在列内如何归堆，不改变拖拽流转。</div>' +
       '</div>' +
     '</details>';
@@ -3743,6 +3792,7 @@ function initDemSmartBar(){
     if(so){
       if(DEM_SORTS.indexOf(so.value) === -1) return;
       demSmart.sort = so.value;
+      demSmart.sortDir = demDefaultSortDir(so.value);
       demStateChanged();
       return;
     }
@@ -3754,6 +3804,7 @@ function initDemSmartBar(){
   });
   demBoardBar.addEventListener("click", function(e){
     if(e.target.closest("[data-dem-watching]")){ toggleDemWatchFilter(); return; }
+    if(e.target.closest("[data-demb-sortdir]")){ toggleDemSortDir(); return; }
     if(e.target.closest("[data-demb-clear]")){
       demSmart.q = "";
       demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = [];
@@ -3777,6 +3828,7 @@ function initDemSmartBar(){
   demSearchInput = demSmartBar.querySelector("[data-dem-q]");
   demSmartBar.addEventListener("click", function(e){
     if(e.target.closest("[data-dem-watching]")){ toggleDemWatchFilter(); return; }
+    if(e.target.closest("[data-dem-sortdir]")){ toggleDemSortDir(); return; }
     var afx = e.target.closest("[data-dem-af-remove]");
     if(afx){ removeDemActiveCondition(afx.dataset.demAfRemove, afx.dataset.demAfv || ""); return; }
     if(e.target.closest("[data-dem-af-clear]")){
@@ -3844,6 +3896,7 @@ function initDemSmartBar(){
     if(s){
       if(DEM_SORTS.indexOf(s.value) === -1) return;
       demSmart.sort = s.value;
+      demSmart.sortDir = demDefaultSortDir(s.value);
       demStateChanged();
     }
   });
@@ -5296,7 +5349,7 @@ function openDemandDialog(d){
     footNote.hidden = false;
     footNote.textContent = d
       ? "保存后只更新内容，不改变当前状态。"
-      : "提交后进入待评审。提交前体检（缺验收、描述过短、相似需求）只提示不拦截。";
+      : "提交后进入待评审。缺验收标准、描述过短或相似需求只做提醒，仍会继续提交。";
   }
   demandUpdateTitleCount();
   demandUpdateAcceptCount();
@@ -5385,7 +5438,7 @@ function saveDemand(){
   }
   doSaveDemand(body);
 }
-function doSaveDemand(body){
+function doSaveDemand(body, checkTip){
   var title = body.title;
   btnSaveDemand.disabled = true;
   var seq = demandFormSeq, wasEdit = !!editingDemandId;
@@ -5403,6 +5456,7 @@ function doSaveDemand(body){
     toast((!wasEdit ? "已提交评审「" + title + "」"
       : moved ? "已移至「" + reqNameById(body.reqId) + "」并保存"
       : "已更新需求「" + title + "」") + (attText ? "，" + attText : ""), "fs");
+    if(checkTip) toast(checkTip, "warn");
     /* 弹窗已被关闭或换成了另一条需求：只刷新列表，不动当前表单 */
     if(seq === demandFormSeq){
       closeDemandDialog();
@@ -5524,7 +5578,7 @@ function doSaveDemand(body){
 
 /* ---------- 提交前体检 ----------
    只读检查，不调用 AI、不改内容：缺验收标准、描述过短、P0/P1 缺期望交付、同项目相似需求。
-   任何一项都只提示，用户仍可「仍然提交」；关闭后可在表单底部「恢复体检」。 */
+   全部只做提示，不拦截提交；提示随保存结果一起以 toast 展示。 */
 var DEMAND_CHECK_OFF_KEY = "hg.demandCheckOff";
 var demandCheckCtx = null;
 function demandCheckOff(){
@@ -5540,6 +5594,16 @@ function setDemandCheckOff(on){
     else localStorage.removeItem(DEMAND_CHECK_OFF_KEY);
   }catch(e){ /* 隐私模式写不了就只影响本次会话 */ }
   updateDemandCheckResume();
+}
+function demandCheckTip(res){
+  var issues = (res && res.issues) || [], similar = (res && res.similar) || [];
+  var parts = [];
+  if(issues.length){
+    parts.push(issues.slice(0, 3).map(function(it){ return String(it.title || "有可补充项"); }).join("、")
+      + (issues.length > 3 ? " 等 " + issues.length + " 项" : ""));
+  }
+  if(similar.length) parts.push("发现 " + similar.length + " 条相似需求");
+  return parts.length ? "提交前体检提醒：" + parts.join("；") : "";
 }
 function runDemandCheck(body){
   var seq = demandFormSeq;
@@ -5557,9 +5621,7 @@ function runDemandCheck(body){
   }).then(function(res){
     if(seq !== demandFormSeq) return;
     btnSaveDemand.disabled = false;
-    var issues = (res && res.issues) || [], similar = (res && res.similar) || [];
-    if(!issues.length && !similar.length){ doSaveDemand(body); return; }
-    openDemandCheck(res, body);
+    doSaveDemand(body, demandCheckTip(res));
   }).catch(function(ex){
     if(seq !== demandFormSeq) return;
     btnSaveDemand.disabled = false;
@@ -10522,10 +10584,21 @@ if(demandBody) demandBody.addEventListener("click", function(e){
   if(wl){ setDemWorkLayout(wl.dataset.demWorkLayout); return; }
   var ws = e.target.closest("[data-dem-work-sort]");
   if(ws){
-    if(demWork.active && demWork.sort !== ws.dataset.demWorkSort){
-      demWork.sort = ws.dataset.demWorkSort;
-      loadDemands();
+    if(!demWork.active) return;
+    var wkey = ws.dataset.demWorkSort;
+    if(demWork.sort === wkey){
+      demWork.sortDir = demFlipSortDir(demWork.sortDir || demDefaultSortDir(wkey));
+    }else{
+      demWork.sort = wkey;
+      demWork.sortDir = demDefaultSortDir(wkey);
     }
+    loadDemands();
+    return;
+  }
+  if(e.target.closest("[data-dem-work-sortdir]")){
+    if(!demWork.active) return;
+    demWork.sortDir = demFlipSortDir(demWork.sortDir || demDefaultSortDir(demWork.sort));
+    loadDemands();
     return;
   }
   var wm = e.target.closest("[data-dem-work-more]");
@@ -10669,7 +10742,7 @@ if(demandBody){
     if(key === "reqId") demWork.reqId = value === "all" ? null : value;
     else if(key === "priority") demWork.pris = value === "all" ? [] : [value];
     else if(key === "group") demWork.group = value;
-    else if(key === "sort") demWork.sort = value;
+    else if(key === "sort"){ demWork.sort = value; demWork.sortDir = demDefaultSortDir(value); }
     else if(key === "versionId" || key === "closeReason" || key === "closeStage" || key === "focus") demWork[key] = value;
     else return;
     if(key === "group") render(); else loadDemands();

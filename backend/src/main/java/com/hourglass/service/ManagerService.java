@@ -1727,15 +1727,27 @@ public class ManagerService {
      */
     public Map<String, Object> risks(String workspaceId, String userId, String scope, String owner, String q,
                                      String sort) {
+        return risks(workspaceId, userId, scope, owner, q, sort, null);
+    }
+
+    public Map<String, Object> risks(String workspaceId, String userId, String scope, String owner, String q,
+                                     String sort, String sortDir) {
         LocalDate today = today();
         Snapshot snapshot = load(workspaceId, null, null, userId);
-        return risksFromSnapshot(snapshot, today, workloadUsers(snapshot.members), userId, scope, owner, q, sort);
+        return risksFromSnapshot(snapshot, today, workloadUsers(snapshot.members), userId, scope, owner, q,
+                sort, sortDir);
     }
 
     /** 风险清单续页：按类型分页返回工作项明细。 */
     public PageResult<Map<String, Object>> riskTasks(String workspaceId, String userId, String type,
                                                      String scope, String owner, String q, String sort,
                                                      Integer offset, Integer limit) {
+        return riskTasks(workspaceId, userId, type, scope, owner, q, sort, null, offset, limit);
+    }
+
+    public PageResult<Map<String, Object>> riskTasks(String workspaceId, String userId, String type,
+                                                     String scope, String owner, String q, String sort,
+                                                     String sortDir, Integer offset, Integer limit) {
         String kind = type == null ? "" : type.trim();
         if (!"overdue".equals(kind) && !"blocked".equals(kind) && !"stagnant".equals(kind)) {
             throw AppException.badRequest("type 仅支持 overdue / blocked / stagnant");
@@ -1745,9 +1757,7 @@ public class ManagerService {
         Map<String, List<Task>> lists = collectRiskTasks(snapshot, today);
         Set<String> meNames = riskMeNames(snapshot, userId);
         List<Task> filtered = filterRiskTasks(lists.get(kind), meNames, "mine".equals(scope), owner, q);
-        if ("due".equals(sort == null ? "" : sort.trim())) {
-            Collections.sort(filtered, riskDueComparator(kind, today));
-        }
+        sortRiskTasks(filtered, kind, sort, sortDir, today);
         int safeOffset = offset == null || offset < 0 ? 0 : offset;
         int safeLimit = limit == null || limit <= 0 ? MANAGER_PAGE_LIMIT : Math.min(limit, MANAGER_MAX_LIMIT);
         int total = filtered.size();
@@ -1762,7 +1772,7 @@ public class ManagerService {
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("tasks", snapshot.tasks);
         result.put("risks", risksFromSnapshot(snapshot, today(), workloadUsers(snapshot.members),
-                userId, null, null, null, null));
+                userId, null, null, null, null, null));
         return result;
     }
 
@@ -1849,7 +1859,7 @@ public class ManagerService {
     private Map<String, Object> risksFromSnapshot(Snapshot snapshot, LocalDate today,
                                                   Map<String, AppUser> users,
                                                   String viewerId, String scope, String owner, String q,
-                                                  String sort) {
+                                                  String sort, String sortDir) {
         Map<String, String> reqNames = requirementNames(snapshot.requirements);
         Map<String, List<Task>> lists = collectRiskTasks(snapshot, today);
         Set<String> riskIds = new LinkedHashSet<String>();
@@ -1909,9 +1919,7 @@ public class ManagerService {
         for (Map.Entry<String, List<Task>> entry : lists.entrySet()) {
             String kind = entry.getKey();
             List<Task> filtered = filterRiskTasks(entry.getValue(), meNames, mine, owner, q);
-            if ("due".equals(sort == null ? "" : sort.trim())) {
-                Collections.sort(filtered, riskDueComparator(kind, today));
-            }
+            sortRiskTasks(filtered, kind, sort, sortDir, today);
             filteredLists.put(kind, filtered);
             counts.put(kind, filtered.size());
             hasMore.put(kind, filtered.size() > safeLimit);
@@ -4268,14 +4276,52 @@ public class ManagerService {
         return String.join("；", reasons) + "。";
     }
 
-    /** 风险清单「按截止日期排序」：截止日升序、无截止日靠后；同日按紧迫度降序（与前端原口径一致） */
-    private Comparator<Task> riskDueComparator(final String kind, final LocalDate today) {
+    /**
+     * 风险清单排序：sort=due 按截止日（默认升序）、其余按紧迫度（默认降序），sortDir 可切换方向。
+     * 截止日为空始终靠后，同日按紧迫度降序，再按 id 兜底。
+     */
+    private void sortRiskTasks(List<Task> tasks, String kind, String sort, String sortDir, LocalDate today) {
+        if (tasks == null || tasks.size() < 2) {
+            return;
+        }
+        String s = sort == null ? "" : sort.trim();
+        String d = sortDir == null ? "" : sortDir.trim();
+        boolean dueSort = "due".equals(s);
+        boolean desc = dueSort ? "desc".equalsIgnoreCase(d) : !"asc".equalsIgnoreCase(d);
+        if (dueSort) {
+            Collections.sort(tasks, riskDueComparator(kind, today, desc));
+        } else if (desc) {
+            Collections.sort(tasks, new Comparator<Task>() {
+                @Override
+                public int compare(Task left, Task right) {
+                    return Integer.compare(riskSeverity(right, kind, today), riskSeverity(left, kind, today));
+                }
+            });
+        } else {
+            Collections.sort(tasks, new Comparator<Task>() {
+                @Override
+                public int compare(Task left, Task right) {
+                    return Integer.compare(riskSeverity(left, kind, today), riskSeverity(right, kind, today));
+                }
+            });
+        }
+    }
+
+    /** 风险清单「按截止日期排序」：无截止日始终靠后；同日按紧迫度降序，再按 id（与前端原口径一致） */
+    private Comparator<Task> riskDueComparator(final String kind, final LocalDate today, final boolean desc) {
         return new Comparator<Task>() {
             @Override
             public int compare(Task left, Task right) {
-                int due = compareDate(left.getDueDate(), right.getDueDate());
-                if (due != 0) {
-                    return due;
+                boolean leftMissing = left.getDueDate() == null;
+                boolean rightMissing = right.getDueDate() == null;
+                if (leftMissing != rightMissing) {
+                    return leftMissing ? 1 : -1;
+                }
+                if (!leftMissing) {
+                    int due = left.getDueDate().compareTo(right.getDueDate());
+                    if (due != 0) {
+                        return desc ? -due : due;
+                    }
                 }
                 int severity = Integer.compare(riskSeverity(right, kind, today), riskSeverity(left, kind, today));
                 if (severity != 0) {

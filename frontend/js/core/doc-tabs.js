@@ -369,6 +369,7 @@ export function mountDocTabSettings(){
 
 /* ==================== 空间设置 · 文档页签（全空间统一） ==================== */
 var spaceWidgetBusy = false;
+var spaceWidgetDirty = false;
 function spaceCanManage(){
   return !!(globalRaw && globalRaw.canManage);
 }
@@ -399,17 +400,25 @@ function spaceRowsHTML(){
 function renderSpaceDocTabs(){
   var box = document.getElementById("setDocTabsList");
   if(!box) return;
-  var stateEl = document.getElementById("docTabsState");
+  spaceWidgetDirty = false;
   if(!globalRaw){
     box.innerHTML = '<div class="foot-note">加载中…</div>';
-    if(stateEl) stateEl.textContent = "";
+    syncSpaceControls();
     return;
   }
   box.innerHTML = spaceRowsHTML();
+  syncSpaceControls();
+}
+/* 只更新状态文案与按钮可用态，不重建列表，避免保存中把输入框里的草稿冲掉 */
+function syncSpaceControls(){
+  var stateEl = document.getElementById("docTabsState");
   var can = spaceCanManage();
-  if(stateEl) stateEl.textContent = can
-    ? "保存后对全部成员生效；个人仍可在此基础上再隐藏或改名"
-    : "仅空间主、管理员可修改";
+  if(stateEl){
+    if(!globalRaw) stateEl.textContent = "";
+    else if(!can) stateEl.textContent = "仅空间主、管理员可修改";
+    else if(spaceWidgetDirty) stateEl.textContent = "改动尚未保存";
+    else stateEl.textContent = "保存后对全部成员生效；个人仍可在此基础上再隐藏或改名";
+  }
   var save = document.getElementById("btnDocTabsSave");
   var reset = document.getElementById("btnDocTabsReset");
   if(save){ save.disabled = !can || spaceWidgetBusy; save.hidden = !can; }
@@ -430,27 +439,32 @@ function collectSpaceDocTabs(){
   });
   return out;
 }
-function saveSpaceDocTabs(){
-  if(!rt.currentWs || spaceWidgetBusy || !spaceCanManage()) return;
+function saveSpaceDocTabs(opts){
+  var silent = !!(opts && opts.silent);
+  if(!rt.currentWs || !spaceCanManage()) return Promise.resolve(false);
+  if(spaceWidgetBusy) return Promise.resolve(false);
   var tabs = collectSpaceDocTabs();
-  if(!tabs.length) return;
+  if(!tabs.length) return Promise.resolve(false);
   spaceWidgetBusy = true;
-  renderSpaceDocTabs();
-  API.put("/api/workspace-doc-tabs", { tabs: tabs }).then(function(dto){
+  syncSpaceControls();
+  return API.put("/api/workspace-doc-tabs", { tabs: tabs }).then(function(dto){
     spaceWidgetBusy = false;
+    spaceWidgetDirty = false;
     applyGlobalDto(dto);
     renderSpaceDocTabs();
-    toast("文档页签已保存", "fs");
-  }).catch(function(ex){
+    if(!silent) toast("文档页签已保存", "fs");
+    return true;
+  }, function(ex){
     spaceWidgetBusy = false;
-    renderSpaceDocTabs();
-    toast(ex.message || "保存失败", "bad");
+    syncSpaceControls();
+    if(!silent) toast(ex.message || "保存失败", "bad");
+    throw ex;
   });
 }
 function resetSpaceDocTabs(){
   if(!rt.currentWs || spaceWidgetBusy || !spaceCanManage()) return;
   spaceWidgetBusy = true;
-  renderSpaceDocTabs();
+  syncSpaceControls();
   API.post("/api/workspace-doc-tabs/reset").then(function(dto){
     spaceWidgetBusy = false;
     applyGlobalDto(dto);
@@ -458,21 +472,43 @@ function resetSpaceDocTabs(){
     toast("已恢复默认页签", "fs");
   }).catch(function(ex){
     spaceWidgetBusy = false;
-    renderSpaceDocTabs();
+    syncSpaceControls();
     toast(ex.message || "恢复失败", "bad");
   });
+}
+/** 设置页右上角「保存更改」用：有未保存编辑时才保存 */
+export function docTabsDirty(){ return spaceWidgetDirty; }
+/** 返回 Promise：成功 resolve(true)，校验或接口失败 reject(Error) */
+export function saveDocTabs(opts){ return saveSpaceDocTabs(opts); }
+/** 放弃面板里的未保存编辑，回到已生效配置 */
+export function discardDocTabsEdits(){
+  if(spaceWidgetBusy) return;
+  renderSpaceDocTabs();
 }
 export function mountSpaceDocTabSettings(){
   var box = document.getElementById("setDocTabsList");
   if(!box) return;
   if(!box.__wired){
     box.__wired = true;
+    box.addEventListener("input", function(e){
+      var el = e.target;
+      if(!el || el.getAttribute("data-doctab-field") !== "label") return;
+      spaceWidgetDirty = true;
+      syncSpaceControls();
+    });
+    box.addEventListener("change", function(e){
+      var el = e.target;
+      if(!el || el.getAttribute("data-doctab-field") !== "show") return;
+      spaceWidgetDirty = true;
+      syncSpaceControls();
+    });
     window.addEventListener(EVENT, function(){
+      if(spaceWidgetDirty) return;
       if(document.activeElement && box.contains(document.activeElement)) return;
       renderSpaceDocTabs();
     });
     var save = document.getElementById("btnDocTabsSave");
-    if(save) save.addEventListener("click", saveSpaceDocTabs);
+    if(save) save.addEventListener("click", function(){ saveSpaceDocTabs().catch(function(){ /* 失败已 toast，保留草稿 */ }); });
     var reset = document.getElementById("btnDocTabsReset");
     if(reset) reset.addEventListener("click", resetSpaceDocTabs);
   }

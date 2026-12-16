@@ -51,7 +51,25 @@
         testOwner: "李雷", testOwnerUserId: "U3", testRequestedAt: ts(-2, 10, 0), testStartedAt: ts(-1, 14, 0) }),
     T({ id: "K2", title: "导出 CSV 补工时列", priority: "P1", boardColumn: "doing", progress: 0,
         branchId: "BR2", startDate: shift(-1), dueDate: shift(4), blocked: true, blockedReason: "等确认工时口径",
-        blockedByTaskId: "B1", totalMinutes: 200, estimateMinutes: 240 })
+        blockedByTaskId: "B1", totalMinutes: 200, estimateMinutes: 240 }),
+    /* 缺陷卡：演示类型/严重度徽标（缺陷 轻微）并排进标签行 */
+    T({ id: "K3", title: "对账文件导出列错位", priority: "P1", boardColumn: "doing", progress: 35,
+        reqId: "R2", startDate: shift(-2), dueDate: shift(2), tags: ["导出"],
+        itemType: "bug", severity: "minor", totalMinutes: 120, estimateMinutes: 240 })
+  ];
+  /* 待测试 / 测试中：演示卡片底部测试交接条（负责人 + 状态徽标 + 提测耗时/日期） */
+  var testCol = [
+    T({ id: "K4", title: "权限校验中间件联调验证", priority: "P1", boardColumn: "test", progress: 90,
+        reqId: "R1", owner: "陈工", ownerUserId: "U2", startDate: shift(-3), dueDate: shift(1), tags: ["权限"],
+        testOwner: "李雷", testOwnerUserId: "U3", testRequestedAt: ts(-1, 10, 0),
+        totalMinutes: 300, estimateMinutes: 360 })
+  ];
+  var testing = [
+    T({ id: "K5", title: "导出补工时列验证", priority: "P1", boardColumn: "testing", progress: 80,
+        reqId: "R2", startDate: shift(-5), dueDate: shift(1), tags: ["导出"],
+        testOwner: "李雷", testOwnerUserId: "U3",
+        testRequestedAt: ts(-5, 9, 0), testStartedAt: ts(-4, 1, 0),
+        totalMinutes: 320, estimateMinutes: 480 })
   ];
   var done = [
     T({ id: "K7", title: "登录重构与验证码", priority: "P2", boardColumn: "done", progress: 100,
@@ -82,7 +100,7 @@
         blocked: true, blockedReason: "等上游数据", blockedByTaskId: "G1" })
   );
 
-  var tasks = backlog.concat(doing, done);
+  var tasks = backlog.concat(doing, testCol, testing, done);
   /* 演示发布事实：每三条一条生产生效、一条人工补录，供各列表的发布徽标与筛选看效果 */
   tasks.forEach(function (t, i) {
     if (i % 3 === 0) { t.publicationState = "effective"; t.everPublished = true; t.publishedAt = shift(-2); t.publicationTargets = ["prod"]; }
@@ -345,11 +363,15 @@
     columns: {
       backlog: { items: backlog, total: backlog.length, matched: backlog.length, allTotal: backlog.length, hasMore: false },
       doing: { items: doing, total: doing.length, matched: doing.length, allTotal: doing.length, hasMore: false },
+      test: { items: testCol, total: testCol.length, matched: testCol.length, allTotal: testCol.length, hasMore: false },
+      testing: { items: testing, total: testing.length, matched: testing.length, allTotal: testing.length, hasMore: false },
       done: { items: done, total: done.length, matched: done.length, allTotal: done.length, hasMore: false }
     },
     columnDefs: [
       { id: "backlog", name: "待处理", color: "#98A2B3", done: false },
       { id: "doing", name: "进行中", color: "#5b83ad", done: false },
+      { id: "test", name: "待测试", color: "#8b6fb5", done: false },
+      { id: "testing", name: "测试中", color: "#6b4e97", done: false },
       { id: "done", name: "已完成", color: "#5f7a4a", done: true }
     ],
     counts: { over: 3, today: 1, soon: 4, canceled: 2 },
