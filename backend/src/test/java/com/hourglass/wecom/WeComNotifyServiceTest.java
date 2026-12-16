@@ -44,6 +44,8 @@ class WeComNotifyServiceTest {
         when(props.isEnabled()).thenReturn(true);
         when(props.getSendMaxAttempts()).thenReturn(1);
         when(props.getSendRetryBackoffSeconds()).thenReturn(60);
+        /* 邮件站点根地址；企微消息卡片链接与邮件保持同一口径，不使用企业回调根地址 */
+        ReflectionTestUtils.setField(service, "mailBaseUrl", "https://pm.mail.com/hourglass/");
     }
 
     @Test
@@ -74,14 +76,15 @@ class WeComNotifyServiceTest {
         assertEquals(Integer.valueOf(0), saved.getAttempts());
         assertEquals("zhangsan", saved.getTouserText());
         assertEquals("100001", saved.getAgentId());
-        /* 企微卡片链接先走免登入口：回调根地址 + /wecom/entry?c=短键&target=站内路径（URL 编码） */
+        /* 企微卡片链接与邮件同口径：站点根地址 + 站内路径，不包装免登入口（即便企业配了回调根地址） */
         assertTrue(saved.getPayloadJson().contains(
-                "\"url\":\"https://pm.corp.com/hourglass/wecom/entry?c=key0123456789ab&target=%2F%23%2Fboard%3Ftask%3DT1\""));
+                "\"url\":\"https://pm.mail.com/hourglass/#/board?task=T1\""));
+        assertFalse(saved.getPayloadJson().contains("/wecom/entry"));
         assertEquals(saved.getId(), row.getId());
     }
 
     @Test
-    void corpWithoutKeyFallsBackToDirectLink() {
+    void corpWithoutKeyStillUsesMailLink() {
         WeComCorp corp = corp();
         corp.setCorpKey("  ");
 
@@ -89,40 +92,26 @@ class WeComNotifyServiceTest {
                 "任务指派", "请处理", "/#/board?task=T1");
 
         assertTrue(row.getPayloadJson().contains(
-                "\"url\":\"https://pm.corp.com/hourglass/#/board?task=T1\""));
+                "\"url\":\"https://pm.mail.com/hourglass/#/board?task=T1\""));
+        assertFalse(row.getPayloadJson().contains("/wecom/entry"));
     }
 
     @Test
-    void loginPathIsNotWrappedIntoEntry() {
+    void loginPathUsesMailLink() {
         WeComCorp corp = corp();
 
         WeComMsgLog row = service.enqueue(corp, null, "zhangsan", "account_security",
                 "账号安全提醒", "请确认", "/login.html");
 
         assertTrue(row.getPayloadJson().contains(
-                "\"url\":\"https://pm.corp.com/hourglass/login.html\""));
+                "\"url\":\"https://pm.mail.com/hourglass/login.html\""));
         assertFalse(row.getPayloadJson().contains("/wecom/entry"));
-    }
-
-    @Test
-    void pushOnlyCorpFallsBackToGlobalSiteBase() {
-        WeComCorp corp = corp();
-        corp.setCallbackBaseUrl(null);
-        ReflectionTestUtils.setField(service, "siteBaseUrl", "https://pm.global.com/hourglass/");
-
-        WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",
-                "任务指派", "请处理", "/#/board?task=T1");
-
-        assertTrue(row.getPayloadJson().contains("\"msgtype\":\"textcard\""));
-        assertTrue(row.getPayloadJson().contains(
-                "\"url\":\"https://pm.global.com/hourglass/#/board?task=T1\""));
     }
 
     @Test
     void pushOnlyCorpFallsBackToMailBase() {
         WeComCorp corp = corp();
         corp.setCallbackBaseUrl(null);
-        ReflectionTestUtils.setField(service, "mailBaseUrl", "https://pm.mail.com/hourglass/");
 
         WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",
                 "任务指派", "请处理", "/#/board?task=T1");
@@ -132,9 +121,9 @@ class WeComNotifyServiceTest {
     }
 
     @Test
-    void noGlobalBaseFallsBackToTextMessage() {
+    void noMailBaseFallsBackToTextMessage() {
         WeComCorp corp = corp();
-        corp.setCallbackBaseUrl(null);
+        ReflectionTestUtils.setField(service, "mailBaseUrl", "");
 
         WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",
                 "任务指派", "请处理", "/#/board?task=T1");
@@ -231,7 +220,7 @@ class WeComNotifyServiceTest {
         verify(msgMapper).insert(captor.capture());
         assertNull(captor.getValue().getWorkspaceId());
         assertTrue(captor.getValue().getPayloadJson().contains(
-                "\"url\":\"https://pm.corp.com/hourglass/login.html\""));
+                "\"url\":\"https://pm.mail.com/hourglass/login.html\""));
     }
 
     @Test

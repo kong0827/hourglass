@@ -512,7 +512,7 @@ public class NotificationEventService {
             }
         }
         /* 企微是与站内/邮件并列的独立渠道：只受自身开关约束，入队不阻塞当前请求。
-           链接与邮件同一套 #/go 深链；开通免登的企业由 WeComNotifyService 包成 /wecom/entry 入口。 */
+           链接与邮件同一套 #/go 深链；由 WeComNotifyService 按与邮件同口径拼站点根地址。 */
         if (allowWecom && WeComNotifyService.pushable(eventType) && Boolean.TRUE.equals(preference.getWecom())) {
             int queued = wecomNotify.enqueueForUser(workspaceId, recipientUserId, eventType,
                     mailTitle != null ? mailTitle : title,
@@ -666,8 +666,7 @@ public class NotificationEventService {
 
     /**
      * 邮件与企微共用的站内深链路径（不含站点根地址）；无有效对象时返回 null。
-     * 企微侧由 {@code WeComNotifyService.absoluteUrl} 按企业回调根地址/全局站点地址补全；
-     * 开通免登的企业会包成 /wecom/entry 入口，其余直接拼根地址。
+     * 企微侧由 {@code WeComNotifyService.absoluteUrl} 按与邮件同口径的站点根地址补全。
      */
     public String goPath(String workspaceId, String kind, String id, String type, String sub) {
         String safeKind = Texts.trimToNull(kind);

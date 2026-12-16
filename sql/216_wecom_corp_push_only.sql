@@ -5,8 +5,7 @@
 --       「回调根地址」必填卡住，无法只接收应用消息推送。
 -- 范围：放宽 wecom_corp.callback_base_url 为可空；为空即「仅消息推送」——
 --       不开免登、自助绑定与入口短链，成员由管理员录入企微 UserID；
---       消息卡片链接回退全局站点地址（SITE_BASE_URL / MAIL_BASE_URL），
---       两者都为空时只发不含链接的文本消息。
+--       消息卡片链接与邮件同口径使用 MAIL_BASE_URL，未配时只发不含链接的文本消息。
 --       不改字段长度、不回填存量企业（原回调根地址保持不变）。
 -- 执行：mysql -uroot -p --default-character-set=utf8mb4 < sql/216_wecom_corp_push_only.sql
 -- 可重复执行：当前列已允许 NULL 时跳过。

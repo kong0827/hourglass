@@ -28,9 +28,6 @@ class WeComSafePathTest {
     void refusesToLoopBackIntoLoginOrEntry() {
         assertEquals("/home", WeComSafePath.of("/login.html?next=/x", "/home"));
         assertEquals("/home", WeComSafePath.of("/wecom/entry?c=abcdef", "/home"));
-        assertEquals(false, WeComSafePath.allows("/login.html"));
-        assertEquals(false, WeComSafePath.allows("/wecom/entry?c=abcdef"));
-        assertEquals(true, WeComSafePath.allows("/#/go?kind=task&id=T1"));
     }
 
     @Test

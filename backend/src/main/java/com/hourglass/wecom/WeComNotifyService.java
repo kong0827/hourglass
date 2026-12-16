@@ -41,11 +41,7 @@ public class WeComNotifyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlatformSettings platformSettings;
 
-    /** 全局站点根地址（含 context-path）；企业未配回调根地址时，消息卡片链接回退到这里 */
-    @Value("${app.site.base-url:}")
-    private String siteBaseUrl = "";
-
-    /** 兼容只配置了邮件站点地址的旧部署 */
+    /** 站点根地址（含 context-path）；消息卡片链接与邮件保持同一口径 */
     @Value("${app.mail.base-url:}")
     private String mailBaseUrl = "";
 
@@ -142,7 +138,7 @@ public class WeComNotifyService {
     public WeComMsgLog enqueue(WeComCorp corp, String workspaceId, String wecomUserId,
                                String eventType, String title, String body, String path) {
         String safeTitle = cutBytes(title, 128);
-        String url = absoluteUrl(corp, path);
+        String url = absoluteUrl(path);
         boolean withLink = url != null && !url.isEmpty();
         Map<String, Object> payload = new LinkedHashMap<String, Object>();
         payload.put("touser", wecomUserId);
@@ -337,7 +333,7 @@ public class WeComNotifyService {
         return LocalDateTime.now().plusSeconds(Math.max(30, delay));
     }
 
-    private String absoluteUrl(WeComCorp corp, String path) {
+    private String absoluteUrl(String path) {
         String target = path == null ? "" : path.trim();
         if (target.isEmpty()) {
             return null;
@@ -348,43 +344,8 @@ public class WeComNotifyService {
         if (!target.startsWith("/")) {
             target = "/" + target;
         }
-        String base = corp == null ? null : trimBaseUrl(corp.getCallbackBaseUrl());
-        if (base != null) {
-            String entry = entryUrl(base, corp, target);
-            if (entry != null) {
-                return entry;
-            }
-        }
-        if (base == null) {
-            base = trimBaseUrl(siteBaseUrl);
-        }
-        if (base == null) {
-            base = trimBaseUrl(mailBaseUrl);
-        }
+        String base = trimBaseUrl(mailBaseUrl);
         return base == null ? null : base + target;
-    }
-
-    /**
-     * 开通免登的企业：消息卡片先走企微免登入口，授权后跳回原站内路径。
-     * /login* 等不能作为 target 的路径（如账号安全提醒）仍用直链。
-     */
-    private static String entryUrl(String base, WeComCorp corp, String target) {
-        if (corp == null || WeComCorpService.pushOnly(corp) || !WeComSafePath.allows(target)) {
-            return null;
-        }
-        String key = corp.getCorpKey() == null ? "" : corp.getCorpKey().trim();
-        if (key.isEmpty()) {
-            return null;
-        }
-        return base + "/wecom/entry?c=" + urlEncode(key) + "&target=" + urlEncode(target);
-    }
-
-    private static String urlEncode(String value) {
-        try {
-            return java.net.URLEncoder.encode(value, "UTF-8");
-        } catch (Exception e) {
-            return "";
-        }
     }
 
     private static String trimBaseUrl(String raw) {

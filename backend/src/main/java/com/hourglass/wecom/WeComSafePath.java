@@ -13,8 +13,8 @@ public final class WeComSafePath {
     private WeComSafePath() {
     }
 
-    /** 是否是允许的站内跳转路径（拒绝外部地址、协议相对地址、登录页与免登入口自身） */
-    public static boolean allows(String raw) {
+    /** 返回可安全跳转的站内路径；不合法时退回 / */
+    public static String of(String raw, String fallback) {
         String value = raw == null ? "" : raw.trim();
         if (value.isEmpty()
                 || value.startsWith("//")
@@ -23,16 +23,11 @@ public final class WeComSafePath {
                 || value.contains("\n")
                 || value.toLowerCase().startsWith("/login")
                 || value.toLowerCase().startsWith("/wecom/")) {
-            return false;
+            return fallback == null || fallback.isEmpty() ? "/" : fallback;
         }
-        return INTERNAL.matcher(value).matches();
-    }
-
-    /** 返回可安全跳转的站内路径；不合法时退回 fallback */
-    public static String of(String raw, String fallback) {
-        if (allows(raw)) {
-            return raw.trim();
+        if (!INTERNAL.matcher(value).matches()) {
+            return fallback == null || fallback.isEmpty() ? "/" : fallback;
         }
-        return fallback == null || fallback.isEmpty() ? "/" : fallback;
+        return value;
     }
 }
