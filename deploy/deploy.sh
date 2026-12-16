@@ -693,6 +693,12 @@ find "$REMOTE_STAGE/frontend.new" -type f -exec chmod 644 {} +
 # The durable old pair lives in the checkpoint; this displaced directory is ours.
 mv -T -- "$FRONT_DIR" "$REMOTE_STAGE/frontend.displaced"
 mv -T -- "$REMOTE_STAGE/frontend.new" "$FRONT_DIR"
+# nginx 的 open_file_cache 按 worker 缓存旧文件最多 300s：不重载会继续返回旧
+# index.html/JS，既让下面的哈希校验读到旧哈希误判，也让用户短时拿到新旧混杂资源
+if ! systemctl reload nginx >/dev/null 2>&1 && ! nginx -s reload >/dev/null 2>&1; then
+  echo "前端已切换但 nginx 重载失败，open_file_cache 可能仍在返回旧文件" >&2
+  exit 1
+fi
 echo "    · 前端文件数：$(find "$FRONT_DIR" -type f | wc -l)"
 REMOTE
   ok "前端发布完成"
