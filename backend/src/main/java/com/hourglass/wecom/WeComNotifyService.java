@@ -41,6 +41,14 @@ public class WeComNotifyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlatformSettings platformSettings;
 
+    /** 全局站点根地址（含 context-path）；企业未配回调根地址时，消息卡片链接回退到这里 */
+    @Value("${app.site.base-url:}")
+    private String siteBaseUrl = "";
+
+    /** 兼容只配置了邮件站点地址的旧部署 */
+    @Value("${app.mail.base-url:}")
+    private String mailBaseUrl = "";
+
     private int msgRetainDays() {
         return platformSettings == null
                 ? msgRetainDaysDefault
@@ -127,12 +135,20 @@ public class WeComNotifyService {
 
     public WeComMsgLog enqueue(WeComCorp corp, String workspaceId, String wecomUserId,
                                String eventType, String title, String body, String path) {
+        String safeTitle = cut(title, 120);
+        String safeBody = cut(body, 400);
+        String url = absoluteUrl(corp, path);
+        boolean withLink = url != null && !url.isEmpty();
         Map<String, Object> payload = new LinkedHashMap<String, Object>();
         payload.put("touser", wecomUserId);
-        payload.put("msgtype", "textcard");
-        payload.put("title", cut(title, 120));
-        payload.put("description", cut(body, 400));
-        payload.put("url", absoluteUrl(corp, path));
+        payload.put("msgtype", withLink ? "textcard" : "text");
+        if (withLink) {
+            payload.put("title", safeTitle);
+            payload.put("description", safeBody);
+            payload.put("url", url);
+        } else {
+            payload.put("content", textContent(safeTitle, safeBody));
+        }
 
         WeComMsgLog row = new WeComMsgLog();
         row.setId(Ids.gen("WM"));
@@ -141,8 +157,8 @@ public class WeComNotifyService {
         row.setAgentId(corp.getAgentId());
         row.setEventType(cut(eventType, 64));
         row.setTouserText(cut(wecomUserId, 900));
-        row.setMsgtype("textcard");
-        row.setTitle(cut(title, 120));
+        row.setMsgtype(withLink ? "textcard" : "text");
+        row.setTitle(safeTitle);
         row.setPayloadJson(write(payload));
         row.setStatus("pending");
         row.setAttempts(0);
@@ -207,7 +223,10 @@ public class WeComNotifyService {
         String title = str(stored.get("title"));
         String description = str(stored.get("description"));
         String url = str(stored.get("url"));
-        Map<String, Object> payload = api.textcard(touser, title, description, url);
+        String msgtype = str(stored.get("msgtype"));
+        Map<String, Object> payload = ("text".equals(msgtype) || url == null || url.isEmpty())
+                ? api.text(touser, textContentOrStored(stored, title, description))
+                : api.textcard(touser, title, description, url);
         payload.put("agentid", Integer.valueOf(parseAgent(corp.getAgentId())));
 
         try {
@@ -253,13 +272,45 @@ public class WeComNotifyService {
 
     private String absoluteUrl(WeComCorp corp, String path) {
         String target = path == null ? "" : path.trim();
+        if (target.isEmpty()) {
+            return null;
+        }
         if (target.startsWith("http://") || target.startsWith("https://")) {
             return target;
         }
         if (!target.startsWith("/")) {
             target = "/" + target;
         }
-        return corp.getCallbackBaseUrl() + target;
+        String base = corp == null ? null : trimBaseUrl(corp.getCallbackBaseUrl());
+        if (base == null) {
+            base = trimBaseUrl(siteBaseUrl);
+        }
+        if (base == null) {
+            base = trimBaseUrl(mailBaseUrl);
+        }
+        return base == null ? null : base + target;
+    }
+
+    private static String trimBaseUrl(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        while (value.endsWith("/")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        return value.isEmpty() ? null : value;
+    }
+
+    private static String textContentOrStored(Map<?, ?> stored, String title, String description) {
+        String content = str(stored.get("content"));
+        return content == null || content.isEmpty() ? textContent(title, description) : content;
+    }
+
+    private static String textContent(String title, String body) {
+        String t = title == null ? "" : title;
+        String b = body == null ? "" : body;
+        if (t.isEmpty()) {
+            return b;
+        }
+        return b.isEmpty() ? t : t + "\n" + b;
     }
 
     private String write(Map<String, Object> value) {

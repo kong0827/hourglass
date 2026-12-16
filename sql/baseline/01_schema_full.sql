@@ -2376,7 +2376,7 @@ CREATE TABLE `wecom_corp` (
   `corp_name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '企业显示名',
   `agent_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '自建应用 AgentId',
   `secret_cipher` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '应用 Secret 密文（AES-GCM，v1: 前缀）',
-  `callback_base_url` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '该企业可信域名下的沙漏根地址，如 https://pm.corp.com/hourglass',
+  `callback_base_url` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '该企业可信域名下的沙漏根地址，如 https://pm.corp.com/hourglass；为空表示仅消息推送（不开免登、自助绑定与入口短链）',
   `auth_mode` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'self_built' COMMENT 'self_built=自建应用；agent=代开发（预留）',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'active' COMMENT 'active/disabled',
   `remark` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注（如密钥托管方式/环境变量名）',

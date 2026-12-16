@@ -266,3 +266,5 @@ python3 tools/check_baseline_drift.py
 `214_doc_watch_prompt.sql` 新增 `req_doc_watch_prompt`（文档关注参与提示状态：每人每篇一条，主键 `doc_id + user_id`）：记录 `never_prompt`（选过不再提示或取消过关注）、`snooze_until`（选「下次再说」后 2 天内不再提示）与 `prompt_count`（最多主动提示 3 次），由后端在参与（评论 / 回复 / 手动保存）后领取并展示轻提示；关注后清除该行、取消关注写入永不再提示。关注关系仍存 `req_doc_watch`，本表只控提示频率，不影响通知收件人。只建表、不回填、可重复执行，表数由 158 增至 159。已有库按 213 → 214 顺序执行，再启动新 jar。
 
 `215_table_collation_unify.sql` 把早期建表未显式写 `COLLATE` 而落到 `utf8mb4_0900_ai_ci` 的六张表统一转为 `utf8mb4_unicode_ci`：`mail_setting` / `mail_delivery`（26 号脚本，早期基线亦如此；`app_user.email = mail_delivery.recipient` 等关联报 `ERROR 1267`，如 `countRecentDocNotify`）、`delivery_note` / `delivery_note_snapshot` / `delivery_note_share`（81 号脚本）与 `delivery_note_plan`（134 号脚本）。只做 `CONVERT TO CHARACTER SET`，幂等、不改表数（仍 159 张表）；表不存在时跳过；`81` / `134` 与基线已同步显式写 `COLLATE=utf8mb4_unicode_ci`，`check_baseline_drift.py` 增加门禁，后续增量漏写 COLLATE 会直接报错。
+
+`216_wecom_corp_push_only.sql` 放宽 `wecom_corp.callback_base_url` 为可空：留空即「仅消息推送」，该企业不开企微免登、自助绑定与入口短链，成员由平台管理员在「成员」里录入企微 UserID，应用消息照常发送。消息卡片跳转链接优先用该企业回调根地址，为空时回退全局站点地址 `SITE_BASE_URL`（未配回退 `MAIL_BASE_URL`），都未配时降级为不含链接的文本消息。不回填存量登记（原回调地址不变），不改表数（仍 159 张表）；列已可空时跳过。已有库先执行本脚本，再启动新 jar。

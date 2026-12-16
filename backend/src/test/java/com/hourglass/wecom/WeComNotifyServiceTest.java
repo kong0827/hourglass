@@ -9,12 +9,15 @@ import com.hourglass.mapper.WeComMsgLogMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -70,6 +73,73 @@ class WeComNotifyServiceTest {
         assertTrue(saved.getPayloadJson().contains(
                 "\"url\":\"https://pm.corp.com/hourglass/#/board?task=T1\""));
         assertEquals(saved.getId(), row.getId());
+    }
+
+    @Test
+    void pushOnlyCorpFallsBackToGlobalSiteBase() {
+        WeComCorp corp = corp();
+        corp.setCallbackBaseUrl(null);
+        ReflectionTestUtils.setField(service, "siteBaseUrl", "https://pm.global.com/hourglass/");
+
+        WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",
+                "任务指派", "请处理", "/#/board?task=T1");
+
+        assertTrue(row.getPayloadJson().contains("\"msgtype\":\"textcard\""));
+        assertTrue(row.getPayloadJson().contains(
+                "\"url\":\"https://pm.global.com/hourglass/#/board?task=T1\""));
+    }
+
+    @Test
+    void pushOnlyCorpFallsBackToMailBase() {
+        WeComCorp corp = corp();
+        corp.setCallbackBaseUrl(null);
+        ReflectionTestUtils.setField(service, "mailBaseUrl", "https://pm.mail.com/hourglass/");
+
+        WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",
+                "任务指派", "请处理", "/#/board?task=T1");
+
+        assertTrue(row.getPayloadJson().contains(
+                "\"url\":\"https://pm.mail.com/hourglass/#/board?task=T1\""));
+    }
+
+    @Test
+    void noGlobalBaseFallsBackToTextMessage() {
+        WeComCorp corp = corp();
+        corp.setCallbackBaseUrl(null);
+
+        WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",
+                "任务指派", "请处理", "/#/board?task=T1");
+
+        assertEquals("text", row.getMsgtype());
+        assertTrue(row.getPayloadJson().contains("\"msgtype\":\"text\""));
+        assertTrue(row.getPayloadJson().contains("\"content\":\"任务指派\\n请处理\""));
+        assertFalse(row.getPayloadJson().contains("\"url\""));
+    }
+
+    @Test
+    void sendPendingUsesTextMessageWhenPayloadHasNoUrl() {
+        WeComCorp corp = corp();
+        corp.setCallbackBaseUrl(null);
+        when(corpMapper.selectByCorpId("ww123456")).thenReturn(corp);
+        when(tokenService.token(corp)).thenReturn("tok");
+        when(api.text("zhangsan", "标题\n正文")).thenReturn(new LinkedHashMap<String, Object>());
+        when(api.sendMessage(anyString(), any())).thenReturn(new WeComApiClient.SendResult(0, "ok", null, "m1"));
+        WeComMsgLog row = new WeComMsgLog();
+        row.setId("WM2");
+        row.setCorpId("ww123456");
+        row.setAgentId("100001");
+        row.setPayloadJson("{\"touser\":\"zhangsan\",\"msgtype\":\"text\",\"content\":\"标题\\n正文\"}");
+        row.setStatus("pending");
+        row.setAttempts(0);
+        when(msgMapper.selectRetryDue(any(LocalDateTime.class), anyInt()))
+                .thenReturn(Collections.singletonList(row));
+
+        service.sendPending();
+
+        verify(api).text("zhangsan", "标题\n正文");
+        ArgumentCaptor<WeComMsgLog> captor = ArgumentCaptor.forClass(WeComMsgLog.class);
+        verify(msgMapper).updateResult(captor.capture());
+        assertEquals("success", captor.getValue().getStatus());
     }
 
     @Test

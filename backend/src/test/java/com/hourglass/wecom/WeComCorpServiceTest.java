@@ -19,6 +19,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -111,7 +112,34 @@ class WeComCorpServiceTest {
         assertFalse(view.containsValue("v1:secret"));
         assertFalse(view.containsKey("secretCipher"));
         assertEquals(Boolean.TRUE, view.get("hasSecret"));
+        assertEquals(Boolean.FALSE, view.get("pushOnly"));
         assertEquals("https://pm.corp.com/hourglass/wecom/callback", view.get("callbackUrl"));
+    }
+
+    @Test
+    void createAllowsBlankCallbackForPushOnly() {
+        WeComCorpRequest req = request();
+        req.setCallbackBaseUrl("  ");
+
+        WeComCorp corp = service.create("A1", req);
+
+        assertNull(corp.getCallbackBaseUrl());
+        Map<String, Object> view = service.mask(corp);
+        assertEquals(Boolean.TRUE, view.get("pushOnly"));
+        assertNull(view.get("callbackBaseUrl"));
+        assertNull(view.get("callbackUrl"));
+        assertNull(service.entryPath(corp));
+    }
+
+    @Test
+    void regenerateKeyRejectsPushOnlyCorp() {
+        WeComCorp corp = new WeComCorp();
+        corp.setId("C1");
+        corp.setCallbackBaseUrl(null);
+        when(corpMapper.selectById("C1")).thenReturn(corp);
+
+        assertThrows(AppException.class, () -> service.regenerateKey("C1"));
+        verify(corpMapper, never()).update(any(WeComCorp.class));
     }
 
     @Test

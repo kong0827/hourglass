@@ -65,6 +65,7 @@ public class WeComSelfController {
             item.put("id", bind.getId());
             item.put("corpId", bind.getCorpId());
             item.put("corpName", corp == null ? bind.getCorpId() : corp.getCorpName());
+            item.put("pushOnly", Boolean.valueOf(corp != null && WeComCorpService.pushOnly(corp)));
             item.put("wecomUserid", bind.getWecomUserid());
             item.put("status", bind.getStatus());
             item.put("bindSource", bind.getBindSource());
@@ -93,6 +94,9 @@ public class WeComSelfController {
         String userId = CurrentUser.id();
         String corpConfigId = str(body.get("corpId"));
         WeComCorp corp = corpService.requireCorp(corpConfigId);
+        if (WeComCorpService.pushOnly(corp)) {
+            throw new com.hourglass.common.AppException(400, "该企业仅配置消息推送，不支持自助绑定，请联系管理员录入你的企微 UserID");
+        }
         String target = WeComSafePath.of(str(body.get("target")), "/");
         if (!corpService.availableToUser(corp.getCorpId(), userId)) {
             throw new com.hourglass.common.AppException(403, "你不在启用该企业的空间里，不能绑定");
@@ -125,11 +129,13 @@ public class WeComSelfController {
     }
 
     private Map<String, Object> entryView(WeComCorp corp) {
+        boolean pushOnly = WeComCorpService.pushOnly(corp);
         Map<String, Object> item = new LinkedHashMap<String, Object>();
         item.put("id", corp.getId());
         item.put("corpId", corp.getCorpId());
         item.put("corpName", corp.getCorpName());
-        item.put("entryPath", corpService.entryPath(corp));
+        item.put("pushOnly", Boolean.valueOf(pushOnly));
+        item.put("entryPath", pushOnly ? null : corpService.entryPath(corp));
         return item;
     }
 

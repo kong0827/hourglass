@@ -25,7 +25,7 @@ public class WeComCorpRequest {
     /** 应用 Secret；新建必填，修改留空表示保持原值 */
     private String corpSecret;
 
-    @NotBlank(message = "请填写回调根地址")
+    /** 回调根地址；留空表示仅消息推送（不开免登、自助绑定与入口短链） */
     @Size(max = 255, message = "回调根地址过长")
     private String callbackBaseUrl;
 

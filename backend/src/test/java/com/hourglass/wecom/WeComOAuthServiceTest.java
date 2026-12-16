@@ -1,10 +1,16 @@
 package com.hourglass.wecom;
 
+import com.hourglass.common.AppException;
 import com.hourglass.entity.WeComCorp;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class WeComOAuthServiceTest {
 
@@ -34,6 +40,35 @@ class WeComOAuthServiceTest {
         assertTrue(a.contains("pm.alpha.com"));
         assertTrue(b.contains("ww_beta"));
         assertTrue(b.contains("pm.beta.com"));
+    }
+
+    @Test
+    void pushOnlyCorpCannotAuthorize() {
+        WeComOAuthService service = service();
+        WeComCorp pushOnly = corp("ww_gamma", "300003", null);
+
+        assertThrows(AppException.class, () -> service.authorizeUrl(pushOnly, "s1"));
+    }
+
+    @Test
+    void entryRedirectsPushOnlyCorpToLoginWithReason() throws Exception {
+        WeComProperties props = mock(WeComProperties.class);
+        WeComCorpService corpService = mock(WeComCorpService.class);
+        when(props.isEnabled()).thenReturn(true);
+        when(props.getLoginPage()).thenReturn("/login.html");
+        WeComCorp pushOnlyCorp = corp("ww_gamma", "300003", null);
+        pushOnlyCorp.setStatus("active");
+        when(corpService.findByKey("gamma")).thenReturn(pushOnlyCorp);
+        WeComOAuthService service = new WeComOAuthService(props, corpService,
+                mock(WeComStateService.class), mock(WeComApiClient.class), mock(WeComTokenService.class),
+                mock(WeComBindingService.class), mock(WeComSessionService.class));
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+
+        service.entry("gamma", "/", false, req, resp);
+
+        assertEquals(302, resp.getStatus());
+        assertEquals("/login.html?reason=wecom_push_only", resp.getHeader("Location"));
     }
 
     private WeComOAuthService service() {

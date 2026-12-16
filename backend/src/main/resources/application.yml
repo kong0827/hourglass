@@ -189,6 +189,10 @@ app:
   notification:
     # 站内通知保留天数；每天 03:20 清理超期记录
     retain-days: ${NOTIFICATION_RETAIN_DAYS:90}
+  site:
+    # 站点根地址，含 context-path（如 https://host/hourglass/）；用于企微消息卡片等外发链接，
+    # 留空回退 app.mail.base-url（MAIL_BASE_URL），两者都为空时企微只发不含链接的文本消息
+    base-url: ${SITE_BASE_URL:}
   mail:
     # 数据库 outbox 扫描间隔；SMTP 主机、账号与密码统一由管理员接口保存，不走环境变量
     scan-ms: ${MAIL_SCAN_MS:30000}

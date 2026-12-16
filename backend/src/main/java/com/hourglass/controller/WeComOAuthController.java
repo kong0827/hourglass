@@ -3,6 +3,7 @@ package com.hourglass.controller;
 import com.hourglass.common.ApiResult;
 import com.hourglass.entity.WeComCorp;
 import com.hourglass.mapper.WeComCorpMapper;
+import com.hourglass.wecom.WeComCorpService;
 import com.hourglass.wecom.WeComOAuthService;
 import com.hourglass.wecom.WeComProperties;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +43,9 @@ public class WeComOAuthController {
         List<Map<String, Object>> list = new ArrayList<Map<String, Object>>();
         if (props.isEnabled()) {
             for (WeComCorp corp : corpMapper.selectActiveRegistered()) {
+                if (WeComCorpService.pushOnly(corp)) {
+                    continue;
+                }
                 Map<String, Object> item = new LinkedHashMap<String, Object>();
                 item.put("corpKey", corp.getCorpKey());
                 item.put("corpName", corp.getCorpName());

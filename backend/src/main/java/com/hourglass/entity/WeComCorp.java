@@ -19,7 +19,7 @@ public class WeComCorp {
     /** 应用 Secret 密文（AES-GCM）；永不下发前端 */
     @JsonIgnore
     private String secretCipher;
-    /** 该企业可信域名下的沙漏根地址，如 https://pm.corp.com/hourglass */
+    /** 该企业可信域名下的沙漏根地址，如 https://pm.corp.com/hourglass；为空表示仅消息推送（不开免登） */
     private String callbackBaseUrl;
     /** self_built=自建应用；agent=代开发（预留） */
     private String authMode;

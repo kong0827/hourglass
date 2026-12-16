@@ -49,6 +49,9 @@ public class WeComOAuthService {
     }
 
     public String authorizeUrl(WeComCorp corp, String state) {
+        if (WeComCorpService.pushOnly(corp)) {
+            throw new AppException(400, "该企业仅配置消息推送，未配置回调根地址，不支持企业微信免登");
+        }
         String callback = corp.getCallbackBaseUrl() + "/wecom/callback";
         return AUTHORIZE
                 + "?appid=" + enc(corp.getCorpId())
@@ -70,6 +73,10 @@ public class WeComOAuthService {
         WeComCorp corp = corpService.findByKey(corpKey);
         if (corp == null || !"active".equals(corp.getStatus())) {
             redirect(resp, loginUrl(req, "reason=wecom_disabled", null));
+            return;
+        }
+        if (WeComCorpService.pushOnly(corp)) {
+            redirect(resp, loginUrl(req, "reason=wecom_push_only", null));
             return;
         }
         String userId = CurrentUser.idOrNull();
@@ -102,6 +109,10 @@ public class WeComOAuthService {
             corp = corpService.requireActiveByCorpId(st.getCorpId());
         } catch (AppException e) {
             redirect(resp, loginUrl(req, "reason=wecom_disabled", null));
+            return;
+        }
+        if (WeComCorpService.pushOnly(corp)) {
+            redirect(resp, loginUrl(req, "reason=wecom_push_only", null));
             return;
         }
         String safeTarget = WeComSafePath.of(st.getTarget(), "/");

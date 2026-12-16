@@ -12,8 +12,9 @@ function corpStatusText(status) {
   return status === "active" ? "启用" : "停用";
 }
 
-/* 企微应用主页 / 工作台菜单要填的完整入口：回调根地址 + /wecom/entry?c=短键 */
+/* 企微应用主页 / 工作台菜单要填的完整入口：回调根地址 + /wecom/entry?c=短键；仅消息推送企业没有入口 */
 function entryUrl(corp) {
+  if (corp && (corp.pushOnly || !corp.callbackBaseUrl)) return "";
   return (corp.callbackBaseUrl || "") + "/wecom/entry?c=" + (corp.corpKey || "");
 }
 
@@ -61,23 +62,33 @@ function renderProfile() {
   fetchWeComMe().then(function (data) {
     var binds = (data && data.bindings) || [];
     var available = (data && data.availableCorps) || [];
+    var boundIds = {};
+    binds.forEach(function (b) { boundIds[b.corpId] = true; });
+    var options = available.filter(function (c) { return !boundIds[c.corpId] && !c.pushOnly && c.entryPath; });
+    var pushOnlyCorps = available.filter(function (c) { return c.pushOnly && !boundIds[c.corpId]; });
+    var pushHint = pushOnlyCorps.length
+      ? '<p class="set-hint">' + pushOnlyCorps.map(function (c) { return "「" + esc(c.corpName) + "」"; }).join("、")
+        + "仅配置消息推送，不支持自助绑定与免密登录；如需从该企业接收应用消息，请联系平台管理员在「成员」里录入你的企微 UserID。</p>"
+      : "";
     if (!binds.length) {
-      box.innerHTML = '<p class="set-hint" style="margin-top:0">还没有绑定任何企业微信。绑定后在企业微信工作台打开沙漏即可免密进入。</p>';
+      box.innerHTML = '<p class="set-hint" style="margin-top:0">'
+        + (pushOnlyCorps.length
+          ? "还没有绑定任何企业微信。消息推送企业的绑定由平台管理员录入企微 UserID；开通免登的企业可在此自行绑定。"
+          : "还没有绑定任何企业微信。绑定后在企业微信工作台打开沙漏即可免密进入。")
+        + "</p>";
     } else {
       box.innerHTML = '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr>'
         + "<th>企业</th><th>企微账号</th><th>状态</th><th>最近免登</th><th></th></tr></thead><tbody>"
         + binds.map(function (b) {
           return "<tr><td>" + esc(b.corpName || b.corpId) + "</td>"
             + "<td><code>" + esc(b.wecomUserid) + "</code></td>"
-            + "<td>" + (b.status === "active" ? "已绑定" : "已停用") + "</td>"
+            + "<td>" + (b.status === "active" ? (b.pushOnly ? "已绑定（仅消息推送）" : "已绑定") : "已停用") + "</td>"
             + "<td>" + (b.lastLoginAt ? esc(String(b.lastLoginAt).replace("T", " ").slice(0, 16)) : "—") + "</td>"
             + '<td class="row-actions"><button class="btn link" type="button" data-wecom-unbind="'
             + esc(b.corpId) + '">解绑</button></td></tr>';
-        }).join("") + "</tbody></table></div>";
+        }).join("") + "</tbody></table></div>"
+        + pushHint;
     }
-    var boundIds = {};
-    binds.forEach(function (b) { boundIds[b.corpId] = true; });
-    var options = available.filter(function (c) { return !boundIds[c.corpId]; });
     if (acts) {
       if (options.length) {
         acts.hidden = false;
@@ -90,13 +101,16 @@ function renderProfile() {
         acts.innerHTML = "";
       }
     }
-    if (!binds.length && !options.length) {
-      box.innerHTML = '<p class="set-hint" style="margin-top:0">当前空间还没有启用企业微信企业。需要免登时，请空间管理员先在「设置 → 通知与集成 → 企业微信」里启用。</p>';
+    if (!binds.length && !options.length && !pushOnlyCorps.length) {
+      box.innerHTML = '<p class="set-hint" style="margin-top:0">当前空间还没有启用企业微信企业。需要免登或消息推送时，请空间管理员先在「设置 → 通知与集成 → 企业微信」里启用。</p>';
     }
     box.querySelectorAll("[data-wecom-unbind]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var corpId = btn.getAttribute("data-wecom-unbind");
-        if (!window.confirm("解绑后，该企业微信将不能再免密进入沙漏；确认解绑？")) return;
+        var row = null;
+        for (var i = 0; i < binds.length; i++) if (binds[i].corpId === corpId) row = binds[i];
+        var effect = row && row.pushOnly ? "不能向你推送该企业的应用消息" : "不能再免密进入沙漏";
+        if (!window.confirm("解绑后，该企业微信将" + effect + "；确认解绑？")) return;
         btn.disabled = true;
         API.del("/api/wecom/bind/" + encodeURIComponent(corpId)).then(function () {
           toast("已解绑", "fs");
@@ -419,14 +433,14 @@ function renderAdminBox() {
   if (me.role !== "admin") { box.innerHTML = ""; return; }
   box.innerHTML = '<div class="panel-head" style="margin-top:18px"><h3>企业登记（平台管理员）</h3>'
     + '<span class="meta-right">部署级 · 一个部署登记多家</span></div>'
-    + '<p class="set-hint">每家企业的自建应用有自己的 CorpID、Secret 与可信域名。Secret 只以密文保存，页面上永不回显。</p>'
+    + '<p class="set-hint">每家企业的自建应用有自己的 CorpID、Secret 与可信域名。回调根地址选填：留空即仅消息推送（不开免登、自助绑定与入口链接，成员由管理员录入企微 UserID）。Secret 只以密文保存，页面上永不回显。</p>'
     + '<div id="wecomCorpTable"><p class="tiny">加载中…</p></div>'
     + '<div class="set-frows" id="wecomCorpForm" style="margin-top:14px">'
     + '<div class="frow"><div class="lb">CorpID</div><div class="field"><input id="wcCorpId" maxlength="64" autocomplete="off" placeholder="ww 开头的企业 ID" /></div></div>'
     + '<div class="frow"><div class="lb">企业名称</div><div class="field"><input id="wcCorpName" maxlength="64" autocomplete="off" /></div></div>'
     + '<div class="frow"><div class="lb">AgentId</div><div class="field"><input id="wcAgentId" maxlength="12" autocomplete="off" inputmode="numeric" /></div></div>'
     + '<div class="frow"><div class="lb">应用 Secret</div><div class="field"><input id="wcSecret" type="password" autocomplete="new-password" placeholder="修改时留空表示不改" /><span class="hint">密文保存；换 Deployment 的 AI_CRYPTO_KEY 后需重填。</span></div></div>'
-    + '<div class="frow"><div class="lb">回调根地址</div><div class="field"><input id="wcCallback" maxlength="255" autocomplete="off" placeholder="https://pm.corp.com/hourglass" /><span class="hint">该企业可信域名下指向本部署的地址，不要带 /wecom/callback。</span></div></div>'
+    + '<div class="frow"><div class="lb">回调根地址</div><div class="field"><input id="wcCallback" maxlength="255" autocomplete="off" placeholder="选填：https://pm.corp.com/hourglass" /><span class="hint">填该企业可信域名下指向本部署的地址（不要带 /wecom/callback）可开通企微免登与入口链接；留空则仅消息推送，消息卡片跳转使用全局站点地址。</span></div></div>'
     + '<div class="frow"><div class="lb">备注</div><div class="field"><input id="wcRemark" maxlength="200" autocomplete="off" placeholder="如：甲方生产 / 供应商A测试" /></div></div>'
     + "</div>"
     + '<div class="set-actions"><button class="btn primary" type="button" id="btnWeComCorpSave">新增企业</button>'
@@ -461,16 +475,19 @@ function loadAdminCorps() {
     box.innerHTML = '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr>'
       + "<th>企业</th><th>CorpID</th><th>AgentId</th><th>回调地址</th><th>入口链接</th><th>成员数</th><th>状态</th><th></th></tr></thead><tbody>"
       + corps.map(function (c) {
+        var pushOnly = !!c.pushOnly || !c.callbackBaseUrl;
         return "<tr><td>" + esc(c.corpName) + "</td><td><code>" + esc(c.corpId) + "</code></td>"
           + "<td>" + esc(c.agentId) + "</td>"
-          + '<td><code style="word-break:break-all">' + esc(c.callbackUrl || c.callbackBaseUrl || "") + "</code></td>"
-          + "<td><code>" + esc("/wecom/entry?c=" + (c.corpKey || "")) + "</code>"
-          + '<br><button class="btn link" type="button" data-wc-copy="' + esc(entryUrl(c)) + '">复制入口</button></td>'
+          + (pushOnly
+            ? '<td><span class="meta">仅消息推送</span></td><td><span class="tiny">—</span></td>'
+            : '<td><code style="word-break:break-all">' + esc(c.callbackUrl || c.callbackBaseUrl || "") + "</code></td>"
+              + "<td><code>" + esc("/wecom/entry?c=" + (c.corpKey || "")) + "</code>"
+              + '<br><button class="btn link" type="button" data-wc-copy="' + esc(entryUrl(c)) + '">复制入口</button></td>')
           + "<td>" + (c.bindCount == null ? 0 : c.bindCount) + "</td><td>" + corpStatusText(c.status) + "</td>"
           + '<td class="row-actions">'
           + '<button class="btn link" type="button" data-wc-edit="' + esc(c.id) + '">编辑</button>'
           + '<button class="btn link" type="button" data-wc-test="' + esc(c.id) + '">测试</button>'
-          + '<button class="btn link" type="button" data-wc-key="' + esc(c.id) + '">重置入口</button>'
+          + (pushOnly ? "" : '<button class="btn link" type="button" data-wc-key="' + esc(c.id) + '">重置入口</button>')
           + '<button class="btn link" type="button" data-wc-status="' + esc(c.id) + '" data-wc-next="' + (c.status === "active" ? "disabled" : "active") + '">' + (c.status === "active" ? "停用" : "启用") + "</button>"
           + '<button class="btn link" type="button" data-wc-members="' + esc(c.id) + '">成员</button>'
           + '<button class="btn link danger" type="button" data-wc-del="' + esc(c.id) + '">删除</button>'
@@ -566,9 +583,11 @@ function renderCorpMembers(corp, binds, users) {
       + "<td>" + (b.lastLoginAt ? esc(String(b.lastLoginAt).replace("T", " ").slice(0, 16)) : "—") + "</td>"
       + '<td class="row-actions"><button class="btn link danger" type="button" data-wc-unbind="' + esc(b.id) + '">解绑</button></td></tr>';
   }).join("");
+  var pushOnly = !!corp.pushOnly || !corp.callbackBaseUrl;
   panel.innerHTML = '<div class="panel-head" style="margin-top:18px"><h3>' + esc(corp.corpName) + ' · 成员</h3>'
     + '<span class="meta-right">按企业分别绑定</span></div>'
-    + '<p class="set-hint">成员绑定到这家企业后，才会从这家企业的自建应用收到指派、测试计划指派与发布准备提醒；解绑只影响这家企业。</p>'
+    + '<p class="set-hint">成员绑定到这家企业后，才会从这家企业的自建应用收到指派、测试计划指派与发布准备提醒；解绑只影响这家企业。'
+    + (pushOnly ? "该企业仅配置消息推送，成员本人无法自助绑定，请在下方直接录入企微 UserID。" : "") + "</p>"
     + (binds.length
       ? '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>沙漏账号</th><th>企微 UserID</th><th>状态</th><th>最近免登</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>"
       : '<p class="set-hint">这家企业还没有绑定成员。</p>')
@@ -580,7 +599,7 @@ function renderCorpMembers(corp, binds, users) {
     + '<span class="foot-note">同一人可分别绑定多家企业；消息只发到成员对应的企业应用。</span></div>';
   panel.querySelectorAll("[data-wc-unbind]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      if (!window.confirm("解绑后该成员不再从这家企业接收消息，也不能免密登录；确认解绑？")) return;
+      if (!window.confirm("解绑后该成员不再从这家企业接收消息" + (pushOnly ? "" : "，也不能免密登录") + "；确认解绑？")) return;
       btn.disabled = true;
       API.del("/api/admin/wecom/bindings/" + encodeURIComponent(btn.getAttribute("data-wc-unbind")))
         .then(function () { toast("已解绑", "fs"); refreshCorpMembers(corp.id); })
@@ -635,21 +654,24 @@ function saveAdminCorp() {
     callbackBaseUrl: $("wcCallback").value.trim(),
     remark: $("wcRemark").value.trim()
   };
-  if (!body.corpId || !body.corpName || !body.agentId || !body.callbackBaseUrl) {
-    toast("请填写 CorpID、企业名称、AgentId 与回调根地址", "warn");
+  if (!body.corpId || !body.corpName || !body.agentId) {
+    toast("请填写 CorpID、企业名称与 AgentId", "warn");
     return;
   }
   if (!editingCorpId && !body.corpSecret) {
     toast("新增企业需要填写应用 Secret", "warn");
     return;
   }
+  var pushOnly = !body.callbackBaseUrl;
   var btn = $("btnWeComCorpSave");
   btn.disabled = true;
   var req = editingCorpId
     ? API.put("/api/admin/wecom/corps/" + encodeURIComponent(editingCorpId), body)
     : API.post("/api/admin/wecom/corps", body);
   req.then(function () {
-    toast(editingCorpId ? "已保存" : "已新增企业，可在「入口链接」列复制应用入口", "fs");
+    toast(editingCorpId
+      ? (pushOnly ? "已保存（仅消息推送）" : "已保存")
+      : (pushOnly ? "已新增企业（仅消息推送），请在「成员」里录入成员的企微 UserID" : "已新增企业，可在「入口链接」列复制应用入口"), "fs");
     resetAdminForm();
     renderSpacePanel();
   }).catch(function (ex) {

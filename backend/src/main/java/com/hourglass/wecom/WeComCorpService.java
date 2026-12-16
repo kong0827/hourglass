@@ -163,10 +163,19 @@ public class WeComCorpService {
 
     public String regenerateKey(String id) {
         WeComCorp corp = requireCorp(id);
+        if (pushOnly(corp)) {
+            throw AppException.badRequest("该企业仅配置消息推送，没有回调根地址，不需要入口短链");
+        }
         String key = newCorpKey();
         corp.setCorpKey(key);
         corpMapper.update(corp);
         return key;
+    }
+
+    /** 回调根地址为空即仅消息推送：不开企微免登、自助绑定与入口短链 */
+    public static boolean pushOnly(WeComCorp corp) {
+        return corp == null || corp.getCallbackBaseUrl() == null
+                || corp.getCallbackBaseUrl().trim().isEmpty();
     }
 
     /** 空间启用的企业（只返回已启用的）；停用的仍列出并标记，便于空间主知道要重新启用 */
@@ -271,8 +280,11 @@ public class WeComCorpService {
         m.put("corpId", corp.getCorpId());
         m.put("corpName", corp.getCorpName());
         m.put("agentId", corp.getAgentId());
-        m.put("callbackBaseUrl", corp.getCallbackBaseUrl());
-        m.put("callbackUrl", corp.getCallbackBaseUrl() + "/wecom/callback");
+        boolean pushOnly = pushOnly(corp);
+        String callbackBaseUrl = pushOnly ? null : corp.getCallbackBaseUrl();
+        m.put("callbackBaseUrl", callbackBaseUrl);
+        m.put("callbackUrl", callbackBaseUrl == null ? null : callbackBaseUrl + "/wecom/callback");
+        m.put("pushOnly", Boolean.valueOf(pushOnly));
         m.put("authMode", corp.getAuthMode());
         m.put("status", corp.getStatus());
         m.put("remark", corp.getRemark());
@@ -292,7 +304,7 @@ public class WeComCorpService {
     }
 
     public String entryPath(WeComCorp corp) {
-        return "/wecom/entry?c=" + corp.getCorpKey();
+        return pushOnly(corp) ? null : "/wecom/entry?c=" + corp.getCorpKey();
     }
 
     private void requireSecret(String secret) {
@@ -305,9 +317,12 @@ public class WeComCorpService {
         return Ids.genToken().substring(0, 16).toLowerCase(Locale.ROOT);
     }
 
-    /** 回调根地址：只允许 http(s)://host[:port]/path，不能带查询串，末尾不留斜杠 */
+    /** 回调根地址：只允许 http(s)://host[:port]/path，不能带查询串，末尾不留斜杠；留空表示仅消息推送 */
     private String normalizeCallbackBase(String raw) {
         String value = raw == null ? "" : raw.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
         URI uri;
         try {
             uri = URI.create(value);
