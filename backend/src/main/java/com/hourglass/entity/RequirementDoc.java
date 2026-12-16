@@ -49,6 +49,10 @@ public class RequirementDoc {
     private String deletedBy;
     /** 指定可见成员账号 ID（visibility=members 时由服务层按需装载，不落库） */
     private transient java.util.List<String> memberIds;
+    /** 指定可见成员角色（userId -> view/comment/edit；服务层按需装载，不落库） */
+    private transient java.util.Map<String, String> memberRoles;
+    /** 当前查看人对本文档的有效角色（view/comment/edit；服务层装配，不落库） */
+    private transient String myRole;
     /** 当前查看人是否已收藏（服务层按查看人装配，不落库） */
     private transient Boolean favored;
     /** 当前查看人是否已关注（新评论会通知；服务层按查看人装配，不落库） */

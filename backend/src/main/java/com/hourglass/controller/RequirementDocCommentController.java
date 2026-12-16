@@ -124,6 +124,16 @@ public class RequirementDocCommentController {
         return ApiResult.ok(commentService.toTask(userId, ws.getId(), docId, commentId, reqId));
     }
 
+    /** 批注锚点回写：正文编辑后把仍能匹配引用文本的评论区间更新到最新位置 */
+    @PutMapping("/api/req-docs/{docId}/comments/anchors")
+    public ApiResult<Map<String, Object>> updateAnchors(@PathVariable String docId,
+                                                        @RequestBody com.hourglass.dto.ReqDocCommentAnchorRequest req,
+                                                        @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(commentService.updateAnchors(userId, ws.getId(), docId, req));
+    }
+
     @GetMapping("/api/req-docs/{docId}/mention-candidates")
     public ApiResult<PageResult<WorkspaceMember>> mentionCandidates(@PathVariable String docId,
                                                               @RequestParam(required = false) String workspace,

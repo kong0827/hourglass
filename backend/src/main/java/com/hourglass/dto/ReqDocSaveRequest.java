@@ -49,6 +49,9 @@ public class ReqDocSaveRequest {
     /** 指定可见成员账号 ID（visibility=members 时必填 1–50 人） */
     private java.util.List<String> memberIds;
 
+    /** 指定成员角色（userId -> view/comment/edit）；省略按 edit，仅 visibility=members 生效 */
+    private java.util.Map<String, String> memberRoles;
+
     @Size(max = 32, message = "负责人不合法")
     private String owner;
 

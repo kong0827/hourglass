@@ -108,6 +108,30 @@ public class DocTemplateServiceTest {
     }
 
     @Test
+    void listIncludesExpandedBuiltinsWithDocTypes() {
+        when(mapper.selectByWorkspace("W1")).thenReturn(new ArrayList<DocTemplate>());
+
+        List<DocTemplateView> list = service.list("W1", "U1");
+
+        assertEquals(8, list.size());
+        java.util.Map<String, DocTemplateView> byId = new java.util.LinkedHashMap<String, DocTemplateView>();
+        for (DocTemplateView v : list) byId.put(v.getId(), v);
+        assertEquals("需求文档", byId.get("builtin:requirement").getName());
+        assertEquals("requirement", byId.get("builtin:requirement").getDocType());
+        assertEquals("technical", byId.get("builtin:technical").getDocType());
+        assertEquals("acceptance", byId.get("builtin:acceptance").getDocType());
+        assertEquals("other", byId.get("builtin:decision").getDocType());
+        assertEquals("other", byId.get("builtin:retro").getDocType());
+        assertEquals("会议纪要", byId.get("builtin:meeting").getName());
+        assertEquals("other", byId.get("builtin:meeting").getDocType());
+        assertTrue(byId.get("builtin:meeting").getContent().contains("待办事项"));
+        assertEquals("接口文档", byId.get("builtin:api").getName());
+        assertTrue(byId.get("builtin:api").getContent().contains("接口列表"));
+        assertEquals("上线检查单", byId.get("builtin:release").getName());
+        assertTrue(byId.get("builtin:release").getContent().contains("[ ]"));
+    }
+
+    @Test
     void memberCannotUpdate() {
         when(access.roleOf("W1", "U2")).thenReturn("member");
         DocTemplateSaveRequest req = new DocTemplateSaveRequest();

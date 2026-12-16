@@ -70,7 +70,11 @@ function uploadAttachment(path, file){
   return fetch(API.url(withWs(path)), {
     method: "POST",
     credentials: "same-origin",
-    headers: { "X-XSRF-TOKEN": csrfCookie() },
+    headers: {
+      "X-XSRF-TOKEN": csrfCookie(),
+      /* 带客户端标识：文档附件上传会广播 reqdoc 变更，缺它会在自己页面上弹出「刚被自己修改」的提示 */
+      "X-Client-Id": window.DS_CLIENT_ID || ""
+    },
     body: fd
   }).then(function(res){
     if(res.status === 401){ window.location.href = API.loginUrl; throw new Error("未登录"); }

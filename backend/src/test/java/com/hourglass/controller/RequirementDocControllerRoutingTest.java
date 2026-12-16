@@ -60,7 +60,8 @@ class RequirementDocControllerRoutingTest {
                         mock(com.hourglass.service.RequirementDocTrashService.class), workspaceService,
                         htmlDocxService, htmlPdfService,
                         mock(AttachmentService.class),
-                        mock(com.hourglass.service.DocStalenessService.class)))
+                        mock(com.hourglass.service.DocStalenessService.class),
+                        mock(com.hourglass.service.DocEditLeaseService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         LoginUser user = new LoginUser("U1", "u1", "x", "我", "user");

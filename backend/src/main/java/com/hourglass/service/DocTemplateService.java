@@ -56,6 +56,32 @@ public class DocTemplateService {
                         + "# 做得好的\n\n- \n\n"
                         + "# 待改进\n\n- \n\n"
                         + "# 可复用资产\n\n- \n"});
+        BUILTINS.put("meeting", new String[]{"会议纪要",
+                "# 会议信息\n\n- 时间：\n- 参会人：\n- 主持人：\n\n"
+                        + "# 议题\n\n1. \n\n"
+                        + "# 结论与决定\n\n- \n\n"
+                        + "# 待办事项\n\n- [ ] 事项（负责人 / 截止时间）\n\n"
+                        + "# 待确认\n\n- \n"});
+        BUILTINS.put("api", new String[]{"接口文档",
+                "# 概述\n\n<!-- 接口用途、适用对象与版本 -->\n\n"
+                        + "# 通用约定\n\n- 鉴权方式：\n- 时间与编码：\n- 公共响应结构：\n\n"
+                        + "# 接口列表\n\n| 方法 | 路径 | 说明 |\n| --- | --- | --- |\n|  |  |  |\n\n"
+                        + "# 请求与响应\n\n## 接口名称\n\n请求示例：\n\n```json\n{}\n```\n\n响应示例：\n\n```json\n{}\n```\n\n"
+                        + "# 错误码\n\n| 错误码 | 含义 | 处理建议 |\n| --- | --- | --- |\n|  |  |  |\n\n"
+                        + "# 变更记录\n\n- \n"});
+        BUILTINS.put("release", new String[]{"上线检查单",
+                "# 发布信息\n\n- 版本 / 范围：\n- 发布时间：\n- 负责人：\n\n"
+                        + "# 发布前检查\n\n- [ ] 变更与影响面已确认\n- [ ] 回滚方案已准备\n- [ ] 数据备份已完成\n- [ ] 验收用例已通过\n\n"
+                        + "# 发布步骤\n\n1. \n\n"
+                        + "# 发布后验证\n\n- [ ] 核心链路可用\n- [ ] 关键指标正常\n- [ ] 无新增报错\n\n"
+                        + "# 回滚预案\n\n- 触发条件：\n- 回滚步骤：\n"});
+    }
+
+    private static String builtinDocType(String key) {
+        if ("requirement".equals(key) || "technical".equals(key) || "acceptance".equals(key)) {
+            return key;
+        }
+        return "other";
     }
 
     private final DocTemplateMapper templateMapper;
@@ -73,7 +99,7 @@ public class DocTemplateService {
             DocTemplateView v = new DocTemplateView();
             v.setId(BUILTIN_PREFIX + e.getKey());
             v.setName(e.getValue()[0]);
-            v.setDocType("decision".equals(e.getKey()) || "retro".equals(e.getKey()) ? "other" : e.getKey());
+            v.setDocType(builtinDocType(e.getKey()));
             v.setFormat("markdown");
             v.setContent(e.getValue()[1]);
             v.setBuiltin(true);

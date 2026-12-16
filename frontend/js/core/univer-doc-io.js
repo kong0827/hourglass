@@ -1,6 +1,8 @@
 /* core/univer-doc-io · Univer 文档快照与 HTML / 纯文本互转（调用前需 core/doc-editor.js 的 ensureVendor 已就绪） */
 
 import { normalizeCodeLang } from "./code-view.js";
+import { parseSnapshot, snapshotToText } from "../lib/snapshot-text.js";
+export { parseSnapshot, snapshotToText };
 
 function docsUi(){
   return window.UniverDocsUi;
@@ -691,17 +693,6 @@ export function snapshotToHtml(snapshot){
   return promoteHeading6(applyDrawingSizes(html, snapshot), snapshot);
 }
 
-/** 快照 → 纯文本（dataStream 中去掉段落/块标记） */
-export function snapshotToText(snapshot){
-  var stream = snapshot && snapshot.body ? snapshot.body.dataStream : "";
-  if(typeof stream !== "string") return "";
-  return stream
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
-    .replace(/[\u200b-\u200d\ufeff]/g, "")
-    .replace(/\r\n?/g, "\n")
-    .replace(/\n+$/, "");
-}
-
 /**
  * 快照标题段落：[{ startIndex, level, text }]，level 1-6。
  * paragraphs[].startIndex 指向段落结束符（\r）本身，段落文字在「上一段结束符之后 ~ 本段结束符之前」。
@@ -731,16 +722,4 @@ export function snapshotHeadings(snapshot){
     out.push({ startIndex: p.startIndex, level: named - 3, text: text });
   });
   return out;
-}
-
-/** content 是否是 Univer 快照 JSON（对象或字符串均可） */
-export function parseSnapshot(content){
-  if(!content) return null;
-  if(typeof content === "object") return content;
-  try{
-    var parsed = JSON.parse(content);
-    return parsed && parsed.body && typeof parsed.body.dataStream === "string" ? parsed : null;
-  }catch(e){
-    return null;
-  }
 }

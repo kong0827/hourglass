@@ -45,6 +45,60 @@
 - **校验**：`RequirementDocWatchPromptTest` 8 例全绿（关注清状态与取消即不再提示、草稿 / 负责人 / 已关注 / 偏好关闭不提示、不再提示 / 暂停 / 满 3 次拦截、首次展示与递增、领取上限、`snooze` / `never` 路由与非法动作 400）；相关文档测试全绿；`tools/check-docs.py` 全绿；文档三副本、接口契约两副本与表数口径已同步。
 - **上线前**：先执行 `sql/214_doc_watch_prompt.sql` 再替换 jar；本地改动未提交未部署。
 
+## 2026-12-16 · 文档波 2 深度边界测试（仅新增测试脚本，无产品代码改动，无 SQL，未提交）
+
+- **深度测试**：新增 `tools/e2e/doc-wave2-deep.mjs`（真实键鼠 70 项断言，1440，AI 仅在页面内 mock，自建并清理 `E2Ew2dp01..04`）。覆盖速览收起跨刷新持久与缓存命中、能力关闭与缓存组合、摘要与章节标题注入转义、生成中切换文档不串篇、加载中保存后迟到响应标过期且不写缓存、300 字门槛 299/300 精确边界、正文真实滚轮收起块手柄与块菜单、表格 / 代码块 / 高亮块菜单项、首末块移动禁用、真实点击复制 / 删除 / 上移落库、同址两图题注与对齐独立、特殊字符按 HTML 转义保存与重开回读、Esc 还原不落库、点题注选中图片并聚焦输入框、清除题注、悬停题注映射图片块手柄。
+- **结论**：复核确认 `#view-requirements` 是实际滚动容器，滚动事件可收起手柄与块菜单；本轮未发现需要修改产品代码的新缺陷（首轮 3 处失败均为测试脚本假设问题：刷新后地址栏自动恢复上次文档并抢先发摘要请求、fixed 浮层拦截滚轮、高图顶部滚出视口时手柄按视口夹取）。
+- **校验**：`doc-wave2-deep` 70/70；`doc-wave2-ui` 82/82、`doc-wave2-blocks` 45/45、`doc-wave2-images` 72/72、`doc-wave2-quick-summary` 66/66；回归 `doc-wave1`、`doc-wave1-ui` 156/156、`doc-p1p2-core`、`doc-p1p2-flows` 全过；`check_baseline_drift.py`、`check-docs.py`、`check-assets.js` 全绿。
+
+## 2026-12-15 · 文档波 2 深度 UI 测试与窄屏图片浮条避让题注（纯前端，无 SQL，未提交）
+
+- **深度 UI 测试**：新增 `tools/e2e/doc-wave2-ui.mjs`（真实键鼠 82 项断言，1440 / 1024 / 390 三端，AI 仅在页面内 mock、自建并清理 `E2Ew2ui01` 数据），覆盖 AI 读前速览加载 / 就绪 / 章节跳转 / 收起胶囊 / 失败重试 / 保存后过期再生成 / 打印隐藏，块手柄悬停、菜单、Esc、移走隐藏、真实点击转 H2 与 Ctrl / ⌘+Z 撤销落库，图片浮条对齐、题注编辑与显示层；18 张截图逐一审阅；JS 与网络错误为空。
+- **修复**：390 移动端右对齐图片的题注被浮条盖住；`vdBindImageResize` 的 `placeBar()` 改为用文本 Range 矩形与浮条碰撞检测，重叠时优先把浮条左移与图片左缘对齐，放不下再排到题注下方，1440 / 1024 位置不变。SW `hourglass-shell-v350`。
+- **校验**：隔离栈（8090/8091）`doc-wave2-ui` 82/82；功能 E2E `doc-wave2-blocks` 45/45、`doc-wave2-images` 72/72、`doc-wave2-quick-summary` 66/66；回归 `doc-wave1`、`doc-wave1-ui` 156/156、`doc-p1p2-core`、`doc-p1p2-flows` 全过；`doc-insight.mjs` 因既有脚本等待 `.rrd-title-text` 而文档已为 live 可编辑态（`#rrdLiveTitle`）超时失败，与本批无关；`check_baseline_drift.py`、`check-docs.py`、`check-assets.js` 全绿。
+
+## 2026-12-15 · 文档波 2-3：AI 读前速览卡（纯前端，无 SQL，未提交）
+
+- **读前速览卡**：打开正文不少于 300 字的文档时，正文上方自动展示速览卡（结论、要点列表与章节胶囊，点击章节可跳转并高亮；文末提示 AI 只读草稿、不写正文，可复制）。卡片可 × 收起为「AI 速览」胶囊，点击胶囊再展开；阅读页就地编辑态与打印时隐藏。复用 `POST /api/ai/reqdoc/{id}/summary`（`reqdoc.summary`），不新增后端接口与表。
+- **额度与缓存**：每账号每空间每天自动生成 3 次，手动「生成 / 重新生成」不计自动额度；结果按账号 + 空间存本机 localStorage（最多 30 篇，签名基于标题、格式与正文），缓存命中不再请求；正文改动保存后缓存失效并标「内容已更新，速览可能已过期」，可重新生成；切回旧文档或内容回滚后签名变化按新内容处理。
+- **失败与降级**：生成失败保留旧摘要并可重试（不自动循环重试）；能力未开启且无缓存时整块隐藏，能力未开启但有旧缓存时展示过期卡并可重试；加载时显示骨架与计时，可取消。
+- **同步**：三份用户使用手册同步 AI 读前速览说明；新增 `tools/e2e/doc-wave2-quick-summary.mjs`（真实键鼠 66 项断言，含 1440 / 1024 / 390 截图）；SW `hourglass-shell-v349`。
+- **校验**：隔离栈（8090/8091）`doc-wave2-quick-summary` 66/66 全过、JS / 网络错误为空；`doc-wave2-blocks` 45/45、`doc-wave2-images` 72/72、`doc-wave1`、`doc-wave1-ui`、`doc-p1p2-core`、`doc-p1p2-flows` 回归全过；`doc-insight.mjs` 因既有脚本等待 `.rrd-title-text` 而文档已为 live 可编辑态（`#rrdLiveTitle`）超时失败，与本批无关；`check_baseline_drift.py`、`check-docs.py`、`check-assets.js` 全绿。
+
+## 2026-12-15 · 文档波 2-2：图片对齐与题注（纯前端，无 SQL，未提交）
+
+- **图片浮条**：Markdown 编辑态点击图片，浮条在宽度拖拽之外新增左 / 中 / 右对齐（三按钮带激活态）与题注输入框；题注输入即时显示在图片下方，Enter 提交、Esc 还原；点击题注可选中对应图片并聚焦题注输入。窄屏（1024 / 390）浮条自适应不溢出，阅读态隐藏右下角桌面悬浮条入口避免遮挡浮条；图片宽度上限改为 `max-width: 100%`，390 视口不再横向溢出。
+- **存储格式**：只有题注变化时保持 Markdown 图片标题语法 `![alt](src "题注")`；同时带宽度或对齐（或原本就是 HTML 图片）时保存为单行 HTML `<img src alt width align title>`，属性里的空格按 `&#32;` 编码，避免 Lute 退化。
+- **显示层与输入安全**：题注显示层（`[data-hg-cap]`）、宽度与对齐由内存元数据重放；按键 / 工具条 / 粘贴 / 放置等会让 Vditor 重排正文的操作前先摘掉题注层，操作后补回，正文再编辑与序列化不把题注写成正文段落（且不在 `beforeinput` / `input` 阶段摘除，避免 Blink 插入点错乱、`options.input` 丢回调）。
+- **导出**：导出 HTML、Word（.docx）、PDF 保留图片宽度、对齐与题注（Word 按页宽 600px 上限夹紧）；Markdown 预览与导出的图片题注与对齐同步。
+- **同步**：三份用户使用手册同步图片对齐与题注说明；新增 `tools/e2e/doc-wave2-images.mjs`（真实键鼠 72 项断言，含 1440 / 1024 / 390 截图）；SW `hourglass-shell-v348`。
+- **校验**：隔离栈（8090/8091）`doc-wave2-images` 72/72 全过、JS / 网络错误为空；`doc-wave2-blocks`、`doc-wave1`、`doc-wave1-ui`、`doc-p1p2-core`、`doc-p1p2-flows` 回归全过；`check_baseline_drift.py`、`check-docs.py`、`check-assets.js` 全绿。
+
+## 2026-12-15 · 文档波 2-1：Markdown 块手柄与块操作（纯前端，无 SQL，未提交）
+
+- **块手柄与块菜单**：Markdown 编辑态悬停顶层块左侧出现块手柄，菜单提供上移、下移、复制、删除；按块类型提供转换（段落 / 标题 / 引用 → 正文或标题 1–3；无序 / 有序 / 待办列表互转与转为正文）。光标所在行的段落条 ⋮ 打开同一菜单，窄屏（<640px）隐藏手柄。
+- **adapter 能力**：`doc-vditor.js` 新增顶层块定位、类型识别、转换（引用拆段落、列表拆段落并保留嵌套、待办勾选态复制、剔除 checkbox）、选区快照与恢复；每次操作后同步分层、压入 Vditor 撤销栈并触发自动保存；删除唯一块自动补空段落。
+- **边界**：表格、代码块（含挂在 body 的标题栏命中映射）、高亮块、引用、嵌套列表、待办与行内格式均可移动 / 复制 / 删除；只读态禁用；Ctrl / ⌘+Z 与 Ctrl / ⌘+Y 撤销重做正常。
+- **同步**：三份用户使用手册补充块手柄说明；新增 `tools/e2e/doc-wave2-blocks.mjs`；SW `hourglass-shell-v347`。
+- **校验**：隔离栈（8090/8091）headless Chrome 真实键鼠 45 项断言全过、JS / 网络错误为空；`check_baseline_drift.py`、`check-docs.py`、`check-assets.js` 全绿。
+
+## 2026-12-15 · 文档波 1：Markdown 下划线/背景高亮、高亮块类型与模板扩充（前后端，无 SQL，未提交）
+
+- **Markdown 行内样式**：工具条新增「背景高亮」按钮与色板，选区浮条在 Markdown 下补齐「下划线」与「背景高亮」；均复用既有内联样式芯片对通道保存与回读，支持再次点击或选「无」清除，按钮激活态随光标样式同步。
+- **高亮块类型**：斜杠菜单「高亮块」不再直接插入固定提示，改为五类选择（提示 / 说明 / 重要 / 注意 / 警示）；Vditor 落 `> [!TIP]` 等块语法，Univer 落带色 `aside[data-doc-type=callout]`，导出 Word / PDF 沿用 callout 颜色映射。
+- **内置模板**：新增会议纪要、接口文档、上线检查单三套内置骨架，内置模板由 5 套扩到 8 套，均只读、返回 `docType=other`。
+- **同步**：三份用户使用手册副本同步模板清单与 Markdown 格式说明；`DocTemplateServiceTest` 覆盖 8 套内置与类型映射；SW `hourglass-shell-v344`。
+- **校验**：隔离 worktree `feat/doc-wave1` + 独立预览（8090/8091）headless Chrome：新增 `doc-wave1` 全过（模板 8 套、浮条/工具条下划线+背景高亮合并与清除、五类高亮块选择与落库、重载回读）；`doc-p1p2-core` / `doc-p1p2-flows` 回归全过；`DocTemplateServiceTest` 5/5；`check_baseline_drift.py`、`check-docs.py`、`check-assets.js` 全绿；后端全量单测 2894 例中 2893 通过，唯一失败 `TaskControllerResolveTest.boardFilterParsesCsvAndPaging` 为与本批无关的既有 mock 签名漂移（未改 TaskController/TaskQueryService）。
+
+## 2026-12-15 · 文档协同增强与新阅读/表格稳定性（前后端，SQL 208，未提交）
+
+- **编辑占用与最近编辑提示（P1-4）**：新增 `GET/POST/DELETE /api/req-docs/{id}/edit-lease` 与 `POST .../edit-lease/takeover`，90 秒内存租约、30 秒续约；他人编辑中通过 SSE `doclease` 提示并可显式接管；正文变更广播忽略本人客户端回声；保存仍以乐观锁 409 兜底；冲突时前端可保留本机草稿或加载最新内容。修复两处真实缺陷：阅读页上传附件时清空输入框导致 `FileList` 变空、上传静默失效；`attach-kit` 上传附件缺少 `X-Client-Id` 导致本人操作弹出「文档刚被自己修改」。
+- **评论锚点与文档级角色（P1-5）**：新增 `PUT /api/req-docs/{docId}/comments/anchors`（≤500 条、只改锚点区间、不产生动态历史通知）；`sql/208_doc_member_roles.sql` 给 `doc_visibility_member` 增 `role`（`view` / `comment` / `edit`，默认 `edit`），仅对指定成员档生效，项目能力为上限、负责人与空间管理员不受限；详情回显 `memberRoles` / `myRole`，列表只给人数；评论、回复、附件上传与正文编辑按角色校验，历史行默认 `edit` 行为不变。
+- **新 Markdown 专注与旧文档兼容（P1-5 / P1-6）**：新建与 Word / HTML / Markdown / TXT 导入统一落 Markdown（Excel 落表格），新阅读使用 Vditor 支持就地编辑、稳定划线评论、查找替换与统一导出；存量富文本 HTML / Univer 与表格保留原格式，按需加载 Univer 就地编辑；新 Markdown 不再加载 Univer 或表格模块。
+- **表格基础能力稳定性（P2-7）**：表格保留 xlsx 导入导出保真（样式、合并、列宽行高、冻结、公式）、公式重算、筛选排序、条件格式、数据验证、查找替换、单元格图片与 409 冲突保存；不新增图表、数据透视、甘特、仪表盘、自动化、AI 字段与多维表格视图。
+- **数据库与文档**：`sql/208_doc_member_roles.sql` 只增列、存在性守卫可重复执行，表数保持 152；基线与 `sql/README.md` 已同步；接口契约新增 2026-12-15 附录并同步副本，用户使用手册补充角色、锚点与 Markdown/旧文档口径，管理员指南补充 3.18 升级说明；三份手册副本与契约副本同步。
+- **校验**：隔离 worktree `feat/doc-p1p2` + 独立预览（8090/8091）headless Chrome 回归：`doc-p1p2-flows` 100 项、`doc-p1p2-core` 38 项、`doc-word-io` 71 项、`doc-body-attachment` 66 项全部通过，覆盖附件上传/下载/删除、评论/回复/编辑/回应/解决/重开/转工作项、导入导出、冲突恢复、表格 xlsx 往返与旧文档就地编辑；`check_baseline_drift.py`、`check-docs.py`、`check-assets.js` 全绿（SW `hourglass-shell-v343`）。
+
 ## 2026-12-13 · 发布记录：看板复盘修复、术语与严重度统一、发布判定 AI 与文档页签更名上线（jar + 前端，无 SQL）
 
 - **范围**：工作项看板复盘修复（卡片标题独占一行、移除常驻分组说明与页脚大留白、收敛红色过载与 0 值强调、列色与状态色统一六类语义、优先级色降饱和并同步工作空间默认值）；术语统一（缺陷严重度「阻断」→「致命」，工作项阻塞态统一「被阻塞」，覆盖周回顾、风险登记、版本覆盖度，版本门禁「阻断」与测试执行「阻塞」保留）；文档页签更名（见下条）；发布判定 AI（`publication_judge` 工具与卡片，人工标记已发布 / 撤销，起草不自动写入）；以及权限裁剪、复盘与拆分草稿等并行修复；合计提交 `f5cc178f`。

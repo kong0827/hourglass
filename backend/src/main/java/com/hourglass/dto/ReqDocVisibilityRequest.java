@@ -15,4 +15,7 @@ public class ReqDocVisibilityRequest {
 
     /** visibility=members 时必填 1–50 人；其他档位忽略 */
     private java.util.List<String> memberIds;
+
+    /** 指定成员角色（userId -> view/comment/edit）；省略按 edit */
+    private java.util.Map<String, String> memberRoles;
 }
