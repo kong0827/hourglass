@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS `delivery_note` (
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`workspace_id`, `version_id`),
   KEY `idx_ws_req` (`workspace_id`, `req_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交付说明草稿与生成控制（按版本记忆）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交付说明草稿与生成控制（按版本记忆）';
 
 CREATE TABLE IF NOT EXISTS `delivery_note_snapshot` (
   `id` varchar(32) NOT NULL,
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS `delivery_note_snapshot` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_ws_version_seq` (`workspace_id`, `version_id`, `seq`),
   KEY `idx_ws_req` (`workspace_id`, `req_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交付说明不可变快照';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交付说明不可变快照';
 
 CREATE TABLE IF NOT EXISTS `delivery_note_share` (
   `workspace_id` varchar(32) NOT NULL,
@@ -54,4 +54,4 @@ CREATE TABLE IF NOT EXISTS `delivery_note_share` (
   `expires_at` datetime DEFAULT NULL COMMENT '空=长期有效',
   PRIMARY KEY (`workspace_id`, `snapshot_id`),
   UNIQUE KEY `uk_token` (`token`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交付说明快照只读分享';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交付说明快照只读分享';

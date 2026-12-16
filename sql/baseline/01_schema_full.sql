@@ -774,7 +774,7 @@ CREATE TABLE `mail_delivery` (
   PRIMARY KEY (`id`),
   KEY `idx_mail_delivery_due` (`status`,`next_attempt_at`,`id`),
   KEY `idx_mail_delivery_reference` (`event_type`,`reference_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='事件邮件持久化 outbox';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='事件邮件持久化 outbox';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `mail_setting`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -790,7 +790,7 @@ CREATE TABLE `mail_setting` (
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   CONSTRAINT `chk_mail_setting_singleton` CHECK ((`id` = 1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='全局 SMTP 配置';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='全局 SMTP 配置';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `number_seq`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -2172,7 +2172,7 @@ CREATE TABLE `delivery_note` (
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`workspace_id`,`version_id`),
   KEY `idx_ws_req` (`workspace_id`,`req_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交付说明草稿与生成控制（按版本记忆）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交付说明草稿与生成控制（按版本记忆）';
 DROP TABLE IF EXISTS `delivery_note_plan`;
 CREATE TABLE `delivery_note_plan` (
   `workspace_id` varchar(32) NOT NULL,
@@ -2189,7 +2189,7 @@ CREATE TABLE `delivery_note_plan` (
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`workspace_id`, `plan_id`),
   KEY `idx_dnp_plan` (`workspace_id`, `plan_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交付说明草稿与生成控制（按发布计划记忆）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交付说明草稿与生成控制（按发布计划记忆）';
 DROP TABLE IF EXISTS `delivery_note_snapshot`;
 CREATE TABLE `delivery_note_snapshot` (
   `id` varchar(32) NOT NULL,
@@ -2213,7 +2213,7 @@ CREATE TABLE `delivery_note_snapshot` (
   UNIQUE KEY `uk_ws_scope_seq` (`workspace_id`,`scope_type`,`scope_id`,`seq`),
   KEY `idx_ws_scope` (`workspace_id`,`scope_type`,`scope_id`,`created_at`),
   KEY `idx_ws_req` (`workspace_id`,`req_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交付说明不可变快照';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交付说明不可变快照';
 DROP TABLE IF EXISTS `delivery_note_share`;
 CREATE TABLE `delivery_note_share` (
   `workspace_id` varchar(32) NOT NULL,
@@ -2228,7 +2228,7 @@ CREATE TABLE `delivery_note_share` (
   `expires_at` datetime DEFAULT NULL COMMENT '空=长期有效',
   PRIMARY KEY (`workspace_id`,`snapshot_id`),
   UNIQUE KEY `uk_token` (`token`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交付说明快照只读分享';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交付说明快照只读分享';
 DROP TABLE IF EXISTS `delivery_note_share_visit`;
 CREATE TABLE `delivery_note_share_visit` (
   `id` varchar(32) NOT NULL COMMENT '访问记录ID',

@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS `delivery_note_plan` (
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`workspace_id`, `plan_id`),
   KEY `idx_dnp_plan` (`workspace_id`, `plan_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='交付说明草稿与生成控制（按发布计划记忆）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='交付说明草稿与生成控制（按发布计划记忆）';
 
 DROP PROCEDURE IF EXISTS hg_delivery_plan_note;
 DELIMITER $$

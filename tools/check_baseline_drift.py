@@ -141,6 +141,34 @@ def parse_increments(sql_dir, skip):
                 dropped.add((table, "key", "PRIMARY"))
     return items, types, dropped, dropped_tables
 
+def check_collations(sql_dir, baseline_path):
+    """所有 CREATE TABLE 必须显式 COLLATE=utf8mb4_unicode_ci。
+    MySQL 8 下 `DEFAULT CHARSET=utf8mb4` 不带 COLLATE 会落到 0900_ai_ci，
+    与库内其余表跨表比较时报 ERROR 1267；临时表 (CREATE TEMPORARY TABLE) 不参与。"""
+    bad = []
+    targets = [baseline_path] + [os.path.join(sql_dir, fn) for fn in os.listdir(sql_dir)
+                                 if fn.endswith(".sql") and re.match(r"\d+", fn)]
+    for path in targets:
+        sql = strip_sql_comments(open(path, encoding="utf-8").read())
+        for m in re.finditer(r"CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+`?(\w+)`?\s*\(", sql, re.I):
+            i = m.end() - 1
+            depth = 0
+            while i < len(sql):
+                if sql[i] == "(":
+                    depth += 1
+                elif sql[i] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            tail = sql[i:sql.find(";", i) + 1]
+            if not re.search(r"\)\s*ENGINE", tail, re.I | re.S):
+                continue  # CTAS 之类的临时结构不校验
+            if not re.search(r"COLLATE\s*=\s*utf8mb4_unicode_ci", tail, re.I):
+                bad.append((os.path.basename(path), m.group(1)))
+    return bad
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else \
         os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -148,6 +176,13 @@ def main():
     sql_dir = os.path.join(root, "sql")
     if not os.path.exists(baseline_path):
         print("找不到基线文件：%s" % baseline_path)
+        return 1
+
+    bad_collations = check_collations(sql_dir, baseline_path)
+    if bad_collations:
+        print("排序规则未统一 utf8mb4_unicode_ci（%d 项，MySQL 8 下易报 1267）：" % len(bad_collations))
+        for fn, table in bad_collations:
+            print("  - [%s] 表 %s 的 CREATE TABLE 缺少 COLLATE=utf8mb4_unicode_ci" % (fn, table))
         return 1
 
     tables = parse_baseline(baseline_path)
