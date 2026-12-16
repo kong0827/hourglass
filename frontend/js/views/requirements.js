@@ -5396,12 +5396,11 @@ function updateRrdDocStats(fragment){
   el.hidden = false;
 }
 /* ---------- AI 读前速览卡（波 2-3） ----------
-   打开文档且正文达到 300 字时，复用现有摘要接口在正文上方自动生成一段读前速览。
+   正文达到 300 字时，进入文档只在正文上方露出「AI 速览」胶囊，点击后才生成或展开速览。
    仅前端：结果按账号 + 空间缓存在 localStorage（最多 30 篇），刷新看过的文档不再花额度；
-   文档内容变了旧缓存失效并标「可能已过期」；自动生成每天 3 次，其余由用户点「生成 / 重新生成」；
-   失败保留旧摘要并给重试；能力不可用且没有旧缓存时整块隐藏。AI 只读，不写正文。 */
+   文档内容变了旧缓存失效并标「可能已过期」；失败保留旧摘要并给重试；能力不可用且没有旧缓存时整块隐藏。
+   AI 只读，不写正文。 */
 var RRD_QUICK_MIN_CHARS = 300;
-var RRD_QUICK_AUTO_PER_DAY = 3;
 var RRD_QUICK_CACHE_MAX = 30;
 var RRD_QUICK_KEY = "ds.rrdQuick.v1:";
 var rrdQuick = null;
@@ -5424,18 +5423,6 @@ function rrdQuickStoreLoad(){
 }
 function rrdQuickStoreSave(store){
   try{ localStorage.setItem(rrdQuickStoreKey(), JSON.stringify(store)); }catch(e){ /* 隐私模式忽略 */ }
-}
-function rrdQuickToday(){
-  var d = new Date();
-  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
-}
-function rrdQuickAutoTake(store){
-  var today = rrdQuickToday();
-  if(!store.auto || store.auto.day !== today) store.auto = { day: today, count: 0 };
-  var used = Number(store.auto.count) || 0;
-  if(used >= RRD_QUICK_AUTO_PER_DAY) return false;
-  store.auto.count = used + 1;
-  return true;
 }
 function rrdQuickCachePut(store, docId, entry){
   if(!store.docs) store.docs = {};
@@ -5558,43 +5545,22 @@ function rrdQuickInit(doc, renderSeq, plainText){
   var entry = (store.docs && store.docs[String(doc.id)]) || null;
   if(entry && !entry.summary) entry = null;
   var fresh = !!(entry && entry.sig === sig);
-  var dismissed = !!(store.dismiss && store.dismiss[String(doc.id)] === sig);
   var st = {
     id: doc.id, title: doc.title || "", count: count, sig: sig, renderSeq: renderSeq,
     store: store, data: entry || null, dataSig: entry ? entry.sig : "", fromCache: fresh,
     stale: !!(entry && !fresh), loading: false, error: "", card: false, pillVisible: false,
-    closed: dismissed, timer: null, startedAt: 0, ctrl: null
+    closed: false, timer: null, startedAt: 0, ctrl: null
   };
   rrdQuick = st;
-  if(fresh){
-    if(dismissed) st.pillVisible = true;
-    else st.card = true;
-    renderRrdQuick();
-    return;
-  }
+  /* 进入正文不自动请求模型：只露出入口胶囊，点开后再用缓存或调接口 */
   var decide = function(){
     if(rrdQuick !== st || splitDocId !== doc.id || rrdRenderSeq !== renderSeq) return;
-    if(st.closed){
-      st.card = false; st.pillVisible = true;
-      renderRrdQuick();
-      return;
-    }
-    if(rrdQuickCapBlocked()){
-      if(st.data){ st.card = true; renderRrdQuick(); }
-      else { st.card = false; st.pillVisible = false; renderRrdQuick(); }
-      return;
-    }
-    var store2 = rrdQuickStoreLoad();
-    if(rrdQuickAutoTake(store2)){
-      rrdQuickStoreSave(store2);
-      st.store = store2;
-      st.card = true; st.pillVisible = false;
-      rrdQuickRequest();
+    if(rrdQuickCapBlocked() && !st.data){
+      st.card = false; st.pillVisible = false;
     }else{
-      if(st.data){ st.card = true; st.pillVisible = false; }
-      else { st.card = false; st.pillVisible = true; }
-      renderRrdQuick();
+      st.card = false; st.pillVisible = true;
     }
+    renderRrdQuick();
   };
   if(aiCapsSnapshot()) decide();
   else aiCapsReady(decide);
@@ -5668,12 +5634,10 @@ function rrdQuickOnSaved(doc){
   st.store = store;
   st.sig = sig;
   st.closed = false;
-  if(st.data){
+  /* 卡片正开着时保留内容并标记可能过期；没打开时维持胶囊，不自动弹出 */
+  if(st.card){
     st.stale = true;
-    st.card = true;
     st.pillVisible = false;
-  }else if(st.card){
-    st.stale = true;
   }else{
     st.pillVisible = true;
   }
@@ -5772,7 +5736,7 @@ function rrdQuickPillHTML(st){
   var label = st.stale ? "AI 速览 · 内容已更新" : (st.error ? "AI 速览 · 生成失败，点此重试" : "AI 速览");
   var why = st.closed
     ? "你收起了速览，点此重新展开"
-    : "自动速览今日已用完（每天 " + RRD_QUICK_AUTO_PER_DAY + " 次），点此手动生成";
+    : (st.data ? "点击查看 AI 读前速览" : "点击生成 AI 读前速览，只读不写正文");
   return '<div class="rrd-quick-pillrow">'
     + '<button class="rrd-quick-pill" type="button" data-rrd-quick="open" title="' + esc(why) + '">'
     + '<span class="rrd-quick-ico sm" aria-hidden="true">✦</span>' + esc(label)
