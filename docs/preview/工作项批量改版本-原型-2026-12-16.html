@@ -1,0 +1,1380 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>工作项批量改版本 · 交互原型（2026-12-16）</title>
+<style>
+  :root{
+    --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+    --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+    --success:#12B76A; --success-soft:#ECFDF3; --success-fg:#067647; --success-border:#A6F4C5;
+    --info:#2E90FA; --info-soft:#EFF8FF; --info-fg:#175CD3;
+    --warning:#F79009; --warning-soft:#FFFAEB; --warning-fg:#B54708;
+    --danger:#F04438; --danger-soft:#FEF3F2; --danger-fg:#B42318; --danger-border:#FDA29B;
+    --p0:#C4453C; --p0-soft:#FDF2F1; --p0-fg:#963B34; --p0-border:#EFC7C3;
+    --p1:#B4752F; --p1-soft:#FBF4EA; --p1-fg:#8A5A24; --p1-border:#EBD5B7;
+    --p2:#667085; --p2-soft:#F2F4F7; --p2-fg:#475467; --p2-border:#D0D5DD;
+    --p3:#98A2B3; --p3-soft:#F5F7FA; --p3-fg:#667085; --p3-border:#E4E7EC;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-pill:999px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+    --shadow-lg:0 12px 24px -6px rgba(16,24,40,.12),0 4px 8px -4px rgba(16,24,40,.06);
+    --ring-focus:0 0 0 3px rgba(37,99,235,.16);
+    --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+    --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  body[data-theme="dark"]{
+    --bg-app:#101317; --surface:#1B1E23; --surface-sunken:#15181C; --surface-hover:#242830;
+    --tbl-head:#1F2329; --border:#2B3037; --border-strong:#3A4048;
+    --text:#E6E8EB; --text-2:#A9B0BB; --text-3:#7D8694; --text-4:#6B7280;
+    --primary:#5B8DFF; --primary-hover:#7BA5FF; --primary-soft:rgba(91,141,255,.14); --primary-border:rgba(91,141,255,.42); --primary-fg:#9DB9FF;
+    --success:#6ABF4B; --success-soft:rgba(106,191,75,.14); --success-fg:#8FD873; --success-border:rgba(106,191,75,.38);
+    --info:#5B9BF0; --info-soft:rgba(91,155,240,.14); --info-fg:#8FB8F5;
+    --warning:#E0A33A; --warning-soft:rgba(224,163,58,.14); --warning-fg:#EBC27A;
+    --danger:#F06B6B; --danger-soft:rgba(240,107,107,.13); --danger-fg:#F59A9A; --danger-border:rgba(240,107,107,.42);
+    --p0:#E07B72; --p0-soft:rgba(224,123,114,.14); --p0-fg:#EDA39C; --p0-border:rgba(224,123,114,.4);
+    --p1:#D79F5A; --p1-soft:rgba(215,159,90,.14); --p1-fg:#E4BA86; --p1-border:rgba(215,159,90,.4);
+    --p2:#9AA3B2; --p2-soft:rgba(154,163,178,.12); --p2-fg:#B7BFCC; --p2-border:rgba(154,163,178,.32);
+    --p3:#7D8694; --p3-soft:rgba(125,134,148,.12); --p3-fg:#9AA3B2; --p3-border:rgba(125,134,148,.3);
+    --shadow-xs:0 1px 2px rgba(0,0,0,.35);
+    --shadow-sm:0 2px 6px rgba(0,0,0,.4);
+    --shadow-lg:0 16px 36px rgba(0,0,0,.55);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;min-height:100%;}
+  body{font-family:var(--font-sans);color:var(--text);background:var(--bg-app);-webkit-font-smoothing:antialiased;font-size:13px;}
+  button{font-family:inherit;cursor:pointer;}
+  input,textarea,select{font-family:inherit;}
+  [hidden]{display:none !important;}
+  svg{display:block;}
+
+  .topbar{height:52px;display:flex;align-items:center;gap:10px;padding:0 18px;background:var(--surface);border-bottom:1px solid var(--border);position:relative;z-index:5;}
+  .brand{font-weight:700;font-size:14px;letter-spacing:.2px;}
+  .crumb{font-size:13px;color:var(--text-3);display:flex;align-items:center;gap:6px;}
+  .crumb b{color:var(--text-2);font-weight:600;}
+  .topbar .sp{flex:1;}
+  .tb-ico{width:30px;height:30px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);}
+  .tb-ico:hover{background:var(--surface-hover);}
+
+  .demo{padding:6px 20px;min-height:38px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-4);}
+  .demo > span:first-child{flex:none;white-space:nowrap;}
+  .demo button{border:1px solid var(--border);background:var(--surface);border-radius:var(--r-pill);font-size:11px;padding:2px 9px;color:var(--text-3);flex:none;white-space:nowrap;}
+  .demo button.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .demo .tip{margin-left:auto;flex:none;white-space:nowrap;color:var(--text-4);}
+  .demo .tip b{color:var(--primary-fg);font-weight:600;}
+
+  .page{position:relative;padding:16px 20px 48px;}
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px;}
+  .ph-title{display:flex;align-items:baseline;gap:8px;}
+  .ph-title h1{font-size:18px;line-height:26px;margin:0;font-weight:650;letter-spacing:.1px;}
+  .ph-count{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+  .ph-sub{font-size:12px;color:var(--text-3);margin:3px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .ph-acts{display:flex;gap:8px;align-items:center;flex:none;}
+
+  .btn{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border:1px solid var(--border);border-radius:var(--r-xs);
+    background:var(--surface);color:var(--text-2);font-size:12.5px;line-height:1;white-space:nowrap;transition:background .12s,border-color .12s;}
+  .btn:hover{background:var(--surface-hover);color:var(--text);}
+  .btn:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;}
+  .btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff;}
+  .btn.primary:disabled,.btn:disabled{opacity:.55;cursor:not-allowed;}
+  .btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+  .btn.soft:hover{background:color-mix(in srgb,var(--primary-soft) 65%,var(--surface));color:var(--primary-fg);}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--text-3);}
+  .btn.ghost:hover{background:var(--surface-hover);color:var(--text);}
+  .btn.sm{height:27px;padding:0 9px;font-size:12px;}
+  .btn.danger{color:var(--danger-fg);border-color:var(--danger-border);background:var(--surface);}
+  .btn.danger:hover{background:var(--danger-soft);}
+
+  .toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
+  .mini-select{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);font-size:12px;color:var(--text-2);}
+  .mini-select b{font-weight:600;color:var(--text);}
+  .mini-select .cv{font-size:9px;color:var(--text-4);}
+  .toolbar .sp{flex:1;}
+  .view-tabs{display:inline-flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px;gap:2px;}
+  .view-tabs span{font-size:12px;padding:3px 9px;border-radius:5px;color:var(--text-3);}
+  .view-tabs span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+
+  .ro-banner{display:flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid var(--border);border-radius:var(--r-sm);
+    background:var(--surface-sunken);font-size:12px;color:var(--text-2);margin-bottom:10px;}
+  .ro-banner svg{flex:none;color:var(--text-3);}
+
+  .bulk-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;border-radius:var(--r-sm);
+    background:var(--primary-soft);border:1px solid var(--primary-border);margin-bottom:10px;}
+  .bulk-bar .bk-n{font-size:13px;font-weight:650;color:var(--primary-fg);}
+  .bulk-bar .bk-all{margin-left:6px;padding:0 2px;font-size:12px;font-weight:600;color:var(--primary-fg);background:none;border:0;text-decoration:underline;text-underline-offset:2px;}
+  .bulk-bar .bk-all:hover{color:var(--text);}
+  .bulk-bar .spacer{flex:1 1 auto;}
+  .bulk-bar.is-busy .btn{opacity:.6;pointer-events:none;}
+
+  .tbl-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:auto;}
+  .tbl{width:100%;border-collapse:collapse;min-width:1080px;}
+  .tbl th{background:var(--tbl-head);text-align:left;font-size:12px;font-weight:600;color:var(--text-3);padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  .tbl td{padding:9px 10px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--text-2);vertical-align:middle;white-space:nowrap;}
+  .tbl tbody tr:last-child td{border-bottom:0;}
+  .tbl tbody tr:hover td{background:var(--surface-hover);}
+  .tbl tbody tr.is-picked td{background:color-mix(in srgb,var(--primary-soft) 55%,var(--surface));}
+  .col-pick{width:36px;padding-right:2px !important;}
+  .col-pick input,#pickAll{width:14px;height:14px;accent-color:var(--primary);cursor:pointer;vertical-align:-2px;}
+  .col-pick input:disabled,#pickAll:disabled{cursor:not-allowed;opacity:.45;}
+  .t-no{font-family:var(--font-mono);font-size:11.5px;color:var(--text-3);}
+  .t-title{font-weight:600;color:var(--text);font-size:12.5px;max-width:300px;overflow:hidden;text-overflow:ellipsis;}
+  .t-owner{display:inline-flex;align-items:center;gap:6px;}
+  .ava{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:#fff;background:#7A9BEF;}
+  .ava.a2{background:#8FB7A3;} .ava.a3{background:#C0A2D8;} .ava.a4{background:#E0A060;} .ava.a5{background:#73A9C8;}
+  .tag{display:inline-flex;align-items:center;gap:3px;border-radius:var(--r-pill);padding:1px 7px;font-size:11px;line-height:16px;border:1px solid transparent;white-space:nowrap;}
+  .tag.ghost{background:var(--surface-sunken);border-color:var(--border);color:var(--text-3);}
+  .tag.tag-info{background:var(--info-soft);border-color:color-mix(in srgb,var(--info) 32%,transparent);color:var(--info-fg);}
+  .tag.tag-success{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg);}
+  .tag.tag-warn{background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 40%,transparent);color:var(--warning-fg);}
+  .tag.p-p0{background:var(--p0-soft);border-color:var(--p0-border);color:var(--p0-fg);}
+  .tag.p-p1{background:var(--p1-soft);border-color:var(--p1-border);color:var(--p1-fg);}
+  .tag.p-p2{background:var(--p2-soft);border-color:var(--p2-border);color:var(--p2-fg);}
+  .tag.p-p3{background:var(--p3-soft);border-color:var(--p3-border);color:var(--p3-fg);}
+  .tag.tag-new{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;}
+  .tag.tag-danger{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg);}
+  .group-row td{background:var(--group-band,#F4F8FE) !important;border-bottom:1px solid var(--head-border,#D7DCE4);padding:7px 10px !important;}
+  .group-row .grp{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;color:var(--text);}
+  .group-row .grp .cv{font-size:9px;color:var(--text-3);}
+  .group-row .grp .cnt{font-size:11.5px;font-weight:500;color:var(--text-3);font-variant-numeric:tabular-nums;}
+  .group-row .grp-bar{display:inline-block;width:3px;height:12px;border-radius:2px;background:var(--primary);vertical-align:-2px;}
+  .prog{display:inline-flex;align-items:center;gap:6px;min-width:86px;}
+  .prog .bar{flex:1;height:4px;border-radius:2px;background:var(--surface-sunken);overflow:hidden;min-width:44px;}
+  .prog .bar i{display:block;height:100%;background:var(--primary);border-radius:2px;}
+  .prog .pct{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;min-width:30px;text-align:right;}
+  .muted{color:var(--text-4);}
+  .ver-chip{display:inline-flex;align-items:center;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px dashed var(--border-strong);
+    border-radius:var(--r-pill);padding:1px 8px;font-size:11px;line-height:16px;color:var(--text-2);background:var(--surface);}
+  .ver-chip:hover{border-color:var(--primary-border);color:var(--primary-fg);background:var(--primary-soft);}
+  .list-foot{font-size:11.5px;color:var(--text-4);margin:9px 2px 0;line-height:1.6;}
+
+  /* ===== 批量改版本菜单（复用现有 .ver-edit-menu 口径） ===== */
+  .ver-menu{position:absolute;z-index:30;width:360px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+    box-shadow:var(--shadow-lg);padding:6px 0 0;}
+  .menu-title{padding:4px 10px 5px;font-size:12.5px;font-weight:650;color:var(--text);}
+  .menu-note{margin:0;padding:0 10px 6px;font-size:11.5px;line-height:16px;color:var(--text-3);}
+  .ver-edit-list{display:flex;flex-direction:column;gap:1px;padding:2px 4px 4px;max-height:320px;overflow:auto;}
+  .ver-edit-row{display:flex;align-items:flex-start;gap:4px;border-radius:6px;}
+  .ver-edit-row:hover{background:var(--surface-hover);}
+  .ver-edit-row.is-locked:hover{background:transparent;}
+  .ver-edit-row.is-new{background:color-mix(in srgb,var(--primary-soft) 60%,transparent);}
+  .ver-edit-pick{display:flex;align-items:flex-start;gap:8px;flex:1 1 auto;min-width:0;padding:6px;border-radius:6px;cursor:pointer;}
+  .ver-edit-row.is-locked .ver-edit-pick{cursor:default;}
+  .ver-edit-pick .cbx{flex:0 0 auto;margin:2px 0 0;width:14px;height:14px;accent-color:var(--primary);}
+  .ver-edit-main{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0;text-align:left;}
+  .ver-edit-top{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;}
+  .ver-edit-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600;color:var(--text);}
+  .ver-edit-meta,.ver-edit-desc{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;line-height:15px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+  .ver-edit-lock{flex:0 0 auto;padding:0 5px;border:1px solid var(--border);border-radius:var(--r-pill);font-size:10.5px;line-height:15px;color:var(--text-3);}
+  .plan-ver-detail{align-self:center;display:inline-flex;align-items:center;gap:3px;border:0;background:transparent;color:var(--text-3);font-size:11px;padding:4px 6px;border-radius:5px;flex:none;}
+  .plan-ver-detail:hover{color:var(--primary-fg);background:var(--primary-soft);}
+  .ver-menu .menu-foot{display:flex;align-items:center;gap:6px;padding:8px 10px;border-top:1px solid var(--border);}
+  .ver-menu .menu-foot .spacer{flex:1;}
+  .menu-msg{display:flex;align-items:center;gap:8px;padding:12px 10px 14px;font-size:12px;color:var(--text-3);}
+  .menu-msg.is-err{color:var(--danger-fg);}
+  .menu-msg .spinner{width:13px;height:13px;border:2px solid var(--border-strong);border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite;flex:none;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .menu-cross{border-top:1px solid var(--border);padding:7px 10px 0;font-size:11.5px;line-height:16px;color:var(--text-3);}
+  .menu-link{border:0;background:transparent;padding:0;color:var(--primary-fg);font-size:11.5px;font-weight:600;text-decoration:underline;text-underline-offset:2px;}
+  .menu-link:hover{color:var(--primary-hover);}
+  .menu-empty{padding:10px 10px 8px;font-size:11.5px;line-height:1.6;color:var(--text-3);}
+  .menu-empty .btn{margin-top:6px;}
+  .menu-field{padding:4px 10px 8px;display:flex;flex-direction:column;gap:4px;}
+  .menu-label{font-size:11.5px;font-weight:600;color:var(--text-2);}
+  .input{height:30px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text);font-size:12.5px;padding:0 8px;}
+  .input:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+  .menu-hint{margin:0;padding:0 10px 6px;font-size:11px;line-height:16px;color:var(--text-4);}
+  .menu-err{margin:0;padding:2px 10px 8px;font-size:11.5px;color:var(--danger-fg);}
+  .menu-new-note{display:flex;align-items:flex-start;gap:6px;margin:0 10px 6px;padding:6px 8px;border-radius:var(--r-xs);
+    background:var(--primary-soft);border:1px solid var(--primary-border);font-size:11.5px;line-height:16px;color:var(--primary-fg);}
+  .menu-new-note svg{flex:none;margin-top:2px;}
+  .ver-menu{max-height:calc(100vh - 110px);overflow-y:auto;}
+  .seg{display:inline-flex;gap:1px;height:30px;padding:2px;border-radius:7px;background:var(--surface-sunken);width:100%;}
+  .seg button{flex:1 1 0;height:26px;padding:0 9px;border:0;border-radius:5px;background:transparent;font-size:12px;font-weight:500;color:var(--text-3);cursor:pointer;white-space:nowrap;}
+  .seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.08);}
+  .seg.mini button{height:24px;font-size:12px;}
+  .new-hint{margin:4px 0 0;font-size:11px;line-height:15px;color:var(--text-4);}
+  .new-owner-line{margin:0;padding:2px 10px 6px;font-size:12px;line-height:17px;color:var(--text-2);}
+  .new-owner-line b{font-weight:600;color:var(--text);}
+  .new-owner{width:100%;height:30px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text);font-size:12.5px;padding:0 6px;}
+  .new-owner:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+  .new-cov-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;}
+  .new-cov-head .menu-label{margin:0;}
+  .new-cov-acts{display:inline-flex;align-items:center;gap:8px;}
+  .new-cov-count{display:inline-block;margin-left:2px;padding:0 5px;border-radius:var(--r-pill);
+    background:var(--surface-sunken);font-size:10.5px;font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums;}
+  .new-cov{display:flex;flex-direction:column;gap:2px;max-height:132px;overflow-y:auto;
+    padding:4px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface-sunken);}
+  .new-cov-row{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 6px;border-radius:5px;background:var(--surface);cursor:pointer;}
+  .new-cov-row:hover{background:var(--surface-hover);}
+  .new-cov-row.is-locked,.new-cov-row.is-readonly{cursor:default;background:var(--surface-sunken);}
+  .new-cov-row input[type="checkbox"]{flex:0 0 auto;width:13px;height:13px;accent-color:var(--primary);margin:0;}
+  .new-cov-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text);}
+  .new-cov-row .tag{flex:0 0 auto;height:17px;padding:0 5px;font-size:10.5px;}
+  body[data-theme="dark"] .seg button[aria-pressed="true"]{box-shadow:none;}
+
+  /* ===== 理由弹窗 ===== */
+  .modal-layer{position:fixed;inset:0;background:rgba(16,24,40,.32);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;}
+  body[data-theme="dark"] .modal-layer{background:rgba(0,0,0,.62);}
+  .modal-card{width:440px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:16px 18px 14px;}
+  .modal-head h3{margin:0 0 6px;font-size:14px;font-weight:650;color:var(--text);}
+  .modal-desc{margin:0 0 10px;font-size:12.5px;line-height:1.65;color:var(--text-2);}
+  .field{display:flex;flex-direction:column;gap:5px;}
+  .field > span{font-size:12px;font-weight:600;color:var(--text-2);}
+  .field textarea{border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text);font-size:12.5px;line-height:1.6;padding:7px 9px;resize:vertical;min-height:84px;}
+  .field textarea:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+  .field textarea.invalid{border-color:var(--danger);box-shadow:0 0 0 3px var(--danger-soft);}
+  .modal-err{margin:5px 0 0;font-size:11.5px;color:var(--danger-fg);}
+  .modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;}
+
+  /* ===== toast ===== */
+  .toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;}
+  .toast{background:#101828;color:#fff;font-size:12.5px;padding:8px 14px;border-radius:var(--r-sm);box-shadow:var(--shadow-sm);max-width:560px;line-height:1.5;transition:opacity .25s,transform .25s;}
+  .toast.warn{background:#8A5A24;}
+  .toast.bad{background:#963B34;}
+  .toast.fs{background:var(--primary);}
+  .toast.out{opacity:0;transform:translateY(4px);}
+  body[data-theme="dark"] .toast{background:#2B3037;}
+  body[data-theme="dark"] .toast.fs{background:var(--primary-hover);}
+
+  /* ===== 原型说明 ===== */
+  .notes{margin-top:26px;border-top:1px dashed var(--border);padding-top:14px;max-width:980px;}
+  .notes h4{margin:0 0 8px;font-size:13px;font-weight:650;color:var(--text);}
+  .notes ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;}
+  .notes li{font-size:12px;line-height:1.7;color:var(--text-2);}
+  .notes li b{color:var(--text);font-weight:600;}
+  .notes .bound{margin-top:10px;font-size:11.5px;color:var(--text-3);line-height:1.7;}
+  .notes .bound b{color:var(--text-2);}
+
+  @media (max-width:900px){
+    .page{padding:12px 12px 36px;}
+    .demo{padding:6px 12px;}
+    .demo .tip{display:none;}
+    .ver-menu{width:min(360px,calc(100vw - 24px));}
+  }
+</style>
+</head>
+<body data-theme="light">
+<div class="topbar">
+  <span class="brand">沙漏</span>
+  <span class="crumb">运营研发中心 / <b>工作项</b> / 列表</span>
+  <span class="sp"></span>
+  <button class="tb-ico" id="themeBtn" type="button" title="切换主题" aria-label="切换主题">☾</button>
+  <button class="tb-ico" type="button" aria-label="帮助" data-mock="帮助">?</button>
+</div>
+
+<div class="demo" id="demo">
+  <span>演示：</span>
+  <button type="button" data-preset="mixed">① 单项目 · 版本不一致</button>
+  <button type="button" data-preset="uniform">② 单项目 · 统一版本</button>
+  <button type="button" data-preset="new">③ 新建版本</button>
+  <button type="button" data-preset="cross">④ 跨项目选区（同项目集）</button>
+  <button type="button" data-preset="blocked">⑤ 跨不同项目集</button>
+  <button type="button" data-preset="error">⑥ 版本加载失败</button>
+  <button type="button" data-preset="readonly">⑦ 只读视图</button>
+  <span class="tip">批量条与「改版本」菜单为现有实现；本方案<b>只新增</b>菜单里的「新建版本」（支持仅本项目 / 项目集版本）与配套边界</span>
+</div>
+
+<main class="page" id="page">
+  <header class="page-head">
+    <div>
+      <div class="ph-title"><h1>工作项</h1><span class="ph-count" id="taskTotal"></span></div>
+      <p class="ph-sub"><span>研发空间 · 全部项目</span><span>·</span><span>列表视图</span></p>
+    </div>
+    <div class="ph-acts">
+      <button class="btn" type="button" data-mock="新建工作项">＋ 新建工作项</button>
+      <button class="btn" type="button" data-mock="导出">导出</button>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <span class="mini-select"><span>项目</span><b>全部项目</b><span class="cv">▾</span></span>
+    <span class="mini-select"><span>状态</span><b>未关闭</b><span class="cv">▾</span></span>
+    <span class="mini-select"><span>计划版本</span><b>全部版本</b><span class="cv">▾</span></span>
+    <span class="mini-select"><span>负责人</span><b>全部</b><span class="cv">▾</span></span>
+    <span class="sp"></span>
+    <div class="view-tabs" aria-hidden="true"><span>看板</span><span class="on">列表</span></div>
+  </div>
+
+  <div class="ro-banner" id="roBanner" hidden>
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.9v.2"/></svg>
+    <span>只读视图：当前身份对所选项目没有写权限，行内不提供批量勾选，批量操作不可用。</span>
+  </div>
+
+  <div class="bulk-bar" id="bulkBar" hidden></div>
+
+  <div class="tbl-wrap">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th class="col-pick"><input type="checkbox" id="pickAll" aria-label="全选当前视图" /></th>
+          <th>工作项</th>
+          <th>编号</th>
+          <th>类型</th>
+          <th>状态</th>
+          <th>优先级</th>
+          <th>负责人</th>
+          <th>截止</th>
+          <th>进度</th>
+          <th>项目</th>
+          <th>关联需求</th>
+          <th>计划版本</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+  <p class="list-foot">共 <span id="footTotal"></span> 条 · 当前显示全部（演示数据）；批量操作选择范围只包含可写项目的工作项。</p>
+
+  <section class="notes">
+    <h4>原型说明 · 工作项批量改版本（现有菜单上增量补「新建版本」，支持项目集版本）</h4>
+    <ol>
+      <li><b>现状与增量：</b>批量条、「改版本」入口与版本菜单都是现有实现（勾选式多版本、跨项目只取交集、锁定版本不可改、已删除版本以「保留」行展示、移除/偏离填理由）。本方案<b>只新增菜单底部的「新建版本」</b>及配套边界，不改批量条其他按钮与入口位置。</li>
+      <li><b>新增「新建版本」：</b>可写选区都在菜单底部出现。表单支持两种版本范围——<b>仅本项目</b>（单项目默认，与原方案一致）与<b>项目集版本</b>（同项目集内一条版本可覆盖多个项目，口径对齐「项目集版本」页）：项目集版本按「公共容器优先 → 同仓库版本线主项目 → 仓库绑定项目 → 首个可交付项目」推导归属，多版本线时可切换；「覆盖项目」列出集内可写项目，所选工作项所在项目与主项目固定包含，其余默认全选可取消；只读项目不可勾选。版本名称必填 ≤40 字、目标日期选填，按归属项目现有最高版本号推荐「主.次.修订-rYYYYMMDD」，选定目标日期自动补日期后缀，手动改名后不再覆盖。</li>
+      <li><b>创建是两步，不是一步：</b>「创建并选中」只建版本并自动勾选（新版本置顶可见）、回到版本列表；仍需点「保存」才会改到所选工作项，随后走同样的理由校验。返回/关闭菜单不会删除已创建的版本（它已进入版本列表）。</li>
+      <li><b>统一替换语义要看得见：</b>选区版本不一致时菜单顶部提示「保存后统一替换为勾选结果，未勾选的版本会被移除」；全不勾选即清空为待规划。</li>
+      <li><b>理由闸门不变：</b>只有移除已有版本或调整后偏离需求目标版本时才弹「版本调整理由」（必填，整批填一次）；纯新增（如从无版本排进新版本）直接保存。取消弹窗不写入任何工作项。</li>
+      <li><b>跨项目边界：</b>选区跨多个项目时只列出同时覆盖这些项目的版本。若这些项目同属一个项目集且都有写权限，可在底部「新建版本」直接创建覆盖所选项目的集级版本（至少覆盖所选项目，其余项目可选）；若跨不同项目集、未归入项目集或缺少写权限，则不出现新建按钮，在菜单说明里写明原因并提供「去项目集版本新建」入口；没有共同版本时给空态与同一说明。</li>
+      <li><b>保存反馈：</b>保存中原位禁用防重复；成功后清空选区、原位刷新列表与版本计数，toast 汇总「完成 N 项成功」；部分失败逐项列出原因，不回滚已成功项（沿用现有批量写入口径）。</li>
+      <li><b>权限与只读：</b>只读项目行内不提供勾选，全选框禁用并说明原因；新建版本要求对选区所属项目及勾选的覆盖项目有写权限；项目集版本归属建好后不可更改，发布记录与统计以整条版本为单位。</li>
+      <li><b>数据说明：</b>项目、版本、工作项、成员均为合成演示数据，仅用于评审交互与信息层级；所有计数与勾选状态均按当前演示数据实时派生。</li>
+    </ol>
+    <p class="bound"><b>已知边界：</b>项目集版本只能覆盖同一项目集内的项目（沿用后端校验），名称在归属项目下唯一；本原型用「交易域 / 数据域」两个项目集模拟同集覆盖与跨集阻断。行内单项改版本与批量共用同一表单（按该行所属项目判断可用范围）。</p>
+  </section>
+
+  <div class="ver-menu" id="verMenu" hidden role="dialog" aria-label="批量调整计划版本"></div>
+
+  <div class="modal-layer" id="reasonLayer" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="reasonTitle">
+      <div class="modal-head"><h3 id="reasonTitle">版本调整理由</h3></div>
+      <p class="modal-desc" id="reasonDesc"></p>
+      <label class="field"><span>理由（必填）</span>
+        <textarea id="reasonText" rows="4" maxlength="500" placeholder="说明为什么移除已有计划版本或偏离需求目标版本"></textarea>
+      </label>
+      <p class="modal-err" id="reasonErr" hidden>请填写版本调整理由</p>
+      <div class="modal-foot">
+        <button class="btn" type="button" id="reasonCancel">取消</button>
+        <button class="btn primary" type="button" id="reasonSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</main>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c];
+    });
+  }
+  function sameIds(a, b){
+    a = (a || []).slice().sort(); b = (b || []).slice().sort();
+    if(a.length !== b.length) return false;
+    for(var i = 0; i < a.length; i++) if(a[i] !== b[i]) return false;
+    return true;
+  }
+  function shortDate(d){ return d ? String(d).substring(5, 10) : ''; }
+
+  /* ==================== 演示数据 ==================== */
+  var PROJECTS = { p1:'直播电商中台', p2:'订单履约中台', p3:'会员增长中台', p4:'数据平台' };
+  var SETS = { s1:'交易域', s2:'数据域' };
+  var PROJECT_SET = { p1:'s1', p2:'s1', p3:'s1', p4:'s2' };
+  var WRITABLE = { p1:true, p2:true, p3:true, p4:true };
+  /* 同集内多条版本线的主项目候选（多候选时可切换版本归属） */
+  var HOST_CANDIDATES = { s1:['p1', 'p2'], s2:['p4'] };
+  var VERSION_STATUS = {
+    planned:  { name:'计划中', cls:'ghost' },
+    active:   { name:'进行中', cls:'tag-info' },
+    released: { name:'已发布', cls:'tag-success' },
+    closed:   { name:'已关闭', cls:'ghost' },
+    canceled: { name:'已取消', cls:'ghost' }
+  };
+  var DELETED_VERSION_NAMES = { vdel:'1.8.0-rc1（已删除）' };
+  var DEMAND_TARGETS = { d218:'v1', d219:'v1', d220:null, d301:'v4' };
+  var AVATAR_CLS = { '王磊':'a1', '刘恬恬':'a2', '陈默':'a3', '赵敏':'a4', '周航':'a5', '李想':'a1' };
+
+  var versions = [
+    { id:'v1', reqId:'p1', name:'2.4.0-r20261231', status:'planned', startDate:'2026-12-20', targetDate:'2026-12-31', description:'购物车与结算主链路迭代' },
+    { id:'v2', reqId:'p1', name:'2.3.0-r20261205', status:'released', contentLocked:true, startDate:'2026-11-25', targetDate:'2026-12-05', description:'双十二预热批次' },
+    { id:'v3', reqId:'p1', set:true, covers:['p1','p2'], name:'交易域 2027Q1 合并发布', status:'planned', startDate:'2027-01-05', targetDate:'2027-01-20', description:'覆盖直播电商中台、订单履约中台的集级版本' },
+    { id:'v4', reqId:'p2', name:'1.8.0-r20261228', status:'active', startDate:'2026-12-15', targetDate:'2026-12-28', description:'履约时效与库存预占' }
+  ];
+
+  var tasks = [
+    { id:'t1', no:'T-1042', title:'购物车合并结算校验', type:'需求', status:'doing', pri:'P1', owner:'王磊', reqId:'p1', demandId:'d218', demandNo:'D-218', versionIds:['v1'], due:'2026-12-24', updated:'12-15' },
+    { id:'t2', no:'T-1043', title:'优惠券叠加规则重构', type:'需求', status:'doing', pri:'P1', owner:'刘恬恬', reqId:'p1', demandId:'d219', demandNo:'D-219', versionIds:['v1'], due:'2026-12-25', updated:'12-15' },
+    { id:'t3', no:'T-1044', title:'支付回调幂等处理', type:'缺陷', status:'todo', pri:'P2', owner:'陈默', reqId:'p1', demandId:'d220', demandNo:'D-220', versionIds:['v1'], due:'2026-12-26', updated:'12-14' },
+    { id:'t4', no:'T-1045', title:'订单拆单策略配置化', type:'需求', status:'todo', pri:'P2', owner:'王磊', reqId:'p1', demandId:null, demandNo:'', versionIds:[], due:'2026-12-28', updated:'12-14' },
+    { id:'t5', no:'T-1046', title:'退款单状态同步', type:'任务', status:'done', pri:'P1', owner:'赵敏', reqId:'p1', demandId:null, demandNo:'', versionIds:['v2'], due:'2026-12-04', updated:'12-05' },
+    { id:'t6', no:'T-1047', title:'履约时效看板接口', type:'需求', status:'doing', pri:'P1', owner:'周航', reqId:'p2', demandId:'d301', demandNo:'D-301', versionIds:['v4'], due:'2026-12-22', updated:'12-15' },
+    { id:'t7', no:'T-1048', title:'库存预占释放任务', type:'任务', status:'todo', pri:'P2', owner:'周航', reqId:'p2', demandId:null, demandNo:'', versionIds:['vdel'], due:'2026-12-27', updated:'12-15' },
+    { id:'t8', no:'T-1049', title:'跨项目公共组件升级', type:'任务', status:'doing', pri:'P3', owner:'李想', reqId:'p2', demandId:null, demandNo:'', versionIds:['v3'], due:'2027-01-10', updated:'12-13' },
+    { id:'t9', no:'T-1050', title:'收货地址校验升级', type:'需求', status:'todo', pri:'P2', owner:'李想', reqId:'p2', demandId:null, demandNo:'', versionIds:['v3'], due:'2027-01-12', updated:'12-13' },
+    { id:'t10', no:'T-1051', title:'数据口径统一治理', type:'任务', status:'todo', pri:'P3', owner:'李想', reqId:'p4', demandId:null, demandNo:'', versionIds:[], due:'2026-12-30', updated:'12-13' }
+  ];
+
+  var STATUS_META = {
+    todo:  { name:'待处理', cls:'ghost', pct:0 },
+    doing: { name:'进行中', cls:'tag-info', pct:40 },
+    done:  { name:'已完成', cls:'tag-success', pct:100 }
+  };
+  var TYPE_META = { '需求':'tag-info', '任务':'ghost', '缺陷':'tag-danger' };
+
+  /* ==================== 状态 ==================== */
+  var state = {
+    theme: 'light',
+    preset: 'mixed',
+    readOnly: false,
+    loadError: false,
+    selected: {},
+    applying: false,
+    reasonPending: null,
+    createdNow: {}
+  };
+  var menu = null;
+  var menuTimer = null;
+  var seq = 20;
+
+  /* URL 附加参数（截图/深链用） */
+  var qs = new URLSearchParams(location.search);
+  var autoDate = qs.get('date') || '';
+  var autoMode = qs.get('mode') || '';
+  var autoHost = qs.get('host') || '';
+  var autoReason = qs.get('reason') === '1';
+  var autoCreated = qs.get('created') === '1';
+  var autoPick = qs.get('pick') || '';
+
+  /* ==================== 数据派生 ==================== */
+  function taskById(id){ for(var i = 0; i < tasks.length; i++) if(tasks[i].id === id) return tasks[i]; return null; }
+  function versionById(id){ for(var i = 0; i < versions.length; i++) if(versions[i].id === id) return versions[i]; return null; }
+  function isLockedVersion(v){
+    return !!(v && (v.contentLocked === true || v.status === 'released' || v.status === 'closed' || v.status === 'canceled'));
+  }
+  function lockTip(v){
+    if(!v) return '';
+    if(v.status === 'closed') return '已关闭版本，现有成员不能调整';
+    if(v.status === 'canceled') return '已取消版本，现有成员不能调整';
+    if(v.contentLocked === true || v.status === 'released') return '已有正式发布，版本内容已冻结';
+    return '';
+  }
+  function versionsFor(reqId){
+    return versions.filter(function(v){
+      return v.reqId === reqId || (v.covers && v.covers.indexOf(reqId) !== -1);
+    });
+  }
+  function versionCounts(id){
+    var total = 0, done = 0;
+    tasks.forEach(function(t){
+      if((t.versionIds || []).indexOf(id) !== -1){ total++; if(t.status === 'done') done++; }
+    });
+    return { total: total, done: done };
+  }
+  function versionMenuMeta(v){
+    var bits = [];
+    var from = v.startDate ? shortDate(v.startDate) : '';
+    var to = v.targetDate ? shortDate(v.targetDate) : '';
+    if(from || to) bits.push('计划 ' + (from || '未定') + ' → ' + (to || '未定'));
+    var c = versionCounts(v.id);
+    if(c.total) bits.push('工作项 ' + c.done + '/' + c.total);
+    return bits.join(' · ');
+  }
+  function selectedIds(){
+    return Object.keys(state.selected).filter(function(id){ return state.selected[id]; });
+  }
+  function ctxFor(ids){
+    var reqIds = [], common = null, rows = [];
+    for(var i = 0; i < ids.length; i++){
+      var t = taskById(ids[i]);
+      if(!t || !t.reqId) return null;
+      if(reqIds.indexOf(t.reqId) === -1) reqIds.push(t.reqId);
+      var vids = t.versionIds || [];
+      common = common === null ? vids.slice() : common.filter(function(id){ return vids.indexOf(id) !== -1; });
+      rows.push(t);
+    }
+    return reqIds.length ? { reqId: reqIds[0], reqIds: reqIds, common: common || [], rows: rows } : null;
+  }
+  function demandTargetsOf(rows){
+    var out = [];
+    (rows || []).forEach(function(t){
+      if(!t.demandId) return;
+      var target = DEMAND_TARGETS[t.demandId] || null;
+      if(target && out.indexOf(target) === -1) out.push(target);
+    });
+    return out;
+  }
+
+  /* ==================== 渲染：列表 ==================== */
+  function versionCellHTML(t){
+    if(!t.versionIds || !t.versionIds.length) return '<span class="muted">—</span>';
+    return t.versionIds.map(function(id){
+      var v = versionById(id);
+      if(!v) return '<span class="tag ghost">' + esc(DELETED_VERSION_NAMES[id] || '已删除版本') + '</span>';
+      return '<button class="ver-chip" type="button" data-ver-detail-row="' + esc(id) + '" title="查看版本详情">' + esc(v.name) + '</button>';
+    }).join(' ');
+  }
+  function renderTable(){
+    var ro = state.readOnly;
+    var groups = [];
+    tasks.forEach(function(t){
+      var g = groups.filter(function(x){ return x.reqId === t.reqId; })[0];
+      if(!g){ g = { reqId: t.reqId, items: [] }; groups.push(g); }
+      g.items.push(t);
+    });
+    $('tbody').innerHTML = groups.map(function(g){
+      var grp = '<tr class="group-row"><td colspan="12"><span class="grp"><span class="grp-bar"></span><span class="cv">▾</span>' + esc(PROJECTS[g.reqId] || '未归类') + '<span class="cnt">' + g.items.length + ' 项</span></span></td></tr>';
+      return grp + g.items.map(function(t){
+        var sm = STATUS_META[t.status] || STATUS_META.todo;
+        var picked = !!state.selected[t.id];
+        var check = '<input type="checkbox" data-pick="' + t.id + '" aria-label="选择「' + esc(t.title) + '」"'
+          + (picked ? ' checked' : '') + (ro ? ' disabled title="只读项目不可批量操作"' : '') + ' />';
+        var avaCls = AVATAR_CLS[t.owner] || 'a1';
+        var pct = sm.pct;
+        return '<tr data-row="' + t.id + '"' + (picked ? ' class="is-picked"' : '') + '>'
+          + '<td class="col-pick">' + check + '</td>'
+          + '<td><span class="t-title" title="' + esc(t.title) + '">' + esc(t.title) + '</span></td>'
+          + '<td><span class="t-no">' + esc(t.no) + '</span></td>'
+          + '<td><span class="tag ' + (TYPE_META[t.type] || 'ghost') + '">' + esc(t.type) + '</span></td>'
+          + '<td><span class="tag ' + sm.cls + '">' + sm.name + '</span></td>'
+          + '<td><span class="tag p-' + esc(t.pri.toLowerCase()) + '">' + esc(t.pri) + '</span></td>'
+          + '<td><span class="t-owner"><span class="ava ' + avaCls + '">' + esc(t.owner.slice(0, 1)) + '</span>' + esc(t.owner) + '</span></td>'
+          + '<td>' + (t.due ? '<span class="t-no">' + esc(shortDate(t.due)) + '</span>' : '<span class="muted">—</span>') + '</td>'
+          + '<td><span class="prog"><span class="bar"><i style="width:' + pct + '%"></i></span><span class="pct">' + pct + '%</span></span></td>'
+          + '<td>' + esc(PROJECTS[t.reqId] || '—') + '</td>'
+          + '<td>' + (t.demandNo ? '<span class="t-no">' + esc(t.demandNo) + '</span>' : '<span class="muted">—</span>') + '</td>'
+          + '<td>' + versionCellHTML(t) + '</td>'
+          + '</tr>';
+      }).join('');
+    }).join('');
+    var all = $('pickAll');
+    if(ro){
+      all.disabled = true; all.checked = false; all.indeterminate = false;
+      all.title = '当前视图没有可批量操作的工作项';
+    }else{
+      var n = selectedIds().length;
+      all.disabled = tasks.length === 0;
+      all.title = '';
+      all.checked = n > 0 && n === tasks.length;
+      all.indeterminate = n > 0 && n < tasks.length;
+    }
+    $('taskTotal').textContent = tasks.length + ' 项';
+    $('footTotal').textContent = String(tasks.length);
+    $('roBanner').hidden = !ro;
+  }
+
+  function renderBulk(){
+    var bar = $('bulkBar');
+    var n = selectedIds().length;
+    if(state.readOnly || !n){ bar.hidden = true; bar.innerHTML = ''; return; }
+    bar.hidden = false;
+    bar.classList.toggle('is-busy', state.applying);
+    var count = state.applying ? '保存中…' : ('已选 <b>' + n + '</b> 项');
+    bar.innerHTML = '<span class="bk-n">' + count + '</span>'
+      + '<button class="bk-all" type="button" data-bulk="all">全选筛选结果</button>'
+      + '<button class="btn sm soft" type="button" data-bulk="ai" title="用一句话统一调整负责人、优先级、截止日或关联需求（先预览，确认后写入）">✦ 用一句话调整</button>'
+      + '<button class="btn sm soft" type="button" data-bulk="doc" title="把勾选的工作项按模块整理成文档草稿（先预览，确认后保存）">✦ 整理成文档</button>'
+      + '<button class="btn sm" type="button" data-bulk="pri">改优先级</button>'
+      + '<button class="btn sm" type="button" data-bulk="owner">改负责人</button>'
+      + '<button class="btn sm" type="button" data-bulk="due">改截止</button>'
+      + '<button class="btn sm soft" type="button" data-bulk="version" aria-haspopup="dialog">改版本</button>'
+      + '<button class="btn sm" type="button" data-bulk="col">改所在列</button>'
+      + '<button class="btn sm" type="button" data-bulk="tag">加标签</button>'
+      + '<button class="btn sm" type="button" data-bulk="pub">标记已发布</button>'
+      + '<button class="btn sm" type="button" data-bulk="pub-revoke">撤销发布标记</button>'
+      + '<span class="spacer"></span>'
+      + '<button class="btn sm danger" type="button" data-bulk="del">移入回收站</button>'
+      + '<button class="btn sm ghost" type="button" data-bulk="clear">取消选择</button>';
+  }
+
+  function renderAll(keepMenu){
+    renderTable();
+    renderBulk();
+    if(menu && !keepMenu) renderMenu();
+  }
+
+  /* ==================== 版本菜单 ==================== */
+  function closeMenu(){
+    clearTimeout(menuTimer);
+    menu = null;
+    var el = $('verMenu');
+    el.hidden = true;
+    el.innerHTML = '';
+  }
+  function positionMenu(){
+    var el = $('verMenu');
+    if(!menu || el.hidden) return;
+    var page = $('page'), bar = $('bulkBar');
+    var pr = page.getBoundingClientRect();
+    var btn = bar.querySelector('[data-bulk="version"]');
+    var br = (btn || bar).getBoundingClientRect();
+    var left = br.left - pr.left;
+    var maxLeft = Math.max(12, page.clientWidth - 372);
+    left = Math.max(12, Math.min(left, maxLeft));
+    var top = (bar.getBoundingClientRect().bottom - pr.top) + 8;
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+  }
+
+  /* 与 lib/version-name.js 同口径：主.次.修订-rYYYYMMDD */
+  var VERSION_HEAD = /^\s*[Vv]?(\d+)(?:\.(\d+))?(?:\.(\d+))?/;
+  function nextVersionBase(names){
+    var max = null;
+    (names || []).forEach(function(raw){
+      var m = VERSION_HEAD.exec(String(raw || ''));
+      if(!m) return;
+      var major = Number(m[1]);
+      if(major > 99) return;
+      var cur = [major, Number(m[2] || 0), Number(m[3] || 0)];
+      if(!max || cur[0] > max[0] || (cur[0] === max[0] && (cur[1] > max[1] || (cur[1] === max[1] && cur[2] > max[2])))) max = cur;
+    });
+    return max ? (max[0] + '.' + (max[1] + 1) + '.0') : '';
+  }
+  function suggestVersionName(names, targetDate){
+    var base = nextVersionBase(names);
+    if(!base) return '';
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(targetDate || '').trim());
+    return m ? base + '-r' + m[1] + m[2] + m[3] : base;
+  }
+  function projectVersionNames(reqId){
+    return versionsFor(reqId).map(function(v){ return v.name; }).filter(Boolean);
+  }
+  function sharedSetOf(reqIds){
+    var first = PROJECT_SET[reqIds[0]] || '';
+    if(!first) return '';
+    for(var i = 1; i < reqIds.length; i++) if((PROJECT_SET[reqIds[i]] || '') !== first) return '';
+    return first;
+  }
+  function setDeliverables(setId){
+    return Object.keys(PROJECTS).filter(function(id){ return PROJECT_SET[id] === setId; });
+  }
+  function writableDeliverables(setId){
+    return setDeliverables(setId).filter(function(id){ return WRITABLE[id]; });
+  }
+  function hostCandidates(setId){
+    var deliv = writableDeliverables(setId);
+    var cands = (HOST_CANDIDATES[setId] || []).filter(function(id){ return deliv.indexOf(id) !== -1; });
+    if(!cands.length && deliv.length) cands = [deliv[0]];
+    return cands;
+  }
+  function defaultHostId(setId){
+    var cands = hostCandidates(setId);
+    return cands[0] || writableDeliverables(setId)[0] || '';
+  }
+  function projectSetName(setId){ return SETS[setId] || '项目集'; }
+  function draftHostId(draft){
+    return draft.mode === 'set' ? draft.hostId : menu.ctx.reqId;
+  }
+  function draftCoverage(draft){
+    var deliv = writableDeliverables(menu.setId);
+    return deliv.filter(function(id){
+      return draft.cov[id] || menu.ctx.reqIds.indexOf(id) !== -1 || id === draft.hostId;
+    });
+  }
+
+  function openMenu(){
+    var ids = selectedIds();
+    if(!ids.length) return;
+    var ctx = ctxFor(ids);
+    if(!ctx){ toast('所选工作项缺少归属项目，无法调整计划版本', 'warn'); return; }
+    var retainedMap = {};
+    ctx.rows.forEach(function(t){
+      (t.versionIds || []).forEach(function(id){
+        if(!retainedMap[id]){
+          var v = versionById(id);
+          retainedMap[id] = v ? v.name : (DELETED_VERSION_NAMES[id] || '已删除版本');
+        }
+      });
+    });
+    var setId = sharedSetOf(ctx.reqIds);
+    var crossCtx = ctx.reqIds.length > 1;
+    menu = {
+      ids: ids.slice().sort(),
+      ctx: ctx,
+      setId: setId,
+      canSet: !!setId,
+      canSingle: !crossCtx,
+      canNew: !crossCtx || !!setId,
+      presetView: '',
+      view: state.loadError ? 'error' : 'loading',
+      error: state.loadError ? '版本候选加载失败：请求超时，请重试' : '',
+      versions: [],
+      chosen: ctx.common.slice(),
+      origin: ctx.common.slice(),
+      retained: Object.keys(retainedMap).map(function(id){ return { id:id, name:retainedMap[id] }; }),
+      currentIds: Object.keys(retainedMap),
+      createdId: '',
+      draft: { mode:'single', hostId:'', hostPicked:false, cov:{}, covInit:false, name:'', target:'', dirty:false, lastSug:'' },
+      busy: false
+    };
+    renderMenu(); positionMenu();
+    if(state.loadError) return;
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(loadMenuVersions, 240);
+  }
+
+  function loadMenuVersions(){
+    if(!menu) return;
+    var ctx = menu.ctx;
+    var cross = ctx.reqIds.length > 1;
+    var origin = menu.origin;
+    var lists = ctx.reqIds.map(function(rid){
+      return versionsFor(rid).filter(function(v){ return !isLockedVersion(v) || origin.indexOf(v.id) !== -1; });
+    });
+    var out;
+    if(cross){
+      var maps = lists.map(function(list){ var m = {}; list.forEach(function(v){ m[v.id] = v; }); return m; });
+      out = (lists[0] || []).filter(function(v){ return maps.every(function(m){ return !!m[v.id]; }); });
+    }else{
+      out = lists[0] || [];
+    }
+    menu.versions = out.slice();
+    menu.view = 'list';
+    renderMenu(); positionMenu();
+    /* 深链 / 截图辅助 */
+    if(qs.get('new') === '1' && menu && !menu.__autoNewDone){
+      menu.__autoNewDone = true;
+      if(menu.canNew) menu.presetView = 'new';
+    }
+    if(menu && menu.presetView === 'new'){ menu.presetView = ''; startNewForm(autoMode); }
+    if(menu && autoCreated && menu.view === 'new'){
+      /* 由 startNewForm 接管 */
+    }
+    if(menu && autoReason && !menu.__autoReasonDone){
+      menu.__autoReasonDone = true;
+      menu.chosen = autoPick ? [autoPick] : menu.chosen;
+      trySaveMenu();
+    }
+  }
+
+  function menuNote(menu){
+    var ctx = menu.ctx, cross = ctx.reqIds.length > 1;
+    var uniform = ctx.rows.every(function(t){ return sameIds(t.versionIds || [], ctx.common); });
+    if(cross){
+      return '所选工作项跨 ' + ctx.reqIds.length + ' 个项目：只列出同时覆盖这些项目的版本（通常是项目集版本）。保存后统一替换计划版本，未勾选的版本会从这些工作项移除。';
+    }
+    if(uniform) return '保存后统一替换这些工作项的计划版本；全不勾选即「待规划」。只有移除已有版本或偏离需求目标时才需填写理由。';
+    return '所选工作项当前版本不一致：保存后将统一替换为勾选结果，未勾选的版本会从这些工作项移除。只有移除已有版本或偏离需求目标时才需填写理由。';
+  }
+
+  function versionRowHTML(v, menu){
+    var on = menu.chosen.indexOf(v.id) !== -1;
+    var locked = isLockedVersion(v);
+    var tip = lockTip(v);
+    var meta = versionMenuMeta(v);
+    var fresh = menu.createdId === v.id;
+    return '<div class="ver-edit-row' + (locked ? ' is-locked' : '') + (fresh ? ' is-new' : '') + '">'
+      + '<label class="ver-edit-pick" title="' + esc(tip || (on ? '取消关联该版本' : '关联该版本')) + '">'
+        + '<input type="checkbox" class="cbx" data-ver-pick="' + esc(v.id) + '"' + (on ? ' checked' : '')
+        + (locked ? ' disabled' : '') + ' />'
+        + '<span class="ver-edit-main"><span class="ver-edit-top"><span class="ver-edit-name">' + esc(v.name || '未命名版本') + '</span>'
+          + versionStatusTag(v.status)
+          + (locked ? '<span class="ver-edit-lock">锁定</span>' : '')
+          + (fresh ? '<span class="tag tag-new">新建</span>' : '')
+        + '</span>'
+        + (meta ? '<span class="ver-edit-meta">' + esc(meta) + '</span>' : '')
+        + (v.description ? '<span class="ver-edit-desc" title="' + esc(v.description) + '">' + esc(v.description) + '</span>' : '')
+        + '</span>'
+      + '</label>'
+      + '<button class="plan-ver-detail" type="button" data-ver-detail="' + esc(v.id) + '" title="在新标签页查看版本详情" aria-label="查看版本详情">'
+        + infoIcon() + '<span>详情</span></button>'
+    + '</div>';
+  }
+  function versionStatusTag(status){
+    var meta = VERSION_STATUS[status] || { name: status || '—', cls: 'ghost' };
+    return '<span class="tag ' + meta.cls + '">' + esc(meta.name) + '</span>';
+  }
+  function infoIcon(){
+    return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4M8 4.9v.2"/></svg>';
+  }
+  function plusIcon(){
+    return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+  }
+
+  function renderMenu(){
+    var el = $('verMenu');
+    if(!menu){ el.hidden = true; return; }
+    el.hidden = false;
+    var cross = menu.ctx.reqIds.length > 1;
+    var head = '<div class="menu-title">批量调整计划版本 · ' + menu.ids.length + ' 项</div>';
+
+    if(menu.view === 'loading'){
+      el.innerHTML = head + '<div class="menu-msg"><span class="spinner"></span>版本候选加载中…</div>';
+      return;
+    }
+    if(menu.view === 'error'){
+      el.innerHTML = head + '<div class="menu-msg is-err">' + esc(menu.error || '版本候选加载失败') + '</div>'
+        + '<div class="menu-foot"><button class="btn sm" type="button" data-ver-retry>重试</button><span class="spacer"></span>'
+        + '<button class="btn sm" type="button" data-ver-cancel>取消</button></div>';
+      return;
+    }
+    if(menu.view === 'new'){
+      var draft = menu.draft;
+      var mode = draft.mode;
+      var html = '<div class="menu-title">新建版本</div>'
+        + '<div class="menu-new-note">' + infoIcon() + '<span>创建后自动勾选并回到版本列表，还需点底部「保存」应用到'
+          + (menu.ids.length > 1 ? '所选 ' + menu.ids.length + ' 项工作项' : '工作项') + '。</span></div>';
+      if(!cross && menu.canSingle && menu.canSet){
+        html += '<div class="menu-field new-range"><label class="menu-label">版本范围</label>'
+          + '<div class="seg mini" role="group" aria-label="版本范围">'
+            + '<button type="button" data-new-mode="single" aria-pressed="' + (mode === 'single' ? 'true' : 'false') + '">仅本项目</button>'
+            + '<button type="button" data-new-mode="set" aria-pressed="' + (mode === 'set' ? 'true' : 'false') + '">项目集版本</button>'
+          + '</div>'
+          + '<p class="new-hint">项目集版本：创建 1 条版本，可同时覆盖「' + esc(projectSetName(menu.setId)) + '」内多个项目。</p></div>';
+      }else if(cross){
+        html += '<div class="menu-new-note">' + infoIcon() + '<span>所选工作项跨 ' + menu.ctx.reqIds.length + ' 个项目：将新建「'
+          + esc(projectSetName(menu.setId)) + '」项目集版本，至少覆盖所选工作项所在项目。</span></div>';
+      }
+      if(mode === 'single'){
+        html += '<p class="new-owner-line">所属项目：<b>' + esc(PROJECTS[menu.ctx.reqId] || '当前项目') + '</b></p>';
+      }else{
+        var cands = hostCandidates(menu.setId);
+        if(cands.length > 1){
+          html += '<div class="menu-field"><label class="menu-label" for="newVerOwner">版本归属项目</label>'
+            + '<select id="newVerOwner" class="new-owner" data-new-owner>'
+            + cands.map(function(id){
+              return '<option value="' + esc(id) + '"' + (id === draft.hostId ? ' selected' : '') + '>' + esc(PROJECTS[id]) + '</option>';
+            }).join('')
+            + '</select><p class="new-hint">版本编号与发布记录记在归属项目名下，建好后不可更改。</p></div>';
+        }else{
+          html += '<p class="new-owner-line">版本归属：<b>' + esc(PROJECTS[draft.hostId] || '—') + '</b>'
+            + (draft.hostId ? ' <span class="tag ghost">主项目</span>' : '') + ' · 建好后不可更改</p>';
+        }
+        html += newCoverageHTML(draft);
+      }
+      html += '<div class="menu-field"><label class="menu-label" for="newVerName">版本名称（必填）</label>'
+        + '<input class="input" id="newVerName" maxlength="40" autocomplete="off" placeholder="例如：1.4.0-r20261230" value="' + esc(draft.name) + '" /></div>'
+        + '<p class="menu-note">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标日期。</p>'
+        + '<div class="menu-field"><label class="menu-label" for="newVerTarget">目标日期（选填）</label>'
+        + '<input class="input" id="newVerTarget" type="date" value="' + esc(draft.target) + '" /></div>'
+        + '<p class="menu-err" id="newVerErr"' + (draft.err ? '' : ' hidden') + '>' + esc(draft.err || '') + '</p>'
+        + '<div class="menu-foot"><button class="btn sm" type="button" data-new-back' + (menu.busy ? ' disabled' : '') + '>返回</button>'
+        + '<button class="btn sm primary" type="button" data-new-save' + (menu.busy ? ' disabled' : '') + '>' + (menu.busy ? '创建中…' : '创建并选中') + '</button></div>';
+      el.innerHTML = html;
+      if(!draft.dirty) applySuggestion();
+      return;
+    }
+
+    var rows = menu.versions.map(function(v){ return versionRowHTML(v, menu); }).join('');
+    var ids = menu.origin.concat(menu.chosen).filter(function(id, i, arr){ return arr.indexOf(id) === i; });
+    var missing = ids.filter(function(id){ return !menu.versions.some(function(v){ return v.id === id; }); });
+    rows += missing.map(function(id){
+      var nm = '';
+      menu.retained.forEach(function(r){ if(r.id === id) nm = r.name; });
+      return '<div class="ver-edit-row is-locked">'
+        + '<label class="ver-edit-pick" title="版本已删除或不可见，保留现有关系">'
+          + '<input type="checkbox" class="cbx" checked disabled />'
+          + '<span class="ver-edit-main"><span class="ver-edit-top"><span class="ver-edit-name">' + esc(nm || '已删除版本') + '</span><span class="ver-edit-lock">保留</span></span></span>'
+        + '</label>'
+      + '</div>';
+    }).join('');
+
+    var body = '';
+    if(rows){
+      body = '<div class="ver-edit-list">' + rows + '</div>';
+    }else if(cross){
+      body = '<div class="menu-empty">没有同时覆盖所选 ' + menu.ctx.reqIds.length + ' 个项目的版本。</div>';
+    }else{
+      body = '<div class="menu-empty">该项目还没有可调整的版本。</div>';
+    }
+
+    var noteHTML = esc(menuNote(menu));
+    if(cross){
+      if(menu.canSet){
+        noteHTML += ' 可在底部「新建版本」创建覆盖所选项目的项目集版本。';
+      }else{
+        noteHTML += ' ' + esc('所选工作项分属不同项目集或未归入项目集，版本只能覆盖同一项目集内的项目。')
+          + ' <button class="menu-link" type="button" data-ver-goto-sets>去项目集版本新建</button>';
+      }
+    }
+
+    var footer = '';
+    if(menu.canNew){
+      footer += '<button class="btn sm" type="button" data-ver-new>' + plusIcon() + '新建版本</button>';
+    }
+    footer += '<button class="btn sm" type="button" data-ver-cancel>取消</button>'
+      + '<button class="btn sm primary" type="button" data-ver-save>保存</button>';
+    el.innerHTML = head + '<p class="menu-note">' + noteHTML + '</p>' + body
+      + '<div class="menu-foot">' + footer + '</div>';
+  }
+
+  /* 项目集版本：覆盖项目勾选列表 */
+  function newCoverageHTML(draft){
+    var deliv = setDeliverables(menu.setId);
+    var rows = deliv.map(function(id){
+      var isSel = menu.ctx.reqIds.indexOf(id) !== -1;
+      var isMain = id === draft.hostId;
+      var locked = isSel || isMain;
+      var checked = locked || !!draft.cov[id];
+      return '<label class="new-cov-row' + (locked ? ' is-locked' : '') + '" title="' + esc(PROJECTS[id]) + '">'
+        + '<input type="checkbox" data-new-cov="' + esc(id) + '"' + (checked ? ' checked' : '') + (locked ? ' disabled' : '') + ' />'
+        + '<span class="new-cov-name">' + esc(PROJECTS[id]) + '</span>'
+        + (isMain ? '<span class="tag ghost">主项目</span>' : '')
+        + (isSel ? '<span class="tag ghost">所选项目</span>' : '')
+        + '</label>';
+    }).join('');
+    var optional = writableDeliverables(menu.setId).some(function(id){
+      return menu.ctx.reqIds.indexOf(id) === -1 && id !== draft.hostId;
+    });
+    return '<div class="menu-field new-cov-field">'
+      + '<div class="new-cov-head"><label class="menu-label">覆盖项目 <span class="new-cov-count" data-new-count>' + draftCoverage(draft).length + '</span></label>'
+      + '<span class="new-cov-acts"><button class="menu-link" type="button" data-new-all>全选</button>'
+      + (optional ? '<button class="menu-link" type="button" data-new-none>仅保留必选</button>' : '')
+      + '</span></div>'
+      + '<div class="new-cov">' + (rows || '<div class="new-cov-empty">项目集内没有可交付项目</div>') + '</div>'
+      + '<p class="new-hint">主项目与所选工作项目自动包含；其余默认全选，可取消不参与本次发布的项目。</p></div>';
+  }
+
+  /* 新建版本表单：仅本项目 / 项目集版本 */
+  function startNewForm(forceMode){
+    if(!menu || !menu.canNew) return;
+    var crossNow = menu.ctx.reqIds.length > 1;
+    var mode = (forceMode === 'single' || forceMode === 'set') ? forceMode
+      : ((crossNow || !menu.canSingle) && menu.canSet ? 'set' : 'single');
+    if(mode === 'set' && !menu.canSet) mode = 'single';
+    if(mode === 'single' && !menu.canSingle && menu.canSet) mode = 'set';
+    var hostId = mode === 'set' ? defaultHostId(menu.setId) : menu.ctx.reqId;
+    var hostPicked = false;
+    if(mode === 'set' && autoHost && hostCandidates(menu.setId).indexOf(autoHost) !== -1){
+      hostId = autoHost;
+      hostPicked = true;
+    }
+    var cov = {};
+    if(mode === 'set'){
+      writableDeliverables(menu.setId).forEach(function(id){ cov[id] = true; });
+      cov[hostId] = true;
+    }
+    menu.draft = {
+      mode: mode, hostId: hostId, hostPicked: hostPicked, cov: cov, covInit: mode === 'set',
+      name: '', target: autoDate || '', dirty: false, lastSug: '', err: ''
+    };
+    menu.view = 'new';
+    renderMenu(); positionMenu();
+    var input = $('newVerName');
+    if(input){ try{ input.focus(); input.select(); }catch(e){ /* noop */ } }
+    if(autoCreated){ autoCreateWithDraft(); }
+  }
+  function applySuggestion(){
+    if(!menu || menu.view !== 'new' || menu.draft.dirty) return;
+    var hostId = draftHostId(menu.draft);
+    var sug = suggestVersionName(projectVersionNames(hostId), menu.draft.target);
+    if(!sug) return;
+    menu.draft.name = sug;
+    menu.draft.lastSug = sug;
+    var input = $('newVerName');
+    if(input) input.value = sug;
+  }
+  function createVersionFromForm(){
+    if(!menu || menu.view !== 'new' || menu.busy) return;
+    var draft = menu.draft;
+    var name = String(draft.name || '').trim();
+    var errEl = $('newVerErr');
+    function fail(msg){
+      draft.err = msg;
+      if(errEl){ errEl.hidden = false; errEl.textContent = msg; }
+      var input = $('newVerName');
+      if(input){ try{ input.focus(); }catch(e){ /* noop */ } }
+    }
+    function hideErr(){ draft.err = ''; if(errEl){ errEl.hidden = true; errEl.textContent = ''; } }
+    hideErr();
+    if(!name){ fail('请填写版本名称'); return; }
+    var mode = draft.mode;
+    var hostId = mode === 'set' ? draft.hostId : menu.ctx.reqId;
+    if(mode === 'set' && !hostId){ fail('版本归属项目缺失，请返回后重试'); return; }
+    var coverage = mode === 'set' ? draftCoverage(draft) : null;
+    if(mode === 'set' && !coverage.length){ fail('请至少保留 1 个覆盖项目'); return; }
+    if(versions.some(function(v){ return (!v.reqId || v.reqId === hostId) && v.name === name; })){
+      fail('版本「' + name + '」已存在，请换一个名称');
+      return;
+    }
+    menu.busy = true;
+    var btn = $('verMenu').querySelector('[data-new-save]');
+    if(btn){ btn.disabled = true; btn.textContent = '创建中…'; }
+    setTimeout(function(){
+      if(!menu) return;
+      menu.busy = false;
+      var v = {
+        id: 'v' + (++seq),
+        reqId: hostId,
+        name: name,
+        status: 'planned',
+        startDate: null,
+        targetDate: draft.target || null,
+        description: null
+      };
+      if(mode === 'set') v.covers = coverage.slice();
+      versions.unshift(v);
+      state.createdNow[v.id] = true;
+      menu.versions.unshift(v);
+      if(menu.chosen.indexOf(v.id) === -1) menu.chosen.push(v.id);
+      menu.createdId = v.id;
+      menu.view = 'list';
+      renderMenu(); positionMenu();
+      toast('已新建版本「' + name + '」并选中，点「保存」应用到'
+        + (menu.ids.length > 1 ? '所选 ' + menu.ids.length + ' 项工作项' : '工作项'), 'fs');
+    }, 320);
+  }
+  /* 深链/截图：一步完成「填表 + 创建」 */
+  function autoCreateWithDraft(){
+    if(!menu || menu.view !== 'new') return;
+    var draft = menu.draft;
+    var name = String(draft.name || '').trim();
+    if(!name) return;
+    var hostId = draftHostId(draft);
+    if(!hostId) return;
+    var coverage = draft.mode === 'set' ? draftCoverage(draft) : null;
+    if(draft.mode === 'set' && !coverage.length) return;
+    if(versions.some(function(v){ return (!v.reqId || v.reqId === hostId) && v.name === name; })) return;
+    var v = {
+      id: 'v' + (++seq),
+      reqId: hostId,
+      name: name,
+      status: 'planned',
+      startDate: null,
+      targetDate: draft.target || null,
+      description: null
+    };
+    if(draft.mode === 'set') v.covers = coverage.slice();
+    versions.unshift(v);
+    state.createdNow[v.id] = true;
+    menu.versions.unshift(v);
+    if(menu.chosen.indexOf(v.id) === -1) menu.chosen.push(v.id);
+    menu.createdId = v.id;
+    menu.view = 'list';
+    renderMenu(); positionMenu();
+  }
+
+  /* 保存 */
+  function trySaveMenu(){
+    if(!menu || menu.busy) return;
+    var next = menu.chosen.slice();
+    if(sameIds(next, menu.origin)){ closeMenu(); return; }
+    var removed = menu.currentIds.some(function(id){ return next.indexOf(id) === -1; });
+    var deviated = demandTargetsOf(menu.ctx.rows).some(function(id){ return next.indexOf(id) === -1; });
+    var ids = menu.ids.slice();
+    if(!removed && !deviated){
+      closeMenu();
+      applyVersions(ids, next, '');
+      return;
+    }
+    var desc = '将统一调整这些工作项的计划版本。 ' + (removed ? '移除了已有计划版本' : '调整后的计划版本偏离需求目标') + '，请说明调整原因。';
+    closeMenu();
+    openReasonModal(desc, ids, next);
+  }
+
+  function openReasonModal(desc, ids, next){
+    state.reasonPending = { ids: ids, next: next };
+    $('reasonDesc').textContent = desc;
+    $('reasonText').value = '';
+    $('reasonText').classList.remove('invalid');
+    $('reasonErr').hidden = true;
+    $('reasonLayer').hidden = false;
+    setTimeout(function(){ try{ $('reasonText').focus(); }catch(e){ /* noop */ } }, 30);
+  }
+  function closeReasonModal(){
+    $('reasonLayer').hidden = true;
+    state.reasonPending = null;
+  }
+  function confirmReason(){
+    var pending = state.reasonPending;
+    if(!pending) return;
+    var text = String($('reasonText').value || '').trim();
+    if(!text){
+      $('reasonErr').hidden = false;
+      $('reasonText').classList.add('invalid');
+      try{ $('reasonText').focus(); }catch(e){ /* noop */ }
+      return;
+    }
+    $('reasonLayer').hidden = true;
+    state.reasonPending = null;
+    applyVersions(pending.ids, pending.next, text);
+  }
+
+  function applyVersions(ids, next, reason){
+    if(state.applying) return;
+    state.applying = true;
+    renderBulk();
+    setTimeout(function(){
+      var n = 0;
+      tasks.forEach(function(t){
+        if(ids.indexOf(t.id) !== -1){
+          t.versionIds = next.slice();
+          t.updated = '刚刚';
+          n++;
+        }
+      });
+      state.applying = false;
+      state.selected = {};
+      renderAll();
+      var msg = next.length ? ('批量改版本完成：' + n + ' 项成功') : ('已清空计划版本：' + n + ' 项成功');
+      toast(msg + (reason ? '（已记录调整理由）' : ''), 'fs');
+    }, 360);
+  }
+
+  /* ==================== 预设 ==================== */
+  var PRESETS = {
+    mixed:    { sel:['t1', 't3', 't4'], open:false },
+    uniform:  { sel:['t1', 't2'], open:true },
+    new:      { sel:['t4'], open:true, view:'new' },
+    cross:    { sel:['t2', 't6'], open:true },
+    blocked:  { sel:['t2', 't10'], open:true },
+    error:    { sel:['t1', 't2'], open:true, loadError:true },
+    readonly: { readonly:true }
+  };
+  function applyPreset(name){
+    if(PRESETS[name] === undefined) name = 'mixed';
+    var p = PRESETS[name];
+    closeMenu();
+    closeReasonModal();
+    state.preset = name;
+    state.readOnly = !!p.readonly;
+    state.loadError = !!p.loadError;
+    state.applying = false;
+    state.selected = {};
+    (p.sel || []).forEach(function(id){ state.selected[id] = true; });
+    Array.prototype.forEach.call(document.querySelectorAll('#demo button[data-preset]'), function(b){
+      b.classList.toggle('on', b.getAttribute('data-preset') === name);
+    });
+    renderAll();
+    if(p.open){
+      openMenu();
+      if(p.view === 'new' && menu) menu.presetView = 'new';
+    }
+  }
+
+  /* ==================== 事件 ==================== */
+  $('themeBtn').addEventListener('click', function(){
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    document.body.setAttribute('data-theme', state.theme);
+    $('themeBtn').textContent = state.theme === 'light' ? '☾' : '☀';
+  });
+
+  $('demo').addEventListener('click', function(e){
+    var b = e.target.closest('button[data-preset]');
+    if(!b) return;
+    autoReason = false; autoCreated = false; autoDate = '';
+    applyPreset(b.getAttribute('data-preset'));
+  });
+
+  $('tbody').addEventListener('change', function(e){
+    var cb = e.target.closest('[data-pick]');
+    if(!cb || cb.disabled) return;
+    var id = cb.getAttribute('data-pick');
+    if(cb.checked) state.selected[id] = true; else delete state.selected[id];
+    renderTable();
+    renderBulk();
+    if(menu){
+      var ctx = ctxFor(selectedIds());
+      if(!ctx || !sameIds(ctx.rows.map(function(t){ return t.id; }).sort(), menu.ids)){
+        closeMenu();
+      }
+    }
+  });
+  $('pickAll').addEventListener('change', function(e){
+    if(state.readOnly || e.target.disabled) return;
+    state.selected = {};
+    if(e.target.checked) tasks.forEach(function(t){ state.selected[t.id] = true; });
+    closeMenu();
+    renderAll();
+  });
+  $('tbody').addEventListener('click', function(e){
+    var chip = e.target.closest('[data-ver-detail-row]');
+    if(!chip) return;
+    var v = versionById(chip.getAttribute('data-ver-detail-row'));
+    toast(v ? ('原型：新标签页打开版本「' + v.name + '」详情') : '已删除版本没有详情页');
+  });
+
+  $('bulkBar').addEventListener('click', function(e){
+    var b = e.target.closest('[data-bulk]');
+    if(!b) return;
+    var kind = b.getAttribute('data-bulk');
+    if(kind === 'clear'){ state.selected = {}; closeMenu(); renderAll(); return; }
+    if(kind === 'version'){ openMenu(); return; }
+    if(kind === 'all'){
+      state.selected = {};
+      tasks.forEach(function(t){ state.selected[t.id] = true; });
+      closeMenu(); renderAll(); return;
+    }
+    if(kind === 'del'){ toast('原型只演示批量改版本，移入回收站沿用现有流程'); return; }
+    var names = { pri:'改优先级', owner:'改负责人', due:'改截止', col:'改所在列', tag:'加标签', ai:'用一句话调整', doc:'整理成文档', pub:'标记已发布', 'pub-revoke':'撤销发布标记' };
+    toast('原型只演示批量改版本，「' + (names[kind] || kind) + '」保持现状');
+  });
+
+  $('verMenu').addEventListener('change', function(e){
+    if(!menu) return;
+    var ownerSel = e.target.closest('[data-new-owner]');
+    if(ownerSel && menu.view === 'new'){
+      if(menu.draft.mode !== 'set') return;
+      menu.draft.hostId = ownerSel.value;
+      menu.draft.hostPicked = true;
+      menu.draft.cov[menu.draft.hostId] = true;
+      menu.draft.err = '';
+      renderMenu(); positionMenu();
+      return;
+    }
+    var covEl = e.target.closest('[data-new-cov]');
+    if(covEl && menu.view === 'new'){
+      if(covEl.disabled || menu.draft.mode !== 'set') return;
+      menu.draft.cov[covEl.getAttribute('data-new-cov')] = covEl.checked;
+      var cnt = $('verMenu').querySelector('[data-new-count]');
+      if(cnt) cnt.textContent = String(draftCoverage(menu.draft).length);
+      return;
+    }
+    var cb = e.target.closest('[data-ver-pick]');
+    if(!cb || cb.disabled) return;
+    var id = cb.getAttribute('data-ver-pick'), i = menu.chosen.indexOf(id);
+    if(cb.checked && i === -1) menu.chosen.push(id);
+    if(!cb.checked && i !== -1) menu.chosen.splice(i, 1);
+  });
+  $('verMenu').addEventListener('input', function(e){
+    if(!menu || menu.view !== 'new') return;
+    if(e.target.id === 'newVerName'){
+      menu.draft.name = e.target.value;
+      menu.draft.dirty = true;
+      menu.draft.err = '';
+      if($('newVerErr')){ $('newVerErr').hidden = true; }
+    }else if(e.target.id === 'newVerTarget'){
+      menu.draft.target = e.target.value;
+      applySuggestion();
+    }
+  });
+  $('verMenu').addEventListener('keydown', function(e){
+    if(e.key !== 'Enter' || !menu || menu.view !== 'new') return;
+    if(!e.target.closest('#newVerName, #newVerTarget')) return;
+    e.preventDefault();
+    createVersionFromForm();
+  });
+  $('verMenu').addEventListener('click', function(e){
+    if(!menu) return;
+    if(e.target.closest('[data-ver-cancel]')){ closeMenu(); return; }
+    if(e.target.closest('[data-new-back]')){
+      if(menu.busy) return;
+      menu.view = 'list'; renderMenu(); positionMenu(); return;
+    }
+    var modeBtn = e.target.closest('[data-new-mode]');
+    if(modeBtn){
+      if(menu.view !== 'new' || menu.busy) return;
+      var nextMode = modeBtn.getAttribute('data-new-mode');
+      var nd = menu.draft;
+      if(nextMode === nd.mode) return;
+      if(nextMode === 'set'){
+        if(!menu.canSet) return;
+        nd.mode = 'set';
+        nd.hostPicked = false;
+        nd.hostId = defaultHostId(menu.setId);
+        if(!nd.covInit){
+          nd.cov = {};
+          writableDeliverables(menu.setId).forEach(function(id){ nd.cov[id] = true; });
+          nd.covInit = true;
+        }
+        nd.cov[nd.hostId] = true;
+      }else{
+        if(!menu.canSingle) return;
+        nd.mode = 'single';
+        nd.hostId = menu.ctx.reqId;
+        nd.hostPicked = false;
+      }
+      nd.err = '';
+      renderMenu(); positionMenu();
+      return;
+    }
+    if(e.target.closest('[data-new-all]')){
+      if(menu.view !== 'new' || menu.draft.mode !== 'set') return;
+      writableDeliverables(menu.setId).forEach(function(id){ menu.draft.cov[id] = true; });
+      renderMenu(); positionMenu(); return;
+    }
+    if(e.target.closest('[data-new-none]')){
+      if(menu.view !== 'new' || menu.draft.mode !== 'set') return;
+      var nd2 = menu.draft;
+      writableDeliverables(menu.setId).forEach(function(id){ nd2.cov[id] = false; });
+      nd2.cov[nd2.hostId] = true;
+      renderMenu(); positionMenu(); return;
+    }
+    if(e.target.closest('[data-new-save]')){ createVersionFromForm(); return; }
+    if(e.target.closest('[data-ver-new]')){ startNewForm(); return; }
+    if(e.target.closest('[data-ver-retry]')){
+      state.loadError = false;
+      menu.view = 'loading'; menu.error = '';
+      renderMenu(); positionMenu();
+      clearTimeout(menuTimer);
+      menuTimer = setTimeout(loadMenuVersions, 240);
+      return;
+    }
+    if(e.target.closest('[data-ver-goto-sets]')){
+      closeMenu();
+      toast('原型：跳转到「项目集版本」页，在那里新建覆盖多个项目的版本');
+      return;
+    }
+    var detail = e.target.closest('[data-ver-detail]');
+    if(detail){
+      var v = versionById(detail.getAttribute('data-ver-detail'));
+      toast(v ? ('原型：新标签页打开版本「' + v.name + '」详情') : '版本详情不可用');
+      return;
+    }
+    if(e.target.closest('[data-ver-save]')){ trySaveMenu(); return; }
+  });
+
+  $('reasonCancel').addEventListener('click', closeReasonModal);
+  $('reasonSave').addEventListener('click', confirmReason);
+  $('reasonText').addEventListener('input', function(){
+    if(String(this.value || '').trim()){
+      $('reasonErr').hidden = true;
+      this.classList.remove('invalid');
+    }
+  });
+  $('reasonText').addEventListener('keydown', function(e){
+    if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); confirmReason(); }
+  });
+
+  document.addEventListener('mousedown', function(e){
+    if(!menu) return;
+    if(e.target.closest('#verMenu') || e.target.closest('[data-bulk="version"]')) return;
+    if(e.target.closest('#reasonLayer')) return;
+    closeMenu();
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    if(!$('reasonLayer').hidden){ closeReasonModal(); return; }
+    if(menu) closeMenu();
+  });
+  window.addEventListener('resize', positionMenu);
+  document.querySelector('.ph-acts').addEventListener('click', function(e){
+    var b = e.target.closest('[data-mock]');
+    if(b) toast('原型：' + b.getAttribute('data-mock') + '沿用现有入口');
+  });
+  var helpBtn = document.querySelector('.tb-ico[data-mock]');
+  if(helpBtn) helpBtn.addEventListener('click', function(){ toast('原型：帮助沿用现有点击说明'); });
+
+  /* ==================== toast ==================== */
+  function toast(msg, tone){
+    var wrap = $('toasts');
+    var el = document.createElement('div');
+    el.className = 'toast' + (tone ? ' ' + tone : '');
+    el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(function(){ el.classList.add('out'); }, 2600);
+    setTimeout(function(){ el.remove(); }, 2950);
+  }
+
+  /* ==================== 初始化 ==================== */
+  if(qs.get('theme') === 'dark'){
+    state.theme = 'dark';
+    document.body.setAttribute('data-theme', 'dark');
+    $('themeBtn').textContent = '☀';
+  }
+  var qstate = qs.get('state') || 'mixed';
+  if(PRESETS[qstate] === undefined) qstate = 'mixed';
+  var p = PRESETS[qstate];
+  var menuParam = qs.get('menu');
+  if(menuParam === '1') p.open = true;
+  if(menuParam === '0') p.open = false;
+  applyPreset(qstate);
+})();
+</script>
+</body>
+</html>
