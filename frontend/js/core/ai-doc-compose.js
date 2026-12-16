@@ -166,7 +166,7 @@ function save(dlg) {
         import("../views/requirements.js").then(function (m) { m.openReqDocAndJump(out.doc.id); });
       }, "fs", 9000);
     }
-    if (onDone) onDone();
+    if (onDone) onDone(out);
   }).catch(function (ex) {
     if (!state) return;
     state.busy = false;

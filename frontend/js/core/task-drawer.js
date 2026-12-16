@@ -1370,6 +1370,118 @@ function ensureReqDoc(v){
 }
 var reqDocPickerEl = null;
 var reqDocPickerSeq = 0;
+var taskDocAiCapBound = false;
+var taskDocAiRefresh = null;
+function taskDocComposeOff(){
+  var cap = aiCap("reqdoc.compose");
+  return cap && cap.available === false ? (cap.unavailableReason || "这个 AI 能力当前不可用") : "";
+}
+function decorateTaskDocAi(btn){
+  if(!btn) return;
+  if(!taskDocAiCapBound){
+    taskDocAiCapBound = true;
+    aiReady(function(){ if(taskDocAiRefresh) taskDocAiRefresh(); });
+  }
+  var cap = aiCap("reqdoc.compose");
+  if(!cap) return;
+  var off = cap.available === false;
+  btn.classList.toggle("is-off", off);
+  if(off){
+    btn.setAttribute("aria-disabled", "true");
+    btn.title = cap.unavailableReason || "AI 当前不可用，请先在个人设置中开通";
+  }else{
+    btn.removeAttribute("aria-disabled");
+    var qh = cap.dailyLimit != null && cap.remainingToday != null
+      ? "（今日剩余 " + cap.remainingToday + " 次）" : "";
+    btn.title = "用 AI 把当前工作项整理成文档草稿，预览确认后创建并自动关联" + qh;
+  }
+}
+function taskDocAiBtnHTML(){
+  return '<button class="btn sm soft sp-ai-create" type="button" data-req-doc-ai>' + icon("ai", 14) + '<span>AI 建文档并关联</span></button>';
+}
+function taskDocAiAvailable(){
+  var projId = currentReqId();
+  return !!(rt.editingId && !rt.drawerReadOnly && projId && canEditReq(projId));
+}
+function ensureReqDocOption(doc, projId){
+  var sel = $("iReqDoc");
+  if(!sel || !doc || !doc.id) return;
+  var existing = null;
+  for(var i = 0; i < sel.options.length; i++){
+    if(sel.options[i].value === doc.id){ existing = sel.options[i]; break; }
+  }
+  if(!existing){
+    var src = doc.reqId || projId;
+    var proj = reqDocProject(src) || reqDocProject(projId);
+    existing = document.createElement("option");
+    existing.value = doc.id;
+    existing.setAttribute("data-req", src);
+    existing.setAttribute("data-set", (proj && proj.setId) || "");
+    existing.setAttribute("data-container", (proj && proj.containerKind) || "");
+    sel.appendChild(existing);
+  }
+  existing.textContent = docTypeName("requirement") + " · " + (doc.title || "未命名文档");
+  sel.setAttribute("data-ready", "1");
+}
+function refreshReqDocsAfterCreate(doc, projId){
+  loadView("requirements").then(function(m){
+    if(!m || typeof m.loadReqDocs !== "function") return;
+    return m.loadReqDocs(true).then(function(){
+      var has = (m.reqDocList || []).some(function(d){ return d && d.id === doc.id; });
+      if(!has) return;
+      if(rt.editingId && currentReqId() === projId && $("iReqDoc") && $("iReqDoc").value === doc.id){
+        m.populateReqDocSelect(doc.id);
+        syncAssocViewBtns();
+      }
+    });
+  }).catch(function(){ /* 列表刷新失败不影响已选的本地选项 */ });
+}
+function startTaskDocCompose(apply){
+  if(!rt.editingId){ toast("先保存工作项，再用 AI 建文档并关联", "warn"); return; }
+  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+  var projId = currentReqId();
+  if(!projId){ toast("先选择所属项目，再让 AI 建文档", "warn"); return; }
+  if(!canEditReq(projId)){ toast("你对这个项目没有写权限，无法新建文档", "warn"); return; }
+  var off = taskDocComposeOff();
+  if(off){ toast(off, "warn"); return; }
+  var taskId = rt.editingId;
+  UI.closeAllPops();
+  import("./ai-doc-compose.js").then(function(m){
+    m.openDocComposeDialog([taskId], function(out){
+      if(out && out.doc) apply(taskId, projId, out.doc);
+    });
+  }).catch(function(){
+    toast("打不开 AI 文档整理，请稍后重试", "warn");
+  });
+}
+function applyCreatedDocToForm(taskId, projId, doc){
+  if(rt.editingId !== taskId || currentReqId() !== projId || !$("iReqDoc")){
+    toast("文档已创建，但当前工作项或项目已变化，请到编辑态手动关联", "warn");
+    return;
+  }
+  ensureReqDocOption(doc, projId);
+  var sel = $("iReqDoc");
+  sel.value = doc.id;
+  sel.dispatchEvent(new Event("change", { bubbles:true }));
+  rt.formDirty = true;
+  syncAssocViewBtns();
+  UI.closeAllPops();
+  toast("已创建并关联文档「" + (doc.title || "未命名文档") + "」，保存工作项后生效", "fs");
+  refreshReqDocsAfterCreate(doc, projId);
+}
+function applyCreatedDocToRead(taskId, projId, doc){
+  if(rt.editingId !== taskId || currentReqId() !== projId || rt.drawerReadOnly || !$("iReqDoc")){
+    toast("文档已创建，但当前工作项或项目已变化，请到编辑态手动关联", "warn");
+    return;
+  }
+  ensureReqDocOption(doc, projId);
+  var sel = $("iReqDoc");
+  sel.value = doc.id;
+  sel.dispatchEvent(new Event("change", { bubbles:true }));
+  UI.closeAllPops();
+  factSave("已创建并关联文档：「" + (doc.title || "未命名文档") + "」");
+  refreshReqDocsAfterCreate(doc, projId);
+}
 function reqDocProject(reqId){
   return (rt.reqList || []).find(function(r){ return r.id === reqId; }) || null;
 }
@@ -1471,12 +1583,16 @@ function renderReqDocPickerResults(el){
     ' data-req-doc-clear aria-pressed="' + (!selectedId) + '">' +
     icon("close", 13) + '<span>不关联文档</span></button>';
   if(!docs.length){
+    var canAi = taskDocAiAvailable();
     html += '<div class="search-picker-empty">' +
       (el._docs.length ? "没有找到匹配文档，试试文档标题、项目名或文档类型。" : "当前暂无可关联文档，可先到文档页新建。") +
-      ((query || scope) ? '<br><button class="btn sm" type="button" data-req-doc-reset>清除搜索与筛选</button>'
-        : '<br><button class="btn sm" type="button" data-req-doc-retry>刷新文档列表</button>') +
-      '</div>';
+      '<div class="sp-empty-acts">' +
+      ((query || scope) ? '<button class="btn sm" type="button" data-req-doc-reset>清除搜索与筛选</button>'
+        : '<button class="btn sm" type="button" data-req-doc-retry>刷新文档列表</button>') +
+      (canAi ? taskDocAiBtnHTML() : '') +
+      '</div></div>';
     box.innerHTML = html;
+    if(canAi) decorateTaskDocAi(box.querySelector("[data-req-doc-ai]"));
     return;
   }
   var lastReqId = null;
@@ -1592,10 +1708,13 @@ function openReqDocPicker(){
     '<div class="search-picker-foot">集内文档（含公共区）只建立引用，不改变工作项所属项目；集外文档会提示切换项目</div>';
   reqDocPickerEl = el;
   anchor.setAttribute("aria-controls", el.id);
+  var docPickerRefresher = function(){ if(UI.popOpen(el)) renderReqDocPickerResults(el); };
+  taskDocAiRefresh = docPickerRefresher;
   UI.openPop(el, anchor, {
     align:"left",
     width:Math.min(440, window.innerWidth - 24),
     onClose:function(){
+      if(taskDocAiRefresh === docPickerRefresher) taskDocAiRefresh = null;
       if(reqDocPickerEl === el){
         reqDocPickerEl = null;
         reqDocPickerSeq++;
@@ -1631,6 +1750,7 @@ function openReqDocPicker(){
   });
   function boxButtons(){ return el.querySelectorAll(".search-picker-clear,.search-picker-option"); }
   el.addEventListener("click", function(e){
+    if(e.target.closest("[data-req-doc-ai]")){ e.preventDefault(); startTaskDocCompose(applyCreatedDocToForm); return; }
     var option = e.target.closest("[data-req-doc-id]");
     if(option){ chooseReqDoc(el, option.dataset.reqDocId); return; }
     if(e.target.closest("[data-req-doc-clear]")){ chooseReqDoc(el, ""); return; }
@@ -8329,11 +8449,18 @@ function openEpicDocAssocPicker(kind, anchor){
         (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
     }
     filtered.forEach(function(o){ html += optHTML(o, curId); });
+    var canAi = !isEpic && taskDocAiAvailable();
     if(!filtered.length){
-      html = '<div class="search-picker-empty">没有匹配「' + esc(query.trim()) + '」的' + (isEpic ? "史诗" : "文档") +
-        '<br><button class="btn sm" type="button" data-clearq>清除搜索</button></div>';
+      var q = query.trim(), acts = "";
+      if(q) acts += '<button class="btn sm" type="button" data-clearq>清除搜索</button>';
+      if(canAi) acts += taskDocAiBtnHTML();
+      html = '<div class="search-picker-empty">'
+        + (q ? '没有匹配「' + esc(q) + '」的' + (isEpic ? "史诗" : "文档")
+          : (isEpic ? "暂无可选史诗" : "当前暂无可关联文档，可用 AI 把当前工作项整理成草稿并关联"))
+        + (acts ? '<div class="sp-empty-acts">' + acts + '</div>' : '') + '</div>';
     }
     results.innerHTML = html;
+    if(!filtered.length && canAi) decorateTaskDocAi(results.querySelector("[data-req-doc-ai]"));
     count.innerHTML = '<span class="pp-title">' + esc(title) + '</span>' +
       (query.trim() ? ("匹配 " + filtered.length + " 条") : (opts.length + " 条候选"));
   }
@@ -8350,6 +8477,7 @@ function openEpicDocAssocPicker(kind, anchor){
   input.addEventListener("input", function(){ query = input.value; render(); });
   clearSearch.addEventListener("click", function(){ input.value = ""; query = ""; render(); input.focus(); });
   results.addEventListener("click", function(e){
+    if(e.target.closest("[data-req-doc-ai]")){ e.preventDefault(); startTaskDocCompose(applyCreatedDocToRead); return; }
     if(e.target.closest("[data-clearq]")){ input.value = ""; query = ""; render(); input.focus(); return; }
     var b = e.target.closest("[data-pick]");
     if(b && !b.disabled) commit(b.dataset.pick);
@@ -8377,9 +8505,15 @@ function openEpicDocAssocPicker(kind, anchor){
       mo.observe(sel, { attributes:true, attributeFilter:["data-ready"], childList:true });
     }
   }
+  var readDocRefresher = !isEpic ? function(){ if(UI.popOpen(el)) render(); } : null;
+  if(readDocRefresher) taskDocAiRefresh = readDocRefresher;
   UI.openPop(el, anchor, {
     align:"left", width:Math.min(344, window.innerWidth - 24), sheet:true,
-    onClose:function(){ if(mo) mo.disconnect(); el.remove(); }
+    onClose:function(){
+      if(readDocRefresher && taskDocAiRefresh === readDocRefresher) taskDocAiRefresh = null;
+      if(mo) mo.disconnect();
+      el.remove();
+    }
   });
   render();
   /* 同集判定依赖 rt.reqList；未拉过项目时先补齐再重绘，否则集内文档会被当成集外隐藏 */

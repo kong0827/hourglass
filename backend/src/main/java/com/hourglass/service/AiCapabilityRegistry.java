@@ -565,7 +565,7 @@ public class AiCapabilityRegistry {
 
         /* 工作项整理成文档：按模块聚章，预览确认后才建文档，可选反推需求草稿 */
         list.add(spec("reqdoc.compose", "整理成文档", "把勾选的工作项按模块聚成章节，预览确认后保存为文档草稿，可选反推需求草稿",
-                "task", Arrays.asList(CTX_TASK_LIST), "doc_draft",
+                "task", Arrays.asList(CTX_TASK_LIST, CTX_TASK_DRAWER), "doc_draft",
                 "/api/ai/tasks/doc-draft", "/api/ai/tasks/doc-apply",
                 AiIntents.REQDOC_COMPOSE, true, true, true, 40,
                 params(AiCapabilityParam.of("taskIds", true, "工作项 ID 列表，最多 20 个"),
