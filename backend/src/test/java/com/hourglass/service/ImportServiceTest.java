@@ -5,6 +5,7 @@ import com.hourglass.dto.ImportPreview;
 import com.hourglass.dto.ImportRequest;
 import com.hourglass.dto.ImportResult;
 import com.hourglass.dto.ReqProgress;
+import com.hourglass.dto.SimilarSourceRow;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.TestCaseSaveRequest;
 import com.hourglass.entity.BoardColumn;
@@ -63,6 +64,7 @@ class ImportServiceTest {
     private final TestCaseMapper caseMapper = mock(TestCaseMapper.class);
     private final TestPlanMapper planMapper = mock(TestPlanMapper.class);
     private final TestBugLinkMapper bugLinks = mock(TestBugLinkMapper.class);
+    private final SimilarItemService similarItems = mock(SimilarItemService.class);
 
     private ImportService service;
 
@@ -87,7 +89,7 @@ class ImportServiceTest {
 
         service = new ImportService(requirements, taskQuery, taskCommand, demands, testCases,
                 timeLogs, columns, members, users, tasks, access, versions, options,
-                caseMapper, planMapper, bugLinks);
+                caseMapper, planMapper, bugLinks, similarItems);
     }
 
     private static BoardColumn column(String id, String name) {
@@ -437,6 +439,35 @@ class ImportServiceTest {
         assertEquals("C1", link.getValue().getCaseId());
         assertEquals("PL1", link.getValue().getPlanId());
         assertEquals("P1", link.getValue().getReqId());
+    }
+
+    @Test
+    void previewAttachesSimilarHintsReusingMatcherPerKind() {
+        SimilarSourceRow existing = new SimilarSourceRow();
+        existing.setId("T9");
+        existing.setItemNo(12);
+        existing.setTitle("登录页改版");
+        existing.setStatus("doing");
+        existing.setStatusName("进行中");
+        existing.setProjectId("P1");
+        existing.setProjectName("示例项目");
+        existing.setDescription("旧版登录页改版");
+        when(similarItems.openMatcher(WS, USER, "task")).thenReturn(
+                new SimilarItemService.Matcher("task", Collections.singletonList(existing)));
+        String csv = String.join("\r\n",
+                Csv.row("标题", "项目"),
+                Csv.row("登录页改版", "示例项目"),
+                Csv.row("导出对账单", "示例项目"));
+
+        ImportPreview preview = service.preview(WS, USER, request("task", csv));
+
+        assertEquals(2, preview.getValid());
+        assertTrue(preview.getRows().get(0).isOk());
+        assertEquals(1, preview.getRows().get(0).getSimilar().size());
+        assertEquals("T9", preview.getRows().get(0).getSimilar().get(0).getId());
+        assertEquals("进行中", preview.getRows().get(0).getSimilar().get(0).getStatusName());
+        assertNull(preview.getRows().get(1).getSimilar(), "不相似的行不带提示");
+        verify(similarItems, times(1)).openMatcher(WS, USER, "task");
     }
 
     private void projectVersion(String id) {

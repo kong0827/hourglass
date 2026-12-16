@@ -12,6 +12,7 @@ import com.hourglass.dto.ImportPreview;
 import com.hourglass.dto.ImportRequest;
 import com.hourglass.dto.ImportResult;
 import com.hourglass.dto.ReqProgress;
+import com.hourglass.dto.SimilarCheckResponse;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.TestCaseSaveRequest;
@@ -110,6 +111,7 @@ public class ImportService {
     private final TestCaseMapper testCaseMapper;
     private final TestPlanMapper testPlanMapper;
     private final TestBugLinkMapper bugLinkMapper;
+    private final SimilarItemService similarItemService;
 
     public ImportService(RequirementService requirementService,
                          TaskQueryService taskQueryService,
@@ -126,7 +128,8 @@ public class ImportService {
                          WorkspaceOptionMapper optionMapper,
                          TestCaseMapper testCaseMapper,
                          TestPlanMapper testPlanMapper,
-                         TestBugLinkMapper bugLinkMapper) {
+                         TestBugLinkMapper bugLinkMapper,
+                         SimilarItemService similarItemService) {
         this.requirementService = requirementService;
         this.taskQueryService = taskQueryService;
         this.taskCommandService = taskCommandService;
@@ -143,6 +146,7 @@ public class ImportService {
         this.testCaseMapper = testCaseMapper;
         this.testPlanMapper = testPlanMapper;
         this.bugLinkMapper = bugLinkMapper;
+        this.similarItemService = similarItemService;
     }
 
     /* ==================== 模板 ==================== */
@@ -259,6 +263,7 @@ public class ImportService {
         int valid = 0;
         int invalid = 0;
         if (mapping.errors.isEmpty()) {
+            Map<String, SimilarItemService.Matcher> matchers = new HashMap<String, SimilarItemService.Matcher>();
             for (int i = table.headerIndex + 1; i < table.rows.size(); i++) {
                 Map<String, String> values = valuesOf(table.rows.get(i), mapping, kind);
                 if (isEmptyRow(values)) {
@@ -278,6 +283,9 @@ public class ImportService {
                     row.setErrors(check.errors);
                     row.setTitle(check.title);
                     row.setProject(check.project);
+                    if (check.errors.isEmpty()) {
+                        row.setSimilar(similarFor(kind, check, workspaceId, userId, matchers));
+                    }
                     rows.add(row);
                 }
             }
@@ -288,6 +296,36 @@ public class ImportService {
         out.setTruncated(total > rows.size());
         out.setRows(rows);
         return out;
+    }
+
+    /** 预检行的相似条目提示：复用 SimilarItemService 的候选池，只提示不阻断 */
+    private List<SimilarCheckResponse.Item> similarFor(String kind, Check c, String workspaceId, String userId,
+                                                       Map<String, SimilarItemService.Matcher> matchers) {
+        if (KIND_WORKLOG.equals(kind) || c.title == null) {
+            return null;
+        }
+        String simKind;
+        if (KIND_BUG.equals(kind)) {
+            simKind = SimilarItemService.KIND_DEFECT;
+        } else if (KIND_DEMAND.equals(kind)) {
+            simKind = SimilarItemService.KIND_DEMAND;
+        } else if (KIND_CASE.equals(kind)) {
+            simKind = SimilarItemService.KIND_CASE;
+        } else {
+            simKind = "bug".equals(c.itemType) ? SimilarItemService.KIND_DEFECT : SimilarItemService.KIND_TASK;
+        }
+        String desc = KIND_CASE.equals(kind) ? c.precondition : c.description;
+        try {
+            SimilarItemService.Matcher matcher = matchers.get(simKind);
+            if (matcher == null) {
+                matcher = similarItemService.openMatcher(workspaceId, userId, simKind);
+                matchers.put(simKind, matcher);
+            }
+            List<SimilarCheckResponse.Item> items = matcher.match(c.title, desc, null);
+            return items == null || items.isEmpty() ? null : items;
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     /* ==================== 写入 ==================== */

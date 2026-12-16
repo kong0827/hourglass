@@ -2,7 +2,7 @@
 
 import { API } from "../core/api.js";
 import { renderSideUser } from "../core/app.js";
-import { isAssistantEnabled, setAssistantEnabled } from "../core/assistant.js";
+import { readAiPref, setAiEntryEnabled } from "../core/ai-entry.js";
 import { attachCombo } from "../core/combo.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
@@ -695,7 +695,7 @@ if($("meAiProvider")){
 /* AI 助手显示开关：本地偏好，切换即时显隐右下角悬浮入口，无需点保存 */
 function syncAssistantPref(){
   var box = $("meAiAssistant");
-  if(box) box.checked = isAssistantEnabled();
+  if(box) box.checked = readAiPref();
   var ic = $("meAiAssistantIc");
   if(ic && !ic.innerHTML) ic.innerHTML = icon("ai", 18);
 }
@@ -703,7 +703,7 @@ if($("meAiAssistant")){
   syncAssistantPref();
   $("meAiAssistant").addEventListener("change", function(){
     var on = this.checked;
-    setAssistantEnabled(on);
+    setAiEntryEnabled(on);
     toast(on ? "已显示问沙漏" : "已隐藏问沙漏", "fs");
   });
 }

@@ -5,6 +5,7 @@ import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import { openTaskById } from "../core/task-actions.js";
+import { readAiPref, openAssistantLazy } from "../core/ai-entry.js";
 import { dueState, projectGroups, projectOptionsHTML, reqNameById, reqSetId, rt, setNameById, statusBucket } from "../core/state.js";
 import { loadReqs } from "./board.js";
 import { companyChipHTML } from "../lib/company.js";
@@ -74,6 +75,7 @@ var memberUi = { key:"", openedHere:false, taskFilter:"all", projectId:"", pub:"
 var memberTasks = { key:"", projectId:"", pub:"all", filter:"all", items:[], total:0, hasMore:false, loading:false, seq:0, ready:false };
 var memberLogs = { key:"", logScope:"week", dayIdx:"", items:[], total:0, hasMore:false, loading:false, seq:0, ready:false };
 var workloadExporting = false;
+var wlAiDismissed = {};
 var period = "week";
 var PERIOD_OPTIONS = [["week","本周"],["last","上周"],["days30","近30天"],["month","本月"]];
 var PREF_KEY = "hourglass.workload.prefs";
@@ -825,12 +827,160 @@ function projectOrder(reqId){
   for(var i = 0; i < list.length; i++) if((list[i].id || "") === (reqId || "")) return i;
   return list.length + 1;
 }
+/* AI 主动建议：先用规则筛出负载信号，用户点击后才把汇总事实交给助手；不自动调用模型 */
+function wlAiScopeKey(){
+  return [workloadWorkspace() || "", workloadFilter.reqId || "*", workloadFilter.companyName || "",
+    workloadFilter.department || "", workloadFilter.roleTitle || ""].join("|");
+}
+function workloadAiStats(views){
+  var over = [], hot = [], overdue = 0, blocked = 0;
+  (views || []).forEach(function(mv){
+    if(mv.status === "over") over.push(mv);
+    else if(mv.status === "hot") hot.push(mv);
+    overdue += Number(mv.counts.overdue) || 0;
+    blocked += Number(mv.counts.blocked) || 0;
+  });
+  function byLoad(a, b){
+    return (Number(b.m.loadPct) || 0) - (Number(a.m.loadPct) || 0)
+      || String(a.m.name || "").localeCompare(String(b.m.name || ""), "zh");
+  }
+  over.sort(byLoad);
+  hot.sort(byLoad);
+  return { over:over, hot:hot, overdue:overdue, blocked:blocked };
+}
+function wlRosterAiSig(stats){
+  return wlAiScopeKey() + "|" + todayIso() + "|"
+    + stats.over.map(function(mv){ return mv.m.key + ":" + (Number(mv.m.loadPct) || 0); }).join(",")
+    + "|" + stats.hot.length + "|" + stats.overdue + "|" + stats.blocked;
+}
+function workloadAiAdviceHTML(views){
+  var stats = workloadAiStats(views);
+  if(!stats.over.length && !stats.hot.length && !stats.overdue && !stats.blocked) return "";
+  var sig = wlRosterAiSig(stats);
+  if(wlAiDismissed[sig]) return "";
+  var aiOn = readAiPref();
+  var tags = [];
+  if(stats.over.length) tags.push('<span class="mini-tag over">超载 ' + stats.over.length + ' 人</span>');
+  if(stats.hot.length) tags.push('<span class="mini-tag warn">接近满载 ' + stats.hot.length + ' 人</span>');
+  if(stats.overdue) tags.push('<span class="mini-tag over">逾期 ' + stats.overdue + ' 项</span>');
+  if(stats.blocked) tags.push('<span class="mini-tag warn">被阻塞 ' + stats.blocked + ' 项</span>');
+  var names = stats.over.concat(stats.hot).slice(0, 3).map(function(mv){
+    return mv.m.name + " " + (Number(mv.m.loadPct) || 0) + "%";
+  }).join("、");
+  return '<section class="ai-advice" data-wl-ai-card="roster" aria-label="AI 成员负载建议">'
+    + '<div class="ai-advice-head"><span class="ai-advice-badge"><span class="spark" aria-hidden="true">✦</span>AI 建议</span>'
+    + '<span class="tag tag-ghost">规则检测 · 只读</span>'
+    + '<span class="ai-advice-meta">只给建议，不会自动改派或修改工作项</span>'
+    + '<span class="ai-advice-sp"></span>'
+    + '<button class="icon-btn xs" type="button" data-wl-ai-dismiss="roster" aria-label="收起本次建议" title="收起本次建议">' + icon("close", 12) + '</button></div>'
+    + '<div class="ai-advice-body">'
+    + '<div class="ai-advice-verdict"><span>' + (names ? "负载偏高：" + esc(names) : "当前范围内存在交付风险信号") + '</span>' + tags.join("") + '</div>'
+    + '<p class="ai-advice-text">可以让 AI 根据当前成员负载、逾期与阻塞事实，给出优先级调整、拆分或求助建议；只输出草稿，由你确认后自行处理。</p>'
+    + (aiOn
+        ? '<div class="ai-advice-acts"><button class="btn sm primary" type="button" data-wl-ai-advice="roster"><span class="spark" aria-hidden="true">✦</span> 让 AI 给出负载均衡建议</button>'
+          + '<span class="ai-advice-foot">会带上当前筛选范围、超载成员与逾期阻塞汇总</span></div>'
+        : '<div class="ai-advice-degraded">' + icon("alert", 13)
+          + '<span>AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用。</span></div>')
+    + '</div></section>';
+}
+function memberAiSig(mv){
+  return "member|" + mv.key + "|" + todayIso() + "|" + (Number(mv.m.loadPct) || 0)
+    + "|" + mv.counts.overdue + "|" + mv.counts.blocked + "|" + mv.status;
+}
+function memberAiAdviceHTML(mv){
+  if(!mv) return "";
+  if(!(mv.status === "over" || mv.status === "hot" || mv.counts.overdue || mv.counts.blocked)) return "";
+  var sig = memberAiSig(mv);
+  if(wlAiDismissed[sig]) return "";
+  var aiOn = readAiPref();
+  var m = mv.m;
+  var tags = [];
+  tags.push('<span class="mini-tag ' + (mv.status === "over" ? "over" : "warn") + '">' + esc(STATUS_META[mv.status].label) + ' ' + (Number(m.loadPct) || 0) + '%</span>');
+  tags.push('<span class="mini-tag ' + (capacityGapOf(m) < 0 ? "over" : "ok") + '">' + esc(gapText(capacityGapOf(m))) + '</span>');
+  if(mv.counts.overdue) tags.push('<span class="mini-tag over">逾期 ' + mv.counts.overdue + ' 项</span>');
+  if(mv.counts.blocked) tags.push('<span class="mini-tag warn">被阻塞 ' + mv.counts.blocked + ' 项</span>');
+  return '<section class="ai-advice" data-wl-ai-card="member" aria-label="AI 成员建议">'
+    + '<div class="ai-advice-head"><span class="ai-advice-badge"><span class="spark" aria-hidden="true">✦</span>AI 建议</span>'
+    + '<span class="tag tag-ghost">规则检测 · 只读</span>'
+    + '<span class="ai-advice-meta">只给建议，不会自动改派或修改工作项</span>'
+    + '<span class="ai-advice-sp"></span>'
+    + '<button class="icon-btn xs" type="button" data-wl-ai-dismiss="member" aria-label="收起本次建议" title="收起本次建议">' + icon("close", 12) + '</button></div>'
+    + '<div class="ai-advice-body">'
+    + '<div class="ai-advice-verdict"><span>' + esc(m.name) + ' 当前负载需要关注</span>' + tags.join("") + '</div>'
+    + '<p class="ai-advice-text">可以让 AI 根据该成员的负载、参与项目与逾期阻塞情况，给出减负与推进建议；只输出草稿，由你确认后自行处理。</p>'
+    + (aiOn
+        ? '<div class="ai-advice-acts"><button class="btn sm primary" type="button" data-wl-ai-advice="member"><span class="spark" aria-hidden="true">✦</span> 让 AI 给出该成员减负建议</button>'
+          + '<span class="ai-advice-foot">会带上负载、容量、缺口与状态计数等当前事实</span></div>'
+        : '<div class="ai-advice-degraded">' + icon("alert", 13)
+          + '<span>AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用。</span></div>')
+    + '</div></section>';
+}
+function memberLoadLine(mv){
+  var m = mv.m;
+  var parts = [m.name + "：负载 " + (Number(m.loadPct) || 0) + "%，待完成 " + fmtHours(loadRemainingOf(m))
+    + "，调整后容量 " + fmtHours(capacityOf(m)) + "，" + gapText(capacityGapOf(m))];
+  if(mv.counts.overdue || mv.counts.blocked){
+    parts.push("逾期 " + mv.counts.overdue + " 项、被阻塞 " + mv.counts.blocked + " 项");
+  }
+  if(mv.projects.length){
+    parts.push("参与项目 " + mv.projects.slice(0, 3).map(function(p){
+      return p.name + " " + fmtHours(p.remainingMinutes);
+    }).join(" / "));
+  }
+  return parts.join("，");
+}
+function workloadRosterPrompt(){
+  var views = allMemberViews().slice().sort(function(a, b){
+    return (Number(b.m.loadPct) || 0) - (Number(a.m.loadPct) || 0)
+      || String(a.m.name || "").localeCompare(String(b.m.name || ""), "zh");
+  });
+  var stats = workloadAiStats(views);
+  var lines = ["请基于以下成员负载事实，给出负载均衡与交付风险处理建议（只输出建议草稿，由我人工确认后操作）："];
+  lines.push("- 统计范围：" + (cache ? workloadScopeText(cache) : "全部项目"));
+  lines.push("- 成员 " + views.length + " 人：超载 " + stats.over.length + " 人，接近满载 " + stats.hot.length
+    + " 人，逾期 " + stats.overdue + " 项，被阻塞 " + stats.blocked + " 项");
+  if(stats.over.length) lines.push("- 超载成员：" + stats.over.slice(0, 8).map(memberLoadLine).join("；"));
+  if(stats.hot.length) lines.push("- 接近满载成员：" + stats.hot.slice(0, 8).map(memberLoadLine).join("；"));
+  if(!stats.over.length && !stats.hot.length){
+    lines.push("- 负载最高的成员：" + views.slice(0, 5).map(memberLoadLine).join("；"));
+  }
+  lines.push("");
+  lines.push("请输出：1）最需要调整的 2–3 名成员及理由；2）可延后、拆分或求助的工作建议（只给建议，不直接改派）；3）需要协调的角色；4）调整后如何验证效果。");
+  lines.push("只输出建议草稿供人工确认：不要创建或修改任何对象，不要编造未列出的对象、数字或人名。");
+  return lines.join("\n");
+}
+function workloadMemberPrompt(){
+  var m = memberByKey(memberUi.key);
+  if(!m) return "";
+  var mv = memberView(m);
+  var lines = ["请基于以下成员负载事实，给出该成员的减负与推进建议（只输出建议草稿，由我人工确认后操作）："];
+  lines.push("- 统计范围：" + (cache ? workloadScopeText(cache) : "全部项目"));
+  lines.push("- 成员：" + m.name + (m.companyName ? "（" + m.companyName + "）" : "") + (m.jobTitle ? "，" + m.jobTitle : ""));
+  lines.push("- 状态：" + STATUS_META[mv.status].label + "；负载 " + (Number(m.loadPct) || 0) + "%");
+  lines.push("- 待完成 " + fmtHours(loadRemainingOf(m)) + "，调整后容量 " + fmtHours(capacityOf(m))
+    + "，" + gapText(capacityGapOf(m)) + (m.capacityWindowEnd ? "（容量窗口至 " + fmtDate(m.capacityWindowEnd) + "）" : ""));
+  lines.push("- 未完成工作项 " + mv.counts.open + " 项：进行中 " + mv.counts.doing + "、待处理 " + mv.counts.backlog
+    + "、逾期 " + mv.counts.overdue + "、被阻塞 " + mv.counts.blocked
+    + (mv.counts.unestimated ? "、未填预估 " + mv.counts.unestimated : ""));
+  if(m.testRemainingMinutes || mv.tests.total){
+    lines.push("- 测试身份：待测试 " + mv.tests.waiting + "、测试中 " + mv.tests.doing + "、测试待完成 " + fmtHours(m.testRemainingMinutes));
+  }
+  if(mv.projects.length){
+    lines.push("- 参与项目：" + mv.projects.slice(0, 5).map(function(p){
+      return p.name + "（未完成 " + (p.taskCount || 0) + " 项，待完成 " + fmtHours(p.remainingMinutes) + "）";
+    }).join("；"));
+  }
+  lines.push("");
+  lines.push("请输出：1）当前最该优先推进或协调的 2–3 件事及理由；2）哪些工作建议延后、拆分或请人协助；3）需要找什么角色沟通；4）处理后如何验证负载恢复。");
+  lines.push("只输出建议草稿供人工确认：不要创建或修改任何对象，不要编造未列出的对象、数字或人名。");
+  return lines.join("\n");
+}
 function rosterHTML(){
   var views = allMemberViews().sort(compareViews);
   var terms = ui.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   var searched = views.filter(function(mv){ return memberMatchesSearch(mv, terms); });
   var filtered = ui.status ? searched.filter(function(mv){ return mv.status === ui.status; }) : searched;
-  var head = summaryHTML() + statusChipsHTML(searched) + groupNoteHTML();
+  var head = summaryHTML() + workloadAiAdviceHTML(views) + statusChipsHTML(searched) + groupNoteHTML();
   if(!filtered.length){
     return head + '<div class="wl-empty">' + (views.length ? '当前筛选下没有成员' : '当前范围暂无成员负载数据')
       + (ui.status || ui.q ? '<button class="btn sm soft" type="button" data-member-reset>清除成员筛选</button>' : '') + '</div>';
@@ -1329,6 +1479,7 @@ function memberPageHTML(mv){
     + '<div class="member-card-roles">' + memberRoleTagsHtml(roles, 6) + '</div></div></div>'
     + '<div class="member-page-actions"><button class="btn sm soft" type="button" data-member-export>' + icon("download", 13) + '导出该成员 CSV</button></div></header>'
     + memberKpisHTML(mv)
+    + memberAiAdviceHTML(mv)
     + '<div class="manager-two-col"><section class="manager-panel">' + statePanelHTML(mv) + '</section>'
     + '<section class="manager-panel">' + projectsPanelHTML(mv) + '</section></div>'
     + '<section class="manager-panel" data-member-tasks-panel>' + tasksPanelHTML(mv) + '</section>'
@@ -1586,6 +1737,29 @@ function resetMemberFilters(){
 }
 
 if($("workloadBody")) $("workloadBody").addEventListener("click", function(e){
+  var wlAiBtn = e.target.closest("[data-wl-ai-advice]");
+  if(wlAiBtn){
+    if(!cache) return;
+    if(!readAiPref()){ toast("AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用", "warn"); return; }
+    var wlPrompt = wlAiBtn.dataset.wlAiAdvice === "member" ? workloadMemberPrompt() : workloadRosterPrompt();
+    if(!wlPrompt) return;
+    openAssistantLazy(wlPrompt, { send:true })
+      .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
+    return;
+  }
+  var wlAiDismiss = e.target.closest("[data-wl-ai-dismiss]");
+  if(wlAiDismiss){
+    var wlWhich = wlAiDismiss.dataset.wlAiDismiss || "roster";
+    if(wlWhich === "member"){
+      var dmv = memberByKey(memberUi.key);
+      if(dmv) wlAiDismissed[memberAiSig(memberView(dmv))] = true;
+    }else{
+      wlAiDismissed[wlRosterAiSig(workloadAiStats(allMemberViews()))] = true;
+    }
+    var wlCard = wlAiDismiss.closest("[data-wl-ai-card]");
+    if(wlCard) wlCard.remove();
+    return;
+  }
   var filterToggle = e.target.closest("[data-wl-filter-toggle]");
   if(filterToggle){
     workloadFilter.open = !workloadFilter.open;

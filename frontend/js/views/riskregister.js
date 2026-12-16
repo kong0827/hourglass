@@ -4,6 +4,7 @@ import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { activeView, showView } from "../core/router.js";
 import { hashParam } from "../core/task-actions.js";
+import { readAiPref, openAssistantLazy } from "../core/ai-entry.js";
 import { copyDeepLink, deepLink, deepLinkHash } from "../core/deep-link.js";
 import { scopeBarHTML, scopeChipHTML } from "../core/scope-chip-bar.js";
 import { rt } from "../core/state.js";
@@ -19,6 +20,9 @@ var filter = { status: "active", reqId: "", q: "" };
 var optionsCache = {};
 var pendingOpenId = "";
 var activeRiskId = "", riskHashCurrent = null, activeRiskLayer = null;
+/* AI 主动建议：后端按规则扫描未登记风险的高风险工作项，用户点击才生成草稿 */
+var aiRiskState = { seq: 0, scope: "", loading: false, loaded: false, error: "", items: [], total: 0, paused: false };
+var aiRiskDismissed = {};
 var STATUS_META = {
   open: { name: "待处理", cls: "open" },
   monitoring: { name: "跟进中", cls: "monitoring" },
@@ -71,7 +75,7 @@ function enterRiskRegisterView(){
     applyHashParams();
   }
   syncRiskHash();
-  loadRiskRegister();
+  loadRiskRegister({ refreshAi: true });
 }
 function refreshFromHash(){
   if(activeView !== "riskregister") return;
@@ -81,7 +85,7 @@ function refreshFromHash(){
   if(activeRiskLayer && activeRiskId !== (activeRiskLayer.__riskId || "")){
     UI.closeModal(activeRiskLayer);
   }
-  loadRiskRegister();
+  loadRiskRegister({ refreshAi: true });
 }
 /* 组合概览 / 项目驾驶舱下钻：带项目范围打开风险登记，指定 id 时再直接打开这一条 */
 function openRiskRegister(scope){
@@ -123,6 +127,7 @@ function loadRiskRegister(opts){
       cache = data;
     }
     renderRiskRegister();
+    if(!append) ensureAiRiskSuggestions(!!opts.refreshAi);
     var openId = pendingOpenId;
     pendingOpenId = "";
     if(openId){
@@ -161,6 +166,192 @@ function projectOptions(){
 function projectNameOf(reqId){
   var hit = (rt.reqList || []).filter(function(r){ return r.id === reqId; })[0];
   return hit ? hit.name : reqId;
+}
+function aiRiskScopeKey(){ return filter.reqId || "*"; }
+function fetchAiRiskSuggestions(reqId){
+  var LIMIT = 50, off = 0, guard = 0, wanted = reqId || "";
+  var matched = [], matchedTotal = 0, paused = false, total = 0;
+  function next(){
+    return API.get("/api/ai/insights", { kind:"risk_suggestion", offset: off, limit: LIMIT }).then(function(d){
+      d = d || {};
+      paused = !!d.paused;
+      total = Number(d.total) || total;
+      var page = Array.isArray(d.items) ? d.items : [];
+      page.forEach(function(it){
+        if(!it || it.kind !== "risk_suggestion") return;
+        if(wanted && it.projectId !== wanted) return;
+        matchedTotal++;
+        if(matched.length < 5) matched.push(it);
+      });
+      off += LIMIT;
+      guard++;
+      var stop = !d.hasMore || !page.length || guard >= 40;
+      if(!stop && (wanted || matched.length < 5)) return next();
+      return { items:matched, total: wanted ? matchedTotal : (total || matchedTotal), paused:paused };
+    });
+  }
+  return next();
+}
+function loadAiRiskSuggestions(force){
+  if(filter.status === "closed") return;
+  var scope = aiRiskScopeKey();
+  if(aiRiskDismissed[scope]) return;
+  if(aiRiskState.scope !== scope){
+    aiRiskState.items = [];
+    aiRiskState.total = 0;
+    aiRiskState.paused = false;
+    aiRiskState.loaded = false;
+  }
+  var current = ++aiRiskState.seq;
+  aiRiskState.scope = scope;
+  aiRiskState.loading = true;
+  aiRiskState.error = "";
+  paintRiskAiCard();
+  fetchAiRiskSuggestions(filter.reqId).then(function(res){
+    if(current !== aiRiskState.seq) return;
+    aiRiskState.loading = false;
+    aiRiskState.loaded = true;
+    aiRiskState.items = res.items || [];
+    aiRiskState.total = res.total || 0;
+    aiRiskState.paused = !!res.paused;
+    paintRiskAiCard();
+  }).catch(function(ex){
+    if(current !== aiRiskState.seq) return;
+    aiRiskState.loading = false;
+    aiRiskState.loaded = true;
+    aiRiskState.items = [];
+    aiRiskState.total = 0;
+    aiRiskState.error = ex && ex.message || "加载风险建议失败";
+    paintRiskAiCard();
+  });
+}
+function ensureAiRiskSuggestions(force){
+  if(filter.status === "closed") return;
+  var scope = aiRiskScopeKey();
+  if(aiRiskDismissed[scope]) return;
+  if(force || !aiRiskState.loaded || aiRiskState.scope !== scope || aiRiskState.error){
+    loadAiRiskSuggestions(force || aiRiskState.scope !== scope);
+  }
+}
+function aiRiskCardHTML(){
+  if(filter.status === "closed") return "";
+  var scope = aiRiskScopeKey();
+  if(aiRiskDismissed[scope]) return "";
+  if(!aiRiskState.loaded || aiRiskState.paused || aiRiskState.error || !aiRiskState.items.length) return "";
+  var items = aiRiskState.items;
+  var scopeLabel = filter.reqId ? "项目 " + projectNameOf(filter.reqId) : "全部项目";
+  var aiOn = readAiPref();
+  var cardsHTML = items.map(function(it){
+    var ev = Array.isArray(it.evidence)
+      ? it.evidence.filter(function(x){ return x && String(x).indexOf("尚未登记") === -1; }).slice(0, 3) : [];
+    var meta = [];
+    if(it.projectName) meta.push('<b>' + esc(it.projectName) + '</b>');
+    if(it.summary) meta.push('<span>' + esc(it.summary) + '</span>');
+    if(ev.length) meta.push('<span>' + esc(ev.join(" · ")) + '</span>');
+    return '<div class="ai-advice-item" data-rk-ai-item="' + esc(it.key) + '">'
+      + '<div class="ai-advice-item-main">'
+      + '<span class="ai-advice-item-title">' + esc(it.title || "建议登记风险") + '</span>'
+      + '<div class="ai-advice-item-meta">' + meta.join("") + '</div>'
+      + '</div>'
+      + '<div class="ai-advice-item-acts">'
+      + '<button class="btn sm primary" type="button" data-rk-ai-register="' + esc(it.key) + '">登记风险</button>'
+      + '<button class="btn sm ghost" type="button" data-rk-ai-ignore="' + esc(it.key) + '">忽略</button>'
+      + '</div></div>';
+  }).join("");
+  return '<section class="ai-advice" data-rk-ai-card aria-label="风险登记建议">'
+    + '<div class="ai-advice-head"><span class="ai-advice-badge"><span class="spark" aria-hidden="true">✦</span>风险登记建议</span>'
+    + '<span class="tag tag-ghost">规则扫描 · 只读</span>'
+    + '<span class="ai-advice-meta">' + esc(scopeLabel) + ' · 发现 ' + aiRiskState.total + ' 条未登记风险的高风险工作项'
+    + (aiRiskState.total > items.length ? '（展示前 ' + items.length + ' 条）' : '') + '</span>'
+    + '<span class="ai-advice-sp"></span>'
+    + '<button class="icon-btn xs" type="button" data-rk-ai-dismiss aria-label="收起本次建议" title="收起本次建议">' + icon("close", 12) + '</button></div>'
+    + '<div class="ai-advice-body">'
+    + '<div class="ai-advice-list">' + cardsHTML + '</div>'
+    + '<div class="ai-advice-acts">'
+    + (aiOn
+        ? '<button class="btn sm" type="button" data-rk-ai-draft><span class="spark" aria-hidden="true">✦</span> 让 AI 生成应对草稿</button>'
+        : '')
+    + '<span class="ai-advice-foot">按「阻塞或 P0/P1 逾期且尚未登记未关闭风险」规则扫描；登记会打开预填表单，由你确认后提交。</span>'
+    + '</div>'
+    + (!aiOn
+        ? '<div class="ai-advice-degraded">' + icon("alert", 13)
+          + '<span>AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用；当前仍可按规则建议登记风险。</span></div>'
+        : '')
+    + '</div></section>';
+}
+function paintRiskAiCard(){
+  var box = document.getElementById("riskAiAdvice");
+  if(!box) return;
+  var html = aiRiskCardHTML();
+  box.innerHTML = html;
+  box.hidden = !html;
+}
+function aiRiskByKey(key){
+  for(var i = 0; i < aiRiskState.items.length; i++) if(aiRiskState.items[i].key === key) return aiRiskState.items[i];
+  return null;
+}
+function aiRiskPrefillForm(key){
+  var it = aiRiskByKey(key);
+  if(!it) return;
+  if(!projectOptions().some(function(p){ return p.id === it.projectId; })){
+    toast("该项目不在当前可见项目范围，无法登记", "warn");
+    return;
+  }
+  var sug = it.suggestion || {};
+  var severe = it.impact === "high" || /P1/.test(String(sug.priority || ""));
+  var desc = [];
+  if(sug.description) desc.push(String(sug.description));
+  else if(it.summary) desc.push(String(it.summary));
+  if(Array.isArray(it.evidence) && it.evidence.length) desc.push("依据：" + it.evidence.join("；"));
+  openRiskForm({
+    reqId: it.projectId,
+    title: sug.title || it.title || "",
+    description: desc.filter(Boolean).join("\n\n"),
+    probability: severe ? "high" : "medium",
+    impact: severe ? "high" : "medium",
+    status: "open",
+    taskId: it.targetId || ""
+  });
+}
+function ignoreAiRisk(key){
+  var it = aiRiskByKey(key);
+  if(!it) return;
+  aiRiskState.items = aiRiskState.items.filter(function(x){ return x.key !== key; });
+  aiRiskState.total = Math.max(0, aiRiskState.total - 1);
+  paintRiskAiCard();
+  API.post("/api/ai/insights/action/ignore", { insightKey: key }).then(function(){
+    toast("已忽略这条建议", "fs");
+  }).catch(function(ex){
+    toast(ex && ex.message || "忽略失败，已先从列表移除", "warn");
+  });
+}
+function removeAiRiskByTask(taskId){
+  if(!taskId || !aiRiskState.items.length) return;
+  var before = aiRiskState.items.length;
+  aiRiskState.items = aiRiskState.items.filter(function(it){
+    return !(it.targetType === "task" && it.targetId === taskId);
+  });
+  if(aiRiskState.items.length !== before){
+    aiRiskState.total = Math.max(0, aiRiskState.total - (before - aiRiskState.items.length));
+    paintRiskAiCard();
+  }
+}
+function aiRiskDraftPrompt(){
+  var items = aiRiskState.items;
+  if(!items.length) return "";
+  var scopeLabel = filter.reqId ? "项目 " + projectNameOf(filter.reqId) : "全部项目";
+  var lines = items.slice(0, 5).map(function(it, i){
+    var ev = Array.isArray(it.evidence) ? it.evidence.join("；") : "";
+    var sug = it.suggestion || {};
+    return (i + 1) + ". " + (it.title || "") + "（项目 " + (it.projectName || "") + "）"
+      + (it.summary ? "；" + it.summary : "")
+      + (ev ? "；依据：" + ev : "")
+      + (sug.description ? "；规则草稿：" + String(sug.description).replace(/\n/g, " ") : "");
+  });
+  return "请为沙漏中以下尚未登记风险的高风险工作项生成风险登记与应对草稿：" + scopeLabel
+    + "，共 " + items.length + " 条。\n" + lines.join("\n")
+    + "\n请为每条给出：建议的风险标题与描述、概率 × 影响建议、具体应对措施（可执行、可验证）、复盘节奏。"
+    + "\n只输出建议草稿供人工确认：不要创建或修改任何对象，不要编造未列出的对象、数字或人名。";
 }
 function riskMatchesQ(r, q){
   if(!q) return true;
@@ -235,6 +426,7 @@ function renderRiskRegister(){
   var projOpts = '<option value="">全部项目</option>' + projectOptions().map(function(p){
     return '<option value="' + esc(p.id) + '"' + (filter.reqId === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>';
   }).join("");
+  var aiCard = aiRiskCardHTML();
   var html = '<div class="manager-kpis rk-kpis">'
     + kpiCard("未关闭", counts.active || 0, "待处理 " + (counts.open || 0) + " · 跟进中 " + (counts.monitoring || 0), "")
     + kpiCard("高风险", counts.high || 0, "概率与影响都为高", counts.high ? "danger" : "")
@@ -260,6 +452,7 @@ function renderRiskRegister(){
         chips:[scopeChipHTML({ kind:"项目", text: projectNameOf(filter.reqId), attrs:"data-rk-scope-proj", title:"取消项目范围，查看全部项目风险" })],
         actions:'<button class="btn sm ghost" type="button" data-rk-scope-reset>清空范围</button>'
       }) : "")
+    + '<div id="riskAiAdvice"' + (aiCard ? '' : ' hidden') + '>' + aiCard + '</div>'
     + listHTML(rows)
     + (cache.hasMore && !filter.q.trim()
         ? '<div class="rk-more"><button class="btn sm" type="button" data-rk-more>加载更多（已显示 '
@@ -444,7 +637,7 @@ function saveRiskForm(layer, current, isEdit){
     }
     toast(isEdit ? "风险已更新" : "风险已登记", "ok");
     syncRiskHash();
-    loadRiskRegister({ silent: true });
+    loadRiskRegister({ silent: true, refreshAi: true });
   }).catch(function(ex){
     showFormHint(layer, ex.message || "保存失败");
   });
@@ -482,6 +675,7 @@ function openCloseForm(risk){
     }).then(function(){
       UI.closeModal(layer);
       toast("风险已关闭", "ok");
+      removeAiRiskByTask(risk.taskId);
       loadRiskRegister({ silent: true });
     }).catch(function(ex){ showFormHint(layer, ex.message || "关闭失败"); });
   });
@@ -519,6 +713,23 @@ function exportRisks(){
   });
 }
 function onClick(e){
+  if(e.target.closest("[data-rk-ai-dismiss]")){
+    aiRiskDismissed[aiRiskScopeKey()] = true;
+    paintRiskAiCard();
+    return;
+  }
+  var rkAiRegister = e.target.closest("[data-rk-ai-register]");
+  if(rkAiRegister){ aiRiskPrefillForm(rkAiRegister.dataset.rkAiRegister); return; }
+  var rkAiIgnore = e.target.closest("[data-rk-ai-ignore]");
+  if(rkAiIgnore){ ignoreAiRisk(rkAiIgnore.dataset.rkAiIgnore); return; }
+  var rkAiDraft = e.target.closest("[data-rk-ai-draft]");
+  if(rkAiDraft){
+    if(!readAiPref()){ toast("AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用", "warn"); return; }
+    var rkPrompt = aiRiskDraftPrompt();
+    if(!rkPrompt) return;
+    openAssistantLazy(rkPrompt, { send:true }).catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
+    return;
+  }
   if(e.target.closest("[data-rk-scope-proj]") || e.target.closest("[data-rk-scope-reset]")){
     filter.reqId = "";
     syncRiskHash();

@@ -383,7 +383,7 @@ public class AttachmentService {
         if (original == null) {
             original = "未命名文件";
         }
-        original = Texts.cut(original.replaceAll("[\\\\/]+", "_"), 120);
+        original = cutFilename(original, 120);
         String ext = extOf(original);
         if (ext == null || !AppLimits.parseExt(allowedExtCsv).contains(ext)) {
             throw AppException.badRequest("不支持的文件类型：" + (ext == null ? "未知" : ext));
@@ -440,7 +440,7 @@ public class AttachmentService {
         if (original == null) {
             original = "inline.png";
         }
-        original = Texts.cut(original.replaceAll("[\\\\/]+", "_"), 120);
+        original = cutFilename(original, 120);
         String ext = extOf(original);
         if (ext == null || !AppLimits.parseExt(allowedExtCsv).contains(ext)) {
             throw AppException.badRequest("不支持的文件类型：" + (ext == null ? "未知" : ext));
@@ -862,6 +862,16 @@ public class AttachmentService {
             if (f.exists() && !f.delete()) {
                 log.warn("附件文件删除失败：{}", f.getAbsolutePath());
             }
+            /* 正文展示档缓存在 var/ 下，与原文件同生命周期 */
+            File[] variants = new File(f.getParentFile(), "var")
+                    .listFiles((dir, name) -> name.startsWith(a.getStoredName() + "-w"));
+            if (variants != null) {
+                for (File v : variants) {
+                    if (!v.delete()) {
+                        log.warn("附件展示档删除失败：{}", v.getAbsolutePath());
+                    }
+                }
+            }
         } catch (Exception e) {
             log.warn("附件文件删除异常：{}", a.getStoredName(), e);
         }
@@ -1173,6 +1183,20 @@ public class AttachmentService {
             return null;
         }
         return filename.substring(idx + 1).toLowerCase();
+    }
+
+    /** 超长文件名截断时保留扩展名，否则后续类型校验认不出类型 */
+    private String cutFilename(String raw, int max) {
+        String name = raw == null ? "" : raw.replaceAll("[\\\\/]+", "_");
+        if (name.length() <= max) {
+            return name;
+        }
+        int dot = name.lastIndexOf('.');
+        String ext = (dot > 0 && name.length() - dot <= 20) ? name.substring(dot) : "";
+        if (ext.length() >= max) {
+            return name.substring(0, max);
+        }
+        return name.substring(0, max - ext.length()) + ext;
     }
 
     private File dir() {

@@ -742,8 +742,8 @@ function cleanPastedAttrs(el, tag){
     var title = el.getAttribute("title");
     if(title) out.title = title;
   }else if(tag === "img"){
-    var src = String(el.getAttribute("src") || "").trim();
-    if(src && (/^(?:https?:|blob:|data:image\/)/i.test(src) || /^\/(?!\/)/.test(src))) out.src = src;
+    var src = richSafeImageSrc(el.getAttribute("src") || "");
+    if(src) out.src = src;
     ["alt", "title", "width", "height"].forEach(function(name){
       if(el.hasAttribute(name)) out[name] = el.getAttribute(name);
     });
@@ -835,12 +835,92 @@ function imageSize(node){
   }
   return { width: w > 0 ? w : 0, height: h > 0 ? h : 0 };
 }
+function richSafeImageSrc(src){
+  var v = String(src == null ? "" : src).trim();
+  if(!v) return "";
+  var compact = v.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+  if(/^(?:javascript|vbscript|file|cid):/.test(compact)) return "";
+  if(/^data:/.test(compact)) return /^data:image\/(?:png|jpe?g|gif|webp)(?:;|,)/.test(compact) ? v : "";
+  if(/^blob:/.test(compact)) return v;
+  if(/^[a-z][a-z0-9+.-]*:/.test(compact) && !/^https?:/.test(compact)) return "";
+  return v;
+}
+function richSafeHref(href){
+  var v = String(href == null ? "" : href).trim();
+  if(!v) return "";
+  var compact = v.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+  if(/^(?:javascript|vbscript|data|file):/.test(compact)) return "";
+  if(/^[a-z][a-z0-9+.-]*:/.test(compact) && !/^(?:https?|mailto|tel):/.test(compact)) return "";
+  return v;
+}
+/* 粘贴 HTML 必须先在惰性文档里清洗：直接 innerHTML 进当前页面会让 <img onerror> 等在解析阶段就执行 */
+function sanitizeRichDom(box){
+  var drop = "script,style,link,meta,title,iframe,frame,frameset,object,embed,applet,base,svg,math,form,noscript,template";
+  Array.prototype.slice.call(box.querySelectorAll(drop)).forEach(function(el){
+    if(el.parentNode) el.parentNode.removeChild(el);
+  });
+  var all = [box].concat(Array.prototype.slice.call(box.querySelectorAll("*")));
+  for(var i = 0; i < all.length; i += 1){
+    var el = all[i];
+    if(el.nodeType !== 1 || (!el.parentNode && el !== box)) continue;
+    var tag = el.tagName.toLowerCase();
+    var removeEl = false;
+    Array.prototype.slice.call(el.attributes).forEach(function(attr){
+      var name = attr.name.toLowerCase();
+      var lower = name;
+      if(lower.indexOf("on") === 0 || lower === "srcdoc" || lower === "formaction" || lower === "action"){
+        el.removeAttribute(attr.name);
+        return;
+      }
+      if(lower === "href" || lower === "xlink:href"){
+        if(tag === "a"){
+          var hv = richSafeHref(attr.value);
+          if(!hv) el.removeAttribute(attr.name);
+          else if(hv !== attr.value) el.setAttribute(attr.name, hv);
+        }else{
+          el.removeAttribute(attr.name);
+        }
+        return;
+      }
+      if(lower === "src"){
+        if(tag === "img"){
+          var sv = richSafeImageSrc(attr.value);
+          if(!sv) removeEl = true;
+          else if(sv !== attr.value) el.setAttribute(attr.name, sv);
+        }else{
+          var compact = String(attr.value || "").replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+          if(/^(?:javascript|vbscript|file):/.test(compact)) el.removeAttribute(attr.name);
+          else if(/^data:/.test(compact) && !/^data:image\//.test(compact)) el.removeAttribute(attr.name);
+        }
+        return;
+      }
+      if(lower === "srcset" || lower === "poster" || lower === "background") el.removeAttribute(attr.name);
+    });
+    if(removeEl && el.parentNode) el.parentNode.removeChild(el);
+  }
+  return box;
+}
+function parseHtmlInert(html){
+  try{
+    var doc = new DOMParser().parseFromString(String(html == null ? "" : html), "text/html");
+    var body = doc.body || doc.documentElement;
+    /* DOMParser 会把开头的 <style>/<meta> 放进 head，企微类样式就藏在 style 里 */
+    if(doc.head && body && doc.head !== body){
+      while(doc.head.firstChild) body.insertBefore(doc.head.firstChild, body.firstChild);
+    }
+    return body;
+  }catch(e){
+    var box = document.createElement("div");
+    box.innerHTML = String(html == null ? "" : html);
+    return box;
+  }
+}
 export function htmlToMarkdownRich(html){
   return loadTurndown().then(function(){
-    var box = document.createElement("div");
-    box.innerHTML = String(html || "");
+    var box = parseHtmlInert(html);
     var styleTexts = [];
     box.querySelectorAll("style").forEach(function(el){ styleTexts.push(el.textContent || ""); });
+    sanitizeRichDom(box);
     box.querySelectorAll("script,style,link,meta,title").forEach(function(el){ el.remove(); });
     inlinePastedCss(box, styleTexts);
     convertTableFonts(box);
@@ -923,14 +1003,27 @@ export function htmlToMarkdownRich(html){
         return node.hasAttribute("checked") ? "[x] " : "[ ] ";
       }
     });
+    /* 行内上下文（链接内、段落里还有别的图或文字）里的图片不能退成裸 HTML 芯片，
+       否则编辑器和导出都只剩一串标签文本；只有独立成块才保留带尺寸的 <img> */
+    function imgInInlineContext(node){
+      if(node.closest && node.closest("a")) return true;
+      var block = node.closest ? node.closest("p,li,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre") : null;
+      if(!block) return false;
+      if(block.querySelectorAll("img").length > 1) return true;
+      var clone = block.cloneNode(true);
+      Array.prototype.slice.call(clone.querySelectorAll("img")).forEach(function(x){
+        if(x.parentNode) x.parentNode.removeChild(x);
+      });
+      return String(clone.textContent || "").replace(/[\s\u00a0\u200b]+/g, "") !== "";
+    }
     td.addRule("hgImage", {
       filter: "img",
       replacement: function(content, node){
-        var src = node.getAttribute("src") || "";
+        var src = richSafeImageSrc(node.getAttribute("src") || "");
         if(!src) return "";
         var alt = String(node.getAttribute("alt") || "").replace(/[\[\]]/g, " ");
         var size = imageSize(node);
-        if(!size.width && !size.height) return "![" + alt + "](" + src + ")";
+        if(imgInInlineContext(node) || (!size.width && !size.height)) return "![" + alt + "](" + src + ")";
         return '<img src="' + richAttr(src) + '" alt="' + richAttr(alt) + '"'
           + (size.width ? ' width="' + size.width + '"' : "")
           + (size.height ? ' height="' + size.height + '"' : "") + '>';
@@ -1146,8 +1239,7 @@ function cleanEditorTree(root, extraMap){
   }
 }
 export function normalizeRichHtmlForEditor(html){
-  var box = document.createElement("div");
-  box.innerHTML = String(html == null ? "" : html);
+  var box = parseHtmlInert(html);
   var styleTexts = [];
   box.querySelectorAll("style").forEach(function(el){ styleTexts.push(el.textContent || ""); });
   box.querySelectorAll(EDITOR_DROP_TAGS).forEach(function(el){

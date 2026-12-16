@@ -5,6 +5,7 @@ import com.hourglass.dto.SimilarCheckRequest;
 import com.hourglass.dto.SimilarCheckResponse;
 import com.hourglass.dto.SimilarSourceRow;
 import com.hourglass.mapper.DemandMapper;
+import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TestCaseMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,8 +40,9 @@ class SimilarItemServiceTest {
     private final DemandMapper demands = mock(DemandMapper.class);
     private final TaskMapper tasks = mock(TaskMapper.class);
     private final TestCaseMapper cases = mock(TestCaseMapper.class);
+    private final RequirementDocMapper docs = mock(RequirementDocMapper.class);
     private final ProjectAccessService access = mock(ProjectAccessService.class);
-    private final SimilarItemService service = new SimilarItemService(demands, tasks, cases, access);
+    private final SimilarItemService service = new SimilarItemService(demands, tasks, cases, docs, access);
 
     @BeforeEach
     void quietMapper() {
@@ -49,6 +51,8 @@ class SimilarItemServiceTest {
         when(tasks.selectSimilarDefects(anyString(), anyString(), anyString(), anyInt()))
                 .thenReturn(new ArrayList<SimilarSourceRow>());
         when(cases.selectSimilarCases(anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new ArrayList<SimilarSourceRow>());
+        when(docs.selectSimilarDocs(anyString(), anyString(), anyString(), anyString(), anyInt()))
                 .thenReturn(new ArrayList<SimilarSourceRow>());
     }
 
@@ -206,6 +210,54 @@ class SimilarItemServiceTest {
         SimilarCheckResponse res = service.check(USER, WS, request("demand", "导出对账单"));
 
         assertTrue(res.getItems().isEmpty());
+    }
+
+    @Test
+    void docKindUsesDocVisibilityQuery() {
+        SimilarSourceRow doc = row("DOC1", "导出对账单需求说明", "active", "进行中", "空间文档", "按月导出 xlsx");
+        when(docs.selectSimilarDocs(eq(WS), eq(USER), eq(USER), isNull(), anyInt()))
+                .thenReturn(Arrays.asList(doc));
+
+        SimilarCheckResponse res = service.check(USER, WS, request("doc", "导出对账单"));
+
+        assertEquals(1, res.getItems().size());
+        assertEquals("DOC1", res.getItems().get(0).getId());
+        assertEquals("进行中", res.getItems().get(0).getStatusName());
+        verify(docs).selectSimilarDocs(eq(WS), eq(USER), eq(USER), isNull(), anyInt());
+        verify(demands, never()).selectSimilarSources(anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void taskKindUsesTaskQueryAndSkipsCanceled() {
+        when(tasks.selectSimilarTasks(eq(WS), eq(USER), isNull(), anyInt())).thenReturn(Arrays.asList(
+                row("T1", "导出对账单", "doing", "进行中", "项目甲", "按月导出"),
+                row("T2", "导出对账单", "canceled", "已取消", "项目甲", "按月导出")
+        ));
+
+        SimilarCheckResponse res = service.check(USER, WS, request("task", "导出对账单"));
+
+        assertEquals(1, res.getItems().size());
+        assertEquals("T1", res.getItems().get(0).getId());
+        assertEquals("进行中", res.getItems().get(0).getStatusName());
+        verify(tasks).selectSimilarTasks(eq(WS), eq(USER), isNull(), anyInt());
+        verify(tasks, never()).selectSimilarDefects(anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void openMatcherReusesPoolAcrossCallsAndHonorsExclude() {
+        when(demands.selectSimilarSources(eq(WS), eq(USER), isNull(), anyInt())).thenReturn(Arrays.asList(
+                row("D1", "导出对账单", "plan", null, "项目甲", null),
+                row("D9", "导出对账单", "plan", null, "项目甲", null)
+        ));
+        SimilarItemService.Matcher matcher = service.openMatcher(WS, USER, "demand");
+
+        List<SimilarCheckResponse.Item> first = matcher.match("导出对账单", null, "D9");
+        List<SimilarCheckResponse.Item> second = matcher.match("导出 对账单", null, "D9");
+
+        assertEquals(1, first.size());
+        assertEquals("D1", first.get(0).getId());
+        assertEquals(1, second.size());
+        verify(demands).selectSimilarSources(eq(WS), eq(USER), isNull(), anyInt());
     }
 
     @Test

@@ -571,35 +571,48 @@ function bindReminderButton(btn, getTarget) {
    服务端只在临期/逾期且本人还没有提醒时返回建议；本次会话里点过「不用了」的对象不再问。
    建议条带插在调用方给的容器里，页面重绘时容器被替换即自动失效。 */
 var skippedSuggest = {};
+/* 页面重绘频繁（筛选、页签切换）时复用最近一次建议，避免每次重绘都请求并闪烁；
+   设过提醒 / 点过不用了会清掉缓存，过期的 fireAt 也可能已过点，所以只缓存几分钟。 */
+var suggestCache = {};
+var SUGGEST_TTL = 5 * 60 * 1000;
 function offerReminderSuggestion(box, opts) {
   if (!box) return;
   opts = opts || {};
   var type = opts.objectType, id = opts.objectId;
+  var key = type + ":" + id;
   box.hidden = true;
   box.innerHTML = "";
   if (box.__rsCleanup) { box.__rsCleanup(); box.__rsCleanup = null; }
-  if (!type || !id || skippedSuggest[type + ":" + id]) return;
+  if (!type || !id || skippedSuggest[key]) return;
+  var cached = suggestCache[key];
+  if (cached && Date.now() - cached.at < SUGGEST_TTL) {
+    if (cached.res && box.isConnected) renderSuggestion(cached.res);
+    return;
+  }
   var seq = (box.__rsSeq || 0) + 1;
   box.__rsSeq = seq;
   API.get("/api/reminders/suggestion?objectType=" + encodeURIComponent(type)
     + "&objectId=" + encodeURIComponent(id)).then(function (res) {
     if (box.__rsSeq !== seq || !box.isConnected) return;
-    if (!res || !res.suggest) return;
+    var hit = !!(res && res.suggest);
+    suggestCache[key] = { at: Date.now(), res: hit ? res : null };
+    if (!hit) return;
     renderSuggestion(res);
   }).catch(function () { /* 建议是增强项：失败不打扰 */ });
 
   function renderSuggestion(res) {
     var fireLabel = fmtDateTime(res.fireAt);
-    box.innerHTML = '<span class="rs-ico" aria-hidden="true">' + icon("bell", 14) + '</span>'
-      + '<span class="rs-text">这个' + esc(typeName(res.objectType || type)) + ' '
+    box.innerHTML = '<span class="rsg-ico" aria-hidden="true">' + icon("bell", 14) + '</span>'
+      + '<span class="rsg-text">这个' + esc(typeName(res.objectType || type)) + ' '
       + esc(res.reason || "快到期了") + '，要不要 ' + esc(fireLabel) + ' 提醒你跟进？</span>'
-      + '<span class="rs-acts">'
+      + '<span class="rsg-acts">'
       + '<button class="btn sm primary" type="button" data-rs-take>设为提醒</button>'
       + '<button class="btn sm ghost" type="button" data-rs-skip>不用了</button>'
       + '</span>';
     box.hidden = false;
     box.onclick = function (e) {
       if (e.target.closest("[data-rs-take]")) {
+        delete suggestCache[key];
         box.hidden = true;
         openReminderModal({
           objectType: res.objectType || type,
@@ -614,16 +627,20 @@ function offerReminderSuggestion(box, opts) {
         return;
       }
       if (e.target.closest("[data-rs-skip]")) {
-        skippedSuggest[type + ":" + id] = true;
+        delete suggestCache[key];
+        skippedSuggest[key] = true;
         box.hidden = true;
         box.innerHTML = "";
       }
     };
     /* 通过工具条或 AI 设过提醒后，建议条带立即收起，避免看着像还没设 */
     function onChanged(ev) {
+      /* 容器被重绘替换后自己摘掉监听，不在 window 上越积越多 */
+      if (!box.isConnected) { window.removeEventListener("ds:reminder-changed", onChanged); return; }
       var r = ev && ev.detail && ev.detail.reminder;
       if (r && (r.objectType || type) === (res.objectType || type)
         && (r.objectId || id) === (res.objectId || id)) {
+        delete suggestCache[key];
         box.hidden = true;
         box.innerHTML = "";
       }

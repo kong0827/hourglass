@@ -2,6 +2,7 @@
    公司与岗位只是展示属性，不参与鉴权与候选口径；复用 UI.openPop 定位与移动端底部浮层。 */
 import { UI, esc } from "../core/ui.js";
 import { icon } from "../core/icons.js";
+import { API } from "../core/api.js";
 import { rt } from "../core/state.js";
 import { avatarHTML } from "./format.js";
 import { companyColor, companyNameOf } from "./company.js";
@@ -99,10 +100,21 @@ function groupsOf(list){
 }
 
 var activeEl = null;
+function recSourceText(source){
+  if(source === "demand_reviewer") return "当前需求的评审人";
+  if(source === "demand_creator") return "当前需求的创建人";
+  if(source === "category_history") return "同分类历史工作项";
+  if(source === "project_history") return "同项目历史工作项";
+  if(source === "similar_demand") return "相似需求的评审人 / 创建人";
+  if(source === "workload") return "暂无历史匹配，按当前负载兜底";
+  return "";
+}
 /* cfg: { anchor, title, options, currentId, currentName, allowClear, clearLabel, foot,
           loading, error, onRetry, unavailable:{id,name}, onPick(option|null),
-          multi, selectedIds, onConfirm(ids[]) }
+          multi, selectedIds, onConfirm(ids[]),
+          rec:{ params:{ role, title, projectId, categoryId, excludeId } } }
    multi=true 时行内显示复选框，点行只切换勾选，底部「确定」回传按候选顺序排列的 ids。
+   rec 给出时按后端 /api/people/suggestions 的推荐结果置顶分组并展示理由；失败静默退回普通列表。
    返回 { el, refresh(partial), close }；refresh 用于花名册异步就绪后原地刷新。 */
 export function openPeoplePicker(cfg){
   if(activeEl && UI.popOpen(activeEl)){ UI.closeAllPops(); return null; }
@@ -118,6 +130,7 @@ export function openPeoplePicker(cfg){
     emptyText: cfg.emptyText || ""
   };
   var query = "";
+  var rec = { items: [], loading: !!cfg.rec, seq: 0 };
   var groupMode = cfg.group === "flat" || cfg.group === "company" ? cfg.group : peopleGroupMode();
   var el = document.createElement("div");
   el.className = "menu search-picker people-picker" + (multi ? " is-multi" : "");
@@ -170,13 +183,20 @@ export function openPeoplePicker(cfg){
     (o.secondary || []).forEach(function(s){ meta += '<span class="pp-side">兼 ' + esc(s) + '</span>'; });
     /* 负责人浮层带项目负载（驾驶舱同源）；测试负责人等共用候选时不传 loadText */
     if(o.loadText) meta += '<span class="pp-load' + (o.overloaded ? " over" : "") + '">' + esc(o.loadText) + '</span>';
+    var why = "";
+    if(o.rec){
+      var reason = o.rec.reason || recSourceText(o.rec.source);
+      why = '<span class="pp-why' + (o.rec.lowConfidence ? " weak" : "") + '">' +
+        (o.rec.lowConfidence ? '<em class="sp-weak">建议核对</em>' : '') +
+        (reason ? '<span>' + esc(reason) + '</span>' : '') + '</span>';
+    }
     /* 标准两行：第一行姓名 + 岗位/兼岗，第二行部门（分组时）或公司·部门（平铺时） */
     var place = grouped ? (o.dept || "未设部门") : ((o.company || "未标注公司") + " · " + (o.dept || "未设部门"));
     var dot = o.company ? companyColor(o.company) : "transparent";
     return '<button class="pp-opt' + (on ? " selected" : "") + '" type="button" role="option" aria-selected="' + on + '" data-pick="' + esc(o.id) + '">' +
       avatarHTML(o.name) +
       '<span class="pp-opt-main"><span class="pp-opt-name"><span class="nm">' + esc(o.name) + '</span>' + meta + '</span>' +
-      '<span class="pp-opt-sub"><i style="background:' + dot + '"></i>' + esc(place) + '</span></span>' +
+      '<span class="pp-opt-sub"><i style="background:' + dot + '"></i>' + esc(place) + '</span>' + why + '</span>' +
       tail + '</button>';
   }
   function render(){
@@ -195,8 +215,14 @@ export function openPeoplePicker(cfg){
       return;
     }
     var filtered = cur.options.filter(matches);
-    var plainOpts = filtered.filter(function(o){ return o.plain; });
-    var groups = groupsOf(filtered.filter(function(o){ return !o.plain; }));
+    var searching = !!query.trim();
+    var recAll = recOptions();
+    var recIds = Object.create(null);
+    recAll.forEach(function(o){ recIds[o.id] = true; });
+    var recShown = searching ? [] : recAll;
+    var baseFiltered = searching ? filtered : filtered.filter(function(o){ return !recIds[o.id]; });
+    var plainOpts = baseFiltered.filter(function(o){ return o.plain; });
+    var groups = groupsOf(baseFiltered.filter(function(o){ return !o.plain; }));
     var html = "";
     if(!multi && cur.unavailable && cur.unavailable.id){
       html += '<button class="pp-opt" type="button" role="option" aria-selected="true" disabled data-pick="__retained__">' +
@@ -215,8 +241,16 @@ export function openPeoplePicker(cfg){
         '<span class="avatar none" aria-hidden="true">' + icon("user", 15) + '</span><span>' + esc(cur.clearLabel) + '</span>' +
         (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
     }
+    if(!searching && rec.loading && !recShown.length){
+      html += '<div class="pp-rec-loading"><span class="spin"></span><span>正在按历史与负载生成推荐…</span></div>';
+    }
+    if(recShown.length){
+      html += '<div class="pp-group pp-group-rec" role="presentation"><i></i>推荐' +
+        '<span class="n">' + recShown.length + ' 人</span></div>';
+      recShown.forEach(function(o){ html += optionHTML(o, true); });
+    }
     if(groupMode === "flat"){
-      filtered.forEach(function(o){ html += optionHTML(o, false); });
+      baseFiltered.forEach(function(o){ html += optionHTML(o, false); });
     }else{
       plainOpts.forEach(function(o){ html += optionHTML(o, false); });
       groups.forEach(function(g){
@@ -232,7 +266,45 @@ export function openPeoplePicker(cfg){
         : '<div class="pp-empty">' + esc(cur.emptyText || "暂无可选成员") + '</div>';
     }
     results.innerHTML = html;
-    paintCount(groups.length);
+    paintCount(groupsOf(filtered.filter(function(o){ return !o.plain; })).length);
+  }
+  function recOptions(){
+    var out = [];
+    (rec.items || []).forEach(function(c){
+      if(!c || !c.userId) return;
+      var base = null;
+      for(var i = 0; i < cur.options.length; i++){
+        if(cur.options[i] && cur.options[i].id === c.userId){ base = cur.options[i]; break; }
+      }
+      if(!base) return;
+      var copy = { rec: c };
+      Object.keys(base).forEach(function(k){ copy[k] = base[k]; });
+      out.push(copy);
+    });
+    return out;
+  }
+  function loadRec(){
+    if(!cfg.rec) return;
+    var p = cfg.rec.params || {};
+    var params = {};
+    ["role", "title", "projectId", "categoryId", "excludeId"].forEach(function(k){
+      if(p[k] != null && String(p[k]).trim() !== "") params[k] = String(p[k]);
+    });
+    var seq = ++rec.seq;
+    rec.loading = true;
+    API.get("/api/people/suggestions", params).then(function(data){
+      if(seq !== rec.seq || !UI.popOpen(el)) return;
+      rec.loading = false;
+      rec.items = Array.isArray(data) ? data : [];
+      render();
+      reposition();
+    }).catch(function(){
+      if(seq !== rec.seq || !UI.popOpen(el)) return;
+      rec.loading = false;
+      rec.items = [];
+      render();
+      reposition();
+    });
   }
   function selectedCount(){
     var n = 0;
@@ -369,6 +441,7 @@ export function openPeoplePicker(cfg){
     onClose: function(){ if(activeEl === el) activeEl = null; el.remove(); }
   });
   render();
+  loadRec();
   /* 打开后再预取拼音词库：用户开始输入首字母前就绪，不占首屏 */
   ensurePinyin();
   setTimeout(function(){ if(UI.popOpen(el)) input.focus(); }, 40);

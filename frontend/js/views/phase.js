@@ -14,7 +14,7 @@ import { canEditReq, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSe
 import { UI, esc, toast } from "../core/ui.js";
 import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
 import { bindRetry } from "../core/utils.js";
-import { openReminderModal } from "../core/reminders.js";
+import { openReminderModal, offerReminderSuggestion } from "../core/reminders.js";
 import { assocLinkHTML, versionLinkHTML, normalizedIds, taskVersionIds, taskVersionsText, sameIds, taskPublicationHTML, taskHref, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, itemNoText, releaseNoText, releasePlanNoText, COLUMNS, colName, dayKey, dayDiff, parseDate, fmtMinute, fmtMinutesShort, versionPhaseInfoHTML, VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusName, avatarHTML } from "../lib/format.js";
 import { loadReqs } from "./board.js";
 import { branchMetaById, branchNameById, loadBranches, openBranchById, requestBranchStatus } from "./branches.js";
@@ -6302,7 +6302,10 @@ export function mountReleaseWorkspace(pageHost, opts){
         + (p.status === "ready" ? '<button class="btn sm soft" type="button" data-plan-complete title="发布事实都已成立、计划仍停在就绪时，复核计划内版本并收口">按事实收口</button>' : '')
         + (p.status === "draft" || p.status === "canceled" ? '<button class="btn sm ghost" type="button" data-plan-delete' + (pending || storageError ? ' disabled' : '') + ' title="删除草稿或已取消的计划；版本与工作项不受影响">删除计划</button>' : '')
       : '';
-    var planSection = '<section class="release-section"><div class="rel-section-head"><h3>发布计划</h3><span class="row row-gap">'
+    var planSection = '<section class="release-section">'
+      + (p.id && p.status !== "completed" && p.status !== "canceled"
+        ? '<div class="remind-suggest is-card" id="releasePlanRemindSuggest" hidden></div>' : '')
+      + '<div class="rel-section-head"><h3>发布计划</h3><span class="row row-gap">'
       + '<span class="tag ghost">' + esc(releaseStatusName(p.status)) + '</span>'
       + planLifecycle
       + (!locked ? '<button class="btn sm soft" type="button" data-release-save' + (p.id && p.status === "ready" ? ' title="保存计划；修改已就绪计划需要在页面底部的「计划变更理由」里填写原因"' : '') + '>' + (p.id ? '保存此计划' : '新建独立计划') + '</button>' : '')
@@ -6366,6 +6369,12 @@ export function mountReleaseWorkspace(pageHost, opts){
       + '<div class="release-panel" id="release-panel-history" data-release-panel="history"' + (activeTab === "history" ? '' : ' hidden') + '>' + historySection + versionLogSection + contentSection + '</div>';
     inheritSig = ""; diffSig = "";
     renderHistory(); renderVersionLog(); renderCheck(); renderPrep(); syncWatch(); syncPlanShareBtn(); syncControls(); syncAdvanced(); syncPlanAdvanced(); updateChecklists(); renderScopeState(true); refreshPlanBranches(); filterPicker("plan"); filterPicker("actual"); error(storageError); UI.wireTooltips(dlg.body);
+    /* 临期建议：选定计划临近计划发布时间或已逾期时问一句要不要设提醒；已完成/已取消计划不打扰 */
+    if(p.id && p.status !== "completed" && p.status !== "canceled"){
+      offerReminderSuggestion(dlg.body.querySelector("#releasePlanRemindSuggest"), {
+        objectType: "release_plan", objectId: p.id, dueDate: p.plannedAt || null
+      });
+    }
     if(restoreScroll != null){ dlg.scrollTo(restoreScroll); restoreScroll = null; }
     if(entryFocus){ entryFocus = false; focusActual(); }
     if(mayManage && activeTab === "plan") ensurePlanTaskPool();
@@ -7266,6 +7275,7 @@ function openVersionTasks(id, fresh, preset, opts){
   }
   if(versionContentLocked(v)){ toast("已有成功正式发布，版本内容范围只读", "warn"); return; }
   var selected = {}, query = "", stateFilter = "", ownerFilter = "", typeFilter = "", publishFilter = "", scopeFilter = "", projectFilter = "", groupMode = "none", subGroup = "none", collapsed = {};
+  var scopeRecMap = {}, scopeRecSeq = 0;
   cache.tasks.forEach(function(t){ if(taskVersionIds(t).indexOf(id) !== -1) selected[t.id] = true; });
   /* 新建工作项会先收起本弹框：回来时还原用户勾选（新建项按数据里的真实关联决定，不被旧快照覆盖） */
   if(preset){
@@ -7355,6 +7365,7 @@ function openVersionTasks(id, fresh, preset, opts){
     + groupSelectHTML("data-version-task-group", groupMode, "", false)
     + groupSelectHTML("data-version-task-subgroup", subGroup, groupMode, groupMode === "none")
     + '<button class="btn sm" type="button" data-version-task-all title="勾选当前筛选结果中的所有工作项">全选可见</button>'
+    + '<button class="btn sm" type="button" data-version-task-rec hidden title="勾选按所属需求 / 截止日期 / 标题相近推荐的未选工作项">勾选推荐项</button>'
     + '<button class="btn sm" type="button" data-version-task-done title="只保留已完成工作项的勾选">仅选已完成</button>'
     + '<button class="btn sm" type="button" data-version-task-clear title="取消所有勾选">清空</button>'
     + '<span class="version-task-count release-picker-count" role="status"></span>'
@@ -7399,22 +7410,28 @@ function openVersionTasks(id, fresh, preset, opts){
     var bound = taskVersionIds(t).filter(function(vid){ return vid !== id; });
     var brName = t.branchId ? branchNameById(t.branchId) : "";
     var projectName = multiProject ? taskProjectName(t) : "";
+    var rec = scopeRecMap[t.id];
     var meta = (projectName ? projectName + " · " : "")
       + typeName(t.itemType) + " · " + (t.owner || "未指派") + " · "
       + (t.boardColumn === "done" ? "已完成" : colName(t.boardColumn))
       + (brName ? " · 分支 " + brName : "");
-    return '<label class="version-task-row" data-version-task-row data-task-state="' + rowState(t) + '"'
+    return '<label class="version-task-row' + (rec ? " is-rec" : "") + '" data-version-task-row data-task-state="' + rowState(t) + '"'
       + ' data-task-col="' + esc(t.boardColumn || "backlog") + '"'
       + ' data-task-published="' + (taskIsPublished(t) ? "1" : "0") + '"'
       + ' data-task-project="' + esc(t.reqId || "") + '"'
       + ' data-task-owner="' + esc(t.owner || "") + '"'
       + ' data-task-type="' + esc(t.itemType || "task") + '"'
       + ' data-task-title="' + esc(String(t.title || "").toLowerCase()) + '"'
-      + ' data-task-meta="' + esc((String(t.owner || "") + " " + projectName).toLowerCase()) + '">'
+      + ' data-task-meta="' + esc((String(t.owner || "") + " " + projectName).toLowerCase()) + '"'
+      + ' data-task-rec="' + (rec ? "1" : "0") + '">'
       + '<input type="checkbox" data-version-task-check="' + esc(t.id) + '"' + (selected[t.id] ? " checked" : "") + ' />'
-      + '<span class="version-task-main"><span class="version-task-title"><a class="task-picker-link" href="' + esc(taskHref(t.id)) + '" data-task-link="' + esc(t.id) + '" title="打开工作项详情；Ctrl / ⌘ 点击在新标签页打开"><b>' + esc(t.title) + '</b></a>' + taskPublicationHTML(t) + '</span>'
+      + '<span class="version-task-main"><span class="version-task-title"><a class="task-picker-link" href="' + esc(taskHref(t.id)) + '" data-task-link="' + esc(t.id) + '" title="打开工作项详情；Ctrl / ⌘ 点击在新标签页打开"><b>' + esc(t.title) + '</b></a>' + taskPublicationHTML(t)
+      + (rec ? '<span class="ver-rec-tag">建议纳入</span>' : '') + '</span>'
       + '<small>' + esc(meta)
-      + (bound.length ? ' · 其他关联：' + esc(bound.map(function(vid){ return versionNames[vid] || vid; }).join('、')) : "") + '</small></span></label>';
+      + (bound.length ? ' · 其他关联：' + esc(bound.map(function(vid){ return versionNames[vid] || vid; }).join('、')) : "") + '</small>'
+      + (rec ? '<small class="version-task-rec-why"><span class="sp-why">' + esc(rec.reason || "") + '</span>'
+        + (rec.lowConfidence ? '<span class="sp-weak">建议核对</span>' : '') + '</small>' : "")
+      + '</span></label>';
   }
   function renderRows(){
     var list = layer.querySelector(".version-task-list"), sm = effectiveSub(), groups = [], seen = {};
@@ -7448,6 +7465,33 @@ function openVersionTasks(id, fresh, preset, opts){
     filterRows();
   }
   /* 分组头与总数只统计当前筛选可见行，两级分组各自统计，和发布计划清单同一口径 */
+  function updateRecBtn(){
+    var btn = layer.querySelector("[data-version-task-rec]");
+    if(!btn) return;
+    var n = rows.filter(function(t){ return scopeRecMap[t.id] && !selected[t.id]; }).length;
+    btn.hidden = !n;
+    btn.textContent = n ? "勾选推荐项（" + n + "）" : "勾选推荐项";
+  }
+  /* 推荐纳入：版本「管理工作项」弹窗按所属需求 / 截止日期 / 标题相近提示未勾选工作项，只标注与置顶，不自动勾选 */
+  function loadScopeRecs(){
+    var seq = ++scopeRecSeq;
+    API.get("/api/versions/" + encodeURIComponent(id) + "/scope-suggestions").then(function(res){
+      if(seq !== scopeRecSeq || !guard.current()) return;
+      var map = {};
+      ((res && res.items) || []).forEach(function(it){
+        if(it && it.id && !selected[it.id]) map[it.id] = it;
+      });
+      scopeRecMap = map;
+      if(!Object.keys(map).length){ updateRecBtn(); return; }
+      rows.sort(function(a, b){
+        var av = selected[a.id] ? 0 : (map[a.id] ? 1 : 2);
+        var bv = selected[b.id] ? 0 : (map[b.id] ? 1 : 2);
+        return av - bv || String(a.title || "").localeCompare(String(b.title || ""), "zh-CN");
+      });
+      renderRows();
+      updateRecBtn();
+    }).catch(function(){ /* 推荐失败不影响管理版本范围 */ });
+  }
   function syncCounts(){
     var list = layer.querySelector(".version-task-list");
     layer.querySelector(".version-task-count").textContent = "已选 " + selectedIds().length + " / 共 " + rows.length + " 项";
@@ -7464,6 +7508,7 @@ function openVersionTasks(id, fresh, preset, opts){
       var all = group.querySelector("[data-version-task-group-all], [data-version-task-sub-all]");
       if(all){ all.checked = total > 0 && sel === total; all.indeterminate = sel > 0 && sel < total; }
     });
+    updateRecBtn();
   }
   function filterRows(){
     var list = layer.querySelector(".version-task-list");
@@ -7525,6 +7570,7 @@ function openVersionTasks(id, fresh, preset, opts){
   }
   document.body.appendChild(layer);
   renderRows();
+  loadScopeRecs();
   layer.addEventListener("input", function(e){
     if(!guard.current() || guard.busy()) return;
     if(e.target.closest("[data-version-task-search]")){
@@ -7618,6 +7664,17 @@ function openVersionTasks(id, fresh, preset, opts){
       expandBtn.setAttribute("aria-expanded", on ? "true" : "false");
       var focusTarget = on ? layer.querySelector("[data-version-task-search]") : expandBtn;
       if(focusTarget){ try{ focusTarget.focus({preventScroll:true}); }catch(ex){ /* noop */ } }
+      return;
+    }
+    var recBtn = e.target.closest("[data-version-task-rec]");
+    if(recBtn){
+      layer.querySelectorAll("[data-version-task-check]").forEach(function(cb){
+        var row = cb.closest("[data-version-task-row]");
+        if(!row || row.getAttribute("data-task-rec") !== "1") return;
+        cb.checked = true;
+        selected[cb.getAttribute("data-version-task-check")] = true;
+      });
+      filterRows();
       return;
     }
     var bulk = e.target.closest("[data-version-task-all], [data-version-task-done], [data-version-task-clear]");

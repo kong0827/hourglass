@@ -172,13 +172,14 @@ async function main(){
     await waitFor(`location.pathname.indexOf("/login") === -1 && document.body && document.body.dataset.view`, "登录完成", 20000);
     const auth = await evaluate(`fetch(${JSON.stringify(BASE)} + "/api/auth/me", { credentials: "same-origin" }).then(r => r.status)`);
     assert(auth === 200, "登录后 /api/auth/me 返回 " + auth);
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 20000);
+    /* 登录首屏固定落「我的工作」：项目列表按设计在离开该页时才懒加载，这里只等鉴权与空间就绪 */
+    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && document.body.dataset.view === "mine")`, "应用初始化", 20000);
     pass("登录 " + USER);
 
     /* 2. 侧栏一级入口（与当前 IA 一致：测试与洞察用域内子导航，消息 / 分支 / 负载 / 交付报告等收进域内） */
     const navs = [
-      ["mine", "mine"], ["reminders", "reminders"], ["review", "review"], ["demands", "demands"],
-      ["projects", "projects"], ["phase", "phase"],
+      ["mine", "mine"], ["messages", "messages"], ["reminders", "reminders"], ["review", "review"], ["demands", "demands"],
+      ["projects", "projects"], ["phase", "set-versions"],
       ["workitems", "board"], ["requirements", "requirements"], ["testcases", "testcases"],
       ["branches", "branches"],
       ["insight", "analysis"], ["settings", "settings"]
@@ -196,15 +197,15 @@ async function main(){
       pass(`入口 ${entry} → ${expected}`);
     }
 
-    /* 交付报告收在「版本」组二级菜单，不再占一级入口 */
+    /* 版本组二级菜单：版本总览 / 发布计划 / 发布记录 */
     const phaseSub = await evaluate(`[...document.querySelectorAll('#sideNav [data-nav-group="phase"] .nav-sub-item')].map(b => b.textContent.trim())`);
-    assert(JSON.stringify(phaseSub) === JSON.stringify(["项目集版本", "版本列表", "发布计划", "记录发布", "交付报告"]),
-      "版本组子菜单应为 项目集版本 / 版本列表 / 发布计划 / 记录发布 / 交付报告，实际 " + phaseSub.join(" / "));
-    await evaluate(`(() => { const b = document.querySelector('#sideNav [data-nav-group="phase"] [data-view="delivery"]'); b && b.click(); return !!b; })()`);
-    await waitFor(`document.body.dataset.view === "delivery"`, "版本组 → 交付报告");
-    const deliveryVisible = await evaluate(`(() => { const v = document.getElementById("view-delivery"); return !!(v && v.classList.contains("on") && v.offsetParent !== null); })()`);
-    assert(deliveryVisible, "交付报告视图没有显示");
-    pass("版本组 → 交付报告");
+    assert(JSON.stringify(phaseSub) === JSON.stringify(["版本总览", "发布计划", "发布记录"]),
+      "版本组子菜单应为 版本总览 / 发布计划 / 发布记录，实际 " + phaseSub.join(" / "));
+    await evaluate(`(() => { const b = document.querySelector('#sideNav [data-nav-group="phase"] [data-view="release"]'); b && b.click(); return !!b; })()`);
+    await waitFor(`document.body.dataset.view === "release"`, "版本组 → 发布计划");
+    const releaseVisible = await evaluate(`(() => { const v = document.getElementById("view-release"); return !!(v && v.classList.contains("on") && v.offsetParent !== null); })()`);
+    assert(releaseVisible, "发布计划视图没有显示");
+    pass("版本组 → 发布计划");
 
     /* 可选逐模块走查：真实 ES Module 路由，桌面/平板/手机布局与子页签。
        E2E_MODULE_AUDIT_DIR 指定本地证据目录；不使用拼接预览稿。 */

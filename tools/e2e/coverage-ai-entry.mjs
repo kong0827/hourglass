@@ -142,7 +142,8 @@ try{
     document.getElementById("btnLogin").click(); return true;
   })()`);
   await waitFor("location.pathname.indexOf('/login') === -1 && document.body && document.body.dataset.view", "登录完成", 15000);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 20000);
+  /* 登录首屏「我的工作」不预拉项目列表，进入测试视图后由路由懒加载 */
+  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "应用初始化", 20000);
   const curWs = await evaluate(`import("./js/core/state.js").then(s => s.rt.currentWs && s.rt.currentWs.id)`);
   if(curWs !== WS){
     await evaluate(`import("./js/core/api.js").then(m => m.API.post("/api/workspaces/${WS}/select", {}))`);
@@ -154,7 +155,7 @@ try{
   ])`);
   await call("Page.reload", { ignoreCache: true });
   await waitFor(`document.body && document.body.dataset.view`, "刷新完成", 20000);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用重新初始化", 20000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "应用重新初始化", 20000);
   await evaluate(`location.hash = "#/testcases"; window.dispatchEvent(new HashChangeEvent("hashchange")); true`);
   await waitFor(`document.body.dataset.view === "testcases"`, "测试视图载入", 20000);
   await waitFor(`import("./js/core/state.js").then(({rt}) => rt.reqsLoaded)`, "需求列表就绪", 20000);

@@ -864,12 +864,21 @@ function openImageElementPreview(img, scope){
 /**
  * 正文图片的下载地址：站内相对地址补应用根路径；data/blob 原样用。
  */
+/* 正文图片可能带展示档参数 ?w=（屏幕省流量用）：下载/复制要回原图 */
+function originalImageUrl(src){
+  return String(src || "").replace(/(\/api\/attachments\/[A-Za-z0-9_-]+\/download)(\?[^"')\s]*)?/g,
+    function(m, base, q){
+      if(!q || !/(?:^|[?&])w=\d+/.test(q)) return m;
+      var keep = q.slice(1).split("&").filter(function(p){ return p && !/^w=\d+$/.test(p); });
+      return base + (keep.length ? "?" + keep.join("&") : "");
+    });
+}
 function imageElementUrl(img){
   if(!img) return "";
   var src = String(img.currentSrc || img.getAttribute("src") || "");
   if(!src) return "";
   if(/^(?:data:|blob:)/i.test(src)) return src;
-  return API.url(src);
+  return API.url(originalImageUrl(src));
 }
 /** 下载时的文件名：取正文里的文件名或替代文字，没有就按图片.png */
 function imageElementName(img){

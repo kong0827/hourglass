@@ -3955,6 +3955,11 @@ function initDemSmartBar(){
     }, 300);
   });
   syncDemControls();
+  /* 原生 details 点空白不会自己收起 */
+  document.addEventListener("click", function(e){
+    [demSmartBar && demSmartBar.querySelector(".dem-display"), demBoardBar && demBoardBar.querySelector(".demb-display")]
+      .forEach(function(d){ if(d && d.open && !d.contains(e.target)) d.open = false; });
+  });
 }
 
 function demandMobileList(rows, groups){
@@ -5255,6 +5260,7 @@ function openDemandFormReviewerPicker(anchor){
     currentId:demReviewerSel.id, currentName:demReviewerSel.name,
     unavailable:retain,
     allowClear:true, clearLabel:"未指派 · 项目可写成员都可以认领",
+    rec:{ params:{ role:"reviewer", title:dTitle.value || "", projectId:projectId, categoryId:dCategory.value || "" } },
     foot:"评审人只决定待办归属：指派后进入对方「待我评审」；未指派时项目可写成员可以认领。公司 / 部门 / 岗位仅展示，不改变候选范围。",
     onRetry:load,
     onPick:function(o){
@@ -8778,24 +8784,44 @@ function demReviewerMenu(anchor, d, apply){
       names[cur] = demReviewerName(d) || cur;
       opts = [{ userId:cur }].concat(opts);
     }
-    menu.innerHTML = '<div class="menu-title">评审人</div>'
-      + '<button class="menu-item" type="button" data-dem-fact-rev="">未指派'
-      + (!cur ? '<span class="k">当前</span>' : '') + '</button>'
-      + opts.map(function(m){
-          return '<button class="menu-item" type="button" data-dem-fact-rev="' + esc(m.userId) + '">' + esc(names[m.userId])
-            + (m.userId === cur ? '<span class="k">当前</span>' : '') + '</button>';
-        }).join("")
-      + (opts.length ? "" : '<p class="foot-note" style="padding:8px 10px;margin:0">项目里没有其他可写成员可指派</p>');
-    menu.onclick = function(e){
-      var b = e.target.closest("[data-dem-fact-rev]");
-      if(!b) return;
-      UI.closeAllPops();
-      var next = b.dataset.demFactRev || "";
-      if(next === cur) return;
-      apply(next, names[next] || "");
-    };
-    var first = menu.querySelector(".menu-item");
-    if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
+    return API.get("/api/people/suggestions", {
+      role:"reviewer", title:d.title || "", projectId:d.reqId || "", categoryId:d.categoryId || ""
+    }).catch(function(){ return []; }).then(function(recList){
+      if(!menu.isConnected) return;
+      var recIds = {};
+      var recHTML = "";
+      (Array.isArray(recList) ? recList : []).forEach(function(c){
+        if(!c || !c.userId || !names[c.userId] || recIds[c.userId]) return;
+        recIds[c.userId] = true;
+        var reason = c.reason || "";
+        recHTML += '<button class="menu-item dem-rev-rec" type="button" data-dem-fact-rev="' + esc(c.userId) + '">' +
+          '<span class="dem-rev-main"><b>' + esc(names[c.userId]) + '</b>' +
+          '<small>' + (c.lowConfidence ? '<span class="sp-weak">建议核对</span>' : '') +
+          (reason ? '<span>' + esc(reason) + '</span>' : '') + '</small></span>' +
+          (c.userId === cur ? '<span class="k">当前</span>' : '') + '</button>';
+      });
+      var normal = opts.filter(function(m){ return !recIds[m.userId]; });
+      menu.innerHTML = '<div class="menu-title">评审人</div>'
+        + (recHTML ? '<div class="menu-title dem-rev-sub">推荐</div>' + recHTML : '')
+        + (recHTML ? '<div class="menu-title dem-rev-sub">全部成员</div>' : '')
+        + '<button class="menu-item" type="button" data-dem-fact-rev="">未指派'
+        + (!cur ? '<span class="k">当前</span>' : '') + '</button>'
+        + normal.map(function(m){
+            return '<button class="menu-item" type="button" data-dem-fact-rev="' + esc(m.userId) + '">' + esc(names[m.userId])
+              + (m.userId === cur ? '<span class="k">当前</span>' : '') + '</button>';
+          }).join("")
+        + (opts.length ? "" : '<p class="foot-note" style="padding:8px 10px;margin:0">项目里没有其他可写成员可指派</p>');
+      menu.onclick = function(e){
+        var b = e.target.closest("[data-dem-fact-rev]");
+        if(!b) return;
+        UI.closeAllPops();
+        var next = b.dataset.demFactRev || "";
+        if(next === cur) return;
+        apply(next, names[next] || "");
+      };
+      var first = menu.querySelector(".menu-item");
+      if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
+    });
   }).catch(function(){
     if(menu.isConnected){
       menu.innerHTML = '<div class="menu-title">评审人</div><p class="foot-note" style="padding:8px 10px;margin:0">成员加载失败，请稍后重试</p>';
@@ -8822,6 +8848,7 @@ function openDemandReviewerPicker(anchor, d, apply){
     anchor:anchor, title:"评审人", options:[], loading:true,
     currentId:curId, currentName:curName,
     allowClear:true, clearLabel:"未指派 · 项目可写成员都可以认领",
+    rec:{ params:{ role:"reviewer", title:d.title || "", projectId:d.reqId || "", categoryId:d.categoryId || "" } },
     foot:"评审人只决定待办归属：指派后进入对方「待我评审」；未指派时项目可写成员可以认领。公司 / 部门 / 岗位仅展示，不改变候选范围。",
     onRetry:load,
     onPick:function(o){ apply(o ? o.id : "", o ? o.name : ""); }

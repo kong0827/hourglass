@@ -189,6 +189,34 @@ function offsetAt(nodes, node, offset) {
   }
   return -1;
 }
+/* 三击整段等原生选区会把端点落在元素容器（块/根）的子节点边界上，不是文本节点 */
+function offsetAtElementBoundary(nodes, container, offset, side) {
+  if (!container || container.nodeType !== 1) return -1;
+  const off = Math.min(Math.max(offset || 0, 0), container.childNodes.length);
+  const child = container.childNodes[off] || null;
+  const isBefore = function(textNode) {
+    if (container.contains(textNode)) {
+      if (!child) return true;
+      let cur = textNode;
+      while (cur && cur.parentNode !== container) cur = cur.parentNode;
+      if (!cur) return false;
+      return Array.prototype.indexOf.call(container.childNodes, cur) < off;
+    }
+    const rel = textNode.compareDocumentPosition(container);
+    return !!(rel & Node.DOCUMENT_POSITION_FOLLOWING);
+  };
+  let pos = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const before = isBefore(nodes[i].node);
+    if (side === "start") {
+      if (!before) return nodes[i].start;
+      pos = nodes[i].start + nodes[i].text.length;
+    } else if (before) {
+      pos = nodes[i].start + nodes[i].text.length;
+    }
+  }
+  return pos;
+}
 
 function pointAt(nodes, offset, preferPrevious) {
   for (let i = 0; i < nodes.length; i++) {
@@ -1027,10 +1055,13 @@ function vdSyncStyleSpans(root) {
     }
     if (styled) {
       if (styled.getAttribute("style") !== style) { styled.setAttribute("style", style); changed++; }
+      if (run.props && run.props.color) styled.setAttribute("data-hg-color", "1");
+      else styled.removeAttribute("data-hg-color");
       return;
     }
     const span = document.createElement("span");
     span.setAttribute("data-hg-style", "1");
+    if (run.props && run.props.color) span.setAttribute("data-hg-color", "1");
     span.setAttribute("style", style);
     run.open.parentNode.insertBefore(span, run.open.nextSibling);
     nodes.forEach(function(n) { span.appendChild(n); });
@@ -1109,7 +1140,7 @@ function vdBlockOf(node, root) {
   const el = node.nodeType === 1 ? node : node.parentElement;
   if (!el || !root) return null;
   const block = el.closest(VD_BLOCK_SEL);
-  if (!block || !root.contains(block)) return null;
+  if (!block || block === root || !root.contains(block)) return null;
   return block;
 }
 function vdBlockTextNodes(block, nodes) {
@@ -1444,17 +1475,24 @@ function vdGroupRange(g, nodes) {
    整段摘取才能带走 strong/em 之类，而不是只摘出裸文字 */
 function vdSnapPoint(block, node, local, side) {
   if (!node || node.nodeType !== 3) return null;
-  const p = node.parentNode;
-  if (!p || p.nodeType !== 1 || p === block) return { node: node, offset: local };
-  if (!block.contains(p)) return { node: node, offset: local };
-  /* 外扩只能停在块内：跨出段落就会把别处的内容一起摘走 */
-  const up = p.parentNode;
-  if (!up || (up !== block && !block.contains(up))) return { node: node, offset: local };
-  if (side === "start" && local === 0 && p.firstChild === node) {
-    return { node: up, offset: Array.prototype.indexOf.call(up.childNodes, p) };
+  let cur = node;
+  if (side === "start" && local === 0) {
+    while (cur.parentNode && cur.parentNode !== block && block.contains(cur.parentNode) && cur.parentNode.firstChild === cur) {
+      cur = cur.parentNode;
+    }
+    if (cur !== node && cur.parentNode === block) {
+      return { node: block, offset: Array.prototype.indexOf.call(block.childNodes, cur) };
+    }
+    return { node: node, offset: local };
   }
-  if (side === "end" && local === node.nodeValue.length && p.lastChild === node) {
-    return { node: up, offset: Array.prototype.indexOf.call(up.childNodes, p) + 1 };
+  if (side === "end" && local === node.nodeValue.length) {
+    while (cur.parentNode && cur.parentNode !== block && block.contains(cur.parentNode) && cur.parentNode.lastChild === cur) {
+      cur = cur.parentNode;
+    }
+    if (cur !== node && cur.parentNode === block) {
+      return { node: block, offset: Array.prototype.indexOf.call(block.childNodes, cur) + 1 };
+    }
+    return { node: node, offset: local };
   }
   return { node: node, offset: local };
 }
@@ -1500,6 +1538,7 @@ function vdWrapInto(out, frag, props) {
   out.appendChild(vdMakeChip('<span style="' + style + '">'));
   const span = document.createElement("span");
   span.setAttribute("data-hg-style", "1");
+  if (props && props.color) span.setAttribute("data-hg-color", "1");
   span.setAttribute("style", style);
   while (frag.firstChild) span.appendChild(frag.firstChild);
   out.appendChild(span);
@@ -2066,6 +2105,8 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   let suppressClick = false;
   let drag = null;
   let hover = null;
+  /* 最近一次由表格复制写进剪贴板的文字：单格目标粘贴时据此判断是不是表格内复制出来的 */
+  let lastCopiedText = null;
   const guide = document.createElement("div");
   guide.className = "hg-table-guide";
   guide.hidden = true;
@@ -2259,35 +2300,137 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   function copyCells(cut) {
     const text = selectedText();
     if(!text) { UI.toast("所选格子里没有内容", "warn"); return; }
+    lastCopiedText = text;
     const rows = selected.r1 - selected.r0 + 1;
     const cols = selected.c1 - selected.c0 + 1;
-    UI.copyText(text, "已复制 " + rows + "×" + cols + " 个单元格", "复制失败，请检查剪贴板权限");
+    UI.copyText(text, (cut ? "已剪切 " : "已复制 ") + rows + "×" + cols + " 个单元格", "复制失败，请检查剪贴板权限");
     if(cut) clearCells();
+  }
+  function normalizeClipText(text) {
+    return String(text == null ? "" : text).replace(/\r\n?/g, "\n");
+  }
+  function selectionArea() {
+    return selected ? (selected.r1 - selected.r0 + 1) * (selected.c1 - selected.c0 + 1) : 0;
+  }
+  /* 单元格里拖出的原生文字选区优先走浏览器原生的复制 / 剪切 / 粘贴 */
+  function nativeTextSelected() {
+    const sel = window.getSelection();
+    if(!sel || !sel.rangeCount || sel.isCollapsed) return false;
+    /* 空串选区（如浏览器把一次粘贴/点选扩成元素级范围）不算真正的文字选区 */
+    if(!sel.toString()) return false;
+    const host = getEl();
+    const range = sel.getRangeAt(0);
+    return !!(host && range.commonAncestorContainer && host.contains(range.commonAncestorContainer));
+  }
+  function applyPastedText(text) {
+    if(!selected) return false;
+    const grid = normalizeClipText(text).split("\n")
+      .map(function(line) { return line.split("\t"); });
+    const needCols = grid.reduce(function(n, line) { return Math.max(n, line.length); }, 0);
+    if(!needCols) return false;
+    const table = selected.table;
+    const r0 = selected.r0;
+    const c0 = selected.c0;
+    const rowCount = vdTableRows(table).length;
+    const colCount = vdTableColumnCount(table);
+    if(r0 + grid.length > rowCount) insertRows(table, rowCount, r0 + grid.length - rowCount);
+    if(c0 + needCols > colCount) insertCols(table, colCount, c0 + needCols - colCount);
+    const rows = vdTableRows(table);
+    for(let r = 0; r < grid.length; r++) {
+      const cells = vdTableCells(rows[r0 + r]);
+      for(let c = 0; c < grid[r].length; c++) {
+        const cell = cells[c0 + c];
+        if(!cell) continue;
+        cell.innerHTML = escHtml(grid[r][c]);
+      }
+    }
+    choose(table, { r: r0, c: c0 }, { r: r0 + grid.length - 1, c: c0 + needCols - 1 });
+    if(onChange) onChange();
+    return true;
   }
   async function pasteCells() {
     if(!selected) return;
     let text = "";
     try { text = await navigator.clipboard.readText(); }
-    catch (e) { UI.toast("浏览器未授权读取剪贴板，请用 Ctrl/⌘+V 粘贴", "warn"); return; }
+    catch (e) { UI.toast("浏览器未授权读取剪贴板，请右键选择「粘贴到所选格」", "warn"); return; }
     if(!text) { UI.toast("剪贴板里没有内容", "warn"); return; }
-    const grid = String(text).replace(/\r\n?/g, "\n").split("\n")
-      .map(function(line) { return line.split("\t"); });
-    const needCols = grid.reduce(function(n, line) { return Math.max(n, line.length); }, 0);
-    const table = selected.table;
-    const rowCount = vdTableRows(table).length;
-    const colCount = vdTableColumnCount(table);
-    if(selected.r0 + grid.length > rowCount) insertRows(table, rowCount, selected.r0 + grid.length - rowCount);
-    if(selected.c0 + needCols > colCount) insertCols(table, colCount, selected.c0 + needCols - colCount);
-    const rows = vdTableRows(table);
-    for(let r = 0; r < grid.length; r++) {
-      const cells = vdTableCells(rows[selected.r0 + r]);
-      for(let c = 0; c < grid[r].length; c++) {
-        const cell = cells[selected.c0 + c];
-        if(!cell) continue;
-        cell.innerHTML = escHtml(grid[r][c]);
-      }
+    applyPastedText(text);
+  }
+  /* 剪贴板里的文字要不要按单元格网格铺开：
+     - 目标是多格选区（拖选出的多格 / 按住 Shift 多选）：按选区左上角铺开；
+     - 目标是单格：剪贴板内容刚由表格复制而来，或文本本身带制表符 / 换行才铺格，
+       普通单行文本仍按单元格内光标处原生粘贴 */
+  function wantCellPaste(text) {
+    if(!selected || !selected.table || !selected.table.isConnected) return false;
+    if(selectionArea() > 1) return true;
+    const clean = normalizeClipText(text);
+    if(lastCopiedText !== null && clean === lastCopiedText) return true;
+    return /[\t\n]/.test(clean);
+  }
+  /* 拖选多格后原生选区被清空，浏览器既不会复制也不会派发粘贴：
+     表格选区存续期间的 Ctrl/⌘+C / X / V 由这里接管，与右键菜单同一套复制 / 剪切 / 粘贴 */
+  function onTableShortcutKey(e) {
+    if(!enabled || !selected || !selected.table || !selected.table.isConnected) return;
+    if(e.target && e.target.closest && e.target.closest("input,textarea,select")) return;
+    const host = getEl();
+    const focusLost = e.target === document.body || e.target === document.documentElement;
+    if(!host || !e.target || !(focusLost || e.target === host || host.contains(e.target))) return;
+    const key = String(e.key || "").toLowerCase();
+    /* 多格选区按 Backspace / Delete 清空所选格，与右键菜单「清空所选 N 格」一致；
+       单格选区保留光标处退格 / 删除 */
+    if((key === "delete" || key === "backspace") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if(selectionArea() <= 1 || nativeTextSelected()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+      if(ctx && !ctx.hidden) closeCtx();
+      clearCells();
+      return;
     }
-    if(onChange) onChange();
+    if(e.altKey || !(e.ctrlKey || e.metaKey)) return;
+    const code = String(e.code || "");
+    const isCopy = key === "c" || code === "KeyC";
+    const isCut = key === "x" || code === "KeyX";
+    const isPaste = key === "v" || code === "KeyV";
+    if(isCopy || isCut) {
+      if(e.shiftKey || nativeTextSelected()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+      if(ctx && !ctx.hidden) closeCtx();
+      copyCells(isCut);
+      return;
+    }
+    if(!isPaste) return;
+    if(nativeTextSelected()) return;
+    const sel = window.getSelection();
+    const hasCaret = !!(sel && sel.rangeCount && sel.getRangeAt(0).commonAncestorContainer
+      && host.contains(sel.getRangeAt(0).commonAncestorContainer));
+    /* 有光标时浏览器会照常派发 paste 事件，交给 onTablePaste 从事件里同步读剪贴板判断；
+       只有拖选多格后原生选区被清空（没有光标）的情况才在这里接管 */
+    if(hasCaret) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if(typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+    if(ctx && !ctx.hidden) closeCtx();
+    pasteCells();
+  }
+  function onTablePaste(e) {
+    if(!enabled || !selected || !selected.table || !selected.table.isConnected) return;
+    const host = getEl();
+    if(!host || !e.target || !(e.target === host || host.contains(e.target))) return;
+    const dt = e.clipboardData;
+    if(!dt) return;
+    const files = dt.files ? Array.prototype.slice.call(dt.files) : [];
+    if(files.length) return; /* 图片 / 附件粘贴仍走原有通道 */
+    if(nativeTextSelected()) return;
+    const text = dt.getData("text/plain");
+    if(!text || !wantCellPaste(text)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if(typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+    if(ctx && !ctx.hidden) closeCtx();
+    applyPastedText(text);
   }
   function escHtml(text) {
     return String(text == null ? "" : text)
@@ -3190,6 +3333,8 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     el.addEventListener("keydown", onKey);
     el.addEventListener("contextmenu", onContextMenu);
   }
+  document.addEventListener("keydown", onTableShortcutKey, true);
+  root.addEventListener("paste", onTablePaste, true);
   document.addEventListener("scroll", onScroll, true);
   window.addEventListener("resize", onScroll);
   setEditable(canEdit());
@@ -3219,6 +3364,8 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
         el.removeEventListener("keydown", onKey);
         el.removeEventListener("contextmenu", onContextMenu);
       }
+      document.removeEventListener("keydown", onTableShortcutKey, true);
+      root.removeEventListener("paste", onTablePaste, true);
       document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onScroll);
       document.removeEventListener("mousedown", onCtxOutside, true);
@@ -3271,8 +3418,14 @@ function vdEnsureToolbarItems(root, items) {
 
 /* 选区落在元素上（整段选中）时，offsetAt 算不出偏移：退回按块里的文字算 */
 function vdOffsetsOf(el, nodes, range) {
-  const s = offsetAt(nodes, range.startContainer, range.startOffset);
-  const e = offsetAt(nodes, range.endContainer, range.endOffset);
+  let s = offsetAt(nodes, range.startContainer, range.startOffset);
+  let e = offsetAt(nodes, range.endContainer, range.endOffset);
+  if (s < 0 && range.startContainer && range.startContainer.nodeType === 1) {
+    s = offsetAtElementBoundary(nodes, range.startContainer, range.startOffset, "start");
+  }
+  if (e < 0 && range.endContainer && range.endContainer.nodeType === 1) {
+    e = offsetAtElementBoundary(nodes, range.endContainer, range.endOffset, "end");
+  }
   if (s >= 0 && e >= 0) return { start: s, end: e };
   const block = vdBlockOf(range.startContainer, el);
   if (!block) return null;
@@ -3743,8 +3896,14 @@ function vdBindImageResize(root, getEl, meta, onChange) {
 function vdNeedsRichPaste(html) {
   if (!html) return false;
   if (!/rowspan|colspan|<mark[\s>]|<u[\s>]|<font[\s>]|<table[\s>]|<style[\s>]|style\s*=|width\s*=|height\s*=|bgcolor\s*=|align\s*=|valign\s*=|cellspacing\s*=|cellpadding\s*=|colgroup/i.test(html)) return false;
-  const box = document.createElement("div");
-  box.innerHTML = html;
+  let box;
+  try {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    box = doc.body || doc.documentElement;
+  } catch (e) {
+    box = document.createElement("div");
+    box.innerHTML = html;
+  }
   if (box.querySelector("table [rowspan], table [colspan]")) return true;
   if (box.querySelector("mark, u, font[color]")) return true;
   /* 图片自带宽高（企微 / 网页排版）：原生粘贴会把尺寸一起丢掉 */
@@ -3809,7 +3968,7 @@ function vdNormalizeInlineFormatting(md) {
 function vdDataUrlFile(src) {
   try {
     const m = /^data:([^;,]+)?((?:;[^,]*)*),([\s\S]*)$/i.exec(String(src || ""));
-    if (!m || !/^image\//i.test(m[1] || "")) return null;
+    if (!m || !/^image\/(?:png|jpe?g|gif|webp)$/i.test(m[1] || "")) return null;
     const mime = m[1];
     const raw = /;base64/i.test(m[2] || "") ? atob(m[3]) : decodeURIComponent(m[3]);
     const bytes = new Uint8Array(raw.length);
@@ -4028,7 +4187,8 @@ export async function openVditorDocView(opts) {
       .concat(collect(/(<img\b[^>]*?\bsrc\s*=\s*["'])(data:image\/[\s\S]*?)(["'])/gi));
     for (let i = 0; i < dataSources.length; i++) {
       const src = dataSources[i];
-      await swap(src, function() { return vdDataUrlFile(src); });
+      const done = await swap(src, function() { return vdDataUrlFile(src); });
+      if (!done) text = vdRemoveImageSrc(text, src);
     }
     const blobSources = collect(/!\[([^\]]*)\]\(\s*(blob:[^)\s]+)\s*\)/gi)
       .concat(collect(/(<img\b[^>]*?\bsrc\s*=\s*["'])(blob:[\s\S]*?)(["'])/gi));
@@ -4037,6 +4197,9 @@ export async function openVditorDocView(opts) {
       const done = await swap(src, function() { return vdBlobFile(src); });
       if (!done) text = vdRemoveImageSrc(text, src);
     }
+    const cidSources = collect(/!\[([^\]]*)\]\(\s*(cid:[^)\s]+)\s*\)/gi)
+      .concat(collect(/(<img\b[^>]*?\bsrc\s*=\s*["'])(cid:[\s\S]*?)(["'])/gi));
+    for (let i = 0; i < cidSources.length; i++) text = vdRemoveImageSrc(text, cidSources[i]);
     return text;
   }
   /* 剪贴板文件（截图 / 图片）在正文之后按顺序补进附件地址 */
@@ -4119,29 +4282,41 @@ export async function openVditorDocView(opts) {
     "bold", "italic", "strike", "list", "ordered-list", "check", "outdent", "indent",
     "quote", "inline-code", "link"
   ]);
-  function prepareNativeStyleCommand(e) {
-    if (readOnly || !e.target || !e.target.closest) return;
-    const btn = e.target.closest(".vditor-toolbar button[data-type]");
-    if (!btn || !root.contains(btn) || !VD_NATIVE_STYLE_COMMANDS.has(btn.getAttribute("data-type"))) return;
+  function vdPrepareStyleRangeForNative() {
     const el = contentEl();
-    if (!el || !el.querySelector("span[data-hg-style]")) return;
+    if (!el || !el.querySelector("span[data-hg-style]")) return false;
     const range = vdCurrentRange(el, vd);
-    if (!range) return;
+    if (!range) return false;
     const nodes = textNodes(el);
     const offsets = vdOffsetsOf(el, nodes, range);
-    if (!offsets) return;
+    if (!offsets) return false;
     vdUnwrapStyleSpans(el);
     const restored = rangeAt(textNodes(el), offsets.start, offsets.end);
-    if (!restored) return;
+    if (!restored) return false;
     const sel = window.getSelection();
     if (sel) {
       sel.removeAllRanges();
       sel.addRange(restored);
     }
     if (vd.vditor && vd.vditor.wysiwyg) vd.vditor.wysiwyg.range = restored;
+    return true;
+  }
+  function prepareNativeStyleCommand(e) {
+    if (readOnly || !e.target || !e.target.closest) return;
+    const btn = e.target.closest(".vditor-toolbar button[data-type]");
+    if (!btn || !root.contains(btn) || !VD_NATIVE_STYLE_COMMANDS.has(btn.getAttribute("data-type"))) return;
+    if (!vdPrepareStyleRangeForNative()) return;
     setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
   }
   root.addEventListener("mousedown", prepareNativeStyleCommand, true);
+  /* 输入事件立即标脏：Vditor 的 options.input 受 undoDelay 延迟，
+     离线点击保存 / 立即导出这类紧跟输入的操作用户已经看到正文变了 */
+  root.addEventListener("input", function(e) {
+    if (readOnly || !opts.onDirty) return;
+    const el = contentEl();
+    if (!el || !e.target || !el.contains(e.target)) return;
+    opts.onDirty();
+  }, true);
   /* 外部正文粘贴（企业微信 / 网页）：Vditor 会先剥掉所有内联 style，还会把带
      rowspan 的表格转成 kramdown IAL 字面量写进正文。带样式或合并表格的粘贴
      改走 htmlToMarkdownRich：颜色 / 底色保留成内联 HTML，合并表格原样保留。 */
@@ -4547,7 +4722,9 @@ export async function openVditorDocView(opts) {
         btn = tb.querySelector('[data-type="' + name + '"]');
       }
       if (!btn) return false;
+      if (VD_NATIVE_STYLE_COMMANDS.has(name)) vdPrepareStyleRangeForNative();
       try { btn.click(); } catch (e) { return false; }
+      setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
       return true;
     },
     /* 选区浮条「清除格式」：只去 Markdown 能表达的粗体/斜体/删除线/行内代码，链接保留 */
@@ -4720,9 +4897,18 @@ export async function openVditorDocView(opts) {
         block = range ? vdBlockOf(range.startContainer, el) : null;
       }
       if (!block) {
-        try { vd.insertMD(text); } catch (e) { return false; }
-        if (opts.onDirty) opts.onDirty();
-        return true;
+        const lastTop = vdTopBlocks(el).pop() || null;
+        if (!lastTop) {
+          try {
+            try { el.focus({ preventScroll: true }); } catch (e0) { /* 焦点失败仍尝试插入 */ }
+            vd.insertMD(text);
+          } catch (e) { return false; }
+          if (opts.onDirty) opts.onDirty();
+          return true;
+        }
+        /* 粘贴 / 异步上传后新旧 DOM 交替，window 选区可能落在已脱离正文的节点：
+           没有有效块时按文末最后一块定位，避免插入时 Vditor 取不到选区而抛错 */
+        block = lastTop;
       }
       /* 新段落要挂在正文容器下：光标在列表里时上浮到最外层块 */
       while (block.parentNode && block.parentNode !== el) block = block.parentNode;
@@ -4748,6 +4934,15 @@ export async function openVditorDocView(opts) {
       }
       if (opts.onDirty) opts.onDirty();
       return true;
+    },
+    /* AI 总结写入正文：不依赖当前光标，接在最后一个顶层块之后 */
+    appendMarkdown: function(md) {
+      if (readOnly) return false;
+      const el = contentEl();
+      if (!el) return false;
+      const last = el.lastElementChild;
+      if (!last) return this.insertMarkdown(md);
+      return this.insertBlockMarkdown(md, null, last);
     },
     /* 插入代码块：落纯文本空块并把光标放进代码里，省掉「先选语言 / 再点进块」两步 */
     insertCodeBlock: function(at) {

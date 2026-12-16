@@ -196,7 +196,8 @@ try{
   const click = sel => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if(!el) return false; el.click(); return true; })()`);
   const openDoc = async () => {
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(DOC)}, -1)); true`);
-    await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口评论稿"`, "打开文档", 25000);
+    await waitFor(`(() => { const t = document.querySelector(".rrd-title-text") || document.getElementById("rrdLiveTitle");
+      return !!t && String(t.value || t.textContent || "").trim() === "E2E-登录接口评论稿"; })()`, "打开文档", 25000);
   };
   const login = async () => {
     await waitFor("document.readyState === 'complete' && !!document.getElementById('loginForm')", "登录页");
@@ -208,12 +209,12 @@ try{
       document.getElementById("btnLogin").click(); return true;
     })()`);
     await waitFor("location.pathname.indexOf('/login') === -1 && document.body && document.body.dataset.view", "登录完成", 15000);
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "应用初始化", 20000);
     const curWs = await evaluate(`import("./js/core/state.js").then(s => s.rt.currentWs && s.rt.currentWs.id)`);
     if(curWs !== WS){
       await evaluate(`import("./js/core/api.js").then(m => m.API.post("/api/workspaces/${WS}/select", {}))`);
       await call("Page.navigate", { url: BASE + "/" });
-      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.reqsLoaded)`, "切换空间", 20000);
+      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs)`, "切换空间", 20000);
     }
   };
 
@@ -222,15 +223,21 @@ try{
   await call("Page.navigate", { url: BASE + "/login.html" });
   await login();
 
-  console.log("\n[A] 阅读侧栏默认展开、手动收起与偏好记忆");
+  console.log("\n[A] 阅读侧栏默认策略、手动展开与偏好记忆");
   await evaluate(`localStorage.removeItem("ds.rrdCommentsOpen"); true`);
   await openDoc();
   await waitFor(`!!document.querySelector("#rrdComments")`, "侧栏渲染");
   const defaultOpen = await evaluate(`(() => { const a = document.getElementById("rrdComments");
     return { hidden: a.hidden, withComments: document.getElementById("reqDocReader").classList.contains("with-comments"),
       width: a.getBoundingClientRect().width }; })()`);
-  assert(defaultOpen.hidden === false, "1440 打开文档时评论侧栏默认展开（阅读上下文常驻）");
-  assert(defaultOpen.withComments === true && defaultOpen.width >= 300, "默认进入 with-comments 布局，侧栏 340px");
+  assert(defaultOpen.hidden === true, "1440 打开文档时评论侧栏默认收起（<1600 优先保证正文宽度）");
+  assert(defaultOpen.withComments === false, "未进入 with-comments 布局");
+  await click("#rrdCommentsBtn");
+  await waitFor(`!document.getElementById("rrdComments").hidden`, "展开评论侧栏");
+  const opened = await evaluate(`(() => { const a = document.getElementById("rrdComments");
+    return { withComments: document.getElementById("reqDocReader").classList.contains("with-comments"),
+      width: a.getBoundingClientRect().width }; })()`);
+  assert(opened.withComments === true && opened.width >= 300, "展开后进入 with-comments 布局，侧栏 340px");
   assert(await evaluate(`(() => { const f = document.getElementById("aiFab"); return !!f && getComputedStyle(f).display === "none"; })()`), "侧栏展开时收起右下 AI 助手入口（避免压住发表评论）");
   await waitFor(`document.querySelectorAll("#rrdCommentList .reqdoc-comment-item").length >= 2`, "评论加载");
   await shot("reader-default-open");
@@ -244,7 +251,7 @@ try{
   await call("Page.navigate", { url: BASE + "/" });
   await sleep(700);
   await waitFor(`document.readyState === "complete" && !!document.body && !!document.body.dataset.view`, "刷新后页面就绪", 20000);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "刷新后应用初始化", 25000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "刷新后应用初始化", 25000);
   await openDoc();
   await sleep(600);
   assert(await evaluate(`document.getElementById("rrdComments").hidden === true`), "刷新后按偏好保持收起");
@@ -253,7 +260,7 @@ try{
   await call("Page.navigate", { url: BASE + "/" });
   await sleep(700);
   await waitFor(`document.readyState === "complete" && !!document.body && !!document.body.dataset.view`, "390 页面就绪", 20000);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "390 初始化", 25000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "390 初始化", 25000);
   await openDoc();
   await sleep(600);
   assert(await evaluate(`document.getElementById("rrdComments").hidden === true`), "390 默认收起侧栏");
@@ -264,15 +271,17 @@ try{
   await call("Page.navigate", { url: BASE + "/" });
   await sleep(700);
   await waitFor(`document.readyState === "complete" && !!document.body && !!document.body.dataset.view`, "1440 页面就绪", 20000);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "1440 初始化", 25000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "1440 初始化", 25000);
   await openDoc();
-  await waitFor(`!document.getElementById("rrdComments").hidden`, "评论侧栏默认展开", 5000);
+  await click("#rrdCommentsBtn");
+  await waitFor(`!document.getElementById("rrdComments").hidden`, "展开评论侧栏", 5000);
   await waitFor(`document.querySelectorAll("#rrdCommentList .reqdoc-comment-item").length >= 2`, "评论重新加载");
 
   console.log("\n[B] 一键总结");
   const summaryBtn = await waitFor(`(() => { const b = document.getElementById("rrdAiSummaryBtn");
-    return b && !b.hidden ? { text: b.textContent.trim(), title: b.title, disabled: b.disabled } : null; })()`, "总结按钮", 8000);
-  assert(summaryBtn.text.indexOf("总结") >= 0, "筛选行出现「✦ AI 总结」按钮");
+    return b && !b.hidden ? { text: b.textContent.trim(), label: b.getAttribute("aria-label") || "",
+      title: b.title, disabled: b.disabled } : null; })()`, "总结按钮", 8000);
+  assert(/AI 总结/.test(summaryBtn.label) || summaryBtn.text.indexOf("总结") >= 0, "筛选行出现「✦ AI 总结」按钮");
   assert(summaryBtn.disabled === false && /今日剩余 12 次/.test(summaryBtn.title), "按钮可用并带剩余次数：" + summaryBtn.title);
   await click("#rrdAiSummaryBtn");
   await waitFor(`document.getElementById("rrdAiCard").querySelector(".cmtai-card.loading")`, "加载卡出现", 5000);
@@ -285,14 +294,34 @@ try{
     return { secs: Array.prototype.map.call(c.querySelectorAll(".cmtai-sec h5"), h => h.textContent.trim()),
       todos: c.querySelectorAll(".cmtai-todo").length, risks: c.querySelectorAll(".cmtai-todo .risk").length,
       src: (c.querySelector(".cmtai-foot .src")||{}).textContent || "",
-      draft: !!c.querySelector("[data-cmtai-draft]"), copy: !!c.querySelector("[data-cmtai-copy]") };
+      draft: !!c.querySelector("[data-cmtai-draft]"), copy: !!c.querySelector("[data-cmtai-copy]"),
+      insert: !!c.querySelector("[data-cmtai-body]") };
   })()`);
   assert(card.secs.join("|") === "结论|未决与分歧|待办与风险", "总结卡三节齐全：" + card.secs.join(" / "));
   assert(card.todos === 2 && card.risks === 1, "待办 1 条 + 风险 1 条");
-  assert(/只读，不改文档与评论/.test(card.src) && card.copy, "脚注说明只读并提供复制");
+  assert(/只读整理，不改评论/.test(card.src) && card.copy, "脚注说明只读整理并提供复制");
   assert(card.draft === true, "可写成员可转为评论草稿");
+  assert(card.insert === true, "可写 Markdown 文档提供「插入正文」");
   assert((await evaluate("window.__summaryCalls")) === 1, "总结只发一次请求");
   await shot("summary-card");
+
+  console.log("\n[B2] 插入正文（阅读页就地编辑）");
+  await waitFor(`!!document.querySelector("#reqDocReaderBody .vditor-wysiwyg .vditor-reset")`, "正文编辑实例就绪", 10000);
+  await click("#rrdAiCard [data-cmtai-body]");
+  await waitFor(`(document.getElementById("reqDocReaderBody").innerText||"").indexOf("AI 总结（基于 3 条评论）") >= 0`, "总结写入正文", 6000);
+  const bodyTxt = await evaluate(`document.getElementById("reqDocReaderBody").innerText`);
+  assert(bodyTxt.indexOf("结论") >= 0 && bodyTxt.indexOf("未决与分歧") >= 0 && bodyTxt.indexOf("待办与风险") >= 0, "正文追加整份总结三节");
+  assert(bodyTxt.indexOf("由 AI 从文档评论整理") >= 0, "插入内容带生成来源说明");
+  assert(bodyTxt.trim().endsWith("锁定阈值还没跟安全团队确认"), "总结接在正文末尾，原正文未被覆盖");
+  await waitFor(`(() => { const hs = document.querySelectorAll("#reqDocReaderBody .vditor-wysiwyg .vditor-reset h2");
+    const h = hs[hs.length - 1];
+    if(!h || h.textContent.indexOf("AI 总结（基于 3 条评论）") < 0) return false;
+    const r = h.getBoundingClientRect();
+    return r.top >= -4 && r.top < window.innerHeight - 40; })()`, "滚动到新加的总结标题", 6000);
+  assert(true, "插入后视图落到新加的总结标题");
+  await waitFor(`import("./js/core/api.js").then(m => m.API.get("/api/req-docs/${DOC}")).then(d => String(d.content||"").indexOf("AI 总结（基于 3 条评论）") >= 0)`, "总结自动保存落库", 15000);
+  assert(true, "阅读页插入后自动保存成功");
+  await shot("reader-insert-body");
 
   console.log("\n[C] 逐条建议");
   const sug = await evaluate(`(() => {
@@ -302,21 +331,26 @@ try{
       texts: Array.prototype.map.call(list.querySelectorAll(".cmtai-sug .tx"), e => e.textContent) };
   })()`);
   assert(sug.n === 2, "未解决的两条评论各出现一条建议（已解决的不出现）");
-  assert(sug.fill === 2 && sug.texts[0].indexOf("traceId") >= 0, "建议文案与操作按钮正确");
+  assert(sug.fill === 2 && sug.texts.some(t => t.indexOf("traceId") >= 0), "建议文案与操作按钮正确");
   await click(`[data-cmtai-sug-fill="${C1}"]`);
-  const filled = await evaluate(`({ v: document.getElementById("rrdCommentInput").value,
-    tag: document.getElementById("rrdDraftTag").hidden,
-    chip: document.getElementById("rrdReplyChip").hidden,
-    who: document.getElementById("rrdReplyText").textContent,
-    focus: document.activeElement && document.activeElement.id })`);
+  await waitFor(`(() => { const ta = document.getElementById("rrdcReplyInput");
+    return !!ta && ta.value.indexOf("traceId") >= 0 && document.activeElement === ta; })()`, "建议填入回复框并聚焦", 6000);
+  const filled = await evaluate(`(() => {
+    const box = document.getElementById("rrdcReplyBox");
+    const ta = document.getElementById("rrdcReplyInput");
+    return { box: !!box && box.hidden === false, v: ta ? ta.value : "",
+      tag: document.getElementById("rrdReplyDraftTag").hidden,
+      label: ta ? (ta.getAttribute("aria-label") || "") : "",
+      focus: document.activeElement && document.activeElement.id };
+  })()`);
   assert(filled.v.indexOf("traceId") >= 0, "填入回复把建议写进评论框");
   assert(filled.tag === false, "评论框显示「AI 草稿」标记");
-  assert(filled.chip === false && filled.who.indexOf("回复") === 0, "自动挂上回复目标");
-  assert(filled.focus === "rrdCommentInput", "焦点落在评论框");
-  await evaluate(`(() => { const ta = document.getElementById("rrdCommentInput");
+  assert(filled.box === true && filled.label.indexOf("回复") === 0, "自动挂上回复目标");
+  assert(filled.focus === "rrdcReplyInput", "焦点落在评论框");
+  await evaluate(`(() => { const ta = document.getElementById("rrdcReplyInput");
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, "");
     ta.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
-  assert(await evaluate(`document.getElementById("rrdDraftTag").hidden === true`), "清空输入后草稿标记消失");
+  assert(await evaluate(`document.getElementById("rrdReplyDraftTag").hidden === true`), "清空输入后草稿标记消失");
   const before = await evaluate(`document.querySelectorAll(".cmtai-sug").length`);
   await click(`[data-cmtai-sug-ignore="${C1}"]`);
   const after = await evaluate(`document.querySelectorAll(".cmtai-sug").length`);
@@ -327,7 +361,10 @@ try{
   console.log("\n[D] 收起源码与编辑页对齐");
   await click(".cmtai-card [data-cmtai-close]");
   assert(await evaluate(`document.getElementById("rrdAiCard").hidden === true`), "关闭总结只收起卡片");
-  await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(DOC)})); true`);
+  /* Markdown 文档默认落在阅读页；整页编辑页从「历史版本」返回（深链缺省 from=edit）进入 */
+  await evaluate(`window.location.hash = "#/dochistory?doc=" + encodeURIComponent(${JSON.stringify(DOC)}); true`);
+  await waitFor(`!!document.getElementById("docHistoryBack") && String(window.location.hash).indexOf("dochistory") >= 0`, "历史版本页", 15000);
+  await click("#docHistoryBack");
   await waitFor(`!!document.getElementById("reqDocEditPage") && !document.getElementById("reqDocEditPage").hidden`, "编辑页打开", 25000);
   await waitFor(`!!document.querySelector("#reqDocAiSummaryBtn") && !document.getElementById("reqDocAiSummaryBtn").hidden`, "编辑页总结按钮", 8000);
   await waitFor(`document.querySelectorAll("#reqDocCommentList .reqdoc-comment-item").length >= 2`, "编辑页评论加载");
@@ -336,17 +373,30 @@ try{
   const edCard = await evaluate(`(() => {
     const c = document.getElementById("reqDocAiCommentCard");
     return { secs: c.querySelectorAll(".cmtai-sec").length, sugg: document.querySelectorAll("#reqDocCommentList .cmtai-sug").length,
-      draft: !!c.querySelector("[data-cmtai-draft]") };
+      draft: !!c.querySelector("[data-cmtai-draft]"), insert: !!c.querySelector("[data-cmtai-body]") };
   })()`);
   assert(edCard.secs === 3 && edCard.sugg === 2, "编辑页同款三节总结与逐条建议");
   assert(edCard.draft === true, "编辑页也可转为评论草稿");
+  assert(edCard.insert === true, "编辑页 Markdown 同样提供「插入正文」");
   assert(await evaluate(`document.querySelectorAll('#reqDocCommentList [data-cmtai-reply]').length === 0`), "编辑页评论动作区同样不再出现 AI 回复按钮");
   await shot("editor-ai");
+
+  console.log("\n[D2] 插入正文（编辑页 Markdown 源码）");
+  const edBefore = await evaluate(`(() => { const v = document.getElementById("reqDocMdCanvas").value;
+    return (v.match(/## AI 总结（基于 3 条评论）/g) || []).length; })()`);
+  assert(edBefore === 1, "编辑页加载到阅读页已插入的总结");
+  await click("#reqDocAiCommentCard [data-cmtai-body]");
+  await waitFor(`(() => { const v = document.getElementById("reqDocMdCanvas").value;
+    return (v.match(/## AI 总结（基于 3 条评论）/g) || []).length >= 2; })()`, "编辑页插入正文", 6000);
+  assert(true, "编辑页插入后在文末新增一节，正文未覆盖上一节");
+  await waitFor(`import("./js/core/api.js").then(m => m.API.get("/api/req-docs/${DOC}")).then(d => (String(d.content||"").match(/## AI 总结（基于 3 条评论）/g) || []).length >= 2)`, "编辑页插入自动保存", 15000);
+  assert(true, "编辑页插入内容自动保存成功");
+  await shot("editor-insert-body");
 
   console.log("\n[E] 能力不可用置灰");
   await evaluate(`sessionStorage.setItem("aiCapsOff", "1"); true`);
   await call("Page.navigate", { url: BASE + "/" });
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "刷新后初始化", 20000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "刷新后初始化", 20000);
   await openDoc();
   const offState = await waitFor(`(() => { const b = document.getElementById("rrdAiSummaryBtn");
     return b && !b.hidden ? { disabled: b.disabled, title: b.title, off: b.classList.contains("is-off") } : null; })()`, "置灰按钮", 8000);

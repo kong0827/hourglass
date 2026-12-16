@@ -946,4 +946,25 @@
     ORDER BY d.updated_at DESC, d.id DESC
     LIMIT #{limit} OFFSET #{offset}
   </select>
+
+  <select id="selectSimilarDocs" resultType="com.hourglass.dto.SimilarSourceRow">
+    SELECT d.id, d.title, LEFT(COALESCE(d.content_brief, ''), 400) AS description,
+           d.req_id AS projectId, COALESCE(r.name, '空间文档') AS projectName,
+           d.status AS status,
+           CASE d.status WHEN 'draft' THEN '草稿' WHEN 'active' THEN '进行中' WHEN 'done' THEN '已完成' ELSE d.status END AS statusName
+    FROM requirement_doc d
+    LEFT JOIN requirement r ON r.workspace_id = d.workspace_id AND r.id = d.req_id
+    WHERE d.workspace_id = #{workspaceId} AND d.deleted_at IS NULL
+      AND d.title IS NOT NULL AND d.title != ''
+    <if test="userId != null">
+      AND (d.published_at IS NOT NULL OR d.owner_user_id = #{userId})
+      AND (d.visibility = 'team' OR d.owner_user_id = #{userId}
+           OR EXISTS (SELECT 1 FROM doc_visibility_member dvm
+                      WHERE dvm.doc_id = d.id AND dvm.user_id = #{userId}))
+    </if>
+    <include refid="docProjectVisibleWhere"/>
+    <if test="excludeId != null"> AND d.id != #{excludeId} </if>
+    ORDER BY d.updated_at DESC, d.id
+    LIMIT #{limit}
+  </select>
 </mapper>

@@ -524,6 +524,12 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
   font-size:11.5px;line-height:15px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 .ver-edit-lock{flex:0 0 auto;padding:0 5px;border:1px solid var(--border);border-radius:var(--r-pill);
   font-size:10.5px;line-height:15px;color:var(--text-3);}
+/* 改版本菜单推荐行：置顶并给出推荐理由，弱匹配带「建议核对」 */
+.ver-edit-row.is-rec{background:linear-gradient(90deg,var(--primary-soft),transparent 92%);}
+.ver-edit-row.is-rec:hover{background:var(--primary-soft);}
+.ver-edit-rec-tag{flex:0 0 auto;display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:var(--r-pill);
+  background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;line-height:16px;font-weight:650;}
+.ver-edit-why{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px;line-height:15px;}
 .ver-edit-menu .plan-ver-detail{align-self:center;}
 /* 新建版本表单（改版本菜单内：仅本项目 / 项目集版本） */
 .ver-edit-menu .link-btn{font-size:11.5px;color:var(--primary-fg);padding:0 2px;white-space:nowrap;}

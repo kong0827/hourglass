@@ -1017,6 +1017,11 @@
   </select>
 
 
+  <select id="selectIdsByVersion" resultType="java.lang.String">
+    SELECT d.id FROM demand d
+    WHERE d.workspace_id = #{workspaceId} AND d.version_id = #{versionId} AND d.deleted_at IS NULL
+  </select>
+
   <delete id="deleteLogsByReq">
     DELETE dl FROM demand_log dl
     INNER JOIN demand d ON d.id = dl.demand_id AND d.workspace_id = dl.workspace_id

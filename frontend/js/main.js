@@ -15,6 +15,7 @@ import "./core/fullscreen.js";
 import { handleGoLink, loadUnread, routeNotificationLink } from "./core/notifications.js";
 import { initSSE } from "./core/realtime.js";
 import { VIEWS, showView, viewFromHash } from "./core/router.js";
+import { wireAiEntry } from "./core/ai-entry.js";
 import { handleDeepLink, hashParam, openTaskById } from "./core/task-actions.js";
 import { buildFormControls, openTaskDrawer, renderTagChips, syncFormSegs, syncProgVal } from "./core/task-drawer.js";
 import { UI } from "./core/ui.js";
@@ -123,6 +124,8 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   loadAppLimits();
   /* 空间级字段候选由表单/抽屉首次渲染时按需加载，启动不再预拉 */
   initNavTelemetry(bootView);
+  /* AI 入口先挂轻量占位（悬浮球 / 页级「问沙漏」），assistant 面板等首次点击再按需加载 */
+  wireAiEntry();
   showView(bootView);
   /* 看板数据只在本页是看板时首屏加载；从「我的工作」等页面进入时由路由按需拉取，
      避免非看板启动白拉 195KB 看板数据 */
@@ -157,35 +160,80 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
     afterBoardBoot();
   }
   /* 项目列表/保存视图/字段候选都不在「我的工作」首屏：由路由进入其他视图或控件按需触发 */
-  /* AI 面板与引导约 540KB：等首屏空闲后再装，不占首屏带宽与主线程 */
-  /* 延迟模块的样式已移出首屏同步加载：与模块并行按需插入，避免缺失样式 */
+  /* 延迟模块分批加载：首屏视图就绪（ds:view-ready）且路由安静后才开始，避免和当前视图抢连接；
+     业务辅助先来、引导其次、纯装饰最后，批与批之间留间隔并在切页时自动让路。
+     预览稿不分包，assistant 由这里显式初始化（真实部署首次点击入口时由 ai-entry 懒加载）。 */
   function importWithCss(css, path){
-    return ensureCss(css).then(function(){ return import(path); });
+    /* CSS 与模块并行拉取：原本串行会让弹层外观多等一个 RTT */
+    return Promise.all([ensureCss(css), import(path)]).then(function(rs){ return rs[1]; });
   }
-  function initDeferredModules(){
-    importWithCss(["css/ai-trust.css", "css/ai-tour.css"], "./core/assistant.js").then(function(m){ m.initAssistant(); }).catch(function(){});
-    import("./core/ai-actions.js").then(function(m){ m.initAiActions(); }).catch(function(){});
-    import("./core/release-ai.js").then(function(m){ m.initReleaseAi(); }).catch(function(){});
-    import("./core/similar-hints.js").then(function(m){ m.initSimilarHints(); }).catch(function(){});
-    /* 工作项抽屉的「推荐关联需求」：只读推荐，失败不影响抽屉本身 */
-    import("./core/demand-link-hint.js").then(function(m){ m.initDemandLinkHint(); }).catch(function(){});
-    /* 桌面悬浮条下载入口：只是一颗右下角小胶囊，静默失败不影响主流程 */
-    import("./core/desktop-entry.js").then(function(m){ m.initDesktopEntry(); }).catch(function(){});
-    /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
-    importWithCss(["css/tour.css"], "./core/tour.js").then(function(m){ m.initTour(); }).catch(function(){});
-    /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */
-    importWithCss(["css/ai-tour.css", "css/ai-trust.css"], "./core/ai-tour.js").then(function(m){ m.initAiTour(); }).catch(function(){});
-    /* 侧栏摆件是纯装饰：首屏之后再挂，不占关键路径 */
-    importWithCss(["css/ornament.css"], "./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
-    /* 沙漏说同样在本机计算、纯展示：失败也不影响主流程 */
-    importWithCss(["css/sand-say.css", "css/ornament.css"], "./core/sand-say.js").then(function(m){ m.initSandSay(); }).catch(function(){});
+  var routeSettled = false;
+  var lastRouteEventAt = 0;
+  window.addEventListener("ds:view-change", function(){
+    routeSettled = false;
+    lastRouteEventAt = Date.now();
+  });
+  window.addEventListener("ds:view-ready", function(){
+    routeSettled = true;
+    lastRouteEventAt = Date.now();
+  });
+  function whenRouteQuiet(minQuiet, maxWait, fn){
+    var began = Date.now();
+    (function poll(){
+      var now = Date.now();
+      if((routeSettled && now - lastRouteEventAt >= minQuiet) || now - began >= maxWait){
+        fn();
+        return;
+      }
+      setTimeout(poll, 150);
+    })();
   }
-  function scheduleDeferred(fn){
-    function go(){ fn(); }
-    if(window.requestIdleCallback) window.requestIdleCallback(go, {timeout:3000});
-    else setTimeout(go, 1200);
-  }
-  scheduleDeferred(initDeferredModules);
+  var deferredBatches = [
+    { delay: 0, run: function(){
+      if(window.__HG_MODULES__){
+        import("./core/assistant.js").then(function(m){ m.initAssistant(); }).catch(function(){});
+      }
+      import("./core/ai-actions.js").then(function(m){ m.initAiActions(); }).catch(function(){});
+      /* 表单/抽屉的字段级 AI 补全与草稿架不依赖 assistant 面板，首屏后先就绪 */
+      import("./core/ai-field.js").then(function(m){ m.initAiFields(); }).catch(function(){});
+      import("./core/ai-trust.js").then(function(m){ m.initAiTrust(); }).catch(function(){});
+      import("./core/release-ai.js").then(function(m){ m.initReleaseAi(); }).catch(function(){});
+      import("./core/similar-hints.js").then(function(m){ m.initSimilarHints(); }).catch(function(){});
+      /* 工作项抽屉的「推荐关联需求」：只读推荐，失败不影响抽屉本身 */
+      import("./core/demand-link-hint.js").then(function(m){ m.initDemandLinkHint(); }).catch(function(){});
+      /* 桌面悬浮条下载入口：只是一颗右下角小胶囊，静默失败不影响主流程 */
+      import("./core/desktop-entry.js").then(function(m){ m.initDesktopEntry(); }).catch(function(){});
+    } },
+    { delay: 1200, run: function(){
+      /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
+      importWithCss(["css/tour.css"], "./core/tour.js").then(function(m){ m.initTour(); }).catch(function(){});
+      /* AI 首次引导与版本引导互斥：用户就绪后再决定是否弹出 */
+      importWithCss(["css/ai-tour.css", "css/ai-trust.css"], "./core/ai-tour.js").then(function(m){ m.initAiTour(); }).catch(function(){});
+    } },
+    { delay: 1800, run: function(){
+      /* 侧栏摆件是纯装饰：首屏之后再挂，不占关键路径 */
+      importWithCss(["css/ornament.css"], "./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
+      /* 沙漏说同样在本机计算、纯展示：失败也不影响主流程 */
+      importWithCss(["css/sand-say.css", "css/ornament.css"], "./core/sand-say.js").then(function(m){ m.initSandSay(); }).catch(function(){});
+    } }
+  ];
+  (function runDeferredBatches(){
+    var idx = 0;
+    function next(){
+      if(idx >= deferredBatches.length) return;
+      var batch = deferredBatches[idx++];
+      function start(){
+        try{ batch.run(); }catch(e){ /* 延迟模块失败不影响主流程 */ }
+        next();
+      }
+      if(batch.delay > 0){
+        setTimeout(function(){ whenRouteQuiet(260, 15000, start); }, batch.delay);
+      } else {
+        whenRouteQuiet(180, 6000, start);
+      }
+    }
+    next();
+  })();
   loadMe(meUser).then(function(){
     if(startView === "go") handleGoLink();
   });

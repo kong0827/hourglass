@@ -29,6 +29,23 @@ public interface TaskMapper {
                                                                   @Param("excludeId") String excludeId,
                                                                   @Param("limit") int limit);
 
+    /** 导入预检时的相似工作项候选：非缺陷、未删除，按更新时间倒序限量 */
+    List<com.hourglass.dto.SimilarSourceRow> selectSimilarTasks(@Param("workspaceId") String workspaceId,
+                                                                 @Param("viewerId") String viewerId,
+                                                                 @Param("excludeId") String excludeId,
+                                                                 @Param("limit") int limit);
+
+    /** 关联推荐候选：按可见范围取工作项（projectId 非空时限该项目），标题/描述截断用于字面比对 */
+    List<com.hourglass.dto.RelevanceTaskRow> selectRelevanceCandidates(@Param("workspaceId") String workspaceId,
+                                                                       @Param("viewerId") String viewerId,
+                                                                       @Param("projectId") String projectId,
+                                                                       @Param("excludeId") String excludeId,
+                                                                       @Param("limit") int limit);
+
+    /** 文档当前关联的工作项 ID：文档侧推荐时排除已关联项 */
+    List<String> selectIdsByReqDoc(@Param("workspaceId") String workspaceId,
+                                   @Param("reqDocId") String reqDocId);
+
     /** 只取某一列的任务（拖拽排序用，避免整空间 selectAll） */
     List<Task> selectColumnTasks(@Param("workspaceId") String workspaceId,
                                  @Param("column") String column);

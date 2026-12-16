@@ -158,6 +158,8 @@ const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js
     /* assistant 顶层 var boot=null / history=[] / open 等：作为 main 的依赖先于 main 求值，
        会把 main.js 的 function boot 覆盖成 null，DOMContentLoaded 监听拿到 null，整站不启动 */
     "core/assistant.js",
+    /* ai-entry 顶层有 st / ensureFab 等通用名，且与 assistant 互相引用，单独包一层作用域 */
+    "core/ai-entry.js",
     /* 沙漏说顶层 function render 会覆盖 views/mine.js 的 render（平铺后后者先求值、前者
        函数声明仍然生效），holidays 的 HOLIDAYS 与通用函数名也会被后续模块遮住；
        两者都在既有平铺模块运行时被调用，必须各自包一层 */

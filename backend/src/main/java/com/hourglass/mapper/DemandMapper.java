@@ -70,6 +70,9 @@ public interface DemandMapper {
 
     Demand selectById(String id);
 
+    /** 版本已排入的需求 ID：版本范围推荐时优先提示同一需求下的工作项 */
+    List<String> selectIdsByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+
     /**
      * 按 id 批量取需求（限定空间）。用于存量跨项目关联的只读展示回填：
      * sql/106 口径 7 保留工作项与需求的跨项目关系，这些需求不在当前项目范围内。

@@ -23,7 +23,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { activeView, showProjectCockpit, showView, syncNavState, updateSubnavState } from "../core/router.js";
 import { PRIORITIES, COLUMNS, assocLinkHTML, avatarHTML, fmtTs, priName, priTagHTML, severityBadgeHTML, colName, typeName, itemNoText, taskPublicationHTML } from "../lib/format.js";
 import { createMentionPicker } from "../core/mention-picker.js";
-import { openReminderModal } from "../core/reminders.js";
+import { openReminderModal, offerReminderSuggestion } from "../core/reminders.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { memberToOption, optionSubText, openPeoplePicker, peopleFieldHTML, defaultDraftOwnerOptions, loadDraftOwnerOptions, peopleNameHTML, peopleSubHTML } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
@@ -11859,6 +11859,8 @@ function renderPlanDetail(){
     + '<button class="btn sm ghost plan-ai" type="button" data-plan-ai title="检查这份计划的必测、失败与执行进度是否具备发布条件；只读不改">✦ 检查</button>'
     + '<button class="btn sm ghost" type="button" data-plan-remind title="到点提醒自己或同事">' + icon("bell", 13) + ' 提醒</button>'
     + '</div>';
+  /* 临期建议：计划临近计划完成日或已逾期时问一句要不要设提醒；已完成计划不打扰 */
+  if(!done) head += '<div class="remind-suggest is-card" id="planRemindSuggest" hidden></div>';
   if(p.note) head += '<p class="foot-note">' + esc(p.note) + '</p>';
   if(done) head += '<p class="foot-note">已完成计划是结果快照：圈选与批量执行已锁定，可重新打开后继续编辑。</p>';
   /* 下一步提示条：由计划状态推导，新手进详情不用猜先做什么 */
@@ -12113,6 +12115,11 @@ function renderPlanDetail(){
     }).join("");
   }
   box.innerHTML = head + acts + selBar + filterNote + '<div class="tc-list">' + rows + '</div>' + planTimelineHTML();
+  if(!done){
+    offerReminderSuggestion(box.querySelector("#planRemindSuggest"), {
+      objectType: "test_plan", objectId: p.id, dueDate: p.plannedEnd || null
+    });
+  }
   syncPlanSelUI();
   planTimelineMount(p.id);
 }

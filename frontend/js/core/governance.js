@@ -16,7 +16,9 @@ var KINDS = [
   { key: "demand_no_task", label: "需求无工作项", icon: "alertCircle",
     hint: "需求还没有拆出工作项；打开需求详情，可从同项目的未关联工作项里挑选。" },
   { key: "demand_no_doc", label: "需求无文档", icon: "docW",
-    hint: "需求还没有关联文档；打开需求详情的「关联」页添加。" }
+    hint: "需求还没有关联文档；打开需求详情的「关联」页添加。" },
+  { key: "demand_mergeable", label: "可合并需求", icon: "mergeCell",
+    hint: "同项目内标题或描述高度相近的活跃需求；只提示，是否合并请打开需求详情人工核对。" }
 ];
 var LOW_CONFIDENCE = 0.6;
 
@@ -38,7 +40,9 @@ var gov = {
   pageSize: 30,
   total: 0,
   scan: null,
-  scanBusy: false
+  scanBusy: false,
+  mergeItems: [],
+  mergeLoaded: false
 };
 var projectsPending = false;
 
@@ -54,6 +58,16 @@ function pct(v){
 function countOf(key){
   var v = gov.counts ? gov.counts[key] : null;
   return v == null ? 0 : Number(v) || 0;
+}
+function isMergeKind(){
+  return gov.kind === "demand_mergeable";
+}
+function tabCount(key){
+  if(key === "demand_mergeable"){
+    if(gov.mergeLoaded) return String(gov.mergeItems.length);
+    return isMergeKind() ? "…" : "";
+  }
+  return String(countOf(key));
 }
 function actionableRows(){
   return gov.rows.filter(function(r){ return gov.includeIgnored ? r.ignored : !r.ignored; });
@@ -230,35 +244,39 @@ function render(){
   var body = document.getElementById("govBody");
   if(!body) return;
   var meta = kindMeta(gov.kind);
+  var merge = isMergeKind();
   var tabs = KINDS.map(function(k){
     var on = k.key === gov.kind;
+    var n = tabCount(k.key);
     return '<button class="gov-tab' + (on ? " on" : "") + '" type="button" role="tab" aria-selected="' + on +
       '" data-gov-kind="' + k.key + '">' + icon(k.icon, 14) +
-      '<span>' + k.label + '</span><span class="gov-n" data-gov-n="' + k.key + '">' + countOf(k.key) + '</span></button>';
+      '<span>' + k.label + '</span>' + (n === "" ? "" : '<span class="gov-n" data-gov-n="' + k.key + '">' + esc(n) + '</span>') + '</button>';
   }).join("");
   body.innerHTML =
     '<div class="gov-head">' +
       '<div class="gov-head-row"><h3>关联治理</h3>' + scanHTML() + '</div>' +
-      '<p class="gov-sub">找出「工作项没有需求 / 需求没有工作项 / 需求没有文档」三类缺口。规则匹配优先，模型只做复核，写入前逐项确认。</p>' +
+      '<p class="gov-sub">找出「工作项没有需求 / 需求没有工作项 / 需求没有文档」三类缺口，并提示同项目内可能重复的需求。规则匹配优先，模型只做复核，写入前逐项确认。</p>' +
     '</div>' +
     '<div class="gov-tabs" role="tablist" aria-label="治理类型">' + tabs + '</div>' +
     '<div class="gov-bar">' +
       '<label class="gov-field"><span>项目</span><select data-gov-project aria-label="按项目筛选治理清单">' +
         '<option value="">全部项目</option>' + projectOptionsHTML() + '</select></label>' +
-      '<label class="gov-field"><span>负责人</span><select data-gov-owner aria-label="按负责人筛选治理清单">' +
+      (merge ? '' :
+        '<label class="gov-field"><span>负责人</span><select data-gov-owner aria-label="按负责人筛选治理清单">' +
         '<option value="">全部负责人</option>' + ownerOptionsHTML() + '</select></label>' +
-      '<label class="gov-toggle"><input type="checkbox" data-gov-ignored' + (gov.includeIgnored ? " checked" : "") + '> 显示已忽略</label>' +
+        '<label class="gov-toggle"><input type="checkbox" data-gov-ignored' + (gov.includeIgnored ? " checked" : "") + '> 显示已忽略</label>') +
       '<span class="gov-spacer"></span>' +
       '<span class="gov-hint" data-gov-hint>' + esc(meta.hint) + '</span>' +
       '<button class="btn sm" type="button" data-gov-refresh>' + icon("refresh", 14) + '刷新</button>' +
-      '<button class="btn sm" type="button" data-gov-export title="导出当前筛选的清单">' + icon("download", 14) + '导出清单</button>' +
-      (gov.kind === "task_unlinked"
-        ? '<button class="btn sm ghost" type="button" data-gov-golist title="把未关联需求条件带到工作项列表">去列表查看</button>'
-        : '') +
-      batchBarHTML() + selInfoHTML() +
+      (merge ? '' :
+        '<button class="btn sm" type="button" data-gov-export title="导出当前筛选的清单">' + icon("download", 14) + '导出清单</button>' +
+        (gov.kind === "task_unlinked"
+          ? '<button class="btn sm ghost" type="button" data-gov-golist title="把未关联需求条件带到工作项列表">去列表查看</button>'
+          : '') +
+        batchBarHTML() + selInfoHTML()) +
     '</div>' +
-    selectAllHTML() +
-    '<div class="gov-list" data-gov-list></div>';
+    (merge ? '' : selectAllHTML()) +
+    '<div class="gov-list' + (merge ? " gov-list-merge" : "") + '" data-gov-list></div>';
   renderRows();
 }
 
@@ -266,7 +284,11 @@ function renderRows(){
   var list = document.querySelector("#govBody [data-gov-list]");
   if(!list) return;
   if(gov.loading){
-    list.innerHTML = UI.skeletonRows(6);
+    list.innerHTML = UI.skeletonRows(isMergeKind() ? 4 : 6);
+    return;
+  }
+  if(isMergeKind()){
+    renderMergeRows(list);
     return;
   }
   if(!gov.rows.length){
@@ -332,7 +354,48 @@ function rowHTML(r){
     '<span class="gov-acts">' + acts + '</span></div>';
 }
 
+function renderMergeRows(list){
+  if(!gov.mergeItems.length){
+    list.innerHTML = '<div class="gov-empty">' + icon("checkCircle", 22) +
+      '<div><b>暂未发现可合并的需求</b>' +
+      '<p>只比对同一项目内未完成的活跃需求；换个项目或稍后刷新看看。</p></div></div>';
+    return;
+  }
+  list.innerHTML = '<div class="gov-merge-head">' + icon("mergeCell", 14) +
+    '<span>发现 <b>' + gov.mergeItems.length + '</b> 对标题或描述高度相近的需求；点标题可打开详情，合并前请人工核对。</span></div>' +
+    gov.mergeItems.map(mergeCardHTML).join("");
+}
+
+function mergeRefHTML(r){
+  r = r || {};
+  var meta = [r.projectName || "未归属项目", r.statusName || r.status || "状态未知"];
+  return '<button class="gov-merge-ref" type="button" data-gov-open="' + esc(r.id || "") + '" title="打开需求详情">' +
+    '<span class="gov-merge-ref-top">' +
+      (r.itemNo ? '<span class="gov-no">' + esc(r.itemNo) + '</span>' : '') +
+      '<span class="gov-merge-title">' + esc(r.title || "—") + '</span>' +
+    '</span>' +
+    '<span class="gov-merge-meta">' + esc(meta.join(" · ")) + '</span>' +
+    (r.snippet ? '<span class="gov-merge-snip">' + esc(r.snippet) + '</span>' : '') +
+  '</button>';
+}
+
+function mergeCardHTML(p, idx){
+  var conf = Math.round((Number(p && p.confidence) || 0) * 100);
+  var weak = p && p.lowConfidence ? '<span class="gov-merge-weak">建议核对</span>' : '';
+  return '<div class="gov-merge-card" data-gov-merge="' + esc((p && p.key) || idx) + '">' +
+    '<div class="gov-merge-pair">' +
+      mergeRefHTML(p && p.a) +
+      '<span class="gov-merge-link" aria-hidden="true">' + icon("link", 14) + '</span>' +
+      mergeRefHTML(p && p.b) +
+    '</div>' +
+    '<div class="gov-merge-foot">' +
+      '<span class="gov-merge-why">' + icon("mergeCell", 13) + '<span>' + esc((p && p.reason) || "标题或描述高度相近") + '</span></span>' +
+      '<span class="gov-merge-conf">' + weak + '相似度 <b>' + conf + '%</b></span>' +
+    '</div></div>';
+}
+
 function loadOverview(opts){
+  if(isMergeKind()) return loadMergeSuggestions();
   var seq = ++gov.seq;
   gov.loading = true;
   renderRows();
@@ -363,10 +426,34 @@ function loadOverview(opts){
   });
 }
 
+function loadMergeSuggestions(){
+  var seq = ++gov.seq;
+  gov.loading = true;
+  gov.mergeItems = [];
+  gov.mergeLoaded = false;
+  renderRows();
+  var params = {};
+  if(gov.projectId) params.projectId = gov.projectId;
+  return API.get("/api/demands/merge-suggestions", params).then(function(data){
+    if(seq !== gov.seq) return;
+    gov.loading = false;
+    gov.mergeItems = (data && data.items) || [];
+    gov.mergeLoaded = true;
+    render();
+  }).catch(function(ex){
+    if(seq !== gov.seq) return;
+    gov.loading = false;
+    var list = document.querySelector("#govBody [data-gov-list]");
+    if(list) list.innerHTML = UI.errorState(ex.message || "可合并需求加载失败");
+  });
+}
+
 function onGovChange(e){
   if(e.target.closest("[data-gov-project]")){
     gov.projectId = e.target.value || "";
     gov.ownerId = "";
+    gov.mergeItems = [];
+    gov.mergeLoaded = false;
     resetSelection();
     gov.page = 1;
     render();
@@ -414,6 +501,8 @@ function onGovClick(e){
     if(k !== gov.kind){
       gov.kind = k;
       gov.ownerId = "";
+      gov.mergeItems = [];
+      gov.mergeLoaded = false;
       resetSelection();
       gov.page = 1;
       render();

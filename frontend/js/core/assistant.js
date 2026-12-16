@@ -28,6 +28,7 @@ import { mountDraftBoard } from "./ai-draft-board.js";
 import { aiUsageText, aiApplyFailText } from "./ai-progress.js";
 import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 import { ensureCss } from "./view-css.js";
+import { adoptAssistant, setAiEntryEnabled } from "./ai-entry.js";
 
 /* 助手可按需从任意页面动态 import（抽屉/通知/搜索/视图），样式不随首屏同步加载，
    这里在模块求值时立刻插入对应样式表，保证直接打开的入口也有完整外观。 */
@@ -58,7 +59,6 @@ var ROLE_LABEL = { owner: "空间主", admin: "管理员", member: "成员", vie
 var els = null;
 var boot = null;
 var bootPromise = null;
-var headerEntryTimer = null;
 var history = [];
 var transcript = [];
 var draft = null;
@@ -120,25 +120,18 @@ function isAssistantEnabled(){ return enabled; }
 function setAssistantEnabled(on){
   enabled = !!on;
   writeEnabled(enabled);
-  if(enabled && !els){ buildDom(); bind(); }
+  if(enabled && !els){ initAssistant(); return; }
   applyEnabled();
 }
 
 function applyEnabled(){
-  /* 手机端两个入口：底部导航「问沙漏」页签 + 顶栏「新建」菜单项，与桌面 FAB 共用开关 */
-  var mi = document.getElementById("newMenuAi");
-  if (mi) mi.hidden = !enabled;
-  var tab = document.getElementById("tabAi");
-  if (tab) tab.hidden = !enabled;
+  /* 悬浮球 / 页级与页头入口 / 手机端菜单与页签的显隐统一由 ai-entry 维护 */
+  setAiEntryEnabled(enabled, true);
   if(!els) return;
-  els.fab.hidden = !enabled;
   if(!enabled){
     if(docked) undockAssistant("disable");
     else if(open) closePanel();
   }
-  var bar = document.getElementById("pageActions");
-  if(bar) ensurePageEntry(bar);
-  ensureHeaderEntry();
 }
 
 /* 供顶栏「新建」菜单（移动端 AI 入口）调用 */
@@ -152,12 +145,18 @@ function toggleAssistant(){
 function initAssistant(){
   initAiFields();
   if(els){ applyEnabled(); return; }
+  enabled = readEnabled();
   buildDom();
   bind();
   applyEnabled();
   restoreHistory();
-  mountPageEntry();
-  mountHeaderEntry();
+  adoptAssistant({
+    openPanel: openPanel,
+    toggle: toggleAssistant,
+    openAssistantWith: openAssistantWith,
+    closeAssistant: closeAssistant,
+    setEnabled: function(on){ enabled = !!on; applyEnabled(); }
+  });
   initAiTrust({
     openPanel: openPanel,
     openAssistantWith: openAssistantWith,
@@ -167,13 +166,6 @@ function initAssistant(){
     refreshAfterUndo: refreshAfterUndo
   });
   try{ syncContext(currentContext()); }catch(e){ /* 上下文依据读取失败不影响对话 */ }
-  /* 版本详情等页面把页头自己渲染，用 data-ai-open 标记统一接到同一个面板 */
-  document.addEventListener("click", function(e){
-    if(e.target.closest("[data-ai-open]")){
-      e.preventDefault();
-      openPanel();
-    }
-  });
   /* 路由切页由 router 在 window 上派发；页内页签切换（版本详情等）由页面补发 ai-context-change */
   window.addEventListener("ds:view-change", function(e){
     /* 停靠是页面级形态：离开宿主页就撤回浮层，避免固定栏盖在其他页面上 */
@@ -182,10 +174,6 @@ function initAssistant(){
   });
   window.addEventListener("ds:ai-context-change", function(){
     if(els) renderSuggestions();
-  });
-  /* 手机底部导航「问沙漏」页签：和 FAB 一样只开合面板，不切路由 */
-  window.addEventListener("ds:ai-toggle", function(){
-    toggleAssistant();
   });
 }
 
@@ -454,15 +442,20 @@ function clearLocalHistory(){
 }
 
 function buildDom(){
-  var fab = document.createElement("button");
-  fab.type = "button";
-  fab.className = "ai-fab";
-  fab.id = "aiFab";
-  fab.setAttribute("aria-label", "问沙漏");
-  fab.title = "问沙漏：问答、查待办，或用一句话建工作项、提需求";
-  fab.setAttribute("aria-expanded", "false");
-  fab.setAttribute("aria-controls", "aiPanel");
-  fab.innerHTML = icon("ai", 22);
+  /* 悬浮球由 ai-entry 在首屏先挂出占位，这里直接接管，避免重复节点与闪动 */
+  var fab = document.getElementById("aiFab");
+  if(!fab){
+    fab = document.createElement("button");
+    fab.type = "button";
+    fab.className = "ai-fab";
+    fab.id = "aiFab";
+    fab.setAttribute("aria-label", "问沙漏");
+    fab.title = "问沙漏：问答、查待办，或用一句话建工作项、提需求";
+    fab.setAttribute("aria-expanded", "false");
+    fab.setAttribute("aria-controls", "aiPanel");
+    fab.innerHTML = icon("ai", 22);
+    document.body.appendChild(fab);
+  }
 
   var panel = document.createElement("section");
   panel.className = "ai-panel";
@@ -514,7 +507,6 @@ function buildDom(){
     '<div class="ai-foot" id="aiFoot">只读取你有权访问的项目 · 修改前需确认</div>';
 
   document.body.appendChild(panel);
-  document.body.appendChild(fab);
 
   els = {
     fab: fab,
@@ -539,9 +531,6 @@ function buildDom(){
 }
 
 function bind(){
-  els.fab.addEventListener("click", function(){
-    if(open) closePanel(); else openPanel();
-  });
   els.panel.addEventListener("click", function(e){
     if(e.target.closest("[data-ai-close]")){ closePanel(); return; }
     if(e.target.closest("[data-ai-history]")){ toggleHistory(); return; }
@@ -15275,93 +15264,6 @@ function hashParams(){
   return out;
 }
 
-/* ==================== 页级入口 ====================
-   路由切页会先清空 #pageActions 再渲染，因此用 MutationObserver 在页面动作渲染好后补一个「问沙漏」。 */
-function mountPageEntry(){
-  var bar = document.getElementById("pageActions");
-  if(!bar || bar.__aiEntryBound) return;
-  bar.__aiEntryBound = true;
-  bar.addEventListener("click", function(e){
-    if(e.target.closest("[data-ai-page-entry]")){
-      e.preventDefault();
-      openPanel();
-    }
-  });
-  new MutationObserver(function(){ ensurePageEntry(bar); })
-    .observe(bar, { childList: true, attributes: true, attributeFilter: ["hidden"] });
-  ensurePageEntry(bar);
-}
-
-function ensurePageEntry(bar){
-  var old = bar.querySelector("[data-ai-page-entry]");
-  if(!enabled || bar.hidden || !bar.children.length){
-    if(old) old.parentNode.removeChild(old);
-    return;
-  }
-  if(old) return;
-  var b = document.createElement("button");
-  b.type = "button";
-  b.className = "btn ai-page-entry";
-  b.setAttribute("data-ai-page-entry", "");
-  b.innerHTML = icon("ai", 15) + '<span>问沙漏</span>';
-  bar.appendChild(b);
-}
-
-/* 项目 / 版本 / 发布计划等页面没有页级操作按钮，#pageActions 是空的；
-   在这些页面把「问沙漏」补到页头按钮区，和右下角悬浮球共用同一个面板。 */
-/* 有业务对象上下文、但页级操作区常为空的页面：补一个页头「问沙漏」，与悬浮球共用面板。
-   非对象页（设置 / 个人 / 消息等）不再单独加图标，交给全局悬浮球。 */
-var HEADER_ENTRY_VIEWS = { project:1, version:1, release:1, record:1, delivery:1, "plan-wizard":1,
-  testcases:1, branches:1, riskregister:1, review:1, report:1 };
-
-function mountHeaderEntry(){
-  var acts = document.querySelector(".ph-acts");
-  if(!acts || acts.__aiHeaderBound) return;
-  acts.__aiHeaderBound = true;
-  acts.addEventListener("click", function(e){
-    if(e.target.closest("[data-ai-header-entry]")){
-      e.preventDefault();
-      openPanel();
-    }
-  });
-  var bar = document.getElementById("pageActions");
-  if(bar){
-    new MutationObserver(scheduleHeaderEntry)
-      .observe(bar, { childList:true, attributes:true, attributeFilter:["hidden"] });
-  }
-  window.addEventListener("ds:view-change", scheduleHeaderEntry);
-  ensureHeaderEntry();
-}
-
-function scheduleHeaderEntry(){
-  if(headerEntryTimer) return;
-  headerEntryTimer = setTimeout(function(){
-    headerEntryTimer = null;
-    ensureHeaderEntry();
-  }, 40);
-}
-
-function ensureHeaderEntry(){
-  var acts = document.querySelector(".ph-acts");
-  if(!acts) return;
-  var old = acts.querySelector("[data-ai-header-entry]");
-  var bar = document.getElementById("pageActions");
-  var hasPageActions = !!(bar && !bar.hidden && bar.children.length);
-  var want = enabled && !!HEADER_ENTRY_VIEWS[activeView] && !hasPageActions
-    && document.body.dataset.layout !== "mobile";
-  if(!want){
-    if(old) old.parentNode.removeChild(old);
-    return;
-  }
-  if(old) return;
-  var b = document.createElement("button");
-  b.type = "button";
-  b.className = "btn ai-page-entry";
-  b.setAttribute("data-ai-header-entry", "");
-  b.innerHTML = icon("ai", 15) + '<span>问沙漏</span>';
-  acts.appendChild(b);
-}
-
 /* ==================== 站内跳转 ==================== */
 
 function goHref(href){
@@ -15468,3 +15370,10 @@ function isAssistantBusy(){ return busy; }
 
 export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith, closeAssistant,
   dockAssistant, undockAssistant, isAssistantDocked, focusAssistantInput, isAssistantBusy };
+
+/* 模块求值即初始化：各调用方（静态视图 / 动态 import）都假定拿到导出时面板已就绪。
+   预览稿把模块全部打进单文件，由 main 显式初始化，这里不重复执行。 */
+if(typeof document !== "undefined" && !(typeof window !== "undefined" && window.__HG_MODULES__)){
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", initAssistant, { once: true });
+  else initAssistant();
+}

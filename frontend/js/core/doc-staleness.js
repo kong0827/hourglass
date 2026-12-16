@@ -222,23 +222,28 @@ function openDiffSheet(doc, res) {
 
 function runRefresh(doc, res) {
   if (!res.canBody) { toast("你对该项目只有查看权限，不能保存修订", "warn"); return; }
-  AIProgress.run({
-    title: "AI 修订过时内容",
-    desc: "正在按变更清单重写受影响的章节…",
-    hint: "通常需要 10–40 秒，可以随时取消",
-    errorText: aiErrorText,
-    request: function (signal) {
-      return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(doc.id) + "/refresh", {}, signal);
-    },
-    onSuccess: function (out) {
-      if (!out) return;
-      if (out.docId !== doc.id) return;
-      if (!out.stale) { toast(out.reason || "关联内容没有新变化", "fs"); return; }
-      /* 应用后要重绘阅读页：回调挂在 staleness 的上下文上，不能丢给刷新响应 */
-      out.onApplied = res.onApplied;
-      openDiffSheet(doc, out);
-    }
-  });
+  var start = function () {
+    AIProgress.run({
+      title: "AI 修订过时内容",
+      desc: "正在按变更清单重写受影响的章节…",
+      hint: "通常需要 10–40 秒，可以随时取消",
+      errorText: aiErrorText,
+      request: function (signal) {
+        return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(doc.id) + "/refresh", {}, signal);
+      },
+      onSuccess: function (out) {
+        if (!out) return;
+        if (out.docId !== doc.id) return;
+        if (!out.stale) { toast(out.reason || "关联内容没有新变化", "fs"); return; }
+        /* 应用后要重绘阅读页：回调挂在 staleness 的上下文上，不能丢给刷新响应 */
+        out.onApplied = res.onApplied;
+        openDiffSheet(doc, out);
+      }
+    });
+  };
+  /* 阅读页可能还有未落库的就地编辑：先落库，模型与写回都以当前正文为准 */
+  if (typeof res.beforeRun === "function") res.beforeRun(start);
+  else start();
 }
 
 /* ---------- 挂载 ---------- */
@@ -250,7 +255,7 @@ export function mountDocStaleness(doc, opts) {
   bar.hidden = true;
   bar.removeAttribute("data-doc");
   bar.removeAttribute("data-sig");
-  var res = { canBody: opts.canBody !== false, canRefresh: opts.canRefresh !== false, onApplied: opts.onApplied || null };
+  var res = { canBody: opts.canBody !== false, canRefresh: opts.canRefresh !== false, onApplied: opts.onApplied || null, beforeRun: typeof opts.beforeRun === "function" ? opts.beforeRun : null };
   bindBanner(bar, doc, res);
   var my = ++mountSeq;
   API.get("/api/req-docs/" + encodeURIComponent(doc.id) + "/staleness").then(function (stale) {

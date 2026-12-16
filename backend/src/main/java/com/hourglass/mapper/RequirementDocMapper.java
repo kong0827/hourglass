@@ -418,4 +418,11 @@ public interface RequirementDocMapper {
                                                                @Param("viewerId") String viewerId,
                                                                @Param("offset") int offset,
                                                                @Param("limit") int limit);
+
+    /** 新建文档查重候选：只取查找人可见且已发布的文档，标题为主、摘要截 400 字 */
+    List<com.hourglass.dto.SimilarSourceRow> selectSimilarDocs(@Param("workspaceId") String workspaceId,
+                                                                @Param("viewerId") String viewerId,
+                                                                @Param("userId") String userId,
+                                                                @Param("excludeId") String excludeId,
+                                                                @Param("limit") int limit);
 }

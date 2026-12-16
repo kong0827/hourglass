@@ -7,6 +7,7 @@ import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
 import { hashParam, openTaskById } from "../core/task-actions.js";
+import { readAiPref, openAssistantLazy } from "../core/ai-entry.js";
 import { copyDeepLink, deepLink } from "../core/deep-link.js";
 import { canEditReq, canManageProject, catNameById, dueState, projectOptionsHTML, reqNameById, rt, state, statusBucket } from "../core/state.js";
 import { canOpenMemberWorkbench } from "../core/member-nav.js";
@@ -62,6 +63,7 @@ initCaliberHelp();
 
 var VIEW_KEY = "project-view";
 var cache = null, seq = 0;
+var projectAiDismissed = {};
 var pfCache = null, expanded = {};
 var moduleUi = { adding:false, deleting:"" };
 /* 驾驶舱「需求与工作项」：需求走需求池分页接口（服务端 offset/limit），工作项随驾驶舱一次载入、前端分页 */
@@ -773,6 +775,85 @@ function projectBrief(p, m, c, members){
     + '<div class="project-brief-risk"><span class="project-brief-label">风险信号</span><div>' + risks.join("") + '</div></div>'
     + projectTrendHTML(cache.trend)
     + '</section>';
+}
+/* AI 主动建议：先用规则筛出风险信号，用户点击后才把汇总事实交给助手；不自动调用模型 */
+function projectAiSignals(){
+  if(!cache) return null;
+  var p = cache.project || {}, m = cache.metrics || {}, c = cache.counts || {}, members = cache.members || [];
+  var overdue = (metricTasks("overdue") || []).length;
+  var blocked = (metricTasks("blocked") || []).length;
+  var overloaded = members.filter(function(x){ return x.overloaded; }).sort(function(a, b){
+    return (Number(b.loadPct) || 0) - (Number(a.loadPct) || 0);
+  });
+  var daysLeft = p.plannedEnd && cache.today ? dayDiff(cache.today, p.plannedEnd) : null;
+  var planOver = daysLeft !== null && daysLeft < 0 && (m.progressPct || 0) < 100;
+  var list = [];
+  if(overdue) list.push({ key:"overdue", text:"逾期 " + overdue + " 项", tone:"over" });
+  if(blocked) list.push({ key:"blocked", text:"被阻塞 " + blocked + " 项", tone:"warn" });
+  if(overloaded.length) list.push({ key:"overload", text:overloaded.length + " 人超载", tone:"over" });
+  if(planOver) list.push({ key:"plan", text:"已超计划结束 " + Math.abs(daysLeft) + " 天", tone:"over" });
+  if(!list.length) return null;
+  var sig = [p.id || "", cache.today || "", list.map(function(x){ return x.key; }).join(","),
+    overdue, blocked, overloaded.length, planOver ? daysLeft : ""].join("|");
+  return { p:p, m:m, c:c, members:members, overdue:overdue, blocked:blocked, overloaded:overloaded,
+    daysLeft:daysLeft, list:list, sig:sig };
+}
+function projectAiAdviceHTML(){
+  var s = projectAiSignals();
+  if(!s || projectAiDismissed[s.sig]) return "";
+  var aiOn = readAiPref();
+  var tags = s.list.map(function(x){ return '<span class="mini-tag ' + x.tone + '">' + esc(x.text) + '</span>'; }).join("");
+  return '<section class="ai-advice" data-project-ai-card aria-label="AI 项目建议">'
+    + '<div class="ai-advice-head"><span class="ai-advice-badge"><span class="spark" aria-hidden="true">✦</span>AI 建议</span>'
+    + '<span class="tag tag-ghost">规则检测 · 只读</span>'
+    + '<span class="ai-advice-meta">点击后才调用 AI，不会自动创建或修改任何对象</span>'
+    + '<span class="ai-advice-sp"></span>'
+    + '<button class="icon-btn xs" type="button" data-project-ai-dismiss aria-label="收起本次建议" title="收起本次建议">' + icon("close", 12) + '</button></div>'
+    + '<div class="ai-advice-body">'
+    + '<div class="ai-advice-verdict"><span>当前项目有 ' + s.list.length + ' 类风险信号</span>' + tags + '</div>'
+    + '<p class="ai-advice-text">可以先让 AI 根据当前项目事实给出处理顺序与推进建议；AI 只输出建议草稿，由你确认后再动手。</p>'
+    + (aiOn
+        ? '<div class="ai-advice-acts"><button class="btn sm primary" type="button" data-project-ai-advice><span class="spark" aria-hidden="true">✦</span> 让 AI 给出处理建议</button>'
+          + '<span class="ai-advice-foot">会带上逾期、阻塞、成员负载与计划周期等当前汇总事实</span></div>'
+        : '<div class="ai-advice-degraded">' + icon("alert", 13)
+          + '<span>AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用。</span></div>')
+    + '</div></section>';
+}
+function projectAdvicePrompt(s){
+  if(!s) return "";
+  var p = s.p, m = s.m, tasks = cache.tasks || [];
+  var lines = [];
+  lines.push("请基于以下项目事实，给出项目风险处理建议（只输出建议草稿，由我确认后自行操作）：");
+  lines.push("- 项目：" + (p.name || "未命名"));
+  lines.push("- 负责人：" + (p.ownerName || "未指定"));
+  lines.push("- 计划周期：" + (p.plannedStart || p.plannedEnd
+    ? fmtDate(p.plannedStart) + " 至 " + fmtDate(p.plannedEnd) : "未设置")
+    + (s.daysLeft !== null ? "（" + (s.daysLeft < 0 ? "已超期 " + Math.abs(s.daysLeft) + " 天" : "剩余 " + s.daysLeft + " 天") + "）" : ""));
+  lines.push("- 整体完成度：" + (m.progressPct || 0) + "%，工作项 " + tasks.length + " 项，未完成 "
+    + ((s.c.backlog || 0) + (s.c.doing || 0) + (s.c.ended || 0)) + " 项");
+  lines.push("- 逾期 " + s.overdue + " 项，被阻塞 " + s.blocked + " 项，超载成员 " + s.overloaded.length + " 人");
+  var overTasks = tasks.filter(function(t){ return t.boardColumn !== "done" && dueState(t).kind === "over"; }).slice(0, 5);
+  if(overTasks.length){
+    lines.push("- 逾期工作项（最多 5 项）：" + overTasks.map(function(t){
+      return t.title + "（截止 " + (t.dueDate || "未设") + (t.ownerName ? "，负责人 " + t.ownerName : "") + "）";
+    }).join("；"));
+  }
+  var blockedTasks = tasks.filter(function(t){ return t.boardColumn !== "done" && t.blocked; }).slice(0, 5);
+  if(blockedTasks.length){
+    lines.push("- 被阻塞工作项（最多 5 项）：" + blockedTasks.map(function(t){
+      return t.title + "（" + (t.blockedReason || "未填写阻塞原因") + (t.ownerName ? "，负责人 " + t.ownerName : "") + "）";
+    }).join("；"));
+  }
+  if(s.overloaded.length){
+    lines.push("- 超载成员（最多 5 人）：" + s.overloaded.slice(0, 5).map(function(x){
+      return x.name + "（负载 " + (x.loadPct || 0) + "%，待完成 " + fmtHours(x.remainingMinutes)
+        + "，调整后容量 " + fmtHours(x.capacityMinutes) + "）";
+    }).join("；"));
+  }
+  lines.push("");
+  lines.push("请按优先级输出：1）最先处理的 2–3 件事及理由；2）每件事建议的具体动作和推进角色；3）处理后如何验证效果；4）需要人工确认的风险点。");
+  lines.push("只输出建议草稿供人工确认：不要创建或修改任何对象，不要编造未列出的对象、数字或人名。");
+  return lines.join("\n");
 }
 function deliveryPanel(p){
   var data = deliveryCache[p.id] || {};
@@ -2201,6 +2282,7 @@ function renderProject(){
     + '<span class="tag tag-primary">整体完成 ' + progress + '%</span>' + fullscreenButtonHTML() + '</div></div>';
   var overview = caliberHTML('整体进度 = Σ工作项完成度 ÷ 工作项数；指标由工作项流转、预估与自动计时汇总，不提供手填项目进度。各指标卡右上角的 ? / ! 说明该数字的细分口径与边界。分布按看板列的处理规则归类：待处理含「等待接续」列，进行中含「正常处理」的自定义列，「执行结束」列单独计数、不计未完成。')
     + projectBrief(p, m, c, cache.members)
+    + projectAiAdviceHTML()
     + '<div class="manager-kpis">'
     + metric("工作项跨度", '<span class="manager-date-value">' + fmtDate(m.startDate) + ' → ' + fmtDate(m.dueDate) + '</span>', total + " 个工作项", "all", {key:"project.span", warn:true})
     + metric("预估工时合计", fmtHours(m.estimateMinutes), "剩余 " + fmtHours(m.remainingMinutes), "estimate", {key:"project.estimate"})
@@ -2594,6 +2676,24 @@ function metricTasks(kind){
   return rows;
 }
 function onClick(e){
+  if(e.target.closest("[data-project-ai-dismiss]")){
+    var aiSig = projectAiSignals();
+    if(aiSig){
+      projectAiDismissed[aiSig.sig] = true;
+      var aiCard = e.target.closest("[data-project-ai-card]");
+      if(aiCard) aiCard.remove();
+    }
+    return;
+  }
+  var aiAdviceBtn = e.target.closest("[data-project-ai-advice]");
+  if(aiAdviceBtn){
+    var aiState = projectAiSignals();
+    if(!aiState) return;
+    if(!readAiPref()){ toast("AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用", "warn"); return; }
+    openAssistantLazy(projectAdvicePrompt(aiState), { send:true })
+      .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
+    return;
+  }
   var stageModeBtn = e.target.closest("[data-stage-mode]");
   if(stageModeBtn){ stageMode = stageModeBtn.dataset.stageMode; repaintProjectStage(); return; }
   var stageDrill = e.target.closest("[data-stage-drill]");

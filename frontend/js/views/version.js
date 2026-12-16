@@ -19,7 +19,7 @@ import { copyDeepLink, deepLinkBase, deepLinkHash } from "../core/deep-link.js";
 import { canEditReq, canFileDefect, canManageProject, canManageTestPlan, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
 import { openImportDialog } from "../core/import-wizard.js";
 import { createMentionPicker } from "../core/mention-picker.js";
-import { openReminderModal } from "../core/reminders.js";
+import { openReminderModal, offerReminderSuggestion } from "../core/reminders.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -1381,7 +1381,15 @@ function renderAll(){
     return;
   }
   var mark = focusedKey();
-  host.innerHTML = headHTML() + '<div class="vd-body">' + bodyHTML() + '</div>';
+  host.innerHTML = headHTML() + '<div class="remind-suggest vd-remind-suggest" id="versionRemindSuggest" hidden></div>'
+    + '<div class="vd-body">' + bodyHTML() + '</div>';
+  /* 临期建议：版本临近目标日或已逾期时问一句要不要设提醒；已发布/关闭/取消不打扰 */
+  if(!readOnly()){
+    offerReminderSuggestion(host.querySelector("#versionRemindSuggest"), {
+      objectType: "version", objectId: st.id,
+      dueDate: (st.version && st.version.targetDate) || (st.stat && st.stat.targetDate) || null
+    });
+  }
   UI.bindEmptyCmd(host, { "goto-demands": openDemandPool, "add-demand": openAddDemand });
   syncTabCounts();
   syncDescToggle();

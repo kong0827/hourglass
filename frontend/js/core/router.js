@@ -378,6 +378,13 @@ function showView(name, opts){
   if(returnOrigin && activeView === returnOrigin.view) setReturnOrigin(null);
   else syncReturnPill();
   syncViewHash(name);
+  /* 视图真正可交互（模块样式就绪、入口页签数据画完）后通知窗口：首屏后的延迟模块据此让路加载 */
+  var readySent = false;
+  function markViewReady(){
+    if(readySent) return;
+    readySent = true;
+    if(isCurrent()) window.dispatchEvent(new CustomEvent("ds:view-ready", { detail: { view: name } }));
+  }
   var entered = Promise.all([loadPriorities(), ensureViewCss(name)]).then(function(){
     if(!isCurrent()) return null;
     return VIEWS[name].enter ? VIEWS[name].enter(isCurrent, opts) : null;
@@ -393,9 +400,21 @@ function showView(name, opts){
   /* 看板不在当前视图时只置脏：数据脏了就静默重载，纯渲染脏了就重画；
      首次进入看板且启动时未预取（从我的工作等页面进入）则按需加载 */
   if(name === "board"){
-    if(!state.board){ showBoardSkeleton(); loadBoard({animate:true}); }
-    else if(rt.boardDataDirty){ rt.boardDataDirty = false; loadBoard({silent:true}); }
-    else if(rt.boardDirty){ rt.boardDirty = false; render({animate:false}); }
+    if(!state.board){
+      showBoardSkeleton();
+      Promise.resolve(loadBoard({animate:true})).then(markViewReady, markViewReady);
+    } else if(rt.boardDataDirty){
+      rt.boardDataDirty = false;
+      Promise.resolve(loadBoard({silent:true})).then(markViewReady, markViewReady);
+    } else if(rt.boardDirty){
+      rt.boardDirty = false;
+      render({animate:false});
+      entered.then(markViewReady);
+    } else {
+      entered.then(markViewReady);
+    }
+  } else {
+    entered.then(markViewReady);
   }
   return entered;
 }

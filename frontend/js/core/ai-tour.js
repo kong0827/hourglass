@@ -6,7 +6,7 @@
    放弃改动确认框等弹窗仍能盖在引导之上正常操作。 */
 
 import { get, load, ready, snapshot } from "./ai-actions.js";
-import { closeAssistant, isAssistantEnabled, openAssistantWith } from "./assistant.js";
+import { closeAssistantLazy, openAssistantLazy, readAiPref } from "./ai-entry.js";
 import { $ } from "./dom.js";
 import { icon } from "./icons.js";
 import { isMobile } from "./layout.js";
@@ -66,7 +66,7 @@ var STEPS = [
     title: "右下角：随时问，也能动手办",
     body: "问「我有哪些逾期的工作项」「这个版本能发了吗」只查数据、不耗额度；建任务、提需求、移列、补工时这类写操作，先生成卡片，你确认后才执行。",
     hint: "入口：右下角 ✦ · 页面右上角「问沙漏」也能打开",
-    prep: function(){ openAssistantWith(""); }
+    prep: function(){ return openAssistantLazy(""); }
   },
   {
     key: "form", sel: ["[data-ai-form-btn]"],
@@ -163,7 +163,7 @@ function stepAvailable(key){
 function stepsNow(){
   return STEPS.filter(function(st){
     if(st.final) return true;
-    if(st.key === "assistant" && !isAssistantEnabled()) return false;
+    if(st.key === "assistant" && !readAiPref()) return false;
     return stepAvailable(st.key);
   });
 }
@@ -543,7 +543,7 @@ function renderStep(){
   if(body) body.textContent = st.body;
   if(hint){ hint.textContent = st.hint || ""; hint.hidden = !st.hint; }
 
-  var showChips = !!st.final && isAssistantEnabled();
+  var showChips = !!st.final && readAiPref();
   if(chips){
     chips.hidden = !showChips;
     chips.innerHTML = showChips ? PROMPTS.map(function(p){
@@ -557,7 +557,7 @@ function renderStep(){
 
   centerCard();
 
-  if(st.key !== "assistant") closeAssistant();
+  if(st.key !== "assistant") closeAssistantLazy();
   if(st.key !== "form") closeDrawerSoft();
 
   var prep = st.prep ? Promise.resolve().then(st.prep).catch(function(){ return null; }) : Promise.resolve();
@@ -755,7 +755,7 @@ function onDocClick(e){
   if(promptBtn){
     var prompt = promptBtn.getAttribute("data-ai-prompt");
     finishTour();
-    openAssistantWith(prompt);
+    openAssistantLazy(prompt);
   }
 }
 

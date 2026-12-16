@@ -295,6 +295,14 @@ function initSmartTable(){
       saveViewState();
     }
   });
+  /* 原生 details 点空白不会自己收起；手机档位整条会搬进筛选面板，按元素引用判断。
+     进了筛选面板就是内联展开块，不按浮层收起 */
+  var smartDisplay = smartBar.querySelector(".smart-display");
+  document.addEventListener("click", function(e){
+    if(!smartDisplay || !smartDisplay.open || smartDisplay.contains(e.target)) return;
+    if(smartDisplay.closest("#mobFilterSheet")) return;
+    smartDisplay.open = false;
+  });
 }
 function enterListView(){
   initSmartTable();
@@ -1413,6 +1421,8 @@ function openTaskVersionMenu(anchor, opts){
   var el = document.createElement("div");
   el.className = "menu ver-edit-menu";
   var versions = [], chosen = (opts.initialIds || []).slice(), origin = chosen.slice(), retained = opts.retained || [];
+  var taskIds = opts.taskIds || [];
+  var recMap = {};
   var reqIds = opts.reqIds && opts.reqIds.length ? opts.reqIds : [opts.reqId];
   var cross = reqIds.length > 1;
   var sharedSet = "";
@@ -1748,12 +1758,17 @@ function openTaskVersionMenu(anchor, opts){
     var locked = versionReadOnlyForRow(v);
     var tip = versionLockTip(v);
     var meta = versionMenuMeta(v);
-    return '<div class="ver-edit-row' + (locked ? " is-locked" : "") + '">'
+    var rec = recMap[v.id];
+    return '<div class="ver-edit-row' + (locked ? " is-locked" : "") + (rec ? " is-rec" : "") + '">'
       + '<label class="ver-edit-pick" title="' + esc(tip || (on ? "取消关联该版本" : "关联该版本")) + '">'
         + '<input type="checkbox" class="cbx" data-ver-pick="' + esc(v.id) + '"' + (on ? " checked" : "") + (locked ? " disabled" : "") + ' />'
-        + '<span class="ver-edit-main"><span class="ver-edit-top"><span class="ver-edit-name">' + esc(v.name || "未命名版本") + '</span>'
+        + '<span class="ver-edit-main"><span class="ver-edit-top">'
+          + (rec ? '<span class="ver-edit-rec-tag">推荐</span>' : "")
+          + '<span class="ver-edit-name">' + esc(v.name || "未命名版本") + '</span>'
           + versionStatusTagHTML(v.status) + (locked ? '<span class="ver-edit-lock">锁定</span>' : "")
         + '</span>'
+        + (rec ? '<span class="ver-edit-why"><span class="sp-why">' + esc(rec.reason || "") + '</span>'
+          + (rec.lowConfidence ? '<span class="sp-weak">建议核对</span>' : "") + '</span>' : "")
         + (meta ? '<span class="ver-edit-meta">' + esc(meta) + '</span>' : "")
         + (v.description ? '<span class="ver-edit-desc" title="' + esc(v.description) + '">' + esc(v.description) + '</span>' : "")
         + '</span>'
@@ -1774,7 +1789,11 @@ function openTaskVersionMenu(anchor, opts){
     if(form){ renderForm(); return; }
     var ids = origin.concat(chosen).filter(function(id, i, arr){ return arr.indexOf(id) === i; });
     var missing = ids.filter(function(id){ return !versions.some(function(v){ return v.id === id; }); });
-    var body = versions.map(rowHTML).join("");
+    /* 推荐版本置顶，其余保持原顺序 */
+    var ordered = versions.slice().sort(function(a, b){
+      return (recMap[a.id] ? 0 : 1) - (recMap[b.id] ? 0 : 1);
+    });
+    var body = ordered.map(rowHTML).join("");
     body += missing.map(function(id){
       return '<div class="ver-edit-row is-locked">'
         + '<label class="ver-edit-pick" title="版本已删除或不可见，保留现有关系">'
@@ -1793,9 +1812,21 @@ function openTaskVersionMenu(anchor, opts){
         + '<button class="btn sm primary" type="button" data-ver-save>保存</button>'
       + '</div>';
   }
+  /* 推荐版本：按所选工作项所属需求 / 截止日期 / 标题相似度，只排序+标注理由，不替用户勾选 */
+  function loadRecs(){
+    if(!taskIds.length) return;
+    API.get("/api/versions/bulk-suggestions", { taskIds: taskIds.join(",") }).then(function(res){
+      if(!document.body.contains(el)) return;
+      var next = {};
+      ((res && res.items) || []).forEach(function(it){ if(it && it.id) next[it.id] = it; });
+      recMap = next;
+      if(!form) render();
+    }).catch(function(){ /* 推荐失败不影响改版本 */ });
+  }
   function load(){
     el.innerHTML = '<div class="menu-title">' + esc(opts.title) + '</div>'
       + '<div class="menu-field"><p class="foot-note" style="margin:0">版本候选加载中…</p></div>';
+    loadRecs();
     if(sharedSet) ensureUnits();
     if(reqIds.length > 1){
       /* 跨项目：只保留同时出现在每个项目版本清单里的版本，避免给工作项挂上不覆盖其项目的版本。
@@ -1976,6 +2007,7 @@ function openRowVersionMenu(btn){
     note: "版本名称仍可跳转详情；勾选后保存，只有移除已有版本或偏离需求目标时才需填写理由。",
     initialIds: t.versionIds || [],
     retained: retained,
+    taskIds: [t.id],
     demandIds: t.demandId ? [t.demandId] : [],
     onSave: function(ids, reason){
       API.put("/api/tasks/" + encodeURIComponent(t.id), taskPayloadWith(t, { versionIds: ids, versionChangeReason: reason }))
@@ -2030,6 +2062,7 @@ function openBulkVersionMenu(anchor){
     initialIds: ctx.common,
     currentIds: currentIds,
     retained: retained,
+    taskIds: ids,
     demandIds: ctx.rows.map(function(t){ return t.demandId; }).filter(Boolean),
     onSave: function(next, reason){
       if(JSON.stringify(bulkIds().slice().sort()) !== JSON.stringify(ids)){

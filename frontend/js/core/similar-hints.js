@@ -18,12 +18,15 @@ var DEBOUNCE_DESC = 1400;
 var MIN_CHARS = 3;
 
 var state = {
-  timer: null,
+  timers: {},
   seq: 0,
+  caseSeq: 0,
   collapsedKey: "",
+  collapsedCaseKey: "",
   lastDoneKey: "",
+  lastCaseKey: "",
   layerObserver: null,
-  openState: { demand: false, defect: false, case: false },
+  openState: { demand: false, defect: false, case: false, doc: false },
   booted: false
 };
 
@@ -64,6 +67,11 @@ function caseCreating() {
   return !!(title && title.textContent.indexOf("新建") === 0);
 }
 
+function docOpen() {
+  var layer = document.getElementById("dlgNewReqDoc");
+  return !!(layer && layer.classList.contains("open"));
+}
+
 /* 只在新建时提示：编辑已有需求 / 工作项时，自己就是那条「相似条目」 */
 function demandCreating() {
   var title = document.getElementById("demandFormTitle");
@@ -78,21 +86,27 @@ function currentKind(target) {
   if (target && target.id === "dTitle") return demandOpen() && demandCreating() ? "demand" : "";
   if (target && target.id === "iTitle") return taskOpen() && taskCreating() ? "defect" : "";
   if (target && target.id === "cTitle") return caseOpen() && caseCreating() ? "case" : "";
+  if (target && target.id === "newReqDocTitle") return docOpen() ? "doc" : "";
   return "";
 }
 
 function eligible(kind) {
   if (kind === "demand") return demandOpen() && demandCreating();
-  if (kind === "defect") {
+  if (kind === "defect" || kind === "defectCase") {
     var type = document.getElementById("iItemType");
     return taskOpen() && taskCreating() && !!type && type.value === "bug";
   }
   if (kind === "case") return caseOpen() && caseCreating();
+  if (kind === "doc") return docOpen();
   return false;
 }
 
 function anchorOf(kind) {
   if (kind === "case") return document.getElementById("fCaseTitle");
+  if (kind === "doc") return document.getElementById("newReqDocTitle");
+  if (kind === "defectCase") {
+    return document.querySelector('[data-sim-hint="defect"]') || document.getElementById("fTitle");
+  }
   return document.getElementById(kind === "demand" ? "fDemandTitle" : "fTitle");
 }
 
@@ -107,6 +121,14 @@ function boxOf(kind, create) {
   box.setAttribute("role", "status");
   box.setAttribute("aria-live", "polite");
   box.hidden = true;
+  if (kind === "doc" && anchor.closest) {
+    /* 新建文档弹窗里标题字段自带计数行：整块插在该字段小节之后，不拆散 input 与计数 */
+    var sec = anchor.closest(".nd-sec");
+    if (sec && sec.parentNode) {
+      sec.parentNode.insertBefore(box, sec.nextSibling);
+      return box;
+    }
+  }
   anchor.parentNode.insertBefore(box, anchor.nextSibling);
   return box;
 }
@@ -122,7 +144,9 @@ function hide(kind) {
 function hideAll() {
   hide("demand");
   hide("defect");
+  hide("defectCase");
   hide("case");
+  hide("doc");
 }
 
 /* ==================== 触发 ==================== */
@@ -130,41 +154,52 @@ function hideAll() {
 function onInput(e) {
   var t = e.target;
   if (!t || !t.id) return;
-  if (t.id === "dTitle" || t.id === "iTitle" || t.id === "cTitle") {
-    schedule(currentKind(t), DEBOUNCE_TITLE);
+  if (t.id === "dTitle" || t.id === "iTitle" || t.id === "cTitle" || t.id === "newReqDocTitle") {
+    var kind = currentKind(t);
+    schedule(kind, DEBOUNCE_TITLE);
+    if (t.id === "iTitle") schedule(kind === "defect" ? "defectCase" : "", DEBOUNCE_TITLE);
     return;
   }
   /* 描述只影响排序：标题已写过时，描述补完再刷新一次，不跟着每个字请求 */
   if (t.id === "dDesc") schedule(demandOpen() && demandCreating() ? "demand" : "", DEBOUNCE_DESC);
-  if (t.id === "iDesc") schedule(taskOpen() && taskCreating() ? "defect" : "", DEBOUNCE_DESC);
+  if (t.id === "iDesc") {
+    schedule(taskOpen() && taskCreating() ? "defect" : "", DEBOUNCE_DESC);
+    schedule(eligible("defectCase") ? "defectCase" : "", DEBOUNCE_DESC);
+  }
   if (t.id === "cPrecondition") schedule(caseOpen() && caseCreating() ? "case" : "", DEBOUNCE_DESC);
 }
 
 function onChange(e) {
   var t = e.target;
   if (!t || !t.id) return;
-  if (t.id === "iItemType" || t.id === "dReq" || t.id === "iReq") {
+  if (t.id === "iItemType" || t.id === "dReq" || t.id === "iReq" || t.id === "newReqDocProject") {
     /* 类型 / 项目变了，旧结果不再可信：先收起来，再按新条件查 */
     var kind = t.id === "iItemType"
       ? (taskOpen() && taskCreating() ? "defect" : "")
-      : (t.id === "dReq" ? "demand" : "defect");
+      : (t.id === "dReq" ? "demand" : (t.id === "newReqDocProject" ? "doc" : "defect"));
     hide(kind);
     state.lastDoneKey = "";
+    if (kind === "defect") {
+      hide("defectCase");
+      state.lastCaseKey = "";
+    }
     schedule(kind, 200);
+    if (kind === "defect") schedule("defectCase", 200);
   }
 }
 
 function schedule(kind, delay) {
-  if (state.timer) {
-    clearTimeout(state.timer);
-    state.timer = null;
+  if (!kind) return;
+  if (state.timers[kind]) {
+    clearTimeout(state.timers[kind]);
+    state.timers[kind] = null;
   }
-  if (!kind || !eligible(kind)) {
-    if (kind) hide(kind);
+  if (!eligible(kind)) {
+    hide(kind);
     return;
   }
-  state.timer = setTimeout(function () {
-    state.timer = null;
+  state.timers[kind] = setTimeout(function () {
+    state.timers[kind] = null;
     run(kind);
   }, delay || DEBOUNCE_TITLE);
 }
@@ -200,6 +235,14 @@ function payloadOf(kind) {
       description: readValue("cPrecondition") || null
     };
   }
+  if (kind === "doc") {
+    return {
+      kind: "doc",
+      projectId: readValue("newReqDocProject") || null,
+      title: readValue("newReqDocTitle"),
+      description: null
+    };
+  }
   return {
     kind: "defect",
     projectId: readValue("iReq") || null,
@@ -211,6 +254,10 @@ function payloadOf(kind) {
 function run(kind) {
   if (!eligible(kind)) {
     hide(kind);
+    return;
+  }
+  if (kind === "defectCase") {
+    runCaseHints();
     return;
   }
   var payload = payloadOf(kind);
@@ -239,6 +286,44 @@ function run(kind) {
   });
 }
 
+/* 新建缺陷时顺带提示相近的已有用例：只读推荐，不阻断建单；保存缺陷后在详情里可一键关联 */
+function runCaseHints() {
+  if (!eligible("defectCase")) {
+    hide("defectCase");
+    return;
+  }
+  var title = readValue("iTitle");
+  if (title.replace(/\s+/g, "").length < MIN_CHARS) {
+    hide("defectCase");
+    state.lastCaseKey = "";
+    return;
+  }
+  var desc = readDesc("iDesc");
+  var projectId = readValue("iReq") || "";
+  var key = "defectCase|" + projectId + "|" + title + "|" + desc.slice(0, 120);
+  if (key === state.lastCaseKey) return;
+  if (key !== state.collapsedCaseKey) state.collapsedCaseKey = "";
+
+  var seq = ++state.caseSeq;
+  API.get("/api/test-cases/link-suggestions", {
+    title: title,
+    description: desc,
+    projectId: projectId,
+    excludeIds: ""
+  }).then(function (res) {
+    if (seq !== state.caseSeq || !eligible("defectCase")) return;
+    state.lastCaseKey = key;
+    var items = ((res && res.items) || []).filter(function (it) { return it && it.id; });
+    if (!items.length || key === state.collapsedCaseKey) {
+      hide("defectCase");
+      return;
+    }
+    renderCaseHints(items, key);
+  }).catch(function () {
+    if (seq === state.caseSeq) hide("defectCase");
+  });
+}
+
 /* ==================== 渲染 ==================== */
 
 function caseNoFromNo(no) {
@@ -252,10 +337,11 @@ function caseNoFromNo(no) {
 function render(kind, items, key) {
   var box = boxOf(kind, true);
   if (!box) return;
-  var noun = kind === "demand" ? "需求" : kind === "case" ? "用例" : "缺陷";
+  var noun = kind === "demand" ? "需求" : kind === "case" ? "用例" : kind === "doc" ? "文档" : "缺陷";
   var rows = items.map(function (it) {
     var no = kind === "demand" ? demandNoText(it.itemNo)
       : kind === "case" ? caseNoFromNo(it.itemNo)
+      : kind === "doc" ? ""
       : itemNoText(it.itemNo);
     var meta = [it.projectName || "未归属项目", it.statusName || it.status || "状态未知",
       "相似 " + Math.round((it.score || 0) * 100) + "%"];
@@ -281,14 +367,51 @@ function render(kind, items, key) {
   box.hidden = false;
 }
 
+function renderCaseHints(items, key) {
+  var box = boxOf("defectCase", true);
+  if (!box) return;
+  var rows = items.map(function (it) {
+    var no = it.itemNo ? String(it.itemNo) : "";
+    var meta = [it.projectName || "未归属项目", it.statusName || it.status || "状态未知", it.reason || ""]
+      .filter(Boolean).join(" · ");
+    return '<li class="sim-hint-row">'
+      + '<div class="sim-hint-top">'
+      + (no ? '<span class="sim-hint-no">' + esc(no) + '</span>' : "")
+      + '<span class="sim-hint-title">' + esc(it.title || "") + '</span>'
+      + '<button class="sim-hint-open" type="button" data-sim-open="' + esc(it.id || "")
+      + '" data-sim-kind="case" data-sim-proj="' + esc(it.projectId || "") + '">打开</button>'
+      + '</div>'
+      + '<div class="sim-hint-meta">' + esc(meta)
+      + (it.lowConfidence ? ' <span class="sp-weak">建议核对</span>' : '') + '</div>'
+      + (it.snippet ? '<div class="sim-hint-snip">' + esc(it.snippet) + '</div>' : "")
+      + '</li>';
+  }).join("");
+  box.innerHTML =
+    '<div class="sim-hint-head">'
+      + '<b>可能已有类似的用例</b>'
+      + '<span>按标题与描述的相似度，仅供参考；保存缺陷后可在详情里关联来源用例</span>'
+      + '<button class="sim-hint-collapse" type="button" data-sim-collapse="' + esc(key) + '">收起</button>'
+      + '</div>'
+      + '<ul class="sim-hint-list">' + rows + '</ul>';
+  box.hidden = false;
+}
+
 /* ==================== 交互 ==================== */
 
 function onClick(e) {
   var collapse = e.target.closest && e.target.closest("[data-sim-collapse]");
   if (collapse) {
     e.preventDefault();
-    state.collapsedKey = collapse.getAttribute("data-sim-collapse") || "";
-    hideAll();
+    var ck = collapse.getAttribute("data-sim-collapse") || "";
+    if (ck.indexOf("defectCase|") === 0) {
+      state.collapsedCaseKey = ck;
+      hide("defectCase");
+      return;
+    }
+    var ckind = ck.split("|")[0];
+    state.collapsedKey = ck;
+    hide(ckind || "demand");
+    if (ckind === "defect") hide("defectCase");
     return;
   }
   var open = e.target.closest && e.target.closest("[data-sim-open]");
@@ -300,6 +423,13 @@ function onClick(e) {
   if (kind === "defect") {
     /* 新标签打开，保住抽屉里正在写的草稿 */
     window.open(taskLink(id), "_blank", "noopener");
+    return;
+  }
+  if (kind === "doc") {
+    /* 文档有深链：新标签打开原文，弹窗里填到一半的标题不丢 */
+    var durl = window.location.origin + window.location.pathname
+      + "#/requirements?doc=" + encodeURIComponent(id);
+    window.open(durl, "_blank", "noopener");
     return;
   }
   if (kind === "case") {
@@ -325,11 +455,13 @@ function syncOpenState() {
   var now = {
     demand: demandOpen() && demandCreating(),
     defect: taskOpen() && taskCreating(),
-    case: caseOpen() && caseCreating()
+    case: caseOpen() && caseCreating(),
+    doc: docOpen()
   };
   var prev = state.openState;
   state.openState = now;
-  return now.demand !== prev.demand || now.defect !== prev.defect || now.case !== prev.case;
+  return now.demand !== prev.demand || now.defect !== prev.defect
+    || now.case !== prev.case || now.doc !== prev.doc;
 }
 
 function observeLayers() {
@@ -339,15 +471,18 @@ function observeLayers() {
       if (!syncOpenState()) return;
       hideAll();
       state.lastDoneKey = "";
+      state.lastCaseKey = "";
       /* 新建页重新打开时，按已经填好的标题再查一次 */
       if (demandOpen() && demandCreating() && eligible("demand")) schedule("demand", 300);
       if (taskOpen() && taskCreating() && eligible("defect")) schedule("defect", 300);
+      if (taskOpen() && taskCreating() && eligible("defectCase")) schedule("defectCase", 300);
       if (caseOpen() && caseCreating() && eligible("case")) schedule("case", 300);
+      if (docOpen() && eligible("doc")) schedule("doc", 300);
     });
   }
   state.openState = { demand: demandOpen() && demandCreating(), defect: taskOpen() && taskCreating(),
-    case: caseOpen() && caseCreating() };
-  ["dlgDemand", "taskDrawer", "dlgCase"].forEach(function (id) {
+    case: caseOpen() && caseCreating(), doc: docOpen() };
+  ["dlgDemand", "taskDrawer", "dlgCase", "dlgNewReqDoc"].forEach(function (id) {
     var el = document.getElementById(id);
     if (!el || el.__simWatched) return;
     el.__simWatched = true;
@@ -358,13 +493,18 @@ function observeLayers() {
 }
 
 function resetAll() {
-  if (state.timer) {
-    clearTimeout(state.timer);
-    state.timer = null;
-  }
+  Object.keys(state.timers).forEach(function (k) {
+    if (state.timers[k]) {
+      clearTimeout(state.timers[k]);
+      state.timers[k] = null;
+    }
+  });
   state.seq++;
+  state.caseSeq++;
   state.lastDoneKey = "";
+  state.lastCaseKey = "";
   state.collapsedKey = "";
+  state.collapsedCaseKey = "";
   hideAll();
 }
 

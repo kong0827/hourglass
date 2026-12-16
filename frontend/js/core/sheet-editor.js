@@ -1,7 +1,7 @@
 /* core/sheet-editor · Univer 电子表格文档编辑器/阅读器（vendor 懒加载，含筛选/排序/条件格式/数据校验/超链接/查找替换） */
 
 import { API } from "./api.js";
-import { esc, toast } from "./ui.js";
+import { esc, toast, copyToClipboard } from "./ui.js";
 import { createSheetMention } from "./sheet-mention.js";
 import { openAttPreview, copyImageElement } from "./att-preview.js";
 /* doc-editor 约 215KB，只有「查找替换」用得到：静态引入会让所有挂表格的页面
@@ -308,7 +308,8 @@ function ensureSheetImageMenuStyle(){
     ".hg-sheet-imgmenu button{display:flex;align-items:center;width:100%;height:30px;padding:0 10px;border:0;" +
     "border-radius:var(--r-xs);background:none;color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer;}" +
     ".hg-sheet-imgmenu button:hover{background:var(--surface-hover);}" +
-    ".hg-sheet-imgmenu button.danger{color:var(--danger);}";
+    ".hg-sheet-imgmenu button.danger{color:var(--danger);}" +
+    ".hg-sheet-imgmenu-sep{height:1px;margin:4px 6px;background:var(--border);}";
   document.head.appendChild(st);
 }
 
@@ -325,6 +326,12 @@ function openSheetImageMenu(x, y, items){
   el.className = "hg-sheet-imgmenu";
   el.setAttribute("role", "menu");
   items.forEach(function(it){
+    if(it.sep){
+      var sep = document.createElement("div");
+      sep.className = "hg-sheet-imgmenu-sep";
+      el.appendChild(sep);
+      return;
+    }
     var btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = it.label;
@@ -361,9 +368,11 @@ function openSheetImageMenu(x, y, items){
 
 /**
  * 在 container 内挂载一个 Univer 工作簿视图。
- * opts: { container, snapshot, readOnly, onDirty, mention, onUploadImage }
+ * opts: { container, snapshot, readOnly, onDirty, mention, onUploadImage, onComment, canComment }
  * mention（可选，仅编辑态）: { canOpen, excludeUserId, loadMembers } —— 单元格内 @提及候选
  * onUploadImage（可选，仅编辑态）: function(file) → Promise<{url}> —— 粘贴图片先上传站内附件
+ * onComment（可选，只读态）: function(ref) —— 右键「添加单元格批注」，ref 为 Sheet1!B3 引用
+ * canComment（可选）: function() → boolean —— 当前是否允许批注，决定菜单项显隐
  * 返回 handle：getSnapshot/getText/setReadOnly/dispose
  */
 export async function openSheetView(opts){
@@ -478,6 +487,271 @@ export async function openSheetView(opts){
     }catch(e){ return null; }
   }
 
+  var readOnlyNow = !!opts.readOnly;
+  var readOnly$ = null;
+
+  /* 主网格视口内的单元格命中（行/列表头、滚动条不算） */
+  function gridCellAtEvent(ev){
+    if(!ev || !ev.target || ev.target.tagName !== "CANVAS" || !host.contains(ev.target)) return null;
+    try{
+      var ru = currentRenderUnit();
+      var scene = ru && ru.scene;
+      if(!scene) return null;
+      var vp = scene.getActiveViewportByCoord(ER.Vector2.FromArray([ev.offsetX, ev.offsetY]));
+      if(!vp || !vp.viewportKey || vp.viewportKey.indexOf("viewMain") !== 0) return null;
+      var skMgr = ru.with && window.UniverSheetsUi && window.UniverSheetsUi.SheetSkeletonManagerService
+        ? ru.with(window.UniverSheetsUi.SheetSkeletonManagerService) : null;
+      var sk = skMgr && typeof skMgr.getCurrentSkeleton === "function" ? skMgr.getCurrentSkeleton() : null;
+      if(!sk) return null;
+      var coord = scene.getCoordRelativeToViewport(ER.Vector2.FromArray([ev.offsetX, ev.offsetY]));
+      var scroll = scene.getScrollXYInfoByViewport(coord, vp);
+      var scale = scene.getAncestorScale();
+      var cell = sk.getCellWithCoordByOffset(coord.x, coord.y, scale.scaleX, scale.scaleY, scroll);
+      if(!cell) return null;
+      return { row: cell.actualRow, col: cell.actualColumn };
+    }catch(e){ return null; }
+  }
+
+  /* 右键落在现有选区外时先选中该格，与原生命令对选区的预期一致 */
+  function ensureCellSelected(cell){
+    if(!cell) return;
+    try{
+      var ws = wb.getActiveSheet();
+      if(!ws) return;
+      var sel = typeof ws.getSelection === "function" ? ws.getSelection() : null;
+      var ar = sel && typeof sel.getActiveRange === "function" ? sel.getActiveRange() : null;
+      var r = ar && typeof ar.getRange === "function" ? ar.getRange() : null;
+      if(r && cell.row >= r.startRow && cell.row <= r.endRow && cell.col >= r.startColumn && cell.col <= r.endColumn) return;
+      var rg = ws.getRange(cell.row, cell.col);
+      if(rg && typeof rg.activate === "function") rg.activate();
+    }catch(e){ /* 选区更新失败不影响菜单 */ }
+  }
+
+  function currentSelectionRef(){
+    try{
+      var ws = wb.getActiveSheet();
+      if(!ws) return null;
+      var sel = typeof ws.getSelection === "function" ? ws.getSelection() : null;
+      var range = sel && typeof sel.getActiveRange === "function" ? sel.getActiveRange() : null;
+      if(!range) return null;
+      return quoteSheetName(ws.getSheetName()) + "!" + rangeToA1(range.getRange());
+    }catch(ex){ return null; }
+  }
+
+  function selectionDisplayText(){
+    try{
+      var ws = wb.getActiveSheet();
+      if(!ws) return "";
+      var sel = typeof ws.getSelection === "function" ? ws.getSelection() : null;
+      var ar = sel && typeof sel.getActiveRange === "function" ? sel.getActiveRange() : null;
+      if(!ar) return "";
+      var matrix = typeof ar.getDisplayValues === "function" ? ar.getDisplayValues() : ar.getValues();
+      var out = [];
+      (matrix || []).forEach(function(row){
+        var cells = (row || []).map(function(v){
+          if(v == null) return "";
+          if(typeof v === "object" && v.body && typeof v.body.dataStream === "string") return v.body.dataStream;
+          return String(v);
+        });
+        while(cells.length && cells[cells.length - 1] === "") cells.pop();
+        out.push(cells.join("\t"));
+      });
+      while(out.length && out[out.length - 1] === "") out.pop();
+      return out.join("\n");
+    }catch(e){ return ""; }
+  }
+
+  function openFindPanel(){
+    return import("./doc-editor.js").then(function(m){
+      m.focusUniverCanvas(host);
+      return m.runUniverCommand(univer, "ui.operation.open-find-dialog");
+    });
+  }
+
+  /* 只读阅读态的右键菜单：Univer 原生菜单在只读下大多是禁用项，改为自绘精简菜单 */
+  function openReadonlyMenu(x, y, hit){
+    var items = [];
+    if(hit && hit.source){
+      var src = hit.source;
+      items.push({ label: "查看大图", onClick: function(){ openSheetImagePreview(src, container); } });
+      items.push({ label: "复制图片", onClick: function(){ copySheetImage(src); } });
+      items.push({ sep: true });
+    }
+    items.push({
+      label: "复制选区文本",
+      onClick: function(){
+        var text = selectionDisplayText();
+        if(!text){ toast("选区没有可复制的文本", "warn"); return; }
+        copyToClipboard(text, "已复制选区文本");
+      }
+    });
+    items.push({
+      label: "全选",
+      onClick: function(){
+        try{
+          if(cmdService && typeof cmdService.executeCommand === "function"){
+            cmdService.executeCommand("sheet.command.select-all", { expandToGapFirst: false, loop: false });
+          }
+        }catch(e){ /* 命令不可用时不处理 */ }
+      }
+    });
+    items.push({
+      label: "查找",
+      onClick: function(){
+        var p = openFindPanel();
+        if(p && typeof p.catch === "function"){
+          p.catch(function(){ toast("查找面板打开失败", "bad"); });
+        }
+      }
+    });
+    var canComment = typeof opts.onComment === "function"
+      && (typeof opts.canComment !== "function" || opts.canComment());
+    if(canComment){
+      items.push({ sep: true });
+      items.push({
+        label: "添加单元格批注",
+        onClick: function(){
+          var ref = currentSelectionRef();
+          if(!ref){ toast("未选中单元格", "warn"); return; }
+          try{ opts.onComment(ref); }catch(e){ /* 由调用方提示 */ }
+        }
+      });
+    }
+    openSheetImageMenu(x, y, items);
+  }
+
+  /* 编辑态：把合并/换行/对齐/数字格式/筛选/条件格式/数据校验补进 Univer 原生右键菜单 */
+  function installEditContextMenu(){
+    try{
+      var UI = window.UniverUi;
+      var menus = injector && UI && UI.IMenuManagerService ? injector.get(UI.IMenuManagerService) : null;
+      if(!menus || typeof menus.mergeMenu !== "function") return;
+      var posMain = (UI.ContextMenuPosition && UI.ContextMenuPosition.MAIN_AREA) || "contextMenu.mainArea";
+      var groupFormat = (UI.ContextMenuGroup && UI.ContextMenuGroup.FORMAT) || "contextMenu.format";
+      var groupData = (UI.ContextMenuGroup && UI.ContextMenuGroup.DATA) || "contextMenu.data";
+      var rx = window.rxjs;
+      if(rx && typeof rx.BehaviorSubject === "function" && !readOnly$){
+        readOnly$ = new rx.BehaviorSubject(readOnlyNow);
+      }
+
+      function hiddenWhenReadOnly(item){
+        if(readOnly$) item.hidden$ = readOnly$;
+        return item;
+      }
+
+      function selectionStyleParams(value){
+        try{
+          var ws = wb.getActiveSheet();
+          if(!ws) return null;
+          var sel = typeof ws.getSelection === "function" ? ws.getSelection() : null;
+          var ar = sel && typeof sel.getActiveRange === "function" ? sel.getActiveRange() : null;
+          var r = ar && typeof ar.getRange === "function" ? ar.getRange() : null;
+          if(!r) return null;
+          var out = {
+            unitId: wb.getId(),
+            subUnitId: ws.getSheetId(),
+            range: {
+              startRow: r.startRow, endRow: r.endRow,
+              startColumn: r.startColumn, endColumn: r.endColumn,
+              rangeType: r.rangeType == null ? 0 : r.rangeType
+            }
+          };
+          if(value !== undefined) out.value = value;
+          return out;
+        }catch(e){ return null; }
+      }
+
+      function buttonCfg(order, key, cmdId, title, paramsFn){
+        return {
+          order: order,
+          menuItemFactory: function(){
+            var item = hiddenWhenReadOnly({
+              id: key,
+              commandId: cmdId,
+              type: UI.MenuItemType.BUTTON,
+              title: title
+            });
+            if(paramsFn){
+              item.params = function(){
+                try{ return paramsFn() || {}; }catch(e){ return {}; }
+              };
+            }
+            return item;
+          }
+        };
+      }
+
+      function submenuCfg(order, key, title, children){
+        var cfg = {
+          order: order,
+          menuItemFactory: function(){
+            return hiddenWhenReadOnly({
+              id: key,
+              type: UI.MenuItemType.SUBITEMS,
+              title: title
+            });
+          }
+        };
+        Object.keys(children).forEach(function(k){ cfg[k] = children[k]; });
+        return cfg;
+      }
+
+      var P = "hg.sheet.ctx.";
+      var styleValue = function(v){ return function(){ return selectionStyleParams(v); }; };
+
+      var mergeMenuCfg = {};
+      mergeMenuCfg[P + "merge.all"] = buttonCfg(0, P + "merge.all", "sheet.command.add-worksheet-merge-all", "全部合并");
+      mergeMenuCfg[P + "merge.vertical"] = buttonCfg(1, P + "merge.vertical", "sheet.command.add-worksheet-merge-vertical", "垂直合并");
+      mergeMenuCfg[P + "merge.horizontal"] = buttonCfg(2, P + "merge.horizontal", "sheet.command.add-worksheet-merge-horizontal", "水平合并");
+      mergeMenuCfg[P + "merge.cancel"] = buttonCfg(3, P + "merge.cancel", "sheet.command.remove-worksheet-merge", "取消合并");
+
+      var halignCfg = {};
+      halignCfg[P + "halign.left"] = buttonCfg(0, P + "halign.left", "sheet.command.set-horizontal-text-align", "左对齐", styleValue(1));
+      halignCfg[P + "halign.center"] = buttonCfg(1, P + "halign.center", "sheet.command.set-horizontal-text-align", "居中对齐", styleValue(2));
+      halignCfg[P + "halign.right"] = buttonCfg(2, P + "halign.right", "sheet.command.set-horizontal-text-align", "右对齐", styleValue(3));
+
+      var valignCfg = {};
+      valignCfg[P + "valign.top"] = buttonCfg(0, P + "valign.top", "sheet.command.set-vertical-text-align", "顶部对齐", styleValue(1));
+      valignCfg[P + "valign.middle"] = buttonCfg(1, P + "valign.middle", "sheet.command.set-vertical-text-align", "垂直居中", styleValue(2));
+      valignCfg[P + "valign.bottom"] = buttonCfg(2, P + "valign.bottom", "sheet.command.set-vertical-text-align", "底部对齐", styleValue(3));
+
+      var cfCfg = {};
+      cfCfg[P + "cf.manage"] = buttonCfg(0, P + "cf.manage", "sheet.operation.open.conditional.formatting.panel", "管理规则", function(){ return { value: 2 }; });
+      cfCfg[P + "cf.create"] = buttonCfg(1, P + "cf.create", "sheet.operation.open.conditional.formatting.panel", "新建规则", function(){ return { value: 1 }; });
+      cfCfg[P + "cf.clear"] = buttonCfg(2, P + "cf.clear", "sheet.operation.open.conditional.formatting.panel", "清除所选区域规则", function(){ return { value: 9 }; });
+
+      var formatCfg = {};
+      formatCfg[P + "numfmt"] = buttonCfg(4, P + "numfmt", "sheet.operation.open.numfmt.panel", "数字格式");
+      formatCfg[P + "merge"] = submenuCfg(5, P + "merge", "合并单元格", mergeMenuCfg);
+      formatCfg[P + "wrap"] = buttonCfg(6, P + "wrap", "sheet.command.set-text-wrap", "自动换行", function(){
+        var p = selectionStyleParams();
+        if(!p) return null;
+        var ws = wb.getActiveSheet();
+        var sel = ws && typeof ws.getSelection === "function" ? ws.getSelection() : null;
+        var ar = sel && typeof sel.getActiveRange === "function" ? sel.getActiveRange() : null;
+        var cur = ar && typeof ar.getWrapStrategy === "function" ? ar.getWrapStrategy() : 1;
+        p.value = cur === 3 ? 1 : 3;
+        return p;
+      });
+      formatCfg[P + "halign"] = submenuCfg(7, P + "halign", "水平对齐", halignCfg);
+      formatCfg[P + "valign"] = submenuCfg(8, P + "valign", "垂直对齐", valignCfg);
+
+      var dataCfg = {};
+      dataCfg[P + "filter"] = buttonCfg(1, P + "filter", "sheet.command.smart-toggle-filter", "筛选");
+      dataCfg[P + "filter.clear"] = buttonCfg(2, P + "filter.clear", "sheet.command.remove-sheet-filter", "清除筛选");
+      dataCfg[P + "cf"] = submenuCfg(3, P + "cf", "条件格式", cfCfg);
+      /* 原生 toggle 命令在 1.3.1 里 open() 后立即判定 isOpen 又关掉；直接走 open 并传非空参数 */
+      dataCfg[P + "dv"] = buttonCfg(4, P + "dv", "data-validation.operation.open-validation-panel", "数据校验", function(){ return {}; });
+
+      var patch = {};
+      patch[posMain] = {};
+      patch[posMain][groupFormat] = formatCfg;
+      patch[posMain][groupData] = dataCfg;
+      menus.mergeMenu(patch);
+    }catch(ex){ /* 版本差异导致菜单结构不兼容时退回原生右键菜单 */ }
+  }
+  installEditContextMenu();
+
   /* 粘贴图片默认落为当前单元格的单元格图片（按格宽高等比缩放，行列尺寸变化时随格重排）；
      一次粘贴多张时保留原生浮动图（同一格放不下多张）；工具栏「浮动图片」入口不带 files，仍插浮动图 */
   var pasteCellSub = null;
@@ -502,14 +776,14 @@ export async function openSheetView(opts){
   }
 
   function onImagePreviewClick(ev){
-    if(!opts.readOnly) return;
+    if(!readOnlyNow) return;
     var hit = imageAtEvent(ev);
     if(!hit || !openSheetImagePreview(hit.source, container)) return;
     ev.preventDefault();
     ev.stopPropagation();
   }
   function onImagePreviewDblClick(ev){
-    if(opts.readOnly) return;
+    if(readOnlyNow) return;
     var hit = imageAtEvent(ev);
     if(!hit || !openSheetImagePreview(hit.source, container)) return;
     /* 拦在画布之前，阻止 Univer 双击进入单元格编辑 */
@@ -517,8 +791,19 @@ export async function openSheetView(opts){
     ev.stopPropagation();
   }
   var pendingCellMenu = null;
+  var pendingReadonlyMenu = null;
   function onImagePointerDown(ev){
-    if(ev.button !== 2){ pendingCellMenu = null; return; }
+    if(ev.button !== 2){ pendingCellMenu = null; pendingReadonlyMenu = null; return; }
+    if(readOnlyNow){
+      var cell = gridCellAtEvent(ev);
+      if(!cell){ pendingReadonlyMenu = null; return; }
+      /* 只读态：拦下 Univer 原生右键（pointerdown 触发），右键落在选区外先改选该格 */
+      pendingReadonlyMenu = { cell: cell, hit: imageAtEvent(ev) };
+      ensureCellSelected(cell);
+      ev.stopPropagation();
+      return;
+    }
+    pendingReadonlyMenu = null;
     var hit = imageAtEvent(ev);
     if(!hit || hit.kind !== "cell"){ pendingCellMenu = null; return; }
     /* 只截单元格图片：浮动图右键仍交给 Univer 原生菜单（裁剪/翻转/排列/组合等） */
@@ -526,6 +811,20 @@ export async function openSheetView(opts){
     ev.stopPropagation();
   }
   function onImageContextMenu(ev){
+    if(readOnlyNow){
+      var rmenu = pendingReadonlyMenu;
+      pendingReadonlyMenu = null;
+      if(!rmenu){
+        var rcell = gridCellAtEvent(ev);
+        if(!rcell) return;
+        ensureCellSelected(rcell);
+        rmenu = { cell: rcell, hit: imageAtEvent(ev) };
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+      openReadonlyMenu(ev.clientX, ev.clientY, rmenu.hit);
+      return;
+    }
     var hit = pendingCellMenu || imageAtEvent(ev);
     pendingCellMenu = null;
     if(!hit || hit.kind !== "cell") return;
@@ -533,10 +832,8 @@ export async function openSheetView(opts){
     ev.stopPropagation();
     var items = [
       { label: "查看大图", onClick: function(){ openSheetImagePreview(hit.source, container); } },
-      { label: "复制图片", onClick: function(){ copySheetImage(hit.source); } }
-    ];
-    if(!opts.readOnly){
-      items.push({
+      { label: "复制图片", onClick: function(){ copySheetImage(hit.source); } },
+      {
         label: "删除图片", danger: true,
         onClick: function(){
           try{
@@ -546,8 +843,8 @@ export async function openSheetView(opts){
             });
           }catch(e){ /* 命令失败时保留单元格内容 */ }
         }
-      });
-    }
+      }
+    ];
     openSheetImageMenu(ev.clientX, ev.clientY, items);
   }
   container.addEventListener("click", onImagePreviewClick, true);
@@ -636,16 +933,7 @@ export async function openSheetView(opts){
     getSnapshot: function(){ return wb.save(); },
     getText: function(){ return sheetSnapshotText(wb.save()); },
     /* 当前选区引用：Sheet1!B3 或 Sheet1!B3:C5；无选区/异常时返回 null */
-    getSelectionRef: function(){
-      try{
-        var ws = wb.getActiveSheet();
-        if(!ws) return null;
-        var sel = typeof ws.getSelection === "function" ? ws.getSelection() : null;
-        var range = sel && typeof sel.getActiveRange === "function" ? sel.getActiveRange() : null;
-        if(!range) return null;
-        return quoteSheetName(ws.getSheetName()) + "!" + rangeToA1(range.getRange());
-      }catch(ex){ return null; }
-    },
+    getSelectionRef: function(){ return currentSelectionRef(); },
     /* 按引用定位：切到目标工作表、选中区域并滚动到可见位置 */
     selectRef: function(ref){
       var parsed = parseCellRef(ref);
@@ -662,20 +950,18 @@ export async function openSheetView(opts){
       }catch(ex){ return false; }
     },
     setReadOnly: function(on){
-      host.classList.toggle("univer-sheet-readonly", !!on);
-      return Promise.resolve(setWorkbookMode(wb, !!on)).then(function(res){
+      readOnlyNow = !!on;
+      if(readOnly$ && typeof readOnly$.next === "function") readOnly$.next(readOnlyNow);
+      host.classList.toggle("univer-sheet-readonly", readOnlyNow);
+      closeSheetImageMenu();
+      return Promise.resolve(setWorkbookMode(wb, readOnlyNow)).then(function(res){
         /* 权限切换本身不是用户编辑：切换后重设基线，别把模式切换当成改动 */
         lastSig = sheetDataSig();
         return res;
       });
     },
     /* 查找替换：用 Univer 原生面板，范围覆盖当前工作表 / 整个工作簿 */
-    openFind: function(){
-      return import("./doc-editor.js").then(function(m){
-        m.focusUniverCanvas(host);
-        return m.runUniverCommand(univer, "ui.operation.open-find-dialog");
-      });
-    },
+    openFind: function(){ return openFindPanel(); },
     dispose: function(){
       if(disposed) return;
       disposed = true;
@@ -688,7 +974,10 @@ export async function openSheetView(opts){
       container.removeEventListener("pointerdown", onImagePointerDown, true);
       container.removeEventListener("contextmenu", onImageContextMenu, true);
       pendingCellMenu = null;
+      pendingReadonlyMenu = null;
       closeSheetImageMenu();
+      if(readOnly$ && typeof readOnly$.complete === "function"){ try{ readOnly$.complete(); }catch(e){ /* 忽略 */ } }
+      readOnly$ = null;
       if(pasteCellSub){
         if(typeof pasteCellSub === "function"){ try{ pasteCellSub(); }catch(e){ /* 忽略 */ } }
         else if(typeof pasteCellSub.dispose === "function"){ try{ pasteCellSub.dispose(); }catch(e){ /* 忽略 */ } }
@@ -699,7 +988,8 @@ export async function openSheetView(opts){
         else if(typeof dirtySub.dispose === "function"){ try{ dirtySub.dispose(); }catch(e){ /* 忽略 */ } }
       }
       try{ univer.dispose(); }catch(e){ /* 忽略 */ }
-      container.innerHTML = "";
+      /* 迟到的旧视图可能落在已被新的挂载复用的容器上：只清自己那层 host，别把新画布一起抹掉 */
+      if(host && host.parentNode === container) container.innerHTML = "";
     }
   };
 }

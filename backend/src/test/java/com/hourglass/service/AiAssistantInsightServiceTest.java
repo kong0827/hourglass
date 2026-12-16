@@ -1007,6 +1007,76 @@ class AiAssistantInsightServiceTest {
                 "低置信度候选不自动预填");
     }
 
+    @Test
+    void suggestPeopleOwnerFiltersByWriteAccessAndUsesHistory() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                member("U1", "张三"), member("U2", "李四"), member("U3", "王五"), member("U4", "赵六")));
+        when(projectAccess.canWrite(WS, "U1", "P1")).thenReturn(true);
+        when(projectAccess.canWrite(WS, "U2", "P1")).thenReturn(true);
+        when(projectAccess.canWrite(WS, "U3", "P1")).thenReturn(false);
+        when(projectAccess.canWrite(WS, "U4", "P1")).thenReturn(true);
+        Map<String, Object> workload = new HashMap<String, Object>();
+        List<Map<String, Object>> wm = new ArrayList<Map<String, Object>>();
+        wm.add(workloadRow("U1", 90));
+        wm.add(workloadRow("U2", 20));
+        wm.add(workloadRow("U3", 10));
+        wm.add(workloadRow("U4", 10));
+        workload.put("members", wm);
+        when(managerService.workload(WS, USER)).thenReturn(workload);
+        when(metaCache.columns(WS)).thenReturn(Arrays.asList(
+                column("C1", "待处理", "backlog"), column("C9", "已完成", "ended")));
+        when(taskMapper.selectAllVisible(WS, USER)).thenReturn(Arrays.asList(
+                historyTask("T1", "P1", "CAT1", "C9", "U1"),
+                historyTask("T2", "P1", "CAT1", "C9", "U1"),
+                historyTask("T3", "P1", "CAT1", "C9", "U1")));
+        when(demandMapper.selectByWorkspace(WS)).thenReturn(new ArrayList<Demand>());
+
+        List<AiAssistantDemandAssignCandidate> list = service.suggestPeople(
+                WS, USER, "owner", "登录埋点改造", "P1", "CAT1", null);
+
+        assertNotNull(list);
+        boolean hasU3 = list.stream().anyMatch(c -> "U3".equals(c.getUserId()));
+        assertFalse(hasU3, "只读权限成员不推荐为可写入的负责人");
+        assertEquals(1, list.size(), "无历史信号的成员不硬凑候选");
+        assertEquals("U1", list.get(0).getUserId());
+        assertEquals("category_history", list.get(0).getSource());
+        assertFalse(list.get(0).isLowConfidence());
+        assertTrue(list.get(0).getReason().contains("同模块历史工作项 3 个（已完成 3 个）"));
+        assertTrue(list.get(0).getReason().contains("当前负载 90% 较高"));
+    }
+
+    @Test
+    void suggestPeopleReviewerExcludesOperatorAndRequiresWrite() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                member("U1", "张三"), member("U2", "李四"), member("U3", "王五")));
+        when(projectAccess.canWrite(WS, "U1", "P1")).thenReturn(true);
+        when(projectAccess.canWrite(WS, "U2", "P1")).thenReturn(true);
+        when(projectAccess.canWrite(WS, "U3", "P1")).thenReturn(false);
+        Map<String, Object> workload = new HashMap<String, Object>();
+        List<Map<String, Object>> wm = new ArrayList<Map<String, Object>>();
+        wm.add(workloadRow("U1", 10));
+        wm.add(workloadRow("U2", 80));
+        wm.add(workloadRow("U3", 20));
+        workload.put("members", wm);
+        when(managerService.workload(WS, USER)).thenReturn(workload);
+        when(metaCache.columns(WS)).thenReturn(new ArrayList<BoardColumn>());
+        when(taskMapper.selectAllVisible(WS, USER)).thenReturn(new ArrayList<Task>());
+        when(demandMapper.selectByWorkspace(WS)).thenReturn(new ArrayList<Demand>());
+
+        List<AiAssistantDemandAssignCandidate> list = service.suggestPeople(
+                WS, USER, "reviewer", "登录埋点改造", "P1", null, null);
+
+        assertEquals(1, list.size(), "排除当前操作者与不可写成员");
+        assertEquals("U2", list.get(0).getUserId());
+        assertEquals("workload", list.get(0).getSource());
+        assertTrue(list.get(0).isLowConfidence());
+        assertTrue(list.get(0).getReason().contains("当前负载 80%"));
+    }
+
     private static Map<String, Object> workloadRow(String userId, int pct) {
         Map<String, Object> row = new HashMap<String, Object>();
         row.put("userId", userId);

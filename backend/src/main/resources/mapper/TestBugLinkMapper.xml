@@ -9,6 +9,11 @@
       (#{id}, #{workspaceId}, #{reqId}, #{bugTaskId}, #{caseId}, #{planId}, #{createdByUserId})
   </insert>
 
+  <select id="countByBugAndCase" resultType="int">
+    SELECT COUNT(*) FROM test_bug_link
+    WHERE workspace_id = #{workspaceId} AND bug_task_id = #{bugTaskId} AND case_id = #{caseId}
+  </select>
+
   <delete id="deleteByBugTaskIds">
     DELETE FROM test_bug_link
     WHERE workspace_id = #{workspaceId}

@@ -215,6 +215,12 @@ button.pseg.post:focus-visible{outline-color:var(--primary);}
 .version-task-title b{min-width:0;}
 .version-task-title .tag{flex:0 0 auto;}
 .version-task-main small{font-size:12px;line-height:1.5;color:var(--text-3);}
+/* 版本「管理工作项」推荐纳入：未选项置顶标注理由，不自动勾选 */
+.version-task-row.is-rec{background:linear-gradient(90deg,var(--primary-soft),transparent 92%);}
+.version-task-row.is-rec:hover{background:var(--primary-soft);}
+.ver-rec-tag{flex:0 0 auto;display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:var(--r-pill);
+  background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;line-height:16px;font-weight:650;}
+.version-task-rec-why{display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
 .version-change-reason{margin-top:12px;}
 /* 排期弹窗内联带入：沿用版本页工作项行样式，列表压矮，避免把 400px 弹窗撑出屏幕 */
 .dp-task-block{border:1px solid var(--border);border-radius:var(--r-sm);padding:10px 12px;}

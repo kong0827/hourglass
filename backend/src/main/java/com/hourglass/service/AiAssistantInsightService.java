@@ -1523,6 +1523,38 @@ public class AiAssistantInsightService {
         return out;
     }
 
+    /**
+     * 选择器推荐：按待填标题/项目/分类推荐工作项负责人（role=owner）或需求评审人（role=reviewer）。
+     * 复用需求候选的同一套打分（历史工作项、相似需求、负载），排除不可写成员；评审人排除当前操作者。
+     */
+    public List<AiAssistantDemandAssignCandidate> suggestPeople(String workspaceId, String userId, String role,
+                                                                String title, String projectId, String categoryId,
+                                                                String excludeId) {
+        List<AiAssistantDemandAssignCandidate> out = new ArrayList<AiAssistantDemandAssignCandidate>();
+        String reqId = Texts.trimToNull(projectId);
+        if (reqId != null) {
+            projectAccess.assertView(workspaceId, userId, reqId);
+        }
+        try {
+            boolean reviewer = "reviewer".equalsIgnoreCase(Texts.trimToNull(role));
+            String excluded = Texts.trimToNull(excludeId);
+            if (reviewer) {
+                excluded = userId;
+            }
+            List<Project> projects = loadProjects(workspaceId, userId);
+            Recommender rec = new Recommender(workspaceId, userId, projects);
+            RecTarget target = new RecTarget(null, Texts.trimToNull(title), reqId,
+                    Texts.trimToNull(categoryId), null, null, excluded);
+            List<AiAssistantDemandAssignCandidate> list = rec.candidatesFor(target, true);
+            if (list != null) {
+                out.addAll(list);
+            }
+        } catch (RuntimeException ignored) {
+            /* 推荐失败不阻塞选择器：前端退回完整成员列表 */
+        }
+        return out;
+    }
+
     private static boolean isAssignableStatus(String status) {
         return "review".equals(status) || "pass".equals(status) || "plan".equals(status);
     }
@@ -1542,6 +1574,34 @@ public class AiAssistantInsightService {
         }
     }
 
+    /** 推荐目标：可以来自已有需求，也可以是选择器里的待填标题/项目/分类 */
+    private static final class RecTarget {
+        final String id;
+        final String title;
+        final String reqId;
+        final String categoryId;
+        final String reviewerUserId;
+        final String createdBy;
+        final String excludeUserId;
+
+        RecTarget(String id, String title, String reqId, String categoryId,
+                  String reviewerUserId, String createdBy, String excludeUserId) {
+            this.id = id;
+            this.title = title;
+            this.reqId = reqId;
+            this.categoryId = categoryId;
+            this.reviewerUserId = reviewerUserId;
+            this.createdBy = createdBy;
+            this.excludeUserId = excludeUserId;
+        }
+
+        static RecTarget of(Demand d) {
+            return new RecTarget(d.getId(), d.getTitle(), Texts.trimToNull(d.getReqId()),
+                    Texts.trimToNull(d.getCategoryId()), Texts.trimToNull(d.getReviewerUserId()),
+                    Texts.trimToNull(d.getCreatedBy()), null);
+        }
+    }
+
     /** 推荐上下文：一次加载成员、负载、历史工作项与可见需求，逐条需求复用。 */
     private final class Recommender {
         final String workspaceId;
@@ -1557,6 +1617,7 @@ public class AiAssistantInsightService {
         final List<Demand> historyDemands = new ArrayList<Demand>();
         final Set<String> visibleProjects = new HashSet<String>();
         final Map<String, Boolean> viewCache = new HashMap<String, Boolean>();
+        final Map<String, Boolean> writeCache = new HashMap<String, Boolean>();
 
         Recommender(String workspaceId, String userId, List<Project> projects) {
             this.workspaceId = workspaceId;
@@ -1705,6 +1766,23 @@ public class AiAssistantInsightService {
             return Boolean.TRUE.equals(cached);
         }
 
+        private boolean canWrite(String memberId, String projectId) {
+            if (projectId == null) {
+                return true;
+            }
+            String key = memberId + "|" + projectId;
+            Boolean cached = writeCache.get(key);
+            if (cached == null) {
+                try {
+                    cached = projectAccess.canWrite(workspaceId, memberId, projectId);
+                } catch (RuntimeException e) {
+                    cached = Boolean.FALSE;
+                }
+                writeCache.put(key, cached);
+            }
+            return Boolean.TRUE.equals(cached);
+        }
+
         private String memberName(AppUser u) {
             String display = Texts.trimToNull(u.getDisplayName());
             if (display != null) {
@@ -1715,25 +1793,37 @@ public class AiAssistantInsightService {
         }
 
         private List<AiAssistantDemandAssignCandidate> candidates(Demand d) {
+            return d == null ? new ArrayList<AiAssistantDemandAssignCandidate>()
+                    : candidatesFor(RecTarget.of(d), false);
+        }
+
+        private List<AiAssistantDemandAssignCandidate> candidatesFor(RecTarget target, boolean requireWrite) {
             List<AiAssistantDemandAssignCandidate> out = new ArrayList<AiAssistantDemandAssignCandidate>();
-            if (d == null) {
+            if (target == null) {
                 return out;
             }
-            String reqId = Texts.trimToNull(d.getReqId());
+            String reqId = target.reqId;
+            String excludeUserId = target.excludeUserId;
             List<AppUser> eligible = new ArrayList<AppUser>();
             for (AppUser m : members) {
                 if (m == null || m.getId() == null) {
                     continue;
                 }
-                if (reqId != null && !canView(m.getId(), reqId)) {
+                if (excludeUserId != null && excludeUserId.equals(m.getId())) {
                     continue;
+                }
+                if (reqId != null) {
+                    boolean allowed = requireWrite ? canWrite(m.getId(), reqId) : canView(m.getId(), reqId);
+                    if (!allowed) {
+                        continue;
+                    }
                 }
                 eligible.add(m);
             }
             if (eligible.isEmpty()) {
                 return out;
             }
-            List<SimilarHit> similar = similarDemands(d, reqId);
+            List<SimilarHit> similar = similarDemands(target.title, target.id, reqId);
             boolean anySignal = false;
             for (AppUser m : eligible) {
                 String uid = m.getId();
@@ -1741,7 +1831,7 @@ public class AiAssistantInsightService {
                 double bestWeight = 0;
                 String source = null;
                 List<String> reasons = new ArrayList<String>();
-                String reviewerId = Texts.trimToNull(d.getReviewerUserId());
+                String reviewerId = target.reviewerUserId;
                 if (uid.equals(reviewerId)) {
                     score += 0.8;
                     bestWeight = 0.8;
@@ -1749,7 +1839,7 @@ public class AiAssistantInsightService {
                     reasons.add("当前需求的评审人");
                     anySignal = true;
                 }
-                String creatorId = Texts.trimToNull(d.getCreatedBy());
+                String creatorId = target.createdBy;
                 if (uid.equals(creatorId)) {
                     score += 0.65;
                     if (0.65 > bestWeight) {
@@ -1759,7 +1849,7 @@ public class AiAssistantInsightService {
                     reasons.add("当前需求的创建人");
                     anySignal = true;
                 }
-                String catId = Texts.trimToNull(d.getCategoryId());
+                String catId = target.categoryId;
                 TaskStat cs = null;
                 if (reqId != null && catId != null) {
                     Map<String, TaskStat> byOwner = categoryStats.get(reqId + "|" + catId);
@@ -1865,14 +1955,14 @@ public class AiAssistantInsightService {
             return out;
         }
 
-        private List<SimilarHit> similarDemands(Demand d, String reqId) {
+        private List<SimilarHit> similarDemands(String rawTitle, String excludeId, String reqId) {
             List<SimilarHit> hits = new ArrayList<SimilarHit>();
-            Set<String> target = bigrams(d.getTitle());
+            Set<String> target = bigrams(rawTitle);
             if (target.size() < 2) {
                 return hits;
             }
             for (Demand h : historyDemands) {
-                if (h == null || h.getId() == null || h.getId().equals(d.getId())) {
+                if (h == null || h.getId() == null || h.getId().equals(excludeId)) {
                     continue;
                 }
                 if (reqId != null && !reqId.equals(h.getReqId())) {

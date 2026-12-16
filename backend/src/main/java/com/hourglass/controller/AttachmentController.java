@@ -10,6 +10,7 @@ import com.hourglass.entity.Workspace;
 import com.hourglass.service.AttachmentService;
 import com.hourglass.service.DocPreviewService;
 import com.hourglass.service.WorkspaceService;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
@@ -31,15 +32,21 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.URLEncoder;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.ImageOutputStream;
 
 @RestController
 public class AttachmentController {
@@ -72,12 +79,17 @@ public class AttachmentController {
     private final AttachmentService attachmentService;
     private final DocPreviewService docPreviewService;
     private final WorkspaceService workspaceService;
+    /* 展示档变体按文件分段加锁：同一附件并发首访时只生成一次，不同附件互不等待 */
+    private final Object[] variantLocks = new Object[16];
 
     public AttachmentController(AttachmentService attachmentService, DocPreviewService docPreviewService,
                                 WorkspaceService workspaceService) {
         this.attachmentService = attachmentService;
         this.docPreviewService = docPreviewService;
         this.workspaceService = workspaceService;
+        for (int i = 0; i < variantLocks.length; i++) {
+            variantLocks[i] = new Object();
+        }
     }
 
     @GetMapping("/api/tasks/{taskId}/attachments")
@@ -282,9 +294,14 @@ public class AttachmentController {
         return ApiResult.ok(map);
     }
 
+    /**
+     * 附件下载；正文图片可带 w= 取展示档（只缩小不放大、落盘缓存）。
+     * 非图片、gif、原图不宽于 w、解码失败一律回原图，历史文档里已存的地址因此不受影响。
+     */
     @GetMapping("/api/attachments/{id}/download")
     public ResponseEntity<Resource> download(@PathVariable String id,
-                                             @RequestParam(required = false) String workspace) {
+                                             @RequestParam(required = false) String workspace,
+                                             @RequestParam(name = "w", required = false) Integer w) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         Attachment a = attachmentService.getVisible(ws.getId(), userId, id);
@@ -292,13 +309,19 @@ public class AttachmentController {
         if (!file.exists()) {
             throw AppException.notFound("附件文件不存在：" + a.getFilename());
         }
+        String ext = extOfStored(a.getStoredName());
+        if (w != null) {
+            ResponseEntity<Resource> variant = displayVariant(a, file, ext, w);
+            if (variant != null) {
+                return variant;
+            }
+        }
         String encoded;
         try {
             encoded = URLEncoder.encode(a.getFilename(), "UTF-8").replace("+", "%20");
         } catch (Exception e) {
             encoded = "attachment";
         }
-        String ext = extOfStored(a.getStoredName());
         boolean html = "html".equals(ext) || "htm".equals(ext);
         ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
                 /* HTML 是用户上传的可执行文档：直接打开时改为下载，避免与本应用同源渲染 */
@@ -351,16 +374,22 @@ public class AttachmentController {
                 // 解码失败则回退原图
             }
         }
-        return download(id, workspace);
+        return download(id, workspace, null);
     }
 
     private static final int THUMB_MAX = 200;
+    private static final int DISPLAY_MIN_W = 200;
+    private static final int DISPLAY_MAX_W = 2048;
+    /* 正文展示档 JPEG 质量：截图文字多，低于 0.8 会出现色块 */
+    private static final float DISPLAY_JPEG_QUALITY = 0.85f;
 
     /**
-     * 读取时按整数倍采样再解码：解码像素量始终限制在 (2*THUMB_MAX)^2 内，
+     * 读取时按整数倍采样再解码：解码像素量始终限制在 (2*上限)^2 内，
      * 大尺寸压缩图不会先整张解码，避免拖垮堆内存；输出宽高均不超过上限。
+     * onlyIfDownscale 用于展示档：原图本来就不宽于上限时返回 null，调用方回原图。
      */
-    private ResponseEntity<byte[]> buildThumb(File file, String ext) throws IOException {
+    private byte[] scaledBytes(File file, String ext, int maxW, int maxH, float jpegQuality,
+                               boolean onlyIfDownscale) throws IOException {
         ImageInputStream iis = ImageIO.createImageInputStream(file);
         if (iis == null) {
             return null;
@@ -378,7 +407,12 @@ public class AttachmentController {
                 if (sw <= 0 || sh <= 0) {
                     return null;
                 }
-                int step = Math.max(1, Math.max(sw / (THUMB_MAX * 2), sh / (THUMB_MAX * 2)));
+                if (onlyIfDownscale && sw <= maxW) {
+                    return null;
+                }
+                long stepW = (long) maxW * 2;
+                long stepH = (long) maxH * 2;
+                int step = (int) Math.max(1, Math.max(sw / stepW, sh / stepH));
                 ImageReadParam param = reader.getDefaultReadParam();
                 if (step > 1) {
                     param.setSourceSubsampling(step, step, 0, 0);
@@ -386,7 +420,7 @@ public class AttachmentController {
                 BufferedImage src = reader.read(0, param);
                 int dw = src.getWidth();
                 int dh = src.getHeight();
-                double scale = Math.min(1.0, Math.min(THUMB_MAX / (double) dw, THUMB_MAX / (double) dh));
+                double scale = Math.min(1.0, Math.min(maxW / (double) dw, maxH / (double) dh));
                 int tw = Math.max(1, (int) Math.round(dw * scale));
                 int th = Math.max(1, (int) Math.round(dh * scale));
                 boolean alpha = "png".equals(ext) || "gif".equals(ext);
@@ -401,17 +435,110 @@ public class AttachmentController {
                 g.drawImage(src, 0, 0, tw, th, null);
                 g.dispose();
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                ImageIO.write(dst, alpha ? "png" : "jpg", out);
-                return ResponseEntity.ok()
-                        .header(HttpHeaders.CACHE_CONTROL, "private, max-age=86400")
-                        .contentType(MediaType.parseMediaType(alpha ? "image/png" : "image/jpeg"))
-                        .body(out.toByteArray());
+                if (alpha) {
+                    ImageIO.write(dst, "png", out);
+                } else {
+                    writeJpeg(dst, jpegQuality, out);
+                }
+                return out.toByteArray();
             } finally {
                 reader.dispose();
             }
         } finally {
             iis.close();
         }
+    }
+
+    private static void writeJpeg(BufferedImage img, float quality, ByteArrayOutputStream out) throws IOException {
+        Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+        if (!writers.hasNext()) {
+            ImageIO.write(img, "jpg", out);
+            return;
+        }
+        ImageWriter writer = writers.next();
+        try {
+            ImageOutputStream ios = ImageIO.createImageOutputStream(out);
+            try {
+                writer.setOutput(ios);
+                ImageWriteParam param = writer.getDefaultWriteParam();
+                param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                param.setCompressionQuality(quality);
+                writer.write(null, new IIOImage(img, null, null), param);
+            } finally {
+                ios.close();
+            }
+        } finally {
+            writer.dispose();
+        }
+    }
+
+    private ResponseEntity<byte[]> buildThumb(File file, String ext) throws IOException {
+        byte[] bytes = scaledBytes(file, ext, THUMB_MAX, THUMB_MAX, 0.75f, false);
+        if (bytes == null) {
+            return null;
+        }
+        boolean alpha = "png".equals(ext) || "gif".equals(ext);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=86400")
+                .contentType(MediaType.parseMediaType(alpha ? "image/png" : "image/jpeg"))
+                .body(bytes);
+    }
+
+    /** 正文展示档：只缩小静态图；gif 保动画、webp 等 JDK8 解不了的格式一律回退原图 */
+    private ResponseEntity<Resource> displayVariant(Attachment a, File file, String ext, int requested) {
+        if (!"jpg".equals(ext) && !"jpeg".equals(ext) && !"png".equals(ext)) {
+            return null;
+        }
+        int width = Math.max(DISPLAY_MIN_W, Math.min(DISPLAY_MAX_W, requested));
+        try {
+            byte[] bytes = variantBytes(a, file, ext, width);
+            if (bytes == null) {
+                return null;
+            }
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "private, max-age=86400")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .contentType(MediaType.parseMediaType("png".equals(ext) ? "image/png" : "image/jpeg"))
+                    .body(new ByteArrayResource(bytes));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private byte[] variantBytes(Attachment a, File file, String ext, int width) throws IOException {
+        String outExt = "png".equals(ext) ? "png" : "jpg";
+        File vdir = new File(file.getAbsoluteFile().getParentFile(), "var");
+        File cache = new File(vdir, a.getStoredName() + "-w" + width + "." + outExt);
+        if (isFresh(cache, file)) {
+            return Files.readAllBytes(cache.toPath());
+        }
+        synchronized (variantLocks[(cache.getName().hashCode() & 0x7fffffff) % variantLocks.length]) {
+            if (isFresh(cache, file)) {
+                return Files.readAllBytes(cache.toPath());
+            }
+            byte[] bytes = scaledBytes(file, ext, width, Integer.MAX_VALUE, DISPLAY_JPEG_QUALITY, true);
+            if (bytes == null) {
+                return null;
+            }
+            try {
+                Files.createDirectories(vdir.toPath());
+                File tmp = new File(vdir, cache.getName() + ".tmp-" + System.nanoTime());
+                Files.write(tmp.toPath(), bytes);
+                try {
+                    Files.move(tmp.toPath(), cache.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (Exception atomicFailed) {
+                    Files.move(tmp.toPath(), cache.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (Exception ignore) {
+                /* 缓存目录不可写时照常返回本次结果，下次访问重算 */
+            }
+            return bytes;
+        }
+    }
+
+    private static boolean isFresh(File cache, File source) {
+        return cache.isFile() && cache.length() > 0 && cache.lastModified() >= source.lastModified();
     }
 
     @DeleteMapping("/api/attachments/{id}")

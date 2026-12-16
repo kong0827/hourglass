@@ -4,6 +4,7 @@ import { API } from "./api.js";
 import { icon } from "./icons.js";
 import { UI, esc, toast } from "./ui.js";
 import { triggerDownload } from "../lib/download.js";
+import { demandNoText, itemNoText } from "../lib/format.js";
 
 var KINDS = [
   { key: "task", label: "工作项", desc: "任务、故事与史诗，可指定项目、负责人与看板列" },
@@ -27,6 +28,14 @@ function kindLabel(kind) {
     if (KINDS[i].key === kind) return KINDS[i].label;
   }
   return "数据";
+}
+
+function caseNoText(no) {
+  var n = Number(no) || 0;
+  if (n <= 0) return "";
+  var s = String(n);
+  while (s.length < 3) s = "0" + s;
+  return "TC-" + s;
 }
 
 function fmtSize(bytes) {
@@ -323,6 +332,28 @@ export function openImportDialog(kind, opts) {
         }).join("") + '</tbody></table></div>';
     } else if (p.valid > 0) {
       html += '<div class="imp-note ok">校验通过' + (p.truncated ? '（至少前 50 行）' : '') + '，可以开始导入。</div>';
+    }
+
+    var simRows = (p.rows || []).filter(function (r) { return r.ok && r.similar && r.similar.length; });
+    if (simRows.length) {
+      html += '<div class="imp-sim"><div class="imp-sim-head"><b>可能已有类似条目（' + simRows.length + ' 行）</b>' +
+        '<span class="tiny">按标题与描述字面匹配，仅供核对；不阻止导入，也不会自动合并或关联。</span></div>' +
+        simRows.map(function (r) {
+          return '<div class="imp-sim-row">' +
+            '<div class="imp-sim-src"><span class="imp-sim-line">第 ' + r.row + ' 行</span><b>' + esc(r.title || "—") + '</b>' +
+            (r.project ? '<span class="tiny"> · ' + esc(r.project) + '</span>' : '') + '</div>' +
+            '<ul class="imp-sim-list">' + r.similar.map(function (s) {
+              var no = p.kind === "demand" ? demandNoText(s.itemNo)
+                : p.kind === "case" ? caseNoText(s.itemNo) : itemNoText(s.itemNo);
+              var meta = [s.projectName || "未归属项目", s.statusName || s.status || "状态未知",
+                "相似 " + Math.round((s.score || 0) * 100) + "%"];
+              return '<li class="imp-sim-item">' +
+                (no ? '<span class="imp-sim-no">' + esc(no) + '</span>' : '') +
+                '<span class="imp-sim-title">' + esc(s.title || "") + '</span>' +
+                '<span class="imp-sim-meta">' + esc(meta.join(" · ")) + '</span>' +
+                (s.snippet ? '<span class="imp-sim-snip">' + esc(s.snippet) + '</span>' : '') + '</li>';
+            }).join("") + '</ul></div>';
+        }).join("") + '</div>';
     }
 
     resultEl.innerHTML = html;

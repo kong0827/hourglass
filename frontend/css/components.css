@@ -2160,6 +2160,17 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 /* 负责人候选的当前负载：与驾驶舱同口径，超载用危险色单独提示 */
 .pp-load{display:inline-flex;align-items:center;font-size:11px;padding:1px 6px;border-radius:var(--r-pill);background:var(--surface-sunken);border:1px solid var(--border);color:var(--text-2);white-space:nowrap;flex:0 0 auto;}
 .pp-load.over{color:var(--danger-fg);background:var(--danger-soft);border-color:var(--danger-border);font-weight:600;}
+/* 人员选择器推荐分组：原因置顶展示，弱匹配带「建议核对」标签 */
+.pp-group-rec{color:var(--primary-fg);}
+.pp-group-rec i{background:var(--primary);}
+.pp-why{display:flex;align-items:flex-start;gap:4px;flex-wrap:wrap;margin-top:2px;font-size:11px;line-height:16px;color:var(--text-3);}
+.pp-why .sp-weak{font-style:normal;flex:none;}
+.pp-rec-loading{display:flex;align-items:center;gap:6px;padding:6px 10px;font-size:11px;line-height:16px;color:var(--text-3);}
+.dem-rev-main{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;}
+.dem-rev-main b{font-weight:600;}
+.dem-rev-main small{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px;line-height:15px;font-weight:400;color:var(--text-3);}
+.dem-rev-main small .sp-weak{font-style:normal;flex:none;}
+.dem-rev-sub{font-size:11px;color:var(--text-3);padding-top:4px;}
 .pp-check{flex:0 0 auto;display:inline-flex;align-items:center;gap:3px;color:var(--primary-fg);font-size:11px;font-weight:650;}
 /* 多选：行尾复选框；点行只切换勾选，底部「确定」提交 */
 .pp-box{flex:0 0 auto;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid var(--border-strong);border-radius:5px;background:var(--surface);color:var(--text-inverse);}
@@ -3213,6 +3224,20 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .ev-case-link{display:inline-block;max-width:100%;padding:1px 7px;border:1px solid var(--primary-border);border-radius:var(--r-pill);background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:600;line-height:16px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out);}
 .ev-case-link:focus-visible{outline:none;box-shadow:var(--ring-focus);}
 .ev-case-empty{font-size:12px;color:var(--text-3);}
+/* 缺陷读态「相关用例」：只提示相似用例，可一键关联为来源用例 */
+.case-rec-list{display:flex;flex-direction:column;gap:6px;width:100%;}
+.case-rec-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--primary-border);border-radius:var(--r-sm);background:var(--primary-soft);}
+.case-rec-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.case-rec-title{background:none;border:0;padding:0;border-radius:0;font-size:12px;line-height:17px;font-weight:600;align-self:flex-start;max-width:100%;}
+.case-rec-title:hover{text-decoration:underline;}
+.case-rec-meta{font-size:11px;line-height:16px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.case-rec-why{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;line-height:16px;}
+.case-rec-link{flex:none;}
+/* 依赖选择器「推荐关联工作项」分组：沿用 sp-rec 的顶部说明与底色 */
+.dep-rec{margin:0 0 4px;padding:2px;border-radius:var(--r-md);
+  background:linear-gradient(90deg,var(--primary-soft),transparent 92%);border:1px solid var(--primary-border);}
+.dep-rec .dep-opt-title{color:var(--primary-fg);}
+.dep-rec .dep-opt-meta .sp-weak{margin-left:4px;}
 .read-activity{display:flex;flex-direction:column;gap:var(--space-2);margin:0;padding:0;list-style:none;}
 .read-activity li{display:flex;gap:var(--space-2);font-size:13px;line-height:18px;color:var(--text-2);}
 .read-activity .ra-time{flex:0 0 auto;color:var(--text-3);font-size:11px;font-variant-numeric:tabular-nums;padding-top:1px;}
@@ -4046,6 +4071,23 @@ a.att-chip-main:hover{color:var(--primary-fg);}
 .imp-table td.bad{color:var(--danger-fg);}
 .imp-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .imp-actions .tiny{font-size:11px;color:var(--text-3);}
+.imp-sim{border:1px solid var(--warning-border);border-radius:9px;background:var(--warning-soft);padding:10px 12px;
+  display:flex;flex-direction:column;gap:8px;}
+.imp-sim-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
+.imp-sim-head b{font-size:12.5px;font-weight:650;color:var(--warning-fg);}
+.imp-sim-head .tiny{font-size:11px;color:var(--text-3);}
+.imp-sim-row{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--warning-border);
+  border-radius:8px;background:var(--surface);}
+.imp-sim-src{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--text);}
+.imp-sim-src b{font-weight:600;min-width:0;overflow-wrap:anywhere;}
+.imp-sim-line{flex:none;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.imp-sim-list{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;}
+.imp-sim-item{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:5px 8px;
+  border:1px solid var(--border);border-radius:7px;background:var(--surface-sunken);font-size:12px;line-height:17px;}
+.imp-sim-no{flex:none;font-family:var(--mono,ui-monospace,Menlo,monospace);font-size:11px;color:var(--text-3);}
+.imp-sim-title{flex:1 1 auto;min-width:120px;font-weight:550;color:var(--text);overflow-wrap:anywhere;}
+.imp-sim-meta{flex:1 1 100%;font-size:11px;color:var(--text-3);}
+.imp-sim-snip{flex:1 1 100%;font-size:11px;line-height:16px;color:var(--text-2);}
 
 /* 统一项目范围选择器：范围与归属共用层级，模式只改变可选值 */
 select[data-scope-native]{display:none!important;}

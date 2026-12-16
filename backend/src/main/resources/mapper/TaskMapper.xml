@@ -75,6 +75,46 @@
     LIMIT #{limit}
   </select>
 
+  <!-- 导入预检时的相似工作项候选：非缺陷、未删除，按可见范围过滤 -->
+  <select id="selectSimilarTasks" resultType="com.hourglass.dto.SimilarSourceRow">
+    SELECT t.id, t.item_no AS itemNo, t.title, LEFT(t.description, 400) AS description,
+           t.req_id AS projectId, r.name AS projectName,
+           t.board_column AS status, COALESCE(bc.name, t.board_column) AS statusName
+    FROM task t
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
+    LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND COALESCE(t.item_type, 'task') &lt;&gt; 'bug'
+      AND t.title IS NOT NULL AND t.title != ''
+    <include refid="visibleProject"/>
+    <if test="excludeId != null"> AND t.id != #{excludeId} </if>
+    ORDER BY t.updated_at DESC, t.id
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectRelevanceCandidates" resultType="com.hourglass.dto.RelevanceTaskRow">
+    SELECT t.id, t.item_no AS itemNo, t.title, LEFT(t.description, 400) AS description,
+           t.req_id AS projectId, r.name AS projectName,
+           t.board_column AS status, COALESCE(bc.name, t.board_column) AS statusName,
+           t.item_type AS itemType, t.demand_id AS demandId, t.due_date AS dueDate
+    FROM task t
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
+    LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.title IS NOT NULL AND t.title != ''
+    <include refid="visibleProject"/>
+    <if test="projectId != null and projectId != ''"> AND t.req_id = #{projectId} </if>
+    <if test="excludeId != null and excludeId != ''"> AND t.id != #{excludeId} </if>
+    ORDER BY t.updated_at DESC, t.id
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectIdsByReqDoc" resultType="java.lang.String">
+    SELECT t.id FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.req_doc_id = #{reqDocId}
+      AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
+  </select>
+
   <select id="selectColumnTasks" resultType="Task">
     SELECT <include refid="cols"/> FROM task
     WHERE workspace_id = #{workspaceId} AND board_column = #{column} AND deleted_at IS NULL

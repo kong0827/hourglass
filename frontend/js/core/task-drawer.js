@@ -856,9 +856,14 @@ function renderReadAssoc(){
     docRowHTML(docSel, docId, assocEditable),
     t.itemType === "bug"
       ? '<dt>来源用例</dt><dd id="readSourceCase" class="ev-case-cell"><span class="ev-case-empty">加载中…</span></dd>'
+        + '<dt id="readCaseRecDt" hidden>相关用例</dt><dd id="readCaseRecs" class="ev-case-cell" hidden></dd>'
       : ""
   ].join("");
-  if(t.itemType === "bug") loadReadSourceCases(t);
+  if(t.itemType === "bug"){ loadReadSourceCases(t); }else{
+    var recDt = $("readCaseRecDt"), recDd = $("readCaseRecs");
+    if(recDt) recDt.hidden = true;
+    if(recDd){ recDd.hidden = true; recDd.innerHTML = ""; }
+  }
 }
 /* 所属史诗：史诗自身不能再挂史诗，所以只有非史诗工作项才给铅笔；值仍可点开史诗详情 */
 function epicRowHTML(t, epicSel, epicId, assocEditable){
@@ -896,22 +901,96 @@ function loadReadSourceCases(t){
     if(seq !== readSourceCaseSeq || rt.editingId !== taskId) return;
     var dd = $("readSourceCase");
     if(!dd) return;
+    var linkedIds = [];
     if(!links || !links.length){
       dd.innerHTML = '<span class="ev-case-empty">未关联来源用例</span>';
-      return;
+    }else{
+      dd.innerHTML = links.map(function(l){
+        if(l && l.caseId) linkedIds.push(l.caseId);
+        var n = Number(l.caseNo) || 0, no = "";
+        if(n > 0){ no = String(n); while(no.length < 3) no = "0" + no; no = "TC-" + no + " "; }
+        var label = no + (l.caseTitle || "");
+        return '<span class="ev-case-link" role="button" tabindex="0" data-ev-case="' + esc(l.caseId)
+          + '" data-ev-case-req="' + esc(l.reqId || "") + '" title="' + esc("打开来源用例：" + label) + '">'
+          + esc(label) + '</span>';
+      }).join("");
     }
-    dd.innerHTML = links.map(function(l){
-      var n = Number(l.caseNo) || 0, no = "";
-      if(n > 0){ no = String(n); while(no.length < 3) no = "0" + no; no = "TC-" + no + " "; }
-      var label = no + (l.caseTitle || "");
-      return '<span class="ev-case-link" role="button" tabindex="0" data-ev-case="' + esc(l.caseId)
-        + '" data-ev-case-req="' + esc(l.reqId || "") + '" title="' + esc("打开来源用例：" + label) + '">'
-        + esc(label) + '</span>';
-    }).join("");
+    loadReadCaseRecs(t, linkedIds);
   }).catch(function(){
     if(seq !== readSourceCaseSeq || rt.editingId !== taskId) return;
     var dd = $("readSourceCase");
     if(dd) dd.innerHTML = '<span class="ev-case-empty">来源用例加载失败</span>';
+    loadReadCaseRecs(t, []);
+  });
+}
+/* 相关用例推荐：按缺陷标题与描述查相近用例，只提示；点「关联」写成来源用例（写库走 linkCaseToBug） */
+var readCaseRecSeq = 0;
+function hideReadCaseRecs(){
+  var dt = $("readCaseRecDt"), dd = $("readCaseRecs");
+  if(dt) dt.hidden = true;
+  if(dd){ dd.hidden = true; dd.innerHTML = ""; }
+}
+function loadReadCaseRecs(t, linkedIds){
+  var seq = ++readCaseRecSeq;
+  var taskId = t && t.id;
+  var dt = $("readCaseRecDt"), dd = $("readCaseRecs");
+  if(!dt || !dd) return;
+  var title = String((t && t.title) || "").trim();
+  if(!taskId || title.replace(/[^\p{L}\p{N}]/gu, "").length < 3){ hideReadCaseRecs(); return; }
+  dt.hidden = false;
+  dd.hidden = false;
+  dd.innerHTML = '<span class="ev-case-empty">匹配相关用例…</span>';
+  API.get("/api/test-cases/link-suggestions", {
+    title: title,
+    description: taskDescText(t.description || "", 400),
+    projectId: t.reqId || currentReqId() || "",
+    excludeIds: (linkedIds || []).join(",")
+  }).then(function(res){
+    if(seq !== readCaseRecSeq || rt.editingId !== taskId) return;
+    var dt2 = $("readCaseRecDt"), dd2 = $("readCaseRecs");
+    if(!dd2) return;
+    var items = ((res && res.items) || []).filter(function(it){ return it && it.id; });
+    if(!items.length){ hideReadCaseRecs(); return; }
+    if(dt2) dt2.hidden = false;
+    dd2.hidden = false;
+    dd2.innerHTML = '<div class="case-rec-list">' + items.map(function(it){
+      var label = (it.itemNo ? it.itemNo + " " : "") + (it.title || "未命名用例");
+      var meta = [it.statusName || it.status || "状态未知", it.projectName || "未归属项目"].join(" · ");
+      return '<div class="case-rec-row">'
+        + '<span class="case-rec-main">'
+          + '<span class="ev-case-link case-rec-title" role="button" tabindex="0" data-ev-case="' + esc(it.id)
+            + '" data-ev-case-req="' + esc(it.projectId || "") + '" title="' + esc("打开用例：" + label) + '">' + esc(label) + '</span>'
+          + '<span class="case-rec-meta">' + esc(meta) + '</span>'
+          + '<span class="case-rec-why"><span class="sp-why">' + esc(it.reason || "") + '</span>'
+            + (it.lowConfidence ? '<span class="sp-weak">建议核对</span>' : '') + '</span>'
+        + '</span>'
+        + '<button class="btn sm case-rec-link" type="button" data-case-rec-link="' + esc(it.id)
+          + '" title="关联为当前缺陷的来源用例">关联</button>'
+      + '</div>';
+    }).join("") + '</div>';
+  }).catch(function(){
+    if(seq !== readCaseRecSeq || rt.editingId !== taskId) return;
+    hideReadCaseRecs();
+  });
+}
+function linkReadCaseToBug(btn){
+  var caseId = btn.getAttribute("data-case-rec-link");
+  var t = readTask();
+  if(!caseId || !t || !t.id || btn.disabled) return;
+  var taskId = t.id;
+  btn.disabled = true;
+  var oldText = btn.textContent;
+  btn.textContent = "关联中…";
+  API.post("/api/test-cases/by-bug/" + encodeURIComponent(taskId) + "/links", { caseId: caseId }).then(function(){
+    if(rt.editingId !== taskId) return;
+    toast("已关联为来源用例", "fs");
+    var cur = readTask() || t;
+    readSourceCaseSeq++;
+    loadReadSourceCases(cur);
+  }).catch(function(ex){
+    btn.disabled = false;
+    btn.textContent = oldText || "关联";
+    toast((ex && ex.message) || "关联用例失败", "bad");
   });
 }
 function activityEntries(){
@@ -3870,7 +3949,8 @@ var DEP_TYPES = [
 var depState = {
   taskId: null, seq: 0, loading: false, error: "",
   edges: [], pending: [], pendingSeq: 0,
-  mode: "", pickerSeq: 0, pickerItems: [], pickerLoading: false, searchTimer: null, alignOnce: false
+  mode: "", pickerSeq: 0, pickerRecSeq: 0, pickerItems: [], pickerRecs: [], pickerQuery: "",
+  pickerLoading: false, searchTimer: null, alignOnce: false
 };
 function depTypeMeta(type){
   for(var i=0;i<DEP_TYPES.length;i++) if(DEP_TYPES[i].v === type) return DEP_TYPES[i];
@@ -4087,6 +4167,10 @@ function initDependencies(task){
 function closeDepPicker(){
   depState.mode = "";
   depState.pickerItems = [];
+  depState.pickerRecs = [];
+  depState.pickerQuery = "";
+  depState.pickerSeq++;
+  depState.pickerRecSeq++;
   depState.pickerLoading = false;
   depState.alignOnce = false;
   var p = $("depPicker");
@@ -4175,6 +4259,8 @@ function buildDepOwnerPickerCfg(anchor){
     options:st.pending || st.error ? [] : ownerPickerOptions(true),
     currentId:cur ? cur.id : "", currentName:cur ? cur.name : "",
     allowClear:true, clearLabel:"不指派",
+    rec:{ params:{ role:"owner", title:(($("depNewTitle") && $("depNewTitle").value) || ""),
+      projectId:currentReqId(), categoryId:rt.formCat || "" } },
     foot:"负责人只有一个：按谁推进到完成来选；负载按本项目待完成预估 ÷ 可用工作日估算。",
     loading:st.pending, error:st.error ? (st.error.message || "网络异常") : "",
     onRetry:function(){ ensureProjectRoles(currentProjectId(), true); refreshDepOwnerPicker(); },
@@ -4276,6 +4362,8 @@ function openDepPicker(mode){
   if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
   depState.mode = mode;
   depState.pickerItems = [];
+  depState.pickerRecs = [];
+  depState.pickerQuery = "";
   depState.pickerLoading = true;
   /* 卡内展开时浮层在关联页底部，候选到位后对齐一次；执行页原位打开保持不动 */
   depState.alignOnce = depInlineOpen;
@@ -4289,6 +4377,44 @@ function openDepPicker(mode){
   if(list) list.innerHTML = '<div class="dep-picker-empty">加载中…</div>';
   resetDepCreate();
   searchDepTasks("");
+  loadDepRecs();
+}
+/* 推荐候选：同需求 / 同项目 / 标题相近的工作项，只置顶提示，选中仍走 addDependency */
+function loadDepRecs(){
+  var my = ++depState.pickerRecSeq;
+  if(!depState.mode) return;
+  var title = String((iTitle && iTitle.value) || readTask().title || "").trim();
+  var desc = taskDescText(getTaskDescContent() || readTask().description || "", 400);
+  var demandId = drawerDemandId() || "";
+  if(title.replace(/[^\p{L}\p{N}]/gu, "").length < 3 && !demandId){
+    depState.pickerRecs = [];
+    return;
+  }
+  API.get("/api/tasks/link-suggestions", {
+    title: title,
+    description: desc,
+    projectId: currentReqId() || "",
+    demandId: demandId,
+    excludeId: rt.editingId || ""
+  }).then(function(res){
+    if(my !== depState.pickerRecSeq || !depState.mode) return;
+    depState.pickerRecs = ((res && res.items) || []).filter(function(it){ return it && it.id; }).map(function(it){
+      return {
+        id: String(it.id),
+        title: it.title || "未命名工作项",
+        reqId: it.projectId || "",
+        reqName: it.projectName || "",
+        itemNo: it.itemNo || "",
+        statusName: it.statusName || it.status || "",
+        recReason: it.reason || "",
+        recLow: !!it.lowConfidence
+      };
+    });
+    if(!depState.pickerLoading) renderDepPicker();
+  }).catch(function(){
+    if(my !== depState.pickerRecSeq) return;
+    depState.pickerRecs = [];
+  });
 }
 function searchDepTasks(q){
   if(!depState.mode) return;
@@ -4319,31 +4445,48 @@ function renderDepPicker(errorText){
     }, 0);
   }
   if(depState.pickerLoading){ list.innerHTML = '<div class="dep-picker-empty">加载中…</div>'; return; }
-  if(errorText){ list.innerHTML = '<div class="dep-picker-empty">' + esc(errorText) + '</div>'; return; }
   var currentId = rt.editingId;
-  var rows = (depState.pickerItems || []).filter(function(t){ return t.id !== currentId; });
-  if(!rows.length){
-    list.innerHTML = '<div class="dep-picker-empty">没有匹配的工作项</div>';
+  var q = String(depState.pickerQuery || "").trim().toLowerCase();
+  var recRows = (depState.pickerRecs || []).filter(function(t){
+    if(t.id === currentId) return false;
+    if(!q) return true;
+    return String(t.title || "").toLowerCase().indexOf(q) !== -1;
+  });
+  var recIds = {};
+  recRows.forEach(function(t){ recIds[t.id] = 1; });
+  var rows = (depState.pickerItems || []).filter(function(t){ return t.id !== currentId && !recIds[t.id]; });
+  if(!recRows.length && !rows.length){
+    list.innerHTML = '<div class="dep-picker-empty">' + esc(errorText || "没有匹配的工作项") + '</div>';
     return;
   }
-  list.innerHTML = rows.map(function(t){
+  function rowHTML(t, isRec){
     var linked = depTaskLinked(t.id);
     var writable = canEditTask(t);
     var disabled = linked || !writable;
     var state = linked ? "已关联" : (!writable ? "只读项目" : "添加");
-    var meta = [
-      t.reqName || (t.reqId ? reqNameById(t.reqId) : "未归属项目"),
-      depRangeText(t)
-    ].join(" · ");
-    return '<button class="dep-opt" type="button" data-dep-opt="' + esc(t.id) + '"' +
-      (disabled ? " disabled" : "") + ' title="' + esc(t.title || "") + '">' +
+    var meta = isRec
+      ? [t.reqName || "未归属项目", t.statusName || "", t.recReason || ""].filter(Boolean).join(" · ")
+      : [t.reqName || (t.reqId ? reqNameById(t.reqId) : "未归属项目"), depRangeText(t)].join(" · ");
+    return '<button class="dep-opt' + (isRec ? " dep-opt-rec" : "") + '" type="button" data-dep-opt="' + esc(t.id) + '"' +
+      (isRec ? ' data-dep-rec="1"' : '') + (disabled ? " disabled" : "") + ' title="' + esc(t.title || "") + '">' +
       '<span class="dep-opt-main">' +
         '<span class="dep-opt-title">' + esc(t.title || "未命名工作项") + '</span>' +
-        '<span class="dep-opt-meta">' + esc(meta) + '</span>' +
+        '<span class="dep-opt-meta">' + esc(meta) + (isRec && t.recLow ? ' <span class="sp-weak">建议核对</span>' : "") + '</span>' +
       '</span>' +
       '<span class="dep-opt-state' + (!writable && !linked ? " bad" : "") + '">' + state + '</span>' +
     '</button>';
-  }).join("");
+  }
+  var html = "";
+  if(recRows.length){
+    html += '<div class="dep-rec" role="group" aria-label="推荐关联工作项">'
+      + '<div class="sp-rec-head"><span class="sp-rec-title"><span class="sp-rec-mark" aria-hidden="true"></span>推荐关联工作项</span>'
+      + '<span class="sp-rec-note" title="按标题与同需求 / 同项目匹配，仅供参考">按标题与同需求 / 同项目匹配，仅供参考</span></div>';
+    recRows.forEach(function(t){ html += rowHTML(t, true); });
+    html += '</div>';
+    if(rows.length) html += '<div class="search-picker-group">其余工作项 · ' + rows.length + ' 条</div>';
+  }
+  rows.forEach(function(t){ html += rowHTML(t, false); });
+  list.innerHTML = html;
 }
 function addDependency(other, mode, silent){
   if(!other || !mode) return;
@@ -4455,6 +4598,7 @@ function flushPendingDependencies(taskId){
   if(search){
     search.addEventListener("input", function(){
       var q = this.value.trim();
+      depState.pickerQuery = q;
       syncDepCreateTrigger();
       if(depState.searchTimer) clearTimeout(depState.searchTimer);
       depState.searchTimer = setTimeout(function(){ searchDepTasks(q); }, 180);
@@ -4502,8 +4646,9 @@ function flushPendingDependencies(taskId){
     if(opt && !opt.disabled){
       var id = opt.getAttribute("data-dep-opt");
       var task = null;
-      for(var i=0;i<depState.pickerItems.length;i++){
-        if(depState.pickerItems[i].id === id){ task = depState.pickerItems[i]; break; }
+      var src = opt.getAttribute("data-dep-rec") === "1" ? depState.pickerRecs : depState.pickerItems;
+      for(var i=0;i<src.length;i++){
+        if(src[i].id === id){ task = src[i]; break; }
       }
       var mode = depState.mode;
       closeDepPicker();
@@ -7760,6 +7905,8 @@ function buildOwnerPickerCfg(anchor){
     options:st.pending || st.error ? [] : ownerPickerOptions(true),
     currentId:cur.id, currentName:cur.name, unavailable:cur.unavailable,
     allowClear:true, clearLabel:"未分配",
+    rec:{ params:{ role:"owner", title:(iTitle && iTitle.value) || readTask().title || "",
+      projectId:currentProjectId(), categoryId:rt.formCat || "" } },
     foot:"负责人只有一个：按谁推进到完成来选，不按岗位选；产品、运维同样可以做负责人。负载按本项目待完成预估 ÷ 可用工作日估算。",
     loading:st.pending, error:st.error ? (st.error.message || "网络异常") : "",
     onRetry:function(){ ensureProjectRoles(currentProjectId(), true); refreshOwnerPicker(); },
@@ -7795,6 +7942,8 @@ function buildTestPickerCfg(anchor){
     currentId:cur.id, currentName:cur.name, unavailable:cur.unavailable,
     allowClear:true, clearLabel:"待领取（不指定）",
     foot:"<b>岗位</b> = 本项目有效岗位；测试负责人与开发负责人共用候选，只承接测试窗口，不改变负责人。",
+    rec:{ params:{ role:"owner", title:(iTitle && iTitle.value) || readTask().title || "",
+      projectId:currentProjectId(), categoryId:rt.formCat || "" } },
     loading:st.pending, error:st.error ? (st.error.message || "网络异常") : "",
     onRetry:function(){ ensureProjectRoles(currentProjectId(), true); refreshTestPicker(); },
     onPick:function(o){
@@ -7845,6 +7994,8 @@ function buildFormOwnerPickerCfg(anchor){
     options:st.pending || st.error ? [] : ownerPickerOptions(true),
     currentId:cur.id, currentName:cur.name, unavailable:cur.unavailable,
     allowClear:true, clearLabel:rt.editingId ? "未分配" : "由我负责（默认）",
+    rec:{ params:{ role:"owner", title:(iTitle && iTitle.value) || "",
+      projectId:currentProjectId(), categoryId:rt.formCat || "" } },
     foot:"负责人只有一个：按谁推进到完成来选，不按岗位选；产品、运维同样可以做负责人。负载按本项目待完成预估 ÷ 可用工作日估算。",
     loading:st.pending, error:st.error ? (st.error.message || "网络异常") : "",
     onRetry:function(){ ensureProjectRoles(currentProjectId(), true); },
@@ -7872,6 +8023,8 @@ function buildFormTestPickerCfg(anchor){
     currentId:cur.id, currentName:cur.name, unavailable:cur.unavailable,
     allowClear:true, clearLabel:"待领取（不指定）",
     foot:"<b>岗位</b> = 本项目有效岗位；测试负责人与开发负责人共用候选，只承接测试窗口，不改变负责人。",
+    rec:{ params:{ role:"owner", title:(iTitle && iTitle.value) || "",
+      projectId:currentProjectId(), categoryId:rt.formCat || "" } },
     loading:st.pending, error:st.error ? (st.error.message || "网络异常") : "",
     onRetry:function(){ ensureProjectRoles(currentProjectId(), true); },
     onPick:applyFormTestOwner
@@ -8091,7 +8244,7 @@ function openAssocFact(kind, anchor){
     ? "候选来自当前项目；已关闭、已完成需求不作为新关联。选中即保存。"
     : "候选来自当前项目分支；归档分支已标注。选中即保存。";
   var query = "";
-  var recState = isDemand ? "loading" : "idle", recItems = [], recSeq = 0;
+  var recState = "loading", recItems = [], recSeq = 0;
   var aiBusy = false, aiError = "", aiCapBound = false;
   var el = document.createElement("div");
   el.className = "menu search-picker assoc-picker";
@@ -8176,20 +8329,44 @@ function openAssocFact(kind, anchor){
     var q = query.trim();
     var opts = options();
     if(!isDemand){
-      var filtered = opts.filter(matches), html = "";
+      var bCollecting = recState === "loading";
+      var bRecAll = recState === "ready" ? recItems : [];
+      var bRecIds = {};
+      bRecAll.forEach(function(x){ bRecIds[x.id] = 1; });
+      var bRecFiltered = bRecAll.filter(matches);
+      var bRestBase = bCollecting ? opts : opts.filter(function(o){ return !bRecIds[o.id]; });
+      var bRestFiltered = bRestBase.filter(matches);
+      var bHtml = "";
       if(!q){
-        var noneOn = !curId;
-        html += '<button class="search-picker-clear' + (noneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + noneOn + '" data-pick="">' +
+        var bNoneOn = !curId;
+        bHtml += '<button class="search-picker-clear' + (bNoneOn ? " selected" : "") + '" type="button" role="option" aria-selected="' + bNoneOn + '" data-pick="">' +
           '<span class="ci" aria-hidden="true">' + icon("ban", 14) + '</span><span>' + esc(clearLabel) + '</span>' +
-          (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
+          (bNoneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
       }
-      filtered.forEach(function(o){ html += optHTML(o, curId); });
-      if(!filtered.length){
-        html = '<div class="search-picker-empty">没有匹配「' + esc(q) + '」的分支' +
+      if(bCollecting){
+        bHtml += '<div class="sp-rec-state"><span class="sp-rec-dots" aria-hidden="true"><i></i><i></i><i></i></span>正在匹配相关分支…</div>';
+      }else if(bRecFiltered.length){
+        bHtml += '<div class="sp-rec" role="group" aria-label="推荐关联分支">'
+          + '<div class="sp-rec-head"><span class="sp-rec-title"><span class="sp-rec-mark" aria-hidden="true"></span>推荐关联分支</span>'
+          + '<span class="sp-rec-note" title="按分支名与工作项标题的字面相似度，仅供参考">按分支名与标题的字面相似度，仅供参考</span></div>';
+        bRecFiltered.forEach(function(o){ bHtml += optHTML(o, curId); });
+        bHtml += '</div>';
+      }
+      if(!bCollecting && !bRecFiltered.length && !bRestFiltered.length){
+        bHtml = '<div class="search-picker-empty">没有匹配「' + esc(q) + '」的分支' +
           '<div class="sp-empty-acts"><button class="btn sm" type="button" data-clearq>清除搜索</button></div></div>';
+      }else{
+        if(!bCollecting && bRecFiltered.length && bRestFiltered.length){
+          bHtml += '<div class="search-picker-group">其余分支 · ' + bRestFiltered.length + ' 条</div>';
+        }
+        bRestFiltered.forEach(function(o){ bHtml += optHTML(o, curId); });
       }
-      results.innerHTML = html;
-      count.innerHTML = '<span class="pp-title">' + esc(title) + '</span>' + (q ? ("匹配 " + filtered.length + " 条") : (opts.length + " 条候选"));
+      results.innerHTML = bHtml;
+      var bTotal = bRecFiltered.length + bRestFiltered.length;
+      var bCountText = q
+        ? ("匹配 " + bTotal + " 条" + (bRecFiltered.length ? " · 推荐 " + bRecFiltered.length : ""))
+        : (bCollecting ? (bTotal + " 条候选") : (bTotal + " 条候选" + (bRecFiltered.length ? " · 推荐 " + bRecFiltered.length : "")));
+      count.innerHTML = '<span class="pp-title">' + esc(title) + '</span> ' + esc(bCountText);
       return;
     }
     var collecting = recState === "loading";
@@ -8236,12 +8413,11 @@ function openAssocFact(kind, anchor){
     syncAiCreate();
   }
   function loadRec(){
-    if(!isDemand) return;
     var projId = currentReqId();
     var taskTitle = String((iTitle && iTitle.value) || readTask().title || "").trim();
     var desc = taskDescText(getTaskDescContent() || readTask().description || "", 400);
     var my = ++recSeq;
-    if(!projId || taskTitle.replace(/[^\p{L}\p{N}]/gu, "").length < 3){
+    if(taskTitle.replace(/[^\p{L}\p{N}]/gu, "").length < 3 || (isDemand && !projId)){
       recState = "ready";
       recItems = [];
       render();
@@ -8249,11 +8425,22 @@ function openAssocFact(kind, anchor){
     }
     recState = "loading";
     recItems = [];
-    API.get("/api/demands/link-suggestions", { projectId:projId, title:taskTitle, description:desc }).then(function(res){
-      if(my !== recSeq || !UI.popOpen(el) || currentReqId() !== projId) return;
+    render();
+    var url = isDemand ? "/api/demands/link-suggestions" : "/api/branches/bind-suggestions";
+    var params = isDemand
+      ? { projectId:projId, title:taskTitle, description:desc }
+      : { title:taskTitle, reqId:projId || "", excludeId:sel.value || "" };
+    API.get(url, params).then(function(res){
+      if(my !== recSeq || !UI.popOpen(el) || (isDemand && currentReqId() !== projId)) return;
       recItems = ((res && res.items) || []).filter(function(it){ return it && it.id != null; }).map(function(it){
-        var name = it.title || "未命名需求";
-        return { id:String(it.id), title:name, label:name, status:it.status || "", reason:it.reason || "", low:!!it.lowConfidence };
+        if(isDemand){
+          var name = it.title || "未命名需求";
+          return { id:String(it.id), title:name, label:name, status:it.status || "", reason:it.reason || "", low:!!it.lowConfidence };
+        }
+        var bname = it.title || "未命名分支";
+        var target = String(it.projectName || "").replace(/^→\s*/, "");
+        return { id:String(it.id), title:bname, label:bname + (target ? " → " + target : ""), status:it.status || "",
+          target:target, reason:it.reason || "", low:!!it.lowConfidence };
       });
       recState = "ready";
       render();
@@ -8413,26 +8600,30 @@ function openAssocFact(kind, anchor){
       next = "";
     }
     var hit = findHit(next);
-    if(isDemand && next){
+    if(next){
       var exists = false;
       for(var oi = 0; oi < sel.options.length; oi++){ if(sel.options[oi].value === next){ exists = true; break; } }
       if(!exists && hit){
         var opt = document.createElement("option");
         opt.value = next;
-        opt.setAttribute("data-req", currentReqId());
-        opt.setAttribute("data-status", hit.status || "");
+        if(isDemand){
+          opt.setAttribute("data-req", currentReqId());
+          opt.setAttribute("data-status", hit.status || "");
+          opt.textContent = hit.title + (hit.status ? "（" + (statusLabel(hit.status) || hit.status) + "）" : "");
+        }else{
+          opt.setAttribute("data-status", hit.status || "");
+          if(hit.target) opt.setAttribute("data-target", hit.target);
+          opt.textContent = hit.title + (hit.target ? " → " + hit.target : "");
+        }
         opt.setAttribute("data-synthetic", "1");
-        opt.textContent = hit.title + (hit.status ? "（" + (statusLabel(hit.status) || hit.status) + "）" : "");
         sel.appendChild(opt);
       }
     }
-    /* 推荐选中的隐藏/已关闭需求是靠临时 option 带进表单的：一旦切走或清除就撤掉，
+    /* 推荐选中的隐藏/已关闭需求、归档分支是靠临时 option 带进表单的：一旦切走或清除就撤掉，
        否则它会以「普通候选」的身份留在本次抽屉会话的后续选择里 */
-    if(isDemand){
-      Array.prototype.slice.call(sel.options).forEach(function(o){
-        if(o.getAttribute("data-synthetic") === "1" && o.value !== next) sel.removeChild(o);
-      });
-    }
+    Array.prototype.slice.call(sel.options).forEach(function(o){
+      if(o.getAttribute("data-synthetic") === "1" && o.value !== next) sel.removeChild(o);
+    });
     sel.value = next;
     sel.dispatchEvent(new Event("change", { bubbles:true }));
     if(isDemand){ rt.formDemandId = next || null; syncAssocViewBtns(); }
@@ -9352,6 +9543,8 @@ if(readFactsBox){
 
 /* 交付证据 / 关联摘要的点击穿透：跨视图目标用动态 import，避免与 views 形成加载环 */
 function evDrill(el){
+  var caseRecLink = el.getAttribute("data-case-rec-link");
+  if(caseRecLink){ linkReadCaseToBug(el); return; }
   var demandId = el.getAttribute("data-ev-demand");
   if(demandId){ import("../views/demands.js").then(function(m){ m.openDemandDetailById(demandId); }); return; }
   var docId = el.getAttribute("data-ev-doc");
@@ -9402,7 +9595,7 @@ function evDrill(el){
 }
 if(drawerBodyEl){
   var evActivate = function(e){
-    var el = e.target.closest ? e.target.closest("[data-ev-goto],[data-ev-demand],[data-ev-doc],[data-ev-task],[data-ev-branch],[data-ev-case]") : null;
+    var el = e.target.closest ? e.target.closest("[data-case-rec-link],[data-ev-goto],[data-ev-demand],[data-ev-doc],[data-ev-task],[data-ev-branch],[data-ev-case]") : null;
     if(!el) return;
     if(e.type === "keydown"){
       if(e.key !== "Enter" && e.key !== " ") return;

@@ -49,6 +49,7 @@
 .vd-desc-toggle:focus-visible{outline:none;box-shadow:var(--ring-focus);border-radius:var(--r-xs);}
 
 /* ---------- 内容区 ---------- */
+.vd-remind-suggest{padding:9px var(--content-pad);}
 .vd-body{
   display:flex;flex-direction:column;gap:var(--space-3);
   width:100%;max-width:1600px;margin:0 auto;padding:14px var(--content-pad) 32px;
@@ -1082,6 +1083,7 @@ button.vd-link-v:hover{color:var(--primary-fg);}
 }
 @media (max-width:700px){
   .vd-head{padding:var(--space-2) 12px 0;}
+  .vd-remind-suggest{padding:9px 12px;}
   .vd-body{padding:var(--space-3) 12px calc(24px + var(--tabbar-space));gap:10px;}
   .vd-title{font-size:var(--fs-page-title-sm);flex:1 1 auto;}
   .vd-lock{display:none;}

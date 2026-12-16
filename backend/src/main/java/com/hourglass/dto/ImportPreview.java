@@ -38,5 +38,7 @@ public class ImportPreview {
         private List<String> errors;
         private String title;
         private String project;
+        /** 通过校验的行附带的相似条目提示（只提示，不阻断导入） */
+        private List<SimilarCheckResponse.Item> similar;
     }
 }
