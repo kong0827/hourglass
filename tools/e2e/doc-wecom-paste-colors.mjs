@@ -857,6 +857,19 @@ async function main(){
     const tOpen = await openFixture();
     console.log("  open timing:", JSON.stringify(tOpen));
     await b.sleep(1200);
+    await b.waitFor(`import("./js/core/ai-actions.js").then(m => !!m.snapshot())`, "AI 能力注册表就绪", 10000).catch(() => {});
+    await b.sleep(700);
+    const quickDiag = await b.evaluate(`(() => {
+      const out = [];
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let n; while((n = w.nextNode())){
+        if(n.textContent.trim() === "AI 速览" && n.parentElement){
+          const el = n.parentElement;
+          out.push({ tag: el.tagName, id: el.id, cls: String(el.className || ""), hiddenAncestor: !!el.closest("[hidden]"), rects: el.getClientRects().length });
+        }
+      }
+      return out;
+    })()`);
     const summaryPost = (since) => b.reqLog.filter(x => x.method === "POST" && x.url.indexOf("/api/ai/reqdoc/" + DOC_ID + "/summary") >= 0 && x.ts >= since);
     const openTs = Date.now() - 15000;
     const quickBefore = await b.evaluate(`(() => {
@@ -866,7 +879,7 @@ async function main(){
       return { visible: !!(wrap && !wrap.hidden), pill: !!pill, pillTitle: pill ? pill.getAttribute("title") : "",
         pillText: pill ? pill.textContent.trim() : "", card: !!card };
     })()`);
-    console.log("  quick before click:", JSON.stringify(quickBefore), "summaryReqBefore=", summaryPost(openTs).length);
+    console.log("  quick before click:", JSON.stringify(quickBefore), "summaryReqBefore=", summaryPost(openTs).length, "diag=", JSON.stringify(quickDiag));
     assert(summaryPost(openTs).length === 0, "进入文档不自动请求 AI 速览接口");
     assert(quickBefore.card === false, "进入文档不自动展开 AI 速览卡片");
     if(quickBefore.pill){
@@ -1004,6 +1017,18 @@ async function main(){
     assert(dbAfterPaste.content.indexOf("<table") >= 0 && /rowspan/i.test(dbAfterPaste.content) && dbAfterPaste.content.indexOf("合并行") >= 0, "合并表格以 HTML 保留写回服务端");
     assert(/<img|!\[/.test(dbAfterPaste.content) && dbAfterPaste.content.indexOf("/api/attachments/") >= 0, "正文图片地址写回服务端");
     assert(dbAfterPaste.content.indexOf("work.weixin.qq.com") >= 0, "链接写回服务端");
+    const quickCapBlocked = await b.evaluate(`import("./js/core/ai-actions.js").then(m => {
+      const cap = m.get && m.get("reqdoc.summary");
+      return !!(cap && cap.available === false);
+    })`);
+    if(quickCapBlocked){
+      const quickAfterSave = await b.evaluate(`(() => {
+        const wrap = document.getElementById("rrdQuickWrap");
+        return { visible: !!(wrap && !wrap.hidden), pill: !!(wrap && wrap.querySelector('[data-rrd-quick="open"]')) };
+      })()`);
+      assert(quickAfterSave.pill === false && quickAfterSave.visible === false,
+        "AI 能力不可用时保存文档不会重新露出 AI 速览入口：" + JSON.stringify(quickAfterSave));
+    }
     await b.shot("02-wecom-pasted");
     await reloadDoc();
     assert((await editorText()).indexOf("WECOM-CENTER") >= 0 && (await tokenStyle("企微红字加粗")).color === rgb("#D92D20"), "刷新后企微粘贴内容与颜色保持");
