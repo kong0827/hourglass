@@ -257,14 +257,14 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
                         AiCapabilityParam.of("commentId", true, "线程里的评论 ID（根评论或回复）"))));
 
-        list.add(spec("reqdoc.selection", "选区改写", "改写、缩写、扩写、续写、润色、补验收标准、解释、总结、翻译或校对选中的文字，只给建议不自动改文档",
+        list.add(spec("reqdoc.selection", "选区改写", "改写、缩写、扩写、续写、润色、补验收标准、解释、总结、翻译、校对或格式化选中的文字，只给建议不自动改文档",
                 "doc", Arrays.asList(CTX_REQDOC_EDITOR), "text",
                 "/api/ai/reqdoc/{id}/selection", null,
                 AiIntents.REQDOC_SELECTION, true, false, false, 15,
                 params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
                         AiCapabilityParam.of("action",
-                                true, "rewrite / shorten / expand / continue / polish / acceptance / explain / summarize / translate / proofread"),
-                        AiCapabilityParam.of("selection", true, "选中的原文"))));
+                                true, "rewrite / shorten / expand / continue / polish / acceptance / explain / summarize / translate / proofread / format"),
+                        AiCapabilityParam.of("selection", true, "选中的原文（format 支持 Markdown 与富文本，最多 8000 字）"))));
 
         list.add(spec("reqdoc.selection_tasks", "选区提工作项", "把选中的一段文字拆成工作项草稿，确认后再创建",
                 "doc", Arrays.asList(CTX_REQDOC_EDITOR), "task_draft",

@@ -4,6 +4,7 @@ import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiDocFormatResponse;
+import com.hourglass.dto.AiUsage;
 import com.hourglass.entity.RequirementDoc;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
@@ -81,7 +82,7 @@ public class AiDocFormatService {
         if (raw.length() > MAX_TOTAL_CHARS) {
             throw AppException.badRequest("文档超过约 " + MAX_TOTAL_CHARS + " 字，先分篇后再做全文格式化");
         }
-        List<String> chunks = markdown ? markdownChunks(raw) : htmlChunks(raw);
+        List<String> chunks = markdown ? markdownChunks(raw, "文档") : htmlChunks(raw, "文档");
         if (chunks.isEmpty()) {
             throw AppException.badRequest("文档正文还是空的，先写点内容再格式化");
         }
@@ -89,12 +90,55 @@ public class AiDocFormatService {
             throw AppException.badRequest("文档超过约 " + MAX_TOTAL_CHARS + " 字，先分篇后再做全文格式化");
         }
 
+        FormatResult formatted = formatChunks(cfg, doc.getTitle(), markdown, raw, chunks, "全文");
+
+        AiDocFormatResponse res = new AiDocFormatResponse();
+        res.setDocId(docId);
+        res.setTitle(doc.getTitle());
+        res.setFormat(format);
+        res.setContent(formatted.content);
+        res.setChanged(formatted.changed);
+        res.setBeforeChars(trimBlank(raw).length());
+        res.setAfterChars(formatted.content.length());
+        res.setUsage(formatted.usage);
+        return res;
+    }
+
+    /**
+     * 选区格式化：与全文格式化同一套提示词、分块与保留率校验，只整理传入的一段文字。
+     * 选区字数上限由调用方校验，不受整篇 {@link #MAX_TOTAL_CHARS} 上限约束。
+     */
+    FormatResult formatSelection(AiConfig cfg, String title, boolean markdown, String raw) {
+        String content = normalizeNewlines(raw == null ? "" : raw).trim();
+        if (content.isEmpty()) {
+            throw AppException.badRequest("选中的内容没有可整理的正文");
+        }
+        List<String> chunks = markdown ? markdownChunks(content, "选区") : htmlChunks(content, "选区");
+        if (chunks.isEmpty()) {
+            throw AppException.badRequest("选中的内容没有可整理的正文");
+        }
+        if (chunks.size() > MAX_CHUNKS) {
+            throw AppException.badRequest("选中内容里的格式标记过多，请缩小选区后分段处理");
+        }
+        return formatChunks(cfg, title, markdown, content, chunks, "选区");
+    }
+
+    /** 选区字数口径：Markdown 按原文计，HTML 只计可见文字（标签与属性不算字） */
+    static String selectionText(boolean markdown, String raw) {
+        if (markdown) {
+            return raw == null ? "" : raw;
+        }
+        return Jsoup.parseBodyFragment(raw == null ? "" : raw).text().trim();
+    }
+
+    private FormatResult formatChunks(AiConfig cfg, String title, boolean markdown, String raw,
+                                      List<String> chunks, String scope) {
         List<AiClient.Reply> replies = new ArrayList<AiClient.Reply>();
         List<String> parts = new ArrayList<String>();
         for (int i = 0; i < chunks.size(); i++) {
             String input = chunks.get(i);
             AiClient.Reply reply = client.chat(cfg, SYSTEM,
-                    buildPrompt(doc, markdown, i, chunks.size(), input), false);
+                    buildPrompt(title, markdown, i, chunks.size(), input, scope), false);
             String out = sanitizeOutput(reply.content, markdown && startsWithFence(input));
             if (out.isEmpty()) {
                 throw new AppException(502, "AI 没有返回可用的格式化结果，请重试一次");
@@ -103,30 +147,34 @@ public class AiDocFormatService {
             replies.add(reply);
             parts.add(out);
         }
-
         String result = trimBlank(join(parts, markdown ? "\n\n" : "\n"));
         if (result.isEmpty()) {
             throw new AppException(502, "AI 没有返回可用的格式化结果，请重试一次");
         }
         verifyKept(markdown, raw, result);
-
-        AiDocFormatResponse res = new AiDocFormatResponse();
-        res.setDocId(docId);
-        res.setTitle(doc.getTitle());
-        res.setFormat(format);
-        res.setContent(result);
-        res.setChanged(!result.equals(trimBlank(raw)));
-        res.setBeforeChars(trimBlank(raw).length());
-        res.setAfterChars(result.length());
-        res.setUsage(AiDocInsightService.mergeUsage(replies));
-        return res;
+        return new FormatResult(result, AiDocInsightService.mergeUsage(replies), !result.equals(trimBlank(raw)));
     }
 
-    private String buildPrompt(RequirementDoc doc, boolean markdown, int index, int total, String chunk) {
+    /** 格式化结果：规范化正文、累计用量与是否有实际差异 */
+    static final class FormatResult {
+        final String content;
+        final AiUsage usage;
+        final boolean changed;
+
+        FormatResult(String content, AiUsage usage, boolean changed) {
+            this.content = content;
+            this.usage = usage;
+            this.changed = changed;
+        }
+    }
+
+    private String buildPrompt(String title, boolean markdown, int index, int total, String chunk, String scope) {
         StringBuilder sb = new StringBuilder();
-        sb.append("文档：").append(doc.getTitle() == null ? "未命名文档" : doc.getTitle()).append('\n');
-        sb.append("这是全文的第 ").append(index + 1).append('/').append(total)
-                .append(" 段；只整理并输出这一段本身，不要补写其它段，也不要输出省略说明。\n");
+        sb.append("文档：").append(title == null ? "未命名文档" : title).append('\n');
+        sb.append("这是").append(scope).append("的第 ").append(index + 1).append('/').append(total)
+                .append(" 段；只整理并输出这一段本身，不要补写")
+                .append("全文".equals(scope) ? "其它段" : "选区之外的内容")
+                .append("，也不要输出省略说明。\n");
         sb.append("请输出").append(markdown ? "规范化后的 Markdown 正文" : "规范化后的 HTML 片段")
                 .append("：\n---\n");
         sb.append(chunk).append("\n---\n");
@@ -135,7 +183,7 @@ public class AiDocFormatService {
 
     // ==================== 切块 ====================
 
-    static List<String> markdownChunks(String content) {
+    static List<String> markdownChunks(String content, String scope) {
         List<String> units = new ArrayList<String>();
         for (String segment : markdownSegments(content)) {
             if (segment.length() <= CHUNK_CHARS) {
@@ -143,9 +191,9 @@ public class AiDocFormatService {
                 continue;
             }
             if (startsWithFence(segment)) {
-                throw AppException.badRequest("文档里有超长代码块（超过 " + CHUNK_CHARS + " 字），先拆分后再格式化");
+                throw AppException.badRequest(scope + "里有超长代码块（超过 " + CHUNK_CHARS + " 字），先拆分后再格式化");
             }
-            splitLongSegment(segment, units);
+            splitLongSegment(segment, units, scope);
         }
         List<String> chunks = new ArrayList<String>();
         StringBuilder cur = new StringBuilder();
@@ -209,11 +257,11 @@ public class AiDocFormatService {
         seg.setLength(0);
     }
 
-    private static void splitLongSegment(String segment, List<String> units) {
+    private static void splitLongSegment(String segment, List<String> units, String scope) {
         StringBuilder cur = new StringBuilder();
         for (String line : segment.split("\n", -1)) {
             if (line.length() > CHUNK_CHARS) {
-                throw AppException.badRequest("文档里有超长单行（超过 " + CHUNK_CHARS + " 字），先拆分后再格式化");
+                throw AppException.badRequest(scope + "里有超长单行（超过 " + CHUNK_CHARS + " 字），先拆分后再格式化");
             }
             if (cur.length() > 0 && cur.length() + 1 + line.length() > CHUNK_CHARS) {
                 units.add(cur.toString());
@@ -229,7 +277,7 @@ public class AiDocFormatService {
         }
     }
 
-    static List<String> htmlChunks(String content) {
+    static List<String> htmlChunks(String content, String scope) {
         List<String> chunks = new ArrayList<String>();
         StringBuilder cur = new StringBuilder();
         for (Node n : Jsoup.parseBodyFragment(content).body().childNodes()) {
@@ -238,7 +286,7 @@ public class AiDocFormatService {
                 continue;
             }
             if (html.length() > CHUNK_CHARS) {
-                throw AppException.badRequest("文档里有超长内容块（超过 " + CHUNK_CHARS + " 字），先拆分后再格式化");
+                throw AppException.badRequest(scope + "里有超长内容块（超过 " + CHUNK_CHARS + " 字），先拆分后再格式化");
             }
             if (cur.length() > 0 && cur.length() + 1 + html.length() > CHUNK_CHARS) {
                 chunks.add(cur.toString());

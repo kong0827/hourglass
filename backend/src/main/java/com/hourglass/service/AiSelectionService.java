@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 文档选区处理：改写 / 缩写 / 扩写 / 解释 / 总结 / 提为工作项。
+ * 文档选区处理：改写 / 缩写 / 扩写 / 解释 / 总结 / 格式化 / 提为工作项。
  *
  * <p>两条硬约束（改之前先读）：
  * <ol>
@@ -30,7 +30,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *       没把握的地方保留原样而不是润色成"更完整"的话。</li>
  * </ol>
  *
- * <p>选区来自前端当前编辑器，长度上限 2000 字；超出请用户分段处理，而不是截断后偷偷生成。
+ * <p>选区来自前端当前编辑器，长度上限 2000 字（格式化单独放宽到 8000 字，只整理版式）；
+ * 超出请用户分段处理，而不是截断后偷偷生成。
  */
 @Service
 public class AiSelectionService {
@@ -38,6 +39,8 @@ public class AiSelectionService {
     static final int MIN_SELECTION_CHARS = 4;
     /** 与《文档 AI 增强方案》成本口径一致：选区最多 2000 字，超出请分段处理 */
     static final int MAX_SELECTION_CHARS = 2000;
+    /** 选区格式化只整理版式、不改写内容：上限单独放宽到 8000 字，仍远低于全文 32000 字上限 */
+    static final int MAX_FORMAT_SELECTION_CHARS = 8000;
     static final int MAX_RESULT_CHARS = 6000;
     static final int MAX_TASKS = 5;
     private static final int RATE_LIMIT = 30;
@@ -47,24 +50,29 @@ public class AiSelectionService {
     private final AiConfigService configService;
     private final AiClient client;
     private final TaskMapper taskMapper;
+    private final AiDocFormatService formatService;
     private final ObjectMapper om = new ObjectMapper();
     private final Map<String, List<Long>> rateHits = new ConcurrentHashMap<String, List<Long>>();
 
     public AiSelectionService(RequirementDocService docService, AiConfigService configService,
-                              AiClient client, TaskMapper taskMapper) {
+                              AiClient client, TaskMapper taskMapper, AiDocFormatService formatService) {
         this.docService = docService;
         this.configService = configService;
         this.client = client;
         this.taskMapper = taskMapper;
+        this.formatService = formatService;
     }
 
-    /** 改写 / 缩写 / 扩写 / 解释。返回的是建议，调用方自行决定是否替换。 */
+    /** 改写 / 缩写 / 扩写 / 解释 / 格式化。返回的是建议，调用方自行决定是否替换。 */
     public AiSelectionResponse transform(String userId, String workspaceId, String docId, AiSelectionRequest req) {
         String action = normalizeAction(req.getAction());
         if ("to_task".equals(action)) {
             throw AppException.badRequest("提为工作项请调用选区任务接口");
         }
         RequirementDoc doc = docService.getVisible(workspaceId, userId, docId);
+        if ("format".equals(action)) {
+            return formatSelection(doc, req, userId, workspaceId);
+        }
         String selection = cleanSelection(req.getSelection());
 
         AiConfig cfg = configService.resolve(userId, workspaceId);
@@ -131,6 +139,32 @@ public class AiSelectionService {
         res.setText(out);
         res.setAfterChars(charCount(out));
         res.setUsage(AiUsage.of(reply));
+        return res;
+    }
+
+    /**
+     * 选区格式化：复用全文格式化的提示词、分块与保留率校验，只整理选中的这段。
+     * 与全文格式化同一口径不支持在线文档与表格；结果不受改写类 6000 字截断。
+     */
+    private AiSelectionResponse formatSelection(RequirementDoc doc, AiSelectionRequest req,
+                                                String userId, String workspaceId) {
+        String format = doc.getFormat() == null ? "html" : doc.getFormat();
+        boolean markdown = "markdown".equals(format);
+        String reqFormat = req.getFormat() == null ? "" : req.getFormat().trim();
+        if ((!markdown && !"html".equals(format)) || "univer".equals(reqFormat) || "sheet".equals(reqFormat)) {
+            throw AppException.badRequest("在线文档与表格暂不支持选区格式化，请改用 Markdown 或富文本文档");
+        }
+        String selection = cleanFormatSelection(req.getSelection(), markdown);
+        rateLimit(userId);
+        AiConfig cfg = configService.resolve(userId, workspaceId);
+        AiDocFormatService.FormatResult result = formatService.formatSelection(cfg, doc.getTitle(), markdown, selection);
+        AiSelectionResponse res = new AiSelectionResponse();
+        res.setAction("format");
+        res.setText(result.content);
+        res.setChanged(result.changed);
+        res.setBeforeChars(charCount(AiDocFormatService.selectionText(markdown, selection)));
+        res.setAfterChars(charCount(AiDocFormatService.selectionText(markdown, result.content)));
+        res.setUsage(result.usage);
         return res;
     }
 
@@ -397,6 +431,21 @@ public class AiSelectionService {
         return s;
     }
 
+    static String cleanFormatSelection(String raw, boolean markdown) {
+        String s = raw == null ? "" : raw.replace("\r\n", "\n").replace("\u200b", "").trim();
+        int n = charCount(AiDocFormatService.selectionText(markdown, s));
+        if (n < MIN_SELECTION_CHARS) {
+            throw AppException.badRequest("选中内容太短，至少选 " + MIN_SELECTION_CHARS + " 个字");
+        }
+        if (n > MAX_FORMAT_SELECTION_CHARS) {
+            throw AppException.badRequest("选中内容最多 " + MAX_FORMAT_SELECTION_CHARS + " 字，请分段处理");
+        }
+        if (!markdown && s.length() > AiDocFormatService.MAX_TOTAL_CHARS) {
+            throw AppException.badRequest("选中内容里的格式标记过多，请缩小选区后分段处理");
+        }
+        return s;
+    }
+
     static String normalizeAction(String raw) {
         String a = raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.ROOT);
         switch (a) {
@@ -410,6 +459,7 @@ public class AiSelectionService {
             case "acceptance":
             case "translate":
             case "proofread":
+            case "format":
             case "to_task":
                 return a;
             default:

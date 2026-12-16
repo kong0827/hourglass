@@ -3959,7 +3959,12 @@ export async function openVditorDocView(opts) {
       ? rootEvent.target.closest(".vditor-toolbar button[data-type]") : null;
     if (!inContent && !(btn && root.contains(btn))) return;
     vdDetachCaps(el);
-    setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
+    /* 正文里左键按下后的补层不回填旧选区：按下与抬起之间定时器就会触发，
+       若把按下前的选区写回去，浏览器随后的点空白折叠选区会失效 */
+    const clickedInContent = rootEvent.type === "mousedown" && inContent && rootEvent.button === 0;
+    setTimeout(function() {
+      if (root.isConnected) vdSyncLayers(false, clickedInContent);
+    }, 0);
   }
   root.addEventListener("keydown", vdDetachCapsFor, true);
   root.addEventListener("keyup", vdDetachCapsFor, true);
@@ -4039,13 +4044,13 @@ export async function openVditorDocView(opts) {
      - 图片宽度 / 对齐 / 题注（spin 与序列化会丢 width 与自定义属性）
      - 带 width 的 <img> HTML 块换回普通图片段落
      补层会动 DOM，光标按文字偏移补回去 */
-  function vdSyncLayers(collect) {
+  function vdSyncLayers(collect, skipRestore) {
     const el = contentEl();
     if (!el) return;
     const nodes = textNodes(el);
     const sel = window.getSelection();
     let keep = null;
-    if (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+    if (!skipRestore && sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
       const r = sel.getRangeAt(0);
       const s = offsetAt(nodes, r.startContainer, r.startOffset);
       const e = offsetAt(nodes, r.endContainer, r.endOffset);

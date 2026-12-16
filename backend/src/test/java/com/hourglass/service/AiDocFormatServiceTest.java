@@ -89,6 +89,53 @@ class AiDocFormatServiceTest {
         assertFalse(res.isChanged());
     }
 
+    /** 选区格式化直接整理传入片段，不受全文 32000 字上限约束，提示词按「选区」口径说明 */
+    @Test
+    void formatSelectionFormatsFragmentAndKeepsCodeFence() {
+        AiConfig cfg = mock(AiConfig.class);
+        String md = "```sh\necho hi\n```";
+        reply(md);
+
+        AiDocFormatService.FormatResult res = service.formatSelection(cfg, "文档", true, md);
+
+        assertEquals(md, res.content);
+        assertFalse(res.changed);
+        assertEquals(6, res.usage.getTotalTokens());
+        org.mockito.ArgumentCaptor<String> prompt = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean());
+        assertTrue(prompt.getValue().contains("选区"));
+        assertTrue(prompt.getValue().contains("选区之外的内容"));
+    }
+
+    @Test
+    void formatSelectionRejectsRewrittenOutput() {
+        AiConfig cfg = mock(AiConfig.class);
+        reply("短");
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.formatSelection(cfg, "文档", true, "功能点覆盖导出流程与审批规则说明"));
+        assertEquals(502, e.getCode());
+    }
+
+    @Test
+    void formatSelectionRejectsEmptyAndOverChunkedHtml() {
+        AiConfig cfg = mock(AiConfig.class);
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.formatSelection(cfg, "文档", true, "   \n  ")).getCode());
+        String longAttr = "<p style=\"" + repeat("a", 8001) + "\">文字</p>";
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.formatSelection(cfg, "文档", false, longAttr)).getCode());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+    }
+
+    private static String repeat(String unit, int times) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < times; i++) {
+            sb.append(unit);
+        }
+        return sb.toString();
+    }
+
     @Test
     void rewrittenOutputIsRejected() {
         doc("markdown", "功能点覆盖导出流程与审批规则说明");

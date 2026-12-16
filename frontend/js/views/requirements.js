@@ -16452,8 +16452,11 @@ function renderAiAudit(d){
    选区由当前编辑器真实内容截取（富文本取 Range，Markdown 取 textarea 下标），
    服务端不再解析整篇文档，避免「选的是这段、模型看到的是那段」。 */
 
-/* 与后端一致：选区最多 2000 字，超出给出提示而不是悄悄不弹 */
+/* 与后端一致：选区最多 2000 字，格式化单独放宽到 8000 字，超出给出提示而不是悄悄不弹 */
 var RDA_MAX = 2000;
+var RDA_FORMAT_MAX = 8000;
+/* 富文本选区会带 HTML 标签，载荷上限与后端格式化选区校验一致 */
+var RDA_FORMAT_HTML_MAX = 32000;
 /* 划词 AI 与斜杠 AI 共用的动作表：label/desc 只影响入口展示，请求仍是同一端点 */
 var RDA_AI_ACTIONS = [
   { id: "rewrite", label: "改写", desc: "更清楚" },
@@ -16465,7 +16468,8 @@ var RDA_AI_ACTIONS = [
   { id: "explain", label: "解释", desc: "这段在说什么" },
   { id: "summarize", label: "总结", desc: "提炼要点" },
   { id: "translate", label: "翻译", desc: "中英互译" },
-  { id: "proofread", label: "校对", desc: "错别字与病句" }
+  { id: "proofread", label: "校对", desc: "错别字与病句" },
+  { id: "format", label: "格式化", desc: "只统一版式" }
 ];
 var rdaBubble = null;
 var rdaCard = null;
@@ -16503,6 +16507,7 @@ function rdaEnsureNodes(){
     + '<button type="button" data-rda-act="summarize">总结</button>'
     + '<button type="button" data-rda-act="translate">翻译</button>'
     + '<button type="button" data-rda-act="proofread">校对</button>'
+    + '<button type="button" data-rda-act="format">格式化</button>'
     + '<button type="button" data-rda-act="custom">提要求</button>'
     + '<span class="rda-sep" aria-hidden="true"></span>'
     + '<button type="button" data-rda-act="to_task">提为工作项</button>';
@@ -16583,7 +16588,7 @@ function rdaCaptureRich(root){
   }
   var text = rdaSelectionText(sel.toString());
   if(text.length < 4){ rdaHideBubble(); return; }
-  if(text.length > RDA_MAX){ rdaHideBubble(); toast("选区最多 " + RDA_MAX + " 字，请分段处理", "warn"); return; }
+  if(text.length > RDA_FORMAT_MAX){ rdaHideBubble(); toast("选区最多 " + RDA_FORMAT_MAX + " 字，请分段处理", "warn"); return; }
   var body = root.node;
   var before = "", after = "";
   try{
@@ -16596,10 +16601,17 @@ function rdaCaptureRich(root){
     post.setStart(range.endContainer, range.endOffset);
     after = post.toString().slice(0, 400);
   }catch(e){ /* 选区跨界失败时上下文留空，不影响改写本身 */ }
+  /* 格式化要保留选区原有标签结构：单独留一份 HTML 片段，普通动作仍只发纯文本 */
+  var html = "";
+  try{
+    var holder = root.doc.createElement("div");
+    holder.appendChild(range.cloneContents());
+    html = holder.innerHTML;
+  }catch(e){ html = ""; }
   var rect = range.getBoundingClientRect();
   var base = root.frame ? root.frame.getBoundingClientRect() : { left: 0, top: 0 };
   rdaSel = {
-    kind: "html", text: text, before: before, after: after,
+    kind: "html", text: text, html: html, before: before, after: after,
     section: rdaSectionAt(body, range.startContainer), range: range
   };
   rdaInstruction = "";
@@ -16625,7 +16637,7 @@ function rdaCaptureMd(ta, x, y){
   if(start == null || end == null || start === end){ rdaHideBubble(); return; }
   var text = rdaSelectionText(ta.value.slice(start, end));
   if(text.length < 4){ rdaHideBubble(); return; }
-  if(text.length > RDA_MAX){ rdaHideBubble(); toast("选区最多 " + RDA_MAX + " 字，请分段处理", "warn"); return; }
+  if(text.length > RDA_FORMAT_MAX){ rdaHideBubble(); toast("选区最多 " + RDA_FORMAT_MAX + " 字，请分段处理", "warn"); return; }
   var caretLine = ta.value.slice(0, start).split("\n");
   var section = "";
   for(var i = caretLine.length - 1; i >= 0; i--){
@@ -16761,6 +16773,7 @@ function rdaInstructionRow(){
 function rdaOpenCard(action, d, err){
   rdaEnsureNodes();
   rdaCard.hidden = false;
+  rdaCard.classList.toggle("is-wide", action === "format");
   rdaCustom = false;
   var title = action === "rewrite" ? (rdaInstruction ? "按要求改写建议" : "改写建议")
     : action === "shorten" ? "缩写建议"
@@ -16770,7 +16783,8 @@ function rdaOpenCard(action, d, err){
     : action === "acceptance" ? "验收标准建议"
     : action === "summarize" ? "要点总结"
     : action === "translate" ? "翻译建议"
-    : action === "proofread" ? "校对建议" : "这段在说什么";
+    : action === "proofread" ? "校对建议"
+    : action === "format" ? "格式化建议" : "这段在说什么";
   var head = '<div class="rda-head"><span class="rda-title">' + esc(title) + '</span>'
     + '<span class="rda-usage">' + (d && d.usage ? esc(aiUsageText(d.usage)) : "") + '</span>'
     + '<button class="rda-x" type="button" data-rda="close" aria-label="关闭">×</button></div>';
@@ -16790,7 +16804,8 @@ function rdaOpenCard(action, d, err){
       : action === "polish" ? "正在润色这段文字…"
       : action === "acceptance" ? "正在补写验收标准…"
       : action === "translate" ? "正在翻译这段文字…"
-      : action === "proofread" ? "正在校对这段文字…" : "正在生成建议…";
+      : action === "proofread" ? "正在校对这段文字…"
+      : action === "format" ? "正在规范版式…" : "正在生成建议…";
     rdaCard.innerHTML = head + '<div class="rda-body"><div class="rda-loading">'
       + '<span class="rda-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
       + busyText + '</div></div>'
@@ -16813,6 +16828,14 @@ function rdaOpenCard(action, d, err){
     body = orig + '<div class="rda-block"><div class="rda-lbl">要点</div>'
       + '<div class="rda-sug">' + esc(d.text || "") + '</div></div>'
       + rdaInstructionRow();
+  }else if(action === "format"){
+    /* 格式化只动版式：富文本按 HTML 渲染预览，Markdown 按源码展示；无差异时不提供替换 */
+    var unchanged = d.changed === false;
+    var fmtHtml = rdaTarget && rdaTarget.kind === "html";
+    body = orig + '<div class="rda-block"><div class="rda-lbl">'
+      + (unchanged ? "规范化后（版式已规范，无需替换）" : "规范化后") + '</div>'
+      + (fmtHtml ? '<div class="rda-sug is-html">' + rdaSafeHtml(d.text || "") + '</div>'
+                 : '<div class="rda-sug">' + esc(d.text || "") + '</div>') + '</div>';
   }else{
     body = orig + '<div class="rda-block"><div class="rda-lbl">建议</div>'
       + '<div class="rda-sug">' + esc(d.text || "") + '</div></div>';
@@ -16836,7 +16859,7 @@ function rdaOpenCard(action, d, err){
     + '<button type="button" class="btn sm" data-rda="copy">复制</button>';
   if(action === "continue" || action === "acceptance"){
     foot += '<button type="button" class="btn sm primary" data-rda="insert">插入到下方</button>';
-  }else if(action !== "explain" && action !== "summarize"){
+  }else if(action !== "explain" && action !== "summarize" && !(action === "format" && d.changed === false)){
     foot += '<button type="button" class="btn sm primary" data-rda="replace">替换</button>';
   }
   foot += '</div>';
@@ -16917,6 +16940,18 @@ function rdaRun(action, keepTarget){
   if(rdaBusy || !s || !docId) return;
   if(action === "to_task"){ rdaToTask(); return; }
   if(action === "custom"){ rdaOpenCustom(); return; }
+  if(action === "format" && s.kind === "univer"){
+    toast("在线文档与表格暂不支持选区格式化，请改用 Markdown 或富文本文档", "warn");
+    return;
+  }
+  var limit = action === "format" ? RDA_FORMAT_MAX : RDA_MAX;
+  if(s.text && s.text.length > limit){ toast("选区最多 " + limit + " 字，请分段处理", "warn"); return; }
+  var formatHtml = action === "format" && s.kind === "html" && s.html;
+  var payloadSelection = formatHtml ? s.html : s.text;
+  if(formatHtml && payloadSelection.length > RDA_FORMAT_HTML_MAX){
+    toast("选中内容里的格式标记过多，请缩小选区后分段处理", "warn");
+    return;
+  }
   if(!keepTarget) rdaTarget = s;
   /* 重新生成 / 按 Enter：以卡片里当前的要求为准 */
   if(keepTarget && rdaCard && !rdaCard.hidden){
@@ -16932,7 +16967,7 @@ function rdaRun(action, keepTarget){
   rdaCtl = window.AbortController ? new AbortController() : null;
   var payload = {
     action: action,
-    selection: s.text,
+    selection: payloadSelection,
     before: s.before,
     after: s.after,
     section: s.section,
@@ -16986,7 +17021,13 @@ function rdaTextToHtml(text){
   return parts.map(function(p){ return "<p>" + esc(p).replace(/\n/g, "<br>") + "</p>"; }).join("");
 }
 
-function rdaApplyRich(text, target){
+function rdaSafeHtml(html){
+  var s = String(html || "");
+  if(window.DOMPurify){ return window.DOMPurify.sanitize(s, REQ_DOC_SANITIZE_CFG); }
+  return esc(s).replace(/\n/g, "<br>");
+}
+
+function rdaApplyRich(text, target, rawHtml){
   var range = target && target.range;
   if(!range || !range.startContainer || !range.startContainer.isConnected
       || !range.endContainer || !range.endContainer.isConnected){
@@ -17000,8 +17041,8 @@ function rdaApplyRich(text, target){
   }
   try{
     reqEditor.core.setRange(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
-    /* addToUndo=true：替换后 Ctrl/⌘+Z 能退回原文 */
-    reqEditor.insertHTML(rdaTextToHtml(text), true, true, true);
+    /* addToUndo=true：替换后 Ctrl/⌘+Z 能退回原文；格式化结果保留 HTML 版式，其余建议仍转纯文本 */
+    reqEditor.insertHTML(rawHtml ? rdaSafeHtml(text) : rdaTextToHtml(text), true, true, true);
   }catch(e){
     toast("替换失败，请重新选中后再试", "bad");
     return false;
@@ -17041,7 +17082,7 @@ function rdaReplace(){
   /* 贴回编辑器后按文档原有保存流程走：不静默提交，保存时服务端自动留历史版本 */
   var ok = target.kind === "md" ? rdaApplyMd(text, target)
     : (target.kind === "univer" || target.kind === "vditor") ? rdaApplyUniver(text, target)
-    : rdaApplyRich(text, target);
+    : rdaApplyRich(text, target, rdaAction === "format");
   if(!ok){
     if(target.kind === "univer" || target.kind === "vditor") toast("原文已被改动，请重新选中后再点替换", "warn");
     return;
@@ -18560,8 +18601,16 @@ var reqDocSelAiSnap = null;
 /* 菜单来源：独立编辑页与阅读就地编辑共用同一套菜单，动作落到当前表面 */
 var reqDocSelAiRunFn = null;
 var reqDocSelbarAnchor = { x: 0, y: 0 };
-function reqDocSelAiMenuHTML(){
-  var items = RDA_AI_ACTIONS.map(function(a){
+/* 选区格式化只支持 Markdown 与富文本：Vditor 就地编辑走这里，Univer 在线文档与表格不支持 */
+function reqDocSelAiSupportsFormat(runner){
+  if(!runner) return false;
+  var view = rrdInline && rrdInline.view;
+  return !!view && view.kind === "vditor";
+}
+function reqDocSelAiMenuHTML(allowFormat){
+  var items = RDA_AI_ACTIONS.filter(function(a){
+    return a.id !== "format" || allowFormat;
+  }).map(function(a){
     return '<button type="button" class="rda-ai-item" data-rda-ai="' + a.id + '">'
       + '<b>' + esc(a.label) + '</b><small>' + esc(a.desc) + '</small></button>';
   }).join("");
@@ -18625,9 +18674,9 @@ function reqDocSelAiClose(){
 function reqDocSelAiOpen(snap, x, y, runner){
   if(!snap || !snap.text) return;
   var el = reqDocSelAiElEnsure();
-  el.innerHTML = reqDocSelAiMenuHTML();
   reqDocSelAiSnap = snap;
   reqDocSelAiRunFn = typeof runner === "function" ? runner : null;
+  el.innerHTML = reqDocSelAiMenuHTML(reqDocSelAiSupportsFormat(reqDocSelAiRunFn));
   el.hidden = false;
   el.style.visibility = "hidden";
   var w = el.offsetWidth || 300, h = el.offsetHeight || 260;

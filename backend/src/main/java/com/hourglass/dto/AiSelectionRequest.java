@@ -15,13 +15,14 @@ import javax.validation.constraints.Size;
 @Data
 public class AiSelectionRequest {
 
-    /** rewrite 改写 / shorten 缩写 / expand 扩写 / continue 续写 / polish 润色 / acceptance 补验收标准 / explain 解释 / summarize 总结 / translate 翻译 / proofread 校对 / to_task 提为工作项 */
+    /** rewrite 改写 / shorten 缩写 / expand 扩写 / continue 续写 / polish 润色 / acceptance 补验收标准 / explain 解释 / summarize 总结 / translate 翻译 / proofread 校对 / format 格式化 / to_task 提为工作项 */
     @NotBlank(message = "缺少操作类型")
-    @Pattern(regexp = "^(rewrite|shorten|expand|continue|polish|acceptance|explain|summarize|translate|proofread|to_task)$", message = "不支持的操作")
+    @Pattern(regexp = "^(rewrite|shorten|expand|continue|polish|acceptance|explain|summarize|translate|proofread|format|to_task)$", message = "不支持的操作")
     private String action;
 
+    /** 格式化按可见文字放宽到 8000 字；富文本选区可能带 HTML 标签，载荷上限 32000 字符；普通动作仍由服务端限制 2000 字 */
     @NotBlank(message = "请先选中要处理的文字")
-    @Size(max = 2000, message = "选中内容最多 2000 字，请分段处理")
+    @Size(max = 32000, message = "选中的内容过长，请缩小选区后分段处理")
     private String selection;
 
     /** 用户在卡片里补充的要求（可空），比如「更简洁」「面向非技术读者」 */
