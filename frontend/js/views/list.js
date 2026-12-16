@@ -12,7 +12,7 @@ import { activeView } from "../core/router.js";
 import { GROUP_IDS, groupOptionsHTML } from "../core/group-dims.js";
 import { taskPayloadWith } from "../core/shortcuts.js";
 import { guard, loadRules, ruleFor, serverDecision } from "../core/transitions.js";
-import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, memberNameById, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
+import { canCloseBug, canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, memberNameById, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
 import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { copyTask, moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
@@ -25,6 +25,8 @@ import { taskVersionsText, taskVersionLinksHTML, assocLinkHTML, taskIsPublished,
 import { loadBoard, loadReqs } from "./board.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { triggerDownload } from "../lib/download.js";
+import { suggestVersionName } from "../lib/version-name.js";
+import { buildUnitIndex, loadRepos } from "../lib/release-units.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { loadProjectMembers, memberRoleTitles, taskMemberLabel, syncTaskMemberTooltips } from "../lib/member-labels.js";
 
@@ -1412,6 +1414,330 @@ function openTaskVersionMenu(anchor, opts){
   var el = document.createElement("div");
   el.className = "menu ver-edit-menu";
   var versions = [], chosen = (opts.initialIds || []).slice(), origin = chosen.slice(), retained = opts.retained || [];
+  var reqIds = opts.reqIds && opts.reqIds.length ? opts.reqIds : [opts.reqId];
+  var cross = reqIds.length > 1;
+  var sharedSet = "";
+  (function(){
+    var first = reqSetId(reqIds[0]);
+    if(!first) return;
+    for(var i = 1; i < reqIds.length; i++) if(reqSetId(reqIds[i]) !== first) return;
+    sharedSet = first;
+  })();
+  function projectOf(id){
+    var list = rt.reqList || [];
+    for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i];
+    return null;
+  }
+  function isContainer(p){ return !!(p && p.containerKind); }
+  var setProjects = sharedSet ? (rt.reqList || []).filter(function(p){ return p.setId === sharedSet && !p.archivedAt; }) : [];
+  var setDeliverables = setProjects.filter(function(p){ return !isContainer(p); });
+  var writableDeliverables = setDeliverables.filter(function(p){ return canEditReq(p.id); });
+  var setBlocked = "";
+  if(!sharedSet) setBlocked = "所选工作项分属不同项目集或未归入项目集，版本只能覆盖同一项目集内的项目。";
+  else if(!reqIds.every(function(id){ return canEditReq(id); })) setBlocked = "你对所选工作项所在的部分项目没有编辑权限，不能新建覆盖这些项目的版本。";
+  else if(reqIds.some(function(id){ return !writableDeliverables.some(function(p){ return p.id === id; }); })) setBlocked = "所选工作项所在项目不是可交付项目，不能纳入项目集版本的覆盖范围。";
+  else if(!writableDeliverables.length) setBlocked = "项目集内没有可写项目。";
+  var canSet = !!sharedSet && !setBlocked;
+  var canSingle = !cross && canEditReq(opts.reqId);
+  var canNew = canSingle || canSet;
+  var form = null;
+  var nameCache = {}, nameWait = {};
+  var unitIdx = null, unitWait = null;
+  function rememberNames(hostId, list){
+    var all = [], own = [];
+    (list || []).forEach(function(v){
+      if(!v || !v.name) return;
+      var nm = String(v.name);
+      if(all.indexOf(nm) === -1) all.push(nm);
+      if((!v.reqId || v.reqId === hostId) && own.indexOf(nm) === -1) own.push(nm);
+    });
+    nameCache[hostId] = { all: all, own: own };
+  }
+  function ensureNames(hostId){
+    if(nameCache[hostId]) return Promise.resolve(nameCache[hostId]);
+    if(!nameWait[hostId]){
+      nameWait[hostId] = API.getAllPages("/api/versions", { reqId: hostId, includeCovering: 1 }).then(function(list){
+        rememberNames(hostId, list || []);
+        return nameCache[hostId];
+      }).catch(function(){
+        nameCache[hostId] = { all: [], own: [] };
+        return nameCache[hostId];
+      }).then(function(cache){
+        delete nameWait[hostId];
+        if(form){
+          var curHost = form.mode === "set" ? form.hostId : opts.reqId;
+          if(curHost === hostId) applySuggestion();
+        }
+        return cache;
+      });
+    }
+    return nameWait[hostId];
+  }
+  function setProjectOrder(id){
+    for(var i = 0; i < setProjects.length; i++) if(setProjects[i].id === id) return i;
+    return 999;
+  }
+  /* 版本归属推导与项目集版本页一致：可写容器优先 → 同仓库版本线主项目 → 仓库绑定项目 → 首个可交付项目 */
+  function hostCandidates(){
+    var writable = setProjects.filter(function(p){ return canEditReq(p.id); });
+    var byId = {}, out = [];
+    writable.forEach(function(p){ byId[p.id] = p; });
+    function add(id){
+      var p = byId[id];
+      if(!p) return;
+      for(var i = 0; i < out.length; i++) if(out[i].id === p.id) return;
+      out.push(p);
+    }
+    writable.filter(isContainer).sort(function(a, b){ return setProjectOrder(a.id) - setProjectOrder(b.id); })
+      .forEach(function(p){ add(p.id); });
+    var inSet = {};
+    setProjects.forEach(function(p){ inSet[p.id] = 1; });
+    var ids = [];
+    ((unitIdx && unitIdx.units) || []).forEach(function(u){
+      if((u.memberReqIds || []).some(function(id){ return inSet[id]; })) ids.push(u.mainReqId);
+    });
+    Object.keys((unitIdx && unitIdx.reposByReq) || {}).forEach(function(id){ ids.push(id); });
+    ids.sort(function(a, b){ return setProjectOrder(a) - setProjectOrder(b); });
+    ids.forEach(add);
+    return out;
+  }
+  function defaultHostId(){
+    var cands = hostCandidates();
+    if(cands.length) return cands[0].id;
+    if(writableDeliverables.length) return writableDeliverables[0].id;
+    var writable = setProjects.filter(function(p){ return canEditReq(p.id); });
+    return (writable[0] && writable[0].id) || reqIds[0] || opts.reqId;
+  }
+  function ensureUnits(){
+    if(unitIdx || unitWait) return;
+    unitWait = loadRepos().then(function(list){
+      unitIdx = buildUnitIndex(rt.reqList || [], list || []);
+    }).catch(function(){
+      unitIdx = buildUnitIndex(rt.reqList || [], []);
+    }).then(function(){
+      unitWait = null;
+      if(form && form.mode === "set" && !form.hostPicked){
+        var next = defaultHostId();
+        if(next !== form.hostId){
+          readDraft();
+          form.hostId = next;
+          var owner = projectOf(next);
+          if(owner && !isContainer(owner)) form.cov[owner.id] = true;
+          renderForm();
+        }
+      }
+    });
+  }
+  function initCoverage(){
+    writableDeliverables.forEach(function(p){ form.cov[p.id] = true; });
+    var owner = projectOf(form.hostId);
+    if(owner && !isContainer(owner)) form.cov[owner.id] = true;
+  }
+  function coverageIds(){
+    if(!form) return [];
+    var owner = projectOf(form.hostId);
+    var ownerDeliverable = owner && !isContainer(owner) ? owner.id : "";
+    var out = [];
+    writableDeliverables.forEach(function(p){
+      if(form.cov[p.id] || reqIds.indexOf(p.id) !== -1 || p.id === ownerDeliverable) out.push(p.id);
+    });
+    return out;
+  }
+  function readDraft(){
+    if(!form) return;
+    var nameEl = el.querySelector("#verNewName"), targetEl = el.querySelector("#verNewTarget");
+    if(nameEl) form.names = nameEl.value;
+    if(targetEl) form.target = targetEl.value;
+  }
+  function applySuggestion(){
+    if(!form || form.nameDirty) return;
+    var hostId = form.mode === "set" ? form.hostId : opts.reqId;
+    var cache = nameCache[hostId];
+    if(!cache){ ensureNames(hostId); return; }
+    var next = suggestVersionName(cache.all, form.target);
+    if(!next) return;
+    form.names = next;
+    var nameEl = el.querySelector("#verNewName");
+    if(nameEl) nameEl.value = next;
+  }
+  function showNewError(msg, focusName){
+    if(form) form.err = msg;
+    var errEl = el.querySelector("[data-ver-new-err]");
+    if(errEl){ errEl.hidden = false; errEl.textContent = msg; }
+    if(focusName){
+      var nameEl = el.querySelector("#verNewName");
+      if(nameEl){ try{ nameEl.focus(); }catch(ex){ /* 忽略 */ } }
+    }
+  }
+  function clearNewError(){
+    if(!form) return;
+    form.err = "";
+    var errEl = el.querySelector("[data-ver-new-err]");
+    if(errEl){ errEl.hidden = true; errEl.textContent = ""; }
+  }
+  function coverageHTML(owner){
+    var ownerIsContainer = !owner || isContainer(owner);
+    var rows = setDeliverables.map(function(p){
+      if(!canEditReq(p.id)){
+        return '<label class="ver-new-cov-row is-readonly" title="你对该项目没有编辑权限，不能纳入覆盖范围">'
+          + '<input type="checkbox" disabled />'
+          + '<span class="ver-new-cov-name">' + esc(p.name) + '</span>'
+          + '<span class="tag ghost">只读</span></label>';
+      }
+      var isSel = reqIds.indexOf(p.id) !== -1;
+      var isMain = !ownerIsContainer && owner && p.id === owner.id;
+      var locked = isSel || isMain;
+      var checked = locked || !!form.cov[p.id];
+      return '<label class="ver-new-cov-row' + (locked ? " is-locked" : "") + '" title="' + esc(p.name) + '">'
+        + '<input type="checkbox" data-ver-new-cov="' + esc(p.id) + '"' + (checked ? " checked" : "") + (locked ? " disabled" : "") + ' />'
+        + '<span class="ver-new-cov-name">' + esc(p.name) + '</span>'
+        + (isMain ? '<span class="tag ghost">主项目</span>' : '')
+        + (isSel ? '<span class="tag ghost">所选项目</span>' : '')
+        + '</label>';
+    }).join("");
+    var optional = writableDeliverables.some(function(p){
+      return reqIds.indexOf(p.id) === -1 && (ownerIsContainer || !owner || p.id !== owner.id);
+    });
+    return '<div class="menu-field ver-new-cov-field">'
+      + '<div class="ver-new-cov-head">'
+        + '<label class="menu-label" style="margin:0">覆盖项目 <span class="ver-new-count" data-ver-new-count>' + coverageIds().length + '</span></label>'
+        + '<span class="ver-new-cov-acts">'
+          + '<button class="link-btn" type="button" data-ver-new-all>全选</button>'
+          + (optional ? '<button class="link-btn" type="button" data-ver-new-none>仅保留必选</button>' : '')
+        + '</span>'
+      + '</div>'
+      + '<div class="ver-new-cov">' + (rows || '<div class="ver-new-cov-empty">项目集内没有可交付项目</div>') + '</div>'
+      + '<p class="ver-new-hint">' + (ownerIsContainer ? "公共容器只承接版本，不作为交付项目；" : "主项目与所选工作项目自动包含；") + '其余默认全选，可取消不参与本次发布的项目。</p>'
+      + '</div>';
+  }
+  function renderForm(){
+    if(!form) return;
+    var mode = form.mode;
+    var showRange = !cross && canSingle && canSet;
+    var html = '<div class="menu-title">新建版本</div>'
+      + '<div class="ver-new-note">创建后自动勾选并回到版本列表，还需点底部「保存」应用到'
+      + (opts.itemCount > 1 ? "所选 " + opts.itemCount + " 项工作项" : "工作项") + '。</div>';
+    if(showRange){
+      html += '<div class="menu-field ver-new-range">'
+        + '<label class="menu-label">版本范围</label>'
+        + '<div class="seg mini" role="group" aria-label="版本范围">'
+          + '<button type="button" data-ver-new-mode="single" aria-pressed="' + (mode === "single" ? "true" : "false") + '">仅本项目</button>'
+          + '<button type="button" data-ver-new-mode="set" aria-pressed="' + (mode === "set" ? "true" : "false") + '">项目集版本</button>'
+        + '</div>'
+        + '<p class="ver-new-hint">项目集版本：创建 1 条版本，可同时覆盖「' + esc(setNameById(sharedSet)) + '」内多个项目。</p>'
+        + '</div>';
+    } else if(cross){
+      html += '<div class="ver-new-note">所选工作项跨 ' + reqIds.length + ' 个项目：将新建「' + esc(setNameById(sharedSet)) + '」项目集版本，至少覆盖所选工作项所在项目。</div>';
+    }
+    if(mode === "single"){
+      html += '<p class="ver-new-owner-line">所属项目：<b>' + esc(reqNameById(opts.reqId)) + '</b></p>';
+    } else {
+      var owner = projectOf(form.hostId);
+      var cands = hostCandidates();
+      if(cands.length > 1){
+        html += '<div class="menu-field"><label class="menu-label" for="verNewOwner">版本归属项目</label>'
+          + '<select id="verNewOwner" class="mini-select ver-new-owner" data-ver-new-owner>'
+          + cands.map(function(p){
+            return '<option value="' + esc(p.id) + '"' + (p.id === form.hostId ? " selected" : "") + '>' + esc(p.name) + (isContainer(p) ? "（公共容器）" : "") + '</option>';
+          }).join("")
+          + '</select>'
+          + '<p class="ver-new-hint">版本编号与发布记录记在归属项目名下，建好后不可更改。</p></div>';
+      } else {
+        html += '<p class="ver-new-owner-line">版本归属：<b>' + esc(owner ? owner.name : "—") + '</b>'
+          + (owner ? ' <span class="tag ghost">' + (isContainer(owner) ? "公共容器" : "主项目") + '</span>' : '')
+          + ' · 建好后不可更改</p>';
+      }
+      html += coverageHTML(owner);
+    }
+    html += '<div class="menu-field"><label class="menu-label" for="verNewName">版本名称（必填）</label>'
+      + '<input class="input" id="verNewName" maxlength="40" placeholder="例如：1.4.0-r20261230" autocomplete="off" value="' + esc(form.names || "") + '" /></div>'
+      + '<p class="menu-note">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标日期。</p>'
+      + '<div class="menu-field"><label class="menu-label" for="verNewTarget">目标日期（选填）</label>'
+      + '<input class="input" id="verNewTarget" type="date" value="' + esc(form.target || "") + '" /></div>'
+      + '<p class="menu-note plan-ver-err ver-new-err" data-ver-new-err' + (form.err ? '' : ' hidden') + '>' + esc(form.err || '') + '</p>'
+      + '<div class="menu-foot">'
+        + '<button class="btn sm" type="button" data-ver-new-back' + (form.busy ? " disabled" : "") + '>返回</button>'
+        + '<button class="btn sm primary" type="button" data-ver-new-save' + (form.busy ? " disabled" : "") + '>' + (form.busy ? "创建中…" : "创建并选中") + '</button>'
+      + '</div>';
+    el.innerHTML = html;
+    if(!form.nameDirty) applySuggestion();
+  }
+  function openNewForm(){
+    if(!canNew) return;
+    var mode = (cross || !canSingle) && canSet ? "set" : "single";
+    form = {
+      mode: mode,
+      hostId: mode === "set" ? defaultHostId() : opts.reqId,
+      hostPicked: false,
+      cov: {},
+      covInit: false,
+      names: "",
+      nameDirty: false,
+      target: "",
+      err: "",
+      busy: false
+    };
+    if(mode === "set"){
+      ensureUnits();
+      initCoverage();
+      form.covInit = true;
+    }
+    renderForm();
+  }
+  function submitNewForm(){
+    if(!form || form.busy) return;
+    readDraft();
+    var name = String(form.names || "").trim();
+    if(!name){ showNewError("请填写版本名称", true); return; }
+    var mode = form.mode;
+    var hostId = mode === "set" ? form.hostId : opts.reqId;
+    if(mode === "set" && !hostId){ showNewError("版本归属项目缺失，请返回后重试"); return; }
+    var coverage = mode === "set" ? coverageIds() : null;
+    if(mode === "set" && !coverage.length){ showNewError("请至少保留 1 个覆盖项目"); return; }
+    var cache = nameCache[hostId];
+    if(cache && cache.own.indexOf(name) !== -1){ showNewError("版本「" + name + "」已存在，请换一个名称", true); return; }
+    form.err = "";
+    form.busy = true;
+    var btn = el.querySelector("[data-ver-new-save]");
+    if(btn){ btn.disabled = true; btn.textContent = "创建中…"; }
+    var payload = {
+      reqId: hostId,
+      name: name,
+      status: "planned",
+      startDate: null,
+      targetDate: form.target || null,
+      description: null
+    };
+    if(mode === "set") payload.projectIds = coverage;
+    API.post("/api/versions", payload).then(function(v){
+      if(!document.body.contains(el)) return;
+      if(form){ form.busy = false; form = null; }
+      v = v || {};
+      var created = Object.assign({}, v, {
+        reqId: v.reqId || hostId,
+        name: v.name || name,
+        status: v.status || "planned",
+        contentLocked: false
+      });
+      if(created.id){
+        if(!versions.some(function(x){ return x.id === created.id; })) versions.unshift(created);
+        if(chosen.indexOf(created.id) === -1) chosen.push(created.id);
+      }
+      if(nameCache[hostId]){
+        if(nameCache[hostId].all.indexOf(created.name) === -1) nameCache[hostId].all.push(created.name);
+        if(nameCache[hostId].own.indexOf(created.name) === -1) nameCache[hostId].own.push(created.name);
+      }
+      render();
+      var count = Number(opts.itemCount) || 1;
+      toast("已新建版本「" + created.name + "」并选中，点「保存」应用到" + (count > 1 ? "所选 " + count + " 项工作项" : "工作项"), "fs");
+    }).catch(function(ex){
+      if(!document.body.contains(el)) return;
+      if(form) form.busy = false;
+      var b = el.querySelector("[data-ver-new-save]");
+      if(b){ b.disabled = false; b.textContent = "创建并选中"; }
+      showNewError((ex && ex.message) || "新建版本失败");
+    });
+  }
   function retainedName(id){
     var hit = versions.filter(function(v){ return v.id === id; })[0];
     if(hit) return hit.name || "未命名版本";
@@ -1436,7 +1762,17 @@ function openTaskVersionMenu(anchor, opts){
       + '<button class="plan-ver-detail" type="button" data-ver-detail="' + esc(v.id) + '" title="在新标签页查看版本详情" aria-label="查看版本详情">' + ROW_VERSION_INFO + '<span>详情</span></button>'
     + '</div>';
   }
+  function topNoteHTML(){
+    var html = esc(opts.note || "");
+    if(cross && canSet){
+      html += " 可在底部「新建版本」创建覆盖所选项目的项目集版本。";
+    } else if(cross && !canSet){
+      html += " " + esc(setBlocked) + ' <button class="link-btn" type="button" data-ver-goto-sets>去项目集版本新建</button>';
+    }
+    return html;
+  }
   function render(){
+    if(form){ renderForm(); return; }
     var ids = origin.concat(chosen).filter(function(id, i, arr){ return arr.indexOf(id) === i; });
     var missing = ids.filter(function(id){ return !versions.some(function(v){ return v.id === id; }); });
     var body = versions.map(rowHTML).join("");
@@ -1448,23 +1784,27 @@ function openTaskVersionMenu(anchor, opts){
         + '</label>'
       + '</div>';
     }).join("");
+    var empty = opts.emptyText || (cross ? "没有同时覆盖所选项目的版本" : "该项目还没有可调整的版本");
     el.innerHTML = '<div class="menu-title">' + esc(opts.title) + '</div>'
-      + '<p class="menu-note">' + esc(opts.note) + '</p>'
-      + '<div class="ver-edit-list">' + (body || '<p class="foot-note" style="padding:8px 10px;margin:0">' + esc(opts.emptyText || "该项目还没有可调整的版本") + '</p>'
-        + (opts.gotoSets ? '<div style="padding:0 10px 10px"><button class="btn sm" type="button" data-ver-goto-sets>去项目集版本</button></div>' : '')) + '</div>'
-      + '<div class="menu-foot"><button class="btn sm" type="button" data-ver-cancel>取消</button>'
-      + '<button class="btn sm primary" type="button" data-ver-save>保存</button></div>';
+      + '<p class="menu-note">' + topNoteHTML() + '</p>'
+      + '<div class="ver-edit-list">' + (body || '<p class="foot-note" style="padding:8px 10px;margin:0">' + esc(empty) + '</p>') + '</div>'
+      + '<div class="menu-foot">'
+        + (canNew ? '<button class="btn sm" type="button" data-ver-new>＋ 新建版本</button>' : '')
+        + '<button class="btn sm" type="button" data-ver-cancel>取消</button>'
+        + '<button class="btn sm primary" type="button" data-ver-save>保存</button>'
+      + '</div>';
   }
   function load(){
     el.innerHTML = '<div class="menu-title">' + esc(opts.title) + '</div>'
       + '<div class="menu-field"><p class="foot-note" style="margin:0">版本候选加载中…</p></div>';
-    var reqIds = opts.reqIds && opts.reqIds.length ? opts.reqIds : [opts.reqId];
+    if(sharedSet) ensureUnits();
     if(reqIds.length > 1){
       /* 跨项目：只保留同时出现在每个项目版本清单里的版本，避免给工作项挂上不覆盖其项目的版本。
          每份清单都带覆盖本项目的集级版本，交集才是同时覆盖所有所选项目的版本。 */
       Promise.all(reqIds.map(function(rid){ return API.getAllPages("/api/versions", { reqId: rid, includeCovering: 1 }).catch(function(){ return []; }); }))
         .then(function(lists){
           if(!document.body.contains(el)) return;
+          lists.forEach(function(list, idx){ rememberNames(reqIds[idx], list || []); });
           var maps = lists.map(function(list){ var m = {}; (list || []).forEach(function(v){ m[v.id] = v; }); return m; });
           versions = (lists[0] || []).filter(function(v){
             return maps.every(function(m){ return !!m[v.id]; });
@@ -1485,6 +1825,7 @@ function openTaskVersionMenu(anchor, opts){
     }
     API.getAllPages("/api/versions", { reqId: opts.reqId, includeCovering: 1 }).then(function(list){
       if(!document.body.contains(el)) return;
+      rememberNames(opts.reqId, list || []);
       /* 锁定版本只保留「当前已关联」的项：既能看到勾选来源，也不能新增或移除 */
       versions = (list || []).filter(function(v){
         return !versionReadOnlyForRow(v) || origin.indexOf(v.id) !== -1;
@@ -1501,6 +1842,26 @@ function openTaskVersionMenu(anchor, opts){
   UI.openPop(el, anchor, { align:"left", width:Math.min(360, window.innerWidth - 16), onClose:function(){ el.remove(); } });
   load();
   el.addEventListener("change", function(e){
+    var ownerSel = e.target.closest("[data-ver-new-owner]");
+    if(ownerSel){
+      if(!form || form.mode !== "set") return;
+      readDraft();
+      form.hostId = ownerSel.value;
+      form.hostPicked = true;
+      var owner = projectOf(form.hostId);
+      if(owner && !isContainer(owner)) form.cov[owner.id] = true;
+      clearNewError();
+      renderForm();
+      return;
+    }
+    var covEl = e.target.closest("[data-ver-new-cov]");
+    if(covEl){
+      if(!form || form.mode !== "set" || covEl.disabled) return;
+      form.cov[covEl.getAttribute("data-ver-new-cov")] = covEl.checked;
+      var cnt = el.querySelector("[data-ver-new-count]");
+      if(cnt) cnt.textContent = String(coverageIds().length);
+      return;
+    }
     var cb = e.target.closest("[data-ver-pick]");
     if(!cb || cb.disabled) return;
     var id = cb.getAttribute("data-ver-pick"), i = chosen.indexOf(id);
@@ -1508,6 +1869,47 @@ function openTaskVersionMenu(anchor, opts){
     if(!cb.checked && i !== -1) chosen.splice(i, 1);
   });
   el.addEventListener("click", function(e){
+    if(e.target.closest("[data-ver-new]")){ if(!form) openNewForm(); return; }
+    if(e.target.closest("[data-ver-new-back]")){
+      if(form && form.busy) return;
+      form = null;
+      render();
+      return;
+    }
+    var modeBtn = e.target.closest("[data-ver-new-mode]");
+    if(modeBtn){
+      if(!form || form.busy) return;
+      var nextMode = modeBtn.getAttribute("data-ver-new-mode");
+      if((nextMode !== "single" && nextMode !== "set") || nextMode === form.mode) return;
+      readDraft();
+      form.mode = nextMode;
+      form.err = "";
+      if(nextMode === "set"){
+        ensureUnits();
+        form.hostPicked = false;
+        form.hostId = defaultHostId();
+        if(!form.covInit){ initCoverage(); form.covInit = true; }
+      }
+      renderForm();
+      return;
+    }
+    if(e.target.closest("[data-ver-new-all]")){
+      if(!form || form.busy) return;
+      readDraft();
+      writableDeliverables.forEach(function(p){ form.cov[p.id] = true; });
+      renderForm();
+      return;
+    }
+    if(e.target.closest("[data-ver-new-none]")){
+      if(!form || form.busy) return;
+      readDraft();
+      writableDeliverables.forEach(function(p){ form.cov[p.id] = false; });
+      var ownP = projectOf(form.hostId);
+      if(ownP && !isContainer(ownP)) form.cov[ownP.id] = true;
+      renderForm();
+      return;
+    }
+    if(e.target.closest("[data-ver-new-save]")){ submitNewForm(); return; }
     if(e.target.closest("[data-ver-cancel]")){ UI.closeAllPops(); return; }
     if(e.target.closest("[data-ver-retry]")){ load(); return; }
     if(e.target.closest("[data-ver-goto-sets]")){
@@ -1542,6 +1944,23 @@ function openTaskVersionMenu(anchor, opts){
       });
     });
   });
+  el.addEventListener("input", function(e){
+    if(!form) return;
+    if(e.target.id === "verNewName"){
+      form.names = e.target.value;
+      form.nameDirty = true;
+      clearNewError();
+    } else if(e.target.id === "verNewTarget"){
+      form.target = e.target.value;
+      applySuggestion();
+    }
+  });
+  el.addEventListener("keydown", function(e){
+    if(e.key !== "Enter" || !form || form.busy) return;
+    if(!e.target.closest("#verNewName, #verNewTarget")) return;
+    e.preventDefault();
+    submitNewForm();
+  });
 }
 function openRowVersionMenu(btn){
   var t = rt.listCache[btn.getAttribute("data-row-version")];
@@ -1553,6 +1972,7 @@ function openRowVersionMenu(btn){
   });
   openTaskVersionMenu(btn, {
     reqId: t.reqId,
+    itemCount: 1,
     title: "计划版本",
     note: "版本名称仍可跳转详情；勾选后保存，只有移除已有版本或偏离需求目标时才需填写理由。",
     initialIds: t.versionIds || [],
@@ -1597,6 +2017,7 @@ function openBulkVersionMenu(anchor){
   openTaskVersionMenu(anchor, {
     reqId: ctx.reqId,
     reqIds: ctx.reqIds,
+    itemCount: ids.length,
     title: "批量调整计划版本 · " + ids.length + " 项",
     note: cross
       ? "所选工作项跨 " + ctx.reqIds.length + " 个项目：只列出同时覆盖这些项目的版本（通常是项目集版本）。保存后统一替换计划版本，未勾选的版本会从这些工作项移除。"
@@ -1604,9 +2025,8 @@ function openBulkVersionMenu(anchor){
         ? "保存后统一替换这些工作项的计划版本；全不勾选即「待规划」。只有移除已有版本或偏离需求目标时才需填写理由。"
         : "所选工作项当前版本不一致：保存后将统一替换为勾选结果，未勾选的版本会从这些工作项移除。只有移除已有版本或偏离需求目标时才需填写理由。",
     emptyText: cross
-      ? "没有同时覆盖所选 " + ctx.reqIds.length + " 个项目的版本。可先去「项目集版本」创建一个覆盖这些项目的版本。"
+      ? "没有同时覆盖所选 " + ctx.reqIds.length + " 个项目的版本。"
       : "",
-    gotoSets: cross,
     confirmDesc: "将统一调整这些工作项的计划版本。",
     initialIds: ctx.common,
     currentIds: currentIds,
