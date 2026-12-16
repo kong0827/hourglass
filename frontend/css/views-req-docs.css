@@ -1899,8 +1899,8 @@ html[data-theme="dark"] #dlgReqDocHistory{
 }
 .doc-history-page{height:100%;display:flex;flex-direction:column;min-height:0;overflow:hidden;
   padding:0 16px 14px;background:var(--bg-app);font-size:13px;line-height:1.5;}
-/* 历史页头沿用 v5 原型：文档标题 + 保留规则；全局 pagehead 在本页隐藏（同版本详情页先例） */
-body[data-view="dochistory"] #pageHead{display:none;}
+/* 桌面/平板由全局 pagehead 承担标题、返回与恢复；手机 pagehead 收起，保留页内返回条 */
+@media (min-width:640px){.doc-history-page .dh-head{display:none;}}
 /* page-back 仅历史页使用：对齐原型（白底描边，不抢主按钮视觉） */
 #dlgReqDocHistory .page-back{height:28px;padding:0 10px 0 8px;border:1px solid var(--border);border-radius:7px;
   background:var(--surface);color:var(--text-2);font-size:12px;font-weight:400;}

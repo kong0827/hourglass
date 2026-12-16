@@ -21101,6 +21101,8 @@ function docHistoryEmpty(msg){
   reqDocHistoryResetPane(msg);
   var nameEl = $("docHistoryDocName");
   if(nameEl) nameEl.textContent = "—";
+  var projEl = $("docHistoryProject");
+  if(projEl) projEl.textContent = "";
   syncDocHistoryPageHead();
 }
 
@@ -21123,12 +21125,45 @@ function openReqDocHistory(docId, opts){
 }
 
 /* 返回文档：记住是从阅读视图还是编辑页打开的，回到同一处 */
-/* 历史页头沿用 v5 原型 .dh-head（文档标题 + 保留规则）；全局 pagehead 在本页由 CSS 隐藏，
-   这里收起其操作区，避免残留「返回 / 恢复」重复入口 */
+/* 历史页头按原型 p-doc-history 收敛：标题写「历史与对比」，副标题交代文档、版本数与对比对象；
+   返回与恢复收进页头动作，页内 dh-head 在桌面隐藏，手机仍保留返回条 */
 function syncDocHistoryPageHead(){
   if(activeView !== "dochistory") return;
+  var titleEl = $("pageTitleText"), sub = $("pageSub");
   var acts = $("pageActions"), nw = $("newWrap");
-  if(acts){ acts.hidden = true; acts.innerHTML = ""; acts.__docActs = ""; }
+  var pill = $("pagePill");
+  if(pill){ pill.hidden = true; pill.textContent = ""; }
+  if(titleEl) titleEl.textContent = "历史与对比";
+  var docTitle = reqDocHistoryCurrent ? (reqDocHistoryCurrent.title || "未命名文档") : "";
+  var n = reqDocHistories.length;
+  var baseEntry = reqDocHistorySel ? reqDocHistoryFind(reqDocHistorySel) : null;
+  var targetEntry = reqDocHistoryTarget && reqDocHistoryTarget !== "current" ? reqDocHistoryFind(reqDocHistoryTarget) : null;
+  var parts = [];
+  if(docTitle) parts.push(docTitle);
+  if(n) parts.push("共 " + n + " 个版本");
+  if(baseEntry && reqDocHistoryMode === "compare"){
+    var bLabel = "第 " + baseEntry.versionNo + " 版";
+    var tLabel = targetEntry ? ("第 " + targetEntry.versionNo + " 版") : "当前";
+    parts.push(bLabel + " → " + tLabel);
+  }
+  if(sub) sub.textContent = parts.join(" · ") || "历史版本的正文与修订";
+  if(acts){
+    if(isMobile()){
+      acts.hidden = true;
+      acts.innerHTML = "";
+      acts.__docActs = "";
+    }else{
+      var baseNo = baseEntry ? baseEntry.versionNo : null;
+      var canRestore = !!baseEntry && reqDocHistoryCanRestore && baseNo != null;
+      var html = '<button class="btn" type="button" data-rdp-back>返回文档</button>'
+        + (canRestore ? '<button class="btn primary" type="button" data-rdp-restore>恢复第 ' + esc(baseNo) + ' 版</button>' : "");
+      if(acts.__docActs !== html || !acts.firstChild){
+        acts.__docActs = html;
+        acts.innerHTML = html;
+      }
+      acts.hidden = false;
+    }
+  }
   if(nw) nw.hidden = true;
 }
 
@@ -21204,6 +21239,8 @@ function enterDocHistoryView(){
   reqDocHistoryView = route.view;
   var nameEl = $("docHistoryDocName");
   if(nameEl) nameEl.textContent = "加载中…";
+  var projEl = $("docHistoryProject");
+  if(projEl) projEl.textContent = "";
   var list = $("reqDocHistoryList");
   if(list) list.innerHTML = '<div class="rh-empty">加载中…</div>';
   var count = $("reqDocHistoryCount");
@@ -21229,6 +21266,11 @@ function enterDocHistoryView(){
     for(var i = 0; i < rows.length; i++) maxNo = Math.max(maxNo, Number(rows[i].versionNo) || 0);
     reqDocHistoryCurrentNo = maxNo + 1;
     if(nameEl) nameEl.textContent = doc ? (doc.title || "未命名文档") : "文档不可见";
+    if(projEl){
+      /* 受限成员的项目列表里没有项目集公共区容器项目，项目名回落到文档自带 reqName */
+      var projName = doc && doc.reqId ? (reqNameById(doc.reqId) || doc.reqName || "") : "";
+      projEl.textContent = projName ? " · " + projName : "";
+    }
     reqDocHistorySel = null;
     for(var j = 0; j < rows.length; j++){
       if(rows[j].id === route.version) reqDocHistorySel = rows[j].id;

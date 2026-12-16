@@ -208,9 +208,10 @@ function pointAt(nodes, offset, preferPrevious) {
   return last ? { node: last.node, offset: last.text.length } : null;
 }
 
-function rangeAt(nodes, start, end) {
-  const a = pointAt(nodes, start);
-  const b = start === end ? pointAt(nodes, end) : pointAt(nodes, end, true);
+function rangeAt(nodes, start, end, preferPrevious) {
+  const prev = start === end ? !!preferPrevious : false;
+  const a = pointAt(nodes, start, prev);
+  const b = start === end ? pointAt(nodes, end, prev) : pointAt(nodes, end, true);
   if (!a || !b) return null;
   try {
     const range = document.createRange();
@@ -4048,7 +4049,16 @@ export async function openVditorDocView(opts) {
       const r = sel.getRangeAt(0);
       const s = offsetAt(nodes, r.startContainer, r.startOffset);
       const e = offsetAt(nodes, r.endContainer, r.endOffset);
-      if (s >= 0 && e >= 0) keep = { start: s, end: e };
+      if (s >= 0 && e >= 0) {
+        keep = { start: s, end: e };
+        /* 光标停在文本节点末尾时，回填必须留在该节点末尾：跨块或跨表格单元格时，
+           落到下一文本节点开头会跳到别的单元格 / 下一段，接着输入就写错位置 */
+        if (s === e && r.startContainer.nodeType === 3
+          && r.startContainer.nodeValue.length > 0
+          && r.startOffset === r.startContainer.nodeValue.length) {
+          keep.preferPrevious = true;
+        }
+      }
     }
     vdNormalizeImageBlocks(el);
     if (collect) {
@@ -4064,7 +4074,7 @@ export async function openVditorDocView(opts) {
     vdApplyImageMeta(el, imgMeta);
     if (tableTools) tableTools.sync();
     if (!keep) return;
-    const range = rangeAt(textNodes(el), keep.start, keep.end);
+    const range = rangeAt(textNodes(el), keep.start, keep.end, keep.preferPrevious);
     if (!range) return;
     const s2 = window.getSelection();
     if (!s2) return;

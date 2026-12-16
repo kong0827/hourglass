@@ -989,7 +989,7 @@ async function main(){
     assert(info.images.length === 1 && info.images[0].w === 480 && info.images[0].h === 270, "图片按 480×270 加载成功：" + JSON.stringify(info.images));
     assert(info.images[0].rectW >= 100, "图片正文展示宽度正常：" + info.images[0].rectW);
     assert(info.editable && info.rootClass.indexOf("is-editing") >= 0, "e2eowner 直接进入可编辑正文");
-    assert(["hg-attach", "hg-clear", "hg-color", "hg-size", "hg-underline"].join(",") === info.customTools.slice().sort().join(","),
+    assert(["hg-attach", "hg-clear", "hg-color", "hg-hl", "hg-size", "hg-underline"].join(",") === info.customTools.slice().sort().join(","),
       "自定义工具条按钮齐全：" + info.customTools.join(","));
     assert(info.toolbarH === 0, "live 单一编辑面不显示常驻工具条（DOM 保留）：" + info.toolbarH);
     assert(info.inlineState.indexOf("is-saved") >= 0 && info.inlineState.indexOf("已保存") >= 0, "初始保存状态：" + info.inlineState);
@@ -2377,7 +2377,14 @@ async function main(){
     assert(!fl.more && !fl.tableCtx && !fl.ctx && !fl.selbar, "Escape 后表格菜单与更多菜单都收起");
     await b.evaluate(`(() => { const t = document.querySelector("#reqDocReaderBody .vditor-wysiwyg .vditor-reset table"); if(t) t.scrollIntoView({ block: "center" }); return true; })()`);
     await b.sleep(300);
-    await b.clickAt(10, Math.round((await b.evaluate(`innerHeight`)) / 2));
+    /* 点正文左侧留白取消表格选中；不能写死 x=10，那是侧栏菜单区，菜单项增减会点到导航 */
+    const blankPt = await b.evaluate(`(() => {
+      const el = document.getElementById("reqDocReader");
+      if(!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.left + 6), y: Math.round(innerHeight / 2) };
+    })()`);
+    if(blankPt) await b.clickAt(blankPt.x, blankPt.y);
     await b.sleep(250);
 
     section("J3 代码块语言菜单 / 更多菜单 / 右键菜单互斥");
