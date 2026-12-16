@@ -236,7 +236,8 @@ class Browser {
     this.tmp = fs.mkdtempSync(path.join(os.tmpdir(), "doc-p1p2-deep-" + name + "-"));
     this.proc = spawn(findChrome(), [
       "--headless=new", "--remote-debugging-port=" + this.port, "--user-data-dir=" + this.tmp,
-      "--no-first-run", "--window-size=1440,900", "--disable-dev-shm-usage", "--hide-scrollbars"
+      "--no-first-run", "--window-size=1440,900", "--disable-dev-shm-usage", "--hide-scrollbars",
+      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"
     ], { stdio: "ignore" });
     this.errors = [];
     this.netErrors = [];
@@ -265,6 +266,8 @@ class Browser {
     const attached = await this.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
     this.sid = attached.sessionId;
     for(const d of ["Page", "Runtime", "Log", "Network", "DOM"]) await this.send(`${d}.enable`, {}, this.sid);
+    try{ await this.send("Emulation.setFocusEmulationEnabled", { enabled: true }, this.sid); }catch(e){}
+    try{ await this.call("Page.bringToFront"); }catch(e){}
     try{ await this.send("Network.setBypassServiceWorker", { bypass: true }, this.sid); }catch(e){}
     try{
       await this.send("Page.addScriptToEvaluateOnNewDocument", {
@@ -469,7 +472,7 @@ class Browser {
       await this.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.currentWs.id === ${JSON.stringify(WS)})`, "切换空间", 25000);
       this.netErrors.length = 0;
     }
-    await this.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.currentWs.id === ${JSON.stringify(WS)} && rt.reqsLoaded)`, "应用初始化", 25000);
+    await this.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.currentWs.id === ${JSON.stringify(WS)})`, "应用初始化", 25000);
     await this.sleep(700);
     await this.evaluate(`(() => { try{ localStorage.clear(); }catch(e){} return true; })()`);
   }
@@ -480,6 +483,8 @@ class Browser {
       await this.waitFor(`document.body.dataset.view === "requirements"`, "文档视图", 15000);
       await this.sleep(400);
     }
+    /* 性能批次后项目列表改为离开「我的工作」按需拉取，进入文档视图后再等 reqsLoaded */
+    await this.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.reqsLoaded)`, "文档视图项目列表", 20000);
   }
   async openDoc(id, title){
     const t0 = Date.now();
@@ -549,9 +554,10 @@ async function main(){
   async function reloadDoc(){
     /* Page.reload 不等导航提交，旧文档的 readyState/state 会骗过等待条件；先埋标记，等到新文档没有标记 */
     await b.evaluate(`(() => { window.__hgReloadMark = 1; return true; })()`);
+    try{ await b.call("Page.bringToFront"); }catch(e){}
     await b.call("Page.reload", { ignoreCache: true });
     await b.waitFor(`!window.__hgReloadMark && document.readyState === 'complete' && !!document.body && !!document.body.dataset.view`, "刷新后页面", 30000);
-    await b.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.currentWs.id === ${JSON.stringify(WS)} && rt.reqsLoaded)`, "刷新后状态", 30000);
+    await b.waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.currentWs.id === ${JSON.stringify(WS)})`, "刷新后状态", 30000);
     await b.ensureDocsView();
     const t = await b.openDoc(DOC_ID, DOC_TITLE);
     await b.waitFor(`!!document.querySelector("#reqDocReaderBody .vditor-wysiwyg .vditor-reset")`, "正文编辑器", 30000);
