@@ -34,6 +34,8 @@ public class ReqDocView {
     private LocalDateTime publishedAt;
     /** 可见范围：team / members / personal（仅对已发布生效） */
     private String visibility;
+    /** 编辑权限：editable=可编辑 / readonly=仅可读（仅对已发布生效） */
+    private String editMode;
     /** 指定可见成员数（visibility=members 时展示「指定 N 人」） */
     private Integer memberCount;
     /** 正文纯文本摘要（服务端从 HTML 抽出来，最长 80 字） */

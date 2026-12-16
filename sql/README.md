@@ -272,3 +272,7 @@ python3 tools/check_baseline_drift.py
 `216_wecom_corp_push_only.sql` 放宽 `wecom_corp.callback_base_url` 为可空：留空即「仅消息推送」，该企业不开企微免登、自助绑定与入口短链，成员由平台管理员在「成员」里录入企微 UserID，应用消息照常发送。消息卡片跳转链接与邮件同口径使用 `MAIL_BASE_URL`，未配时降级为不含链接的文本消息。不回填存量登记（原回调地址不变），不改表数（仍 159 张表）；列已可空时跳过。已有库先执行本脚本，再启动新 jar。
 
 `217_message_record_workspace.sql` 给 `mail_delivery` 增可空列 `workspace_id`（所属空间 ID；账号安全通知等账号级邮件为空）并给 `mail_delivery` / `wecom_msg_log` 各增 `(workspace_id, created_at, id)` 索引，供设置页「消息记录」按空间合并分页查询企微消息与事件邮件。只增列与索引、不回填存量行（历史邮件不归属任何空间、不出现在消息记录页），不改表数（仍 159 张表）；列/索引已存在时跳过。已有库先执行本脚本，再启动新 jar。
+
+`218_req_doc_edit_mode.sql` 给 `requirement_doc` 增 `edit_mode`（`editable` 可编辑 / `readonly` 仅可读，默认 `editable`；后续 219 扩展 `partial` 部分成员可编辑）：文档负责人或空间管理员 / 空间主可在调整可见范围时一并设置，对已发布文档生效；设为仅可读后，非负责人、非空间管理员即使项目可写也只能查看与评论，不能编辑正文、标题、状态或恢复历史，草稿不受影响。只增列、不回填存量（默认 `editable` 与升级前一致），存在性守卫可重复执行，不改表数（仍 159 张表）。已有库先执行本脚本，再启动新 jar。
+
+`219_req_doc_edit_editors.sql` 给 `requirement_doc` 增 `edit_member_ids`（逗号分隔的成员账号 ID，默认空串）：配合 `edit_mode='partial'` 支持「部分成员可编辑」，仅名单内成员可编辑正文，其他可见成员保持可读可评论；负责人与空间管理员始终豁免，名单 1–50 人且须在项目可见范围内，可见范围为指定成员档时还须在可见名单内。只增列、不回填、存在性守卫可重复执行，不改表数（仍 159 张表）；先执行 218 再执行本脚本，再启动新 jar。

@@ -283,7 +283,7 @@ class RequirementDocVisibilityScopeTest {
         AppException ex = assertThrows(AppException.class,
                 () -> service.changeVisibility(OWNER, WS, DOC, "personal", null));
         assertEquals(400, ex.getCode());
-        verify(docs, never()).updateVisibility(anyString(), anyString(), anyString(), any(), any());
+        verify(docs, never()).updateVisibility(anyString(), anyString(), anyString(), any(), anyString(), any(), any());
     }
 
     @Test
@@ -294,7 +294,7 @@ class RequirementDocVisibilityScopeTest {
 
         service.changeVisibility(OWNER, WS, DOC, "members", Collections.singletonList(OTHER));
 
-        verify(docs).updateVisibility(WS, DOC, "members", null, OWNER);
+        verify(docs).updateVisibility(WS, DOC, "members", "editable", "", null, OWNER);
         verify(docs).insertVisibilityMembers(eq(WS), eq(DOC), eq(Collections.singletonList(OTHER)));
         verify(shares).deleteByDoc(WS, DOC);
     }
@@ -307,7 +307,7 @@ class RequirementDocVisibilityScopeTest {
         AppException ex = assertThrows(AppException.class,
                 () -> service.changeVisibility(OWNER, WS, DOC, "members", Collections.<String>emptyList()));
         assertEquals(400, ex.getCode());
-        verify(docs, never()).updateVisibility(anyString(), anyString(), anyString(), any(), any());
+        verify(docs, never()).updateVisibility(anyString(), anyString(), anyString(), any(), anyString(), any(), any());
     }
 
     private com.hourglass.entity.DocCategory category(String visibility, String memberIds) {

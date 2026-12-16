@@ -1,5 +1,6 @@
 package com.hourglass.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -35,6 +36,13 @@ public class RequirementDoc {
     private LocalDateTime publishedAt;
     /** 可见范围：team=团队共享 / members=指定成员 / personal=仅负责人；仅对已发布文档生效 */
     private String visibility;
+    /** 编辑权限：editable=所有人可编辑 / readonly=所有成员仅可读 / partial=部分成员可编辑（负责人与空间管理员豁免）；仅对已发布文档生效 */
+    private String editMode;
+    /** 部分可编辑成员账号 ID（逗号分隔，editMode=partial 时生效；不直接对外输出） */
+    @JsonIgnore
+    private String editMemberIdsRaw;
+    /** 部分可编辑成员账号 ID 列表（服务层按需装载，不落库） */
+    private transient java.util.List<String> editMemberIds;
     private String owner;
     private String ownerUserId;
     /** 正文来源类型：ai_file=助手对话上传文件生成/更新，import_file=新建文档时导入文件；空=人工创建或其他 */

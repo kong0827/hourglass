@@ -560,22 +560,47 @@ function canEditDoc(d){
   var me = rt.currentUser && rt.currentUser.id;
   return !!(me && String(owner) === String(me));
 }
+/** 文档设为仅可读 / 部分可编辑时，非负责人且非空间管理员/owner 且不在可编辑名单内的成员只能查看与评论；
+    与后端 isEditRestricted 同口径；草稿不受影响 */
+function docEditReadOnly(d){
+  if(!d || d.publishedAt == null) return false;
+  var mode = d.editMode === "readonly" ? "readonly" : d.editMode === "partial" ? "partial" : "editable";
+  if(mode === "editable") return false;
+  var role = currentRole();
+  if(role === "owner" || role === "admin") return false;
+  var me = rt.currentUser && rt.currentUser.id;
+  if(d.ownerUserId && me && String(d.ownerUserId) === String(me)) return false;
+  if(mode === "readonly") return true;
+  var ids = d.editMemberIds;
+  if(me && ids && typeof ids.length === "number"){
+    for(var i = 0; i < ids.length; i++){
+      if(String(ids[i]) === String(me)) return false;
+    }
+  }
+  return true;
+}
 /** 当前用户对文档的有效角色（view / comment / edit）：优先采用后端派生的 myRole，
     列表等缺少 myRole 的旧响应回退 memberRoles，仍无信息时返回空串表示按项目能力上限判定 */
 function docMemberRole(d){
   if(!d) return "";
-  if(d.myRole === "view" || d.myRole === "comment" || d.myRole === "edit") return d.myRole;
-  if(d.visibility !== "members") return "";
-  var role = currentRole();
-  if(role === "owner" || role === "admin") return "edit";
-  var me = rt.currentUser && rt.currentUser.id;
-  if(!me) return "";
-  if(d.ownerUserId && String(d.ownerUserId) === String(me)) return "edit";
-  if(d.memberRoles && Object.prototype.hasOwnProperty.call(d.memberRoles, me)){
-    var r = d.memberRoles[me];
-    return r === "view" || r === "comment" || r === "edit" ? r : "edit";
+  var role = "";
+  if(d.myRole === "view" || d.myRole === "comment" || d.myRole === "edit"){
+    role = d.myRole;
+  }else if(d.visibility === "members"){
+    var projRole = currentRole();
+    if(projRole === "owner" || projRole === "admin") role = "edit";
+    else{
+      var me = rt.currentUser && rt.currentUser.id;
+      if(!me) role = "";
+      else if(d.ownerUserId && String(d.ownerUserId) === String(me)) role = "edit";
+      else if(d.memberRoles && Object.prototype.hasOwnProperty.call(d.memberRoles, me)){
+        var r = d.memberRoles[me];
+        role = r === "view" || r === "comment" || r === "edit" ? r : "edit";
+      }else role = d.memberRoles ? "view" : "";
+    }
   }
-  return d.memberRoles ? "view" : "";
+  if(docEditReadOnly(d) && docRoleRank(role) > 1) return "comment";
+  return role;
 }
 function docRoleRank(role){
   return role === "edit" ? 2 : role === "comment" ? 1 : role === "view" ? 0 : 2;
@@ -593,4 +618,4 @@ function canCommentDoc(d){
   return docRoleRank(docMemberRole(d)) >= 1;
 }
 
-export { applyAccessPolicyToRuntime, calState, canAnyCap, canCap, canClaimTest, canCommentDoc, canCreateNow, canCloseBug, canEditDoc, canEditDocBody, canEditReq, canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, capsForAccess, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, docMemberRole, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, effectiveTier, filterOn, isDefectClose, memberNameById, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };
+export { applyAccessPolicyToRuntime, calState, canAnyCap, canCap, canClaimTest, canCommentDoc, canCreateNow, canCloseBug, canEditDoc, canEditDocBody, canEditReq, canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, capsForAccess, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, docEditReadOnly, docMemberRole, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, effectiveTier, filterOn, isDefectClose, memberNameById, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };

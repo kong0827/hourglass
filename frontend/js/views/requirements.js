@@ -12,7 +12,7 @@ import { activeView, showView, VIEWS } from "../core/router.js";
 import { copyDeepLink, deepLinkBase, deepLinkHash } from "../core/deep-link.js";
 import { isMobile } from "../core/layout.js";
 import { isFullscreen } from "../core/fullscreen.js";
-import { canCommentDoc, canEditDoc, canEditDocBody, canEditReq, canTestProject, currentRole, docMemberRole, projectAccess, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
+import { canCommentDoc, canEditDoc, canEditDocBody, canEditReq, canTestProject, currentRole, docEditReadOnly, docMemberRole, projectAccess, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns } from "../core/task-drawer.js";
 import { recordRecentVisit } from "../core/recent-visits.js";
@@ -165,7 +165,7 @@ var REQ_DOC_RENDER_CACHE_MAX_CHARS = 2 * 1024 * 1024;
 var rrdRenderSeq = 0;
 /* 新阅读的只读 Vditor 实例：换文档 / 进编辑 / 退出编辑前都要显式销毁 */
 var rrdVditorRead = null;
-var editingMeta = { title: "", reqId: "", status: "draft", format: "markdown", docType: "other", parentId: "", categoryId: "", publishedAt: null, ownerUserId: "", visibility: "team", following: false };
+var editingMeta = { title: "", reqId: "", status: "draft", format: "markdown", docType: "other", parentId: "", categoryId: "", publishedAt: null, ownerUserId: "", visibility: "team", editMode: "editable", editMemberIds: [], following: false };
 var reqDocReadOnly = false;
 /* 编辑页能否评论：交互权限口径，可写项目或可测试项目都算（与阅读侧栏 rrdCanComment 一致） */
 var reqDocCanComment = false;
@@ -2395,6 +2395,11 @@ function docCommentDeniedMsg(d){
   return docMemberRole(d) === "view" ? "你对此文档只有查看权限，不能评论或回复" : "你对该项目只有查看权限";
 }
 function docEditDeniedMsg(d){
+  if(docEditReadOnly(d)){
+    return d.editMode === "partial"
+      ? "本文档仅指定成员可编辑，你当前只能查看或评论"
+      : "本文档已设为仅可读，不能编辑正文";
+  }
   var r = docMemberRole(d);
   if(r === "view") return "你对此文档只有查看权限，不能编辑正文";
   if(r === "comment") return "你对此文档只有查看和评论权限，不能编辑正文";
@@ -9636,6 +9641,8 @@ function renderRrdPerm(docId){
   var canMut = canEditDoc(doc);
   var canBody = canEditDocBody(doc);
   var published = doc.publishedAt != null;
+  var editReadOnly = docEditReadOnly(doc);
+  var editMode = docEditModeOf(doc);
   var mineKind = canBody ? "edit" : "read";
   var myRole = docMemberRole(doc);
   var mineText = canMut
@@ -9644,15 +9651,23 @@ function renderRrdPerm(docId){
       : "你可编辑正文；文档无负责人，删除 / 发布按项目可写放行")
     : canBody
       ? "你可编辑正文、标题与状态；删除 / 可见范围 / 发布需负责人 " + ownerName + " 或空间管理员"
-      : myRole === "comment"
-        ? "你可评论、回复与上传附件，但不能编辑正文（成员角色：可评论）"
-        : myRole === "view"
-          ? "你对此文档只有查看权限，不能评论或编辑正文（成员角色：仅查看）"
-          : "你只读：你对该项目只有查看权限";
+      : editReadOnly
+        ? (editMode === "partial"
+          ? "本文档仅指定成员可编辑：你可查看、评论与回复，但不能编辑正文"
+          : "本文档已设为仅可读：你可查看、评论与回复，但不能编辑正文")
+        : myRole === "comment"
+          ? "你可评论、回复与上传附件，但不能编辑正文（成员角色：可评论）"
+          : myRole === "view"
+            ? "你对此文档只有查看权限，不能评论或编辑正文（成员角色：仅查看）"
+            : "你只读：你对该项目只有查看权限";
   var mineIcon = canBody ? icon("check", 14) : icon("lock", 14);
   var belong = doc.reqId ? "项目 · <b>" + esc(reqDocProjectName(doc.reqId)) + "</b>" : "空间级文档（不挂项目）";
   var visDoc = rrdDocDetail && rrdDocDetail.id === doc.id ? rrdDocDetail : doc;
   var vis = docVisOf(visDoc);
+  var editMemberIds = (visDoc && visDoc.editMemberIds) || doc.editMemberIds || [];
+  var editNames = (Array.isArray(editMemberIds) ? editMemberIds : []).map(function(uid){
+    return docVisMemberName(uid) || uid;
+  }).filter(Boolean);
   var visCount = visDoc.memberCount || (visDoc.memberIds || []).length || 0;
   var visNames = (visDoc.memberIds || []).map(function(uid){
     var nm = docVisMemberName(uid) || uid;
@@ -9669,7 +9684,16 @@ function renderRrdPerm(docId){
   var visEdit = published && canMut
     ? ' <button class="btn sm ghost" type="button" data-doc-vis-edit="' + esc(doc.id) + '">调整</button>'
     : "";
-  var editors = "指定成员按角色（可编辑 / 可评论 / 仅查看），并与项目能力取交集；负责人与空间管理员不受限";
+  var editModeText = !published
+    ? "草稿不受编辑权限限制；发布后按「所有人可编辑 / 所有成员仅可读 / 部分可编辑」生效"
+    : editMode === "readonly"
+      ? "已发布 · <b>所有成员仅可读</b>：除负责人与空间管理员外，其他人只能查看与评论"
+      : editMode === "partial"
+        ? "已发布 · <b>部分可编辑（" + editMemberIds.length + " 人）</b>" + (editNames.length ? "：" + esc(editNames.join("、")) : "") + "；其他可见成员只能查看与评论，负责人与空间管理员始终可编辑"
+        : "已发布 · <b>所有人可编辑</b>：可见范围内有写权限的成员都能编辑正文";
+  var editors = editMode === "partial"
+    ? "仅可编辑名单内的成员（并与项目能力取交集）；负责人与空间管理员不受限"
+    : "指定成员按角色（可编辑 / 可评论 / 仅查看），并与项目能力取交集；负责人与空间管理员不受限";
   var managers = owner
     ? '<span class="perm-people"><span class="pers">' + icon("user", 12) + esc(ownerName) + '（负责人）</span><span class="pers">' + icon("shield", 12) + (vis === "team" ? '空间管理员' : '名单内管理员') + '</span></span>'
     : "项目 / 空间可写者（文档无负责人）";
@@ -9685,9 +9709,12 @@ function renderRrdPerm(docId){
   var shareBtn = canShare
     ? ' <button class="btn sm ghost" type="button" data-rrd-share-doc="' + esc(doc.id) + '">' + icon("link", 12) + ' 分享链接</button>'
     : "";
-  var note = privileged ? "空间管理员豁免创建人保护：可删除任何文档、调整可见范围与发布。"
-    : isOwner ? "你是本文负责人：可删除、调整可见范围与发布；正文可见范围内的成员都能编辑。"
+  var note = privileged ? "空间管理员豁免创建人保护与编辑权限限制：可删除任何文档、调整可见范围与编辑权限、发布。"
+    : isOwner ? "你是本文负责人：可删除、调整可见范围与编辑权限、发布；始终可编辑正文。"
     : (!owner && canMut) ? "文档未设负责人：按项目 / 空间写权限放行删除与发布。"
+    : editReadOnly ? (editMode === "partial"
+      ? "本文档仅指定成员可编辑：除负责人、空间管理员与可编辑名单成员外，其他人只能查看与评论。"
+      : "本文档已设为仅可读：除负责人与空间管理员外，其他可见成员只能查看与评论。")
     : canBody ? "项目成员可协作编辑正文；删除、调整可见范围与发布仍限负责人或空间管理员。"
     : "你对该项目只读：仅可查看与阅读。";
   if(published && vis !== "team"){
@@ -9716,6 +9743,7 @@ function renderRrdPerm(docId){
         '<div class="perm-mine ' + mineKind + '">' + mineIcon + '<span><b>' + esc(myName) + '</b> · ' + esc(mineText) + '</span></div>' +
         '<div class="perm-row"><span class="k">归属</span><span class="v">' + belong + '</span></div>' +
         '<div class="perm-row"><span class="k">可见范围</span><span class="v">' + visible + visEdit + '</span></div>' +
+        '<div class="perm-row"><span class="k">编辑权限</span><span class="v">' + editModeText + '</span></div>' +
         '<div class="perm-row"><span class="k">可编辑正文</span><span class="v">' + editors + '</span></div>' +
         '<div class="perm-row"><span class="k">可删除 / 发布</span><span class="v">' + managers + '</span></div>' +
         '<div class="perm-row"><span class="k">可排序 / 建子文档</span><span class="v">' + reorder + '</span></div>' +
@@ -9748,6 +9776,9 @@ function ensureDocVisStyles(){
     + ".doc-vis-role:disabled{opacity:.45;cursor:not-allowed;}"
     + ".doc-vis-row .pp-opt-main{min-width:0;}"
     + ".doc-vis-role-note{margin-top:6px;font-size:11px;line-height:1.5;color:var(--text-3);}"
+    + ".doc-vis-block{margin-top:12px;padding-top:10px;border-top:1px solid var(--border);}"
+    + ".doc-vis-block-h{display:flex;align-items:baseline;gap:6px;margin-bottom:6px;font-size:12px;font-weight:700;color:var(--text-2);}"
+    + ".doc-vis-block-h span{font-size:11px;font-weight:500;color:var(--text-3);}"
     + ".cs-vis-item.locked{opacity:.6;cursor:not-allowed;}"
     /* 新建弹窗的 .reqdoc-dlg-field 会把所有 input 套成文本框样式，这里把单选/复选/搜索框还原 */
     + ".reqdoc-dlg-field .cs-vis-item input:not([type=file])"
@@ -9765,6 +9796,13 @@ function ensureDocVisStyles(){
 function docVisOf(o){
   var v = o && o.visibility;
   return v === "members" || v === "personal" ? v : "team";
+}
+function docEditModeOf(o){
+  var m = o && o.editMode;
+  return m === "readonly" || m === "partial" ? m : "editable";
+}
+function docEditModeName(m){
+  return m === "readonly" ? "仅可读" : m === "partial" ? "部分可编辑" : "可编辑";
 }
 function docVisName(v){ return DOC_VIS_META[docVisOf({ visibility: v })].name; }
 /* 受限可见文档转工作项：评论正文和文档标题会复制进项目成员可见的描述，转换前必须提示 */
@@ -9867,6 +9905,10 @@ function docVisLoad(key, reqId, root){
   });
 }
 function docVisCountText(key){
+  if(key === "adjustEdit"){
+    return "已选 " + Object.keys(docVisPickerState(key).sel).length + " / " + DOC_VIS_MAX
+      + " 人；至少选 1 人，负责人与空间管理员始终可编辑。";
+  }
   return "已选 " + Object.keys(docVisPickerState(key).sel).length + " / " + DOC_VIS_MAX
     + " 人；至少选 1 人，负责人始终可见。";
 }
@@ -10096,12 +10138,16 @@ function refreshReqDocShareBtn(){
 }
 function applyDocVisResult(docId, updated){
   var v = docVisOf(updated);
+  var m = docEditModeOf(updated);
   var n = (updated && updated.memberIds || []).length;
+  var eids = (updated && updated.editMemberIds || []).slice();
   [reqDocList, reqDocSearchList].forEach(function(list){
     if(!list) return;
     for(var i = 0; i < list.length; i++){
       if(list[i].id === docId){
         list[i].visibility = v;
+        list[i].editMode = m;
+        list[i].editMemberIds = eids.slice();
         list[i].memberCount = n;
         if(updated.publishedAt) list[i].publishedAt = updated.publishedAt;
       }
@@ -10109,6 +10155,8 @@ function applyDocVisResult(docId, updated){
   });
   if(editingDocId === docId){
     editingMeta.visibility = v;
+    editingMeta.editMode = m;
+    editingMeta.editMemberIds = eids.slice();
     editingMeta.memberIds = (updated && updated.memberIds || []).slice();
     editingMeta.memberRoles = updated && updated.memberRoles ? updated.memberRoles : null;
     refreshReqDocShareBtn();
@@ -10181,6 +10229,7 @@ function openDocVisDialog(docId){
   if(doc.publishedAt == null){ toast("草稿不按可见范围控制；发布后再调整", "warn"); return; }
   var detail = rrdDocDetail && rrdDocDetail.id === docId ? rrdDocDetail : null;
   var cur = docVisOf(detail || doc);
+  var curEdit = docEditModeOf(detail || doc);
   var me = rt.currentUser && rt.currentUser.id;
   var ownerId = (detail && detail.ownerUserId) || doc.ownerUserId || "";
   /* 与后端同口径：团队共享收窄只允许文档负责人（负责人为空时回退项目可写） */
@@ -10201,20 +10250,44 @@ function openDocVisDialog(docId){
   s.loading = false;
   s.reqId = null;
   s.seq++;
+  var editS = docVisPickerState("adjustEdit");
+  editS.sel = {};
+  editS.roles = {};
+  ((detail && detail.editMemberIds) || doc.editMemberIds || []).forEach(function(uid){
+    editS.sel[uid] = true;
+  });
+  editS.query = "";
+  editS.options = [];
+  editS.error = "";
+  editS.loading = false;
+  editS.reqId = null;
+  editS.seq++;
   var layer = document.createElement("div");
   layer.className = "modal-layer";
   layer.setAttribute("role", "dialog");
   layer.setAttribute("aria-modal", "true");
   layer.innerHTML = '<div class="sheet sm">'
-    + '<div class="sheet-head"><div><h2>调整可见范围</h2>'
+    + '<div class="sheet-head"><div><h2>调整可见范围与编辑权限</h2>'
       + '<div class="desc">' + esc(doc.title) + ' · 仅对已发布文档生效</div></div>'
       + '<button class="icon-btn sm" type="button" data-vis-x aria-label="关闭">' + icon("close", 14) + '</button></div>'
     + '<div class="sheet-body" style="padding:16px 20px">'
       + '<div id="docVisDlgOpts">' + docVisOptionsHTML(cur, lockedNarrow, "docVisDlg") + '</div>'
       + (lockedNarrow ? '<div class="doc-vis-locked">团队共享文档收窄到「指定成员 / 仅自己」需由文档负责人操作，避免其他成员突然看不到。</div>' : '')
       + '<div class="doc-vis-picker" id="docVisDlgWho" hidden><div class="cs-who">' + docVisPickerHTML() + '</div></div>'
-      + '<p class="doc-vis-role-note">成员角色：可编辑（正文与标题）· 可评论（评论、回复、上传附件）· 仅查看。负责人与空间管理员不受成员角色限制。</p>'
-      + '<p class="doc-vis-note">草稿始终仅负责人与空间管理员可见；公开分享链接仅团队共享档可用，收窄后已有链接自动撤销。</p>'
+      + '<div class="doc-vis-block">'
+        + '<div class="doc-vis-block-h">编辑权限<span>仅对已发布文档生效；负责人与空间管理员始终可编辑</span></div>'
+        + '<div class="cs-vis" role="radiogroup" aria-label="编辑权限">'
+          + '<label class="cs-vis-item"><input type="radio" name="docVisDlgEdit" value="editable"' + (curEdit === "editable" ? " checked" : "") + ' />'
+            + '<span><b>所有人可编辑（默认）</b><small>可见范围内有写权限的成员都能编辑正文、标题与状态</small></span></label>'
+          + '<label class="cs-vis-item"><input type="radio" name="docVisDlgEdit" value="readonly"' + (curEdit === "readonly" ? " checked" : "") + ' />'
+            + '<span><b>所有成员仅可读</b><small>除负责人与空间管理员外，其他人只能查看与评论，不能编辑正文</small></span></label>'
+          + '<label class="cs-vis-item"><input type="radio" name="docVisDlgEdit" value="partial"' + (curEdit === "partial" ? " checked" : "") + ' />'
+            + '<span><b>部分成员可编辑</b><small>仅下方勾选的成员可编辑，其他可见成员只能查看与评论</small></span></label>'
+        + '</div>'
+      + '</div>'
+      + '<div class="doc-vis-picker" id="docVisDlgEditors" hidden><div class="cs-who">' + docVisPickerHTML() + '</div></div>'
+      + '<p class="doc-vis-role-note">成员角色：可编辑（正文与标题）· 可评论（评论、回复、上传附件）· 仅查看。负责人与空间管理员不受成员角色与编辑权限限制；文档设为「所有成员仅可读」或不在可编辑名单时，其他人最多只能评论与回复。</p>'
+      + '<p class="doc-vis-note">草稿始终仅负责人与空间管理员可见，且不受可见范围与编辑权限限制；公开分享链接仅团队共享档可用，收窄后已有链接自动撤销。</p>'
     + '</div>'
     + '<div class="sheet-foot"><button class="btn" type="button" data-vis-x>取消</button>'
       + '<button class="btn primary" type="button" data-vis-ok>保存</button></div>'
@@ -10222,23 +10295,31 @@ function openDocVisDialog(docId){
   document.body.appendChild(layer);
   var who = $("docVisDlgWho");
   bindDocVisPicker(who, "adjust");
+  var whoEdit = $("docVisDlgEditors");
+  bindDocVisPicker(whoEdit, "adjustEdit");
   function syncWho(){
     var el = document.querySelector('#docVisDlgOpts input[name="docVisDlg"]:checked');
     var vis = el ? el.value : cur;
     showEl(who, vis === "members");
     if(vis === "members") docVisLoad("adjust", doc.reqId || "", who);
   }
+  function syncEdit(){
+    var el = layer.querySelector('input[name="docVisDlgEdit"]:checked');
+    var em = el ? el.value : curEdit;
+    showEl(whoEdit, em === "partial");
+    if(em === "partial") docVisLoad("adjustEdit", doc.reqId || "", whoEdit);
+  }
   /* 遮罩点击 / Esc 也走同一收口：closeModal 的关闭钩子负责把动态节点移出 DOM */
   layer.__uiOnClose = function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); };
   function close(){ UI.closeModal(layer); }
-  function send(btn, vis, members, memberRoles){
+  function send(btn, vis, members, memberRoles, editMode, editMemberIds){
     btn.disabled = true;
     btn.textContent = "保存中…";
     API.put("/api/req-docs/" + encodeURIComponent(docId) + "/visibility",
-      { visibility: vis, memberIds: members, memberRoles: vis === "members" ? (memberRoles || {}) : {} }).then(function(updated){
+      { visibility: vis, editMode: editMode, memberIds: members, memberRoles: vis === "members" ? (memberRoles || {}) : {}, editMemberIds: editMemberIds || [] }).then(function(updated){
       close();
       applyDocVisResult(docId, updated);
-      toast("可见范围已更新为「" + docVisName(vis) + "」", "fs");
+      toast("已更新：可见范围「" + docVisName(vis) + "」· " + docEditModeName(editMode), "fs");
     }).catch(function(ex){
       btn.disabled = false;
       btn.textContent = "保存";
@@ -10246,25 +10327,37 @@ function openDocVisDialog(docId){
     });
   }
   $("docVisDlgOpts").addEventListener("change", syncWho);
+  layer.addEventListener("change", function(e){
+    if(e.target && e.target.name === "docVisDlgEdit") syncEdit();
+  });
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-vis-x]")){ close(); return; }
     var ok = e.target.closest("[data-vis-ok]");
     if(!ok || ok.disabled) return;
     var el = document.querySelector('#docVisDlgOpts input[name="docVisDlg"]:checked');
     var vis = el ? el.value : cur;
+    var editEl = layer.querySelector('input[name="docVisDlgEdit"]:checked');
+    var editMode = editEl ? editEl.value : curEdit;
     var members = vis === "members" ? Object.keys(docVisPickerState("adjust").sel) : [];
     var memberRoles = vis === "members" ? docVisRolesPayload("adjust") : {};
+    var editors = editMode === "partial" ? Object.keys(docVisPickerState("adjustEdit").sel) : [];
     if(vis === "members" && !members.length){ toast("「指定成员」至少要选一位成员", "warn"); return; }
+    if(editMode === "partial" && !editors.length){ toast("「部分成员可编辑」至少要选一位可编辑成员", "warn"); return; }
+    if(editMode === "partial" && vis === "members" && editors.some(function(uid){ return members.indexOf(uid) < 0; })){
+      toast("可编辑成员必须同时在「指定成员」可见名单内", "warn");
+      return;
+    }
     if(cur === "team" && vis !== "team"){
       UI.showConfirm({
         title: "确认收窄可见范围", okText: "仍要收窄",
         msg: "收窄后，不在名单里的成员（含未列入名单的空间管理员）将立刻无法在列表、搜索和直链中访问本文；已有公开分享链接会同步撤销。"
-      }).then(function(go){ if(go) send(ok, vis, members, memberRoles); });
+      }).then(function(go){ if(go) send(ok, vis, members, memberRoles, editMode, editors); });
       return;
     }
-    send(ok, vis, members, memberRoles);
+    send(ok, vis, members, memberRoles, editMode, editors);
   });
   syncWho();
+  syncEdit();
   UI.openModal(layer);
 }
 /* 分类默认可见范围：只影响之后在该分类新建的文档，不动已有文档，因此不需要收窄确认 */
@@ -15735,6 +15828,8 @@ function openReqDocEditor(id, opts){
       ownerUserId: doc.ownerUserId || "",
       owner: doc.owner || "",
       visibility: docVisOf(doc),
+      editMode: docEditModeOf(doc),
+      editMemberIds: (doc.editMemberIds || []).slice(),
       following: !!doc.following,
       updatedAt: doc.updatedAt || ""
     };
@@ -17792,6 +17887,8 @@ function upgradeReqDocToUniver(doc){
     ownerUserId: doc.ownerUserId || "",
     owner: doc.owner || editingMeta.owner || "",
     visibility: docVisOf(doc),
+    editMode: docEditModeOf(doc),
+    editMemberIds: (doc.editMemberIds || []).slice(),
     memberIds: (doc.memberIds || []).slice(),
     memberRoles: doc.memberRoles ? Object.assign({}, doc.memberRoles) : null,
     following: doc.following != null ? !!doc.following : !!editingMeta.following,
@@ -24202,11 +24299,12 @@ function refreshReqDocSharePanel(){
   if(pt) pt.textContent = published ? "已发布" : "草稿";
   var mc = (meta.memberIds && meta.memberIds.length) || meta.memberCount || 0;
   var pd = $("reqDocSharePubDesc");
-  if(pd) pd.textContent = !published
+  if(pd) pd.textContent = (!published
     ? "仅你与空间管理员可见，发布后其他人才能打开"
     : vis === "members" ? "仅可见名单中的成员可查看（" + mc + " 人）"
     : vis === "personal" ? "仅你与空间管理员可查看"
-    : "项目成员可查看，按可见范围生效";
+    : "项目成员可查看，按可见范围生效")
+    + (published ? "；编辑权限：" + docEditModeName(docEditModeOf(meta)) : "");
   var pub = $("reqDocPublish");
   if(pub) pub.hidden = published || ro;
   var un = $("reqDocUnpublish");

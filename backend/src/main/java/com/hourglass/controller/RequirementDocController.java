@@ -661,7 +661,8 @@ public class RequirementDocController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(docService.changeVisibility(userId, ws.getId(), id,
-                req.getVisibility(), req.getMemberIds(), req.getMemberRoles()));
+                req.getVisibility(), req.getMemberIds(), req.getMemberRoles(), req.getEditMode(),
+                req.getEditMemberIds()));
     }
 
     /** 行内重命名：轻量接口，只改标题，不携带正文也不走整篇乐观锁 */

@@ -119,6 +119,10 @@ public class RequirementDocService {
     public static final String VIS_TEAM = "team";
     public static final String VIS_MEMBERS = "members";
     public static final String VIS_PERSONAL = "personal";
+    /** 文档编辑权限（仅对已发布文档生效）：editable 其他可见成员可编辑；readonly 其他可见成员仅可读 */
+    public static final String EDIT_MODE_EDITABLE = "editable";
+    public static final String EDIT_MODE_READONLY = "readonly";
+    public static final String EDIT_MODE_PARTIAL = "partial";
     /** 文档级角色（仅 visibility=members 的成员可单独指定；view < comment < edit） */
     public static final String DOC_ROLE_VIEW = "view";
     public static final String DOC_ROLE_COMMENT = "comment";
@@ -455,6 +459,9 @@ public class RequirementDocService {
         d.setSortOrder(0);
         d.setStatus("draft");
         d.setVisibility(src.getVisibility());
+        d.setEditMode(editModeNorm(src));
+        d.setEditMemberIdsRaw(EDIT_MODE_PARTIAL.equals(editModeNorm(src))
+                ? String.join(",", editMembersOf(src)) : "");
         AppUser me = userMapper.selectById(userId);
         d.setOwner(me == null ? null : Texts.cut(me.getDisplayName(), 32));
         d.setOwnerUserId(userId);
@@ -793,6 +800,7 @@ public class RequirementDocService {
         } else {
             d.setMemberRoles(null);
         }
+        d.setEditMemberIds(editMembersOf(d));
         d.setMyRole(resolveDocRole(workspaceId, userId, d));
         return d;
     }
@@ -808,21 +816,96 @@ public class RequirementDocService {
         boolean canWrite = projectAccess.canWrite(workspaceId, userId, d.getReqId());
         boolean canInteract = canWrite || projectAccess.canInteract(workspaceId, userId, d.getReqId());
         String projectRole = canWrite ? DOC_ROLE_EDIT : (canInteract ? DOC_ROLE_COMMENT : DOC_ROLE_VIEW);
+        String role;
         if (DOC_ROLE_VIEW.equals(projectRole)) {
-            return DOC_ROLE_VIEW;
+            role = DOC_ROLE_VIEW;
+        } else if (!VIS_MEMBERS.equals(d.getVisibility())) {
+            role = projectRole;
+        } else {
+            String owner = Texts.trimToNull(d.getOwnerUserId());
+            if (userId.equals(owner) || projectAccess.canManage(workspaceId, userId)) {
+                role = projectRole;
+            } else {
+                String raw = docMapper.selectVisibilityMemberRole(d.getId(), userId);
+                if (raw == null) {
+                    role = DOC_ROLE_VIEW;
+                } else {
+                    role = lessRole(projectRole, roleOrEdit(raw));
+                }
+            }
         }
-        if (!VIS_MEMBERS.equals(d.getVisibility())) {
-            return projectRole;
+        /* 仅可读 / 部分可编辑文档：非负责人 / 非空间管理员且不在可编辑名单内时最多到 comment，
+           评论与互动不受影响 */
+        if (isEditRestricted(workspaceId, userId, d)) {
+            return lessRole(role, DOC_ROLE_COMMENT);
+        }
+        return role;
+    }
+
+    /** 文档是否对当前人按「仅可读 / 部分可编辑」限制编辑；负责人、空间 owner/admin 与草稿豁免 */
+    private boolean isEditRestricted(String workspaceId, String userId, RequirementDoc d) {
+        if (userId == null || d == null || d.getPublishedAt() == null) {
+            return false;
+        }
+        String mode = editModeNorm(d);
+        if (EDIT_MODE_EDITABLE.equals(mode)) {
+            return false;
         }
         String owner = Texts.trimToNull(d.getOwnerUserId());
         if (userId.equals(owner) || projectAccess.canManage(workspaceId, userId)) {
-            return projectRole;
+            return false;
         }
-        String raw = docMapper.selectVisibilityMemberRole(d.getId(), userId);
-        if (raw == null) {
-            return DOC_ROLE_VIEW;
+        if (EDIT_MODE_READONLY.equals(mode)) {
+            return true;
         }
-        return lessRole(projectRole, roleOrEdit(raw));
+        return !editMembersOf(d).contains(userId);
+    }
+
+    /** 仅可读与部分可编辑的拒绝文案；调用前先用 isEditRestricted 判断 */
+    private static String editDeniedMessage(RequirementDoc d) {
+        return EDIT_MODE_PARTIAL.equals(editModeNorm(d))
+                ? "本文档仅指定成员可编辑，你当前只能查看或评论"
+                : "本文档已设为仅可读，不能编辑正文";
+    }
+
+    /** 部分可编辑成员名单（userId 列表；解析逗号分隔的库内字段，去重保序） */
+    private static List<String> editMembersOf(RequirementDoc d) {
+        List<String> ids = new java.util.ArrayList<String>();
+        String raw = d == null ? null : d.getEditMemberIdsRaw();
+        for (String part : raw == null ? new String[0] : raw.split(",")) {
+            String uid = Texts.trimToNull(part);
+            if (uid != null && !ids.contains(uid)) {
+                ids.add(uid);
+            }
+        }
+        return ids;
+    }
+
+    private static String editModeNorm(RequirementDoc d) {
+        String v = Texts.trimToNull(d == null ? null : d.getEditMode());
+        if (EDIT_MODE_READONLY.equals(v)) {
+            return EDIT_MODE_READONLY;
+        }
+        return EDIT_MODE_PARTIAL.equals(v) ? EDIT_MODE_PARTIAL : EDIT_MODE_EDITABLE;
+    }
+
+    private static String editModeOf(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return EDIT_MODE_EDITABLE;
+        }
+        if (EDIT_MODE_EDITABLE.equals(v) || EDIT_MODE_READONLY.equals(v)
+                || EDIT_MODE_PARTIAL.equals(v)) {
+            return v;
+        }
+        throw AppException.badRequest("文档编辑权限不合法");
+    }
+
+    private static String editModeLabel(String mode) {
+        if (EDIT_MODE_READONLY.equals(mode)) {
+            return "仅可读";
+        }
+        return EDIT_MODE_PARTIAL.equals(mode) ? "部分可编辑" : "可编辑";
     }
 
     private static String roleOrEdit(String raw) {
@@ -873,6 +956,9 @@ public class RequirementDocService {
             }
             throw new AppException(403, "你对此文档只有查看或评论权限，不能编辑正文");
         }
+        if (DOC_ROLE_EDIT.equals(minRole) && isEditRestricted(workspaceId, userId, d)) {
+            throw new AppException(403, editDeniedMessage(d));
+        }
     }
 
     /** 指定成员可见文档的成员角色校验；负责人、空间管理员与非 members 档不受成员行收窄 */
@@ -907,6 +993,9 @@ public class RequirementDocService {
         projectAccess.assertWrite(workspaceId, userId, d.getReqId());
         if (!memberRoleAtLeast(workspaceId, userId, d, DOC_ROLE_EDIT)) {
             throw new AppException(403, "你对此文档只有查看或评论权限，不能编辑正文");
+        }
+        if (isEditRestricted(workspaceId, userId, d)) {
+            throw new AppException(403, editDeniedMessage(d));
         }
     }
 
@@ -1207,18 +1296,37 @@ public class RequirementDocService {
     @Transactional
     public RequirementDoc changeVisibility(String userId, String workspaceId, String id, String visibility,
                                            java.util.List<String> memberIds) {
-        return changeVisibility(userId, workspaceId, id, visibility, memberIds, null);
+        return changeVisibility(userId, workspaceId, id, visibility, memberIds, null, null);
     }
 
     @Transactional
     public RequirementDoc changeVisibility(String userId, String workspaceId, String id, String visibility,
                                            java.util.List<String> memberIds,
                                            java.util.Map<String, String> memberRoles) {
+        return changeVisibility(userId, workspaceId, id, visibility, memberIds, memberRoles, null);
+    }
+
+    @Transactional
+    public RequirementDoc changeVisibility(String userId, String workspaceId, String id, String visibility,
+                                           java.util.List<String> memberIds,
+                                           java.util.Map<String, String> memberRoles,
+                                           String editMode) {
+        return changeVisibility(userId, workspaceId, id, visibility, memberIds, memberRoles, editMode, null);
+    }
+
+    @Transactional
+    public RequirementDoc changeVisibility(String userId, String workspaceId, String id, String visibility,
+                                           java.util.List<String> memberIds,
+                                           java.util.Map<String, String> memberRoles,
+                                           String editMode,
+                                           List<String> editMemberIds) {
         RequirementDoc d = getVisible(workspaceId, userId, id);
         assertDocMutate(workspaceId, userId, d);
         String oldVisibility = Texts.trimToNull(d.getVisibility());
         String oldVisNorm = oldVisibility == null ? VIS_TEAM : oldVisibility;
         String newVisibility = visibility == null ? VIS_TEAM : visOf(visibility);
+        String oldEditMode = editModeNorm(d);
+        String newEditMode = editMode == null ? oldEditMode : editModeOf(editMode);
         if (VIS_TEAM.equals(oldVisNorm) && !VIS_TEAM.equals(newVisibility)) {
             String owner = Texts.trimToNull(d.getOwnerUserId());
             if (owner != null && !owner.equals(userId)) {
@@ -1232,6 +1340,12 @@ public class RequirementDocService {
         VisMembers members = visMembersOf(workspaceId, d.getReqId(), newVisibility,
                 memberIds == null && VIS_MEMBERS.equals(oldVisibility) ? oldMemberIds : memberIds,
                 memberRoles != null ? memberRoles : existingRoles);
+        List<String> oldEditors = editMembersOf(d);
+        List<String> newEditors = EDIT_MODE_PARTIAL.equals(newEditMode)
+                ? partialEditorsOf(workspaceId, d.getReqId(), newVisibility, members.ids,
+                        editMemberIds != null ? editMemberIds
+                                : (EDIT_MODE_PARTIAL.equals(oldEditMode) ? oldEditors : null))
+                : java.util.Collections.<String>emptyList();
         String ownerName = d.getOwner();
         String ownerUserId = d.getOwnerUserId();
         /* 非团队共享必须有真实负责人账号，否则文档会变成谁都打不开；历史自由文本负责人归到操作者 */
@@ -1240,7 +1354,8 @@ public class RequirementDocService {
             ownerName = me == null ? ownerName : Texts.cut(me.getDisplayName(), 32);
             ownerUserId = userId;
         }
-        docMapper.updateVisibility(workspaceId, id, newVisibility, ownerName, ownerUserId);
+        docMapper.updateVisibility(workspaceId, id, newVisibility, newEditMode,
+                String.join(",", newEditors), ownerName, ownerUserId);
         saveVisibilityMembers(workspaceId, id, members.ids, members.roles);
         if (!VIS_TEAM.equals(newVisibility)) {
             shareMapper.deleteByDoc(workspaceId, id);
@@ -1249,9 +1364,43 @@ public class RequirementDocService {
             workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
                     "可见范围：" + visLabel(oldVisNorm) + " → " + visLabel(newVisibility));
         }
-        log.info("需求文档可见范围调整：id={} {}→{}（操作人 {}）",
-                id, oldVisNorm, newVisibility, userId);
+        boolean modeChanged = !Objects.equals(oldEditMode, newEditMode);
+        if (modeChanged || !oldEditors.equals(newEditors)) {
+            String text = modeChanged
+                    ? "编辑权限：" + editModeLabel(oldEditMode) + " → " + editModeLabel(newEditMode)
+                    : "可编辑成员调整：" + oldEditors.size() + " 人 → " + newEditors.size() + " 人";
+            workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update", text);
+        }
+        log.info("需求文档可见范围调整：id={} 可见范围 {}→{} 编辑权限 {}→{}（可编辑成员 {} 人，操作人 {}）",
+                id, oldVisNorm, newVisibility, oldEditMode, newEditMode, newEditors.size(), userId);
         return withMembers(docMapper.selectById(id), workspaceId, userId);
+    }
+
+    /** 部分可编辑名单校验：1–50 人、去重，必须看得到本项目；指定成员可见时还必须在可见名单内 */
+    private List<String> partialEditorsOf(String workspaceId, String reqId, String visibility,
+                                          List<String> visibleMemberIds, List<String> raw) {
+        List<String> ids = new java.util.ArrayList<String>();
+        for (String id : raw == null ? java.util.Collections.<String>emptyList() : raw) {
+            String uid = Texts.trimToNull(id);
+            if (uid != null && !ids.contains(uid)) {
+                ids.add(uid);
+            }
+        }
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("「部分成员可编辑」至少要选一位可编辑成员");
+        }
+        if (ids.size() > MAX_VIS_MEMBERS) {
+            throw AppException.badRequest("可编辑成员最多 " + MAX_VIS_MEMBERS + " 位");
+        }
+        for (String uid : ids) {
+            if (!projectAccess.canView(workspaceId, uid, reqId)) {
+                throw AppException.badRequest("所选可编辑成员里有人看不到本项目，请先在成员管理里授权");
+            }
+            if (VIS_MEMBERS.equals(visibility) && !visibleMemberIds.contains(uid)) {
+                throw AppException.badRequest("可编辑成员必须同时在「指定成员」可见名单内");
+            }
+        }
+        return ids;
     }
 
     /** 需求文档活动查询前复用详情可见性校验。 */

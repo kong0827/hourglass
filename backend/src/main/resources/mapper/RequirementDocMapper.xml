@@ -4,7 +4,7 @@
 
   <sql id="cols">
     id, workspace_id, req_id, parent_id, category_id, title, doc_type, content, sheet_content, format, content_brief, status, published_at,
-    visibility, sort_order, owner, owner_user_id, source_kind, source_files, created_at, updated_at, deleted_at, deleted_by
+    visibility, edit_mode, edit_member_ids AS edit_member_ids_raw, sort_order, owner, owner_user_id, source_kind, source_files, created_at, updated_at, deleted_at, deleted_by
   </sql>
 
   <!-- 文档级可见范围：仅约束已发布文档；草稿仍由 !seeAllDrafts 那条规则单独判定。
@@ -149,7 +149,7 @@
   <!-- 列表：不读正文，只读 content_brief；任务数一次 GROUP BY 汇总 -->
   <select id="selectViewByWorkspace" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
-           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
+           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.edit_mode, d.created_at, d.updated_at,
            r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
            d.content_brief AS content_brief,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
@@ -224,9 +224,9 @@
 
   <insert id="insert">
     INSERT INTO requirement_doc (id, workspace_id, req_id, parent_id, category_id, title, doc_type, content, sheet_content, format, content_brief,
-                                 status, published_at, visibility, sort_order, owner, owner_user_id, source_kind, source_files, created_at, updated_at)
+                                 status, published_at, visibility, edit_mode, edit_member_ids, sort_order, owner, owner_user_id, source_kind, source_files, created_at, updated_at)
     VALUES (#{id}, #{workspaceId}, #{reqId}, #{parentId}, #{categoryId}, #{title}, #{docType}, #{content}, #{sheetContent}, #{format}, #{contentBrief},
-            #{status}, #{publishedAt}, #{visibility}, COALESCE(#{sortOrder}, 0), #{owner}, #{ownerUserId}, #{sourceKind}, #{sourceFiles},
+            #{status}, #{publishedAt}, #{visibility}, COALESCE(#{editMode}, 'editable'), COALESCE(#{editMemberIdsRaw}, ''), COALESCE(#{sortOrder}, 0), #{owner}, #{ownerUserId}, #{sourceKind}, #{sourceFiles},
             COALESCE(#{createdAt}, CURRENT_TIMESTAMP), COALESCE(#{updatedAt}, CURRENT_TIMESTAMP))
   </insert>
 
@@ -266,6 +266,8 @@
   <update id="updateVisibility">
     UPDATE requirement_doc
     SET visibility = #{visibility},
+        edit_mode = #{editMode},
+        edit_member_ids = #{editMemberIds},
         owner = #{owner},
         owner_user_id = #{ownerUserId},
         updated_at = updated_at
@@ -414,7 +416,7 @@
   <!-- 需求池需求 → 文档：列表字段与 selectViewByWorkspace 保持一致 -->
   <select id="selectByDemand" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.title, d.doc_type, d.format, d.sort_order,
-           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
+           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.edit_mode, d.created_at, d.updated_at,
            r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
            d.content_brief AS content_brief,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
@@ -491,7 +493,7 @@
 
   <select id="selectByVersion" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
-           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
+           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.edit_mode, d.created_at, d.updated_at,
            r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
            CASE
@@ -512,7 +514,7 @@
 
   <select id="selectByVersionPage" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
-           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
+           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.edit_mode, d.created_at, d.updated_at,
            r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
            CASE
@@ -712,7 +714,7 @@
        被收回 / 收窄到自己不可见的文档不会出现在收藏列表里 -->
   <select id="selectFavoriteViews" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
-           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
+           d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.edit_mode, d.created_at, d.updated_at,
            r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
            d.content_brief AS content_brief,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,

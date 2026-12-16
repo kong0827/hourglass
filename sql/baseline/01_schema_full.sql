@@ -1204,6 +1204,8 @@ CREATE TABLE `requirement_doc` (
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft' COMMENT '状态：draft/active/done',
   `published_at` datetime DEFAULT NULL COMMENT '发布时间（空=草稿，仅作者与空间管理员可见）',
   `visibility` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'team' COMMENT 'team=团队共享 / members=指定成员可见 / personal=仅自己（仅对已发布生效）',
+  `edit_mode` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'editable' COMMENT '文档编辑权限：editable=可编辑 / readonly=仅可读 / partial=部分成员可编辑（负责人与空间管理员豁免，仅对已发布生效）',
+  `edit_member_ids` varchar(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '部分可编辑成员账号ID（逗号分隔，仅 edit_mode=partial 生效）',
   `sort_order` int NOT NULL DEFAULT '0' COMMENT '同级排序（小的在前）',
   `owner` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '负责人显示名',
   `owner_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '负责人账号ID',

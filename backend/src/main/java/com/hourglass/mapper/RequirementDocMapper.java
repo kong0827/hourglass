@@ -82,9 +82,11 @@ public interface RequirementDocMapper {
     int updatePublished(@Param("id") String id,
                         @Param("publishedAt") java.time.LocalDateTime publishedAt);
 
-    /** 只改可见范围：不推进 updated_at，避免打开中的编辑器被误判并发冲突 */
+    /** 只改可见范围与编辑权限：不推进 updated_at，避免打开中的编辑器被误判并发冲突 */
     int updateVisibility(@Param("workspaceId") String workspaceId, @Param("id") String id,
                          @Param("visibility") String visibility,
+                         @Param("editMode") String editMode,
+                         @Param("editMemberIds") String editMemberIds,
                          @Param("owner") String owner, @Param("ownerUserId") String ownerUserId);
 
     /** 看板拖拽状态流转：只动 status，不触碰正文与乐观锁 */
