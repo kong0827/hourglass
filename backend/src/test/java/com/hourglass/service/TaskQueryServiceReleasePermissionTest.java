@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -179,8 +180,7 @@ class TaskQueryServiceReleasePermissionTest {
     void listStillLoadsVersionBindingsInBatchWithoutPerTaskPublicationChecks() {
         Task second = task("T2");
         when(tasks.countTaskList(eq(WS), any(GanttQuery.class))).thenReturn(2);
-        when(tasks.selectTaskList(eq(WS), any(GanttQuery.class), anyList(), eq("due"),
-                org.mockito.ArgumentMatchers.isNull(), anyInt(), anyInt()))
+        when(tasks.selectTaskList(eq(WS), any(GanttQuery.class), anyList(), eq("due"), isNull(), anyInt(), anyInt()))
                 .thenReturn(Arrays.asList(task, second));
         when(versions.selectVersionRowsByTaskIds(WS, Arrays.asList("T1", "T2")))
                 .thenReturn(Collections.emptyList());

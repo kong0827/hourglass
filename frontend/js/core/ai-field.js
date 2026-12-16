@@ -75,7 +75,10 @@ function initAiFields(){
       if(t.id === "dAccept"){ markButtons(); continue; }
       /* 需求弹窗加 open，任务抽屉加 on：两种打开方式都要清掉上一次的结果 */
       var opened = t.classList && (t.classList.contains("open") || t.classList.contains("on"));
-      if(opened){ resetFields(); resetDrawerAis(); }
+      if(opened){
+        resetFields(); resetDrawerAis();
+        if(t.id === "dlgDemand" || t.id === "taskDrawer" || t.id === "dlgNewReqDoc" || t.id === "dlgVersion" || t.id === "dlgCase") probeConfig();
+      }
       else if(t.id === "dlgDemand") resetDemandAi();
       else if(t.id === "taskDrawer") resetTaskAi();
       else if(t.id === "dlgNewReqDoc") resetDrawerAi("doc");
@@ -137,7 +140,6 @@ function initAiFields(){
     }
   }, true);
   scheduleScan();
-  probeConfig();
 }
 
 function scheduleScan(){

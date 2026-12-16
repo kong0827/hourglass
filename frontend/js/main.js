@@ -9,10 +9,8 @@ import { initMobileGestures } from "./core/gestures.js";
 import { initLayout, isMobile } from "./core/layout.js";
 import { loadMe } from "./core/app.js";
 import { loadAppLimits } from "./core/app-limits.js";
-import { init as initOptionDict } from "./core/option-dict.js";
 import { API } from "./core/api.js";
 import { $, offlineBadge } from "./core/dom.js";
-import { loadViews } from "./core/filters-ui.js";
 import "./core/fullscreen.js";
 import { handleGoLink, loadUnread, routeNotificationLink } from "./core/notifications.js";
 import { initSSE } from "./core/realtime.js";
@@ -21,13 +19,14 @@ import { handleDeepLink, hashParam, openTaskById } from "./core/task-actions.js"
 import { buildFormControls, openTaskDrawer, renderTagChips, syncFormSegs, syncProgVal } from "./core/task-drawer.js";
 import { UI } from "./core/ui.js";
 import { rt } from "./core/state.js";
-import { loadBoard, loadReqs, showBoardSkeleton } from "./views/board.js";
+import { loadBoard, showBoardSkeleton } from "./views/board.js";
 import { viewModule } from "./core/view-loader.js";
 import { initTheme } from "./core/theme.js";
 /* 桌面端日期 / 时间、下拉自绘面板（副作用注册，移动端自动回落原生） */
 import "./core/date-picker.js";
 import "./core/select-picker.js";
 import { initListDensity } from "./core/list-density.js";
+import { ensureCss } from "./core/view-css.js";
 
 function boot(){
   function autoRail(){
@@ -122,8 +121,7 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   var bootView = startView === "go" ? "mine" : startView;
   /* 上传口径与回收站保留天数由部署配置决定：先拉一次，静态模板里的占位随后统一改写 */
   loadAppLimits();
-  /* 空间级字段候选（文档类型/用例类型/阶段/严重度/需求类型）：不阻塞首屏 */
-  initOptionDict();
+  /* 空间级字段候选由表单/抽屉首次渲染时按需加载，启动不再预拉 */
   initNavTelemetry(bootView);
   showView(bootView);
   /* 看板数据只在本页是看板时首屏加载；从「我的工作」等页面进入时由路由按需拉取，
@@ -158,10 +156,14 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   } else {
     afterBoardBoot();
   }
-  loadReqs();
+  /* 项目列表/保存视图/字段候选都不在「我的工作」首屏：由路由进入其他视图或控件按需触发 */
   /* AI 面板与引导约 540KB：等首屏空闲后再装，不占首屏带宽与主线程 */
+  /* 延迟模块的样式已移出首屏同步加载：与模块并行按需插入，避免缺失样式 */
+  function importWithCss(css, path){
+    return ensureCss(css).then(function(){ return import(path); });
+  }
   function initDeferredModules(){
-    import("./core/assistant.js").then(function(m){ m.initAssistant(); }).catch(function(){});
+    importWithCss(["css/ai-trust.css", "css/ai-tour.css"], "./core/assistant.js").then(function(m){ m.initAssistant(); }).catch(function(){});
     import("./core/ai-actions.js").then(function(m){ m.initAiActions(); }).catch(function(){});
     import("./core/release-ai.js").then(function(m){ m.initReleaseAi(); }).catch(function(){});
     import("./core/similar-hints.js").then(function(m){ m.initSimilarHints(); }).catch(function(){});
@@ -170,13 +172,13 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
     /* 桌面悬浮条下载入口：只是一颗右下角小胶囊，静默失败不影响主流程 */
     import("./core/desktop-entry.js").then(function(m){ m.initDesktopEntry(); }).catch(function(){});
     /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
-    import("./core/tour.js").then(function(m){ m.initTour(); }).catch(function(){});
+    importWithCss(["css/tour.css"], "./core/tour.js").then(function(m){ m.initTour(); }).catch(function(){});
     /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */
-    import("./core/ai-tour.js").then(function(m){ m.initAiTour(); }).catch(function(){});
+    importWithCss(["css/ai-tour.css", "css/ai-trust.css"], "./core/ai-tour.js").then(function(m){ m.initAiTour(); }).catch(function(){});
     /* 侧栏摆件是纯装饰：首屏之后再挂，不占关键路径 */
-    import("./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
+    importWithCss(["css/ornament.css"], "./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
     /* 沙漏说同样在本机计算、纯展示：失败也不影响主流程 */
-    import("./core/sand-say.js").then(function(m){ m.initSandSay(); }).catch(function(){});
+    importWithCss(["css/sand-say.css", "css/ornament.css"], "./core/sand-say.js").then(function(m){ m.initSandSay(); }).catch(function(){});
   }
   function scheduleDeferred(fn){
     function go(){ fn(); }
@@ -184,7 +186,6 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
     else setTimeout(go, 1200);
   }
   scheduleDeferred(initDeferredModules);
-  loadViews();
   loadMe(meUser).then(function(){
     if(startView === "go") handleGoLink();
   });

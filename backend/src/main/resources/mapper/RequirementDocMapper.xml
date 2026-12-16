@@ -651,6 +651,20 @@
     SELECT COUNT(*) FROM doc_visibility_member WHERE doc_id = #{docId} AND user_id = #{userId}
   </select>
 
+  <select id="selectVisibilityMemberRole" resultType="string">
+    SELECT role FROM doc_visibility_member WHERE doc_id = #{docId} AND user_id = #{userId} LIMIT 1
+  </select>
+
+  <select id="selectVisibilityMemberRoles" resultType="java.util.HashMap">
+    SELECT user_id AS userId, role AS role FROM doc_visibility_member WHERE doc_id = #{docId}
+    ORDER BY created_at, user_id
+  </select>
+
+  <insert id="insertVisibilityMemberWithRole">
+    INSERT IGNORE INTO doc_visibility_member (doc_id, user_id, workspace_id, role)
+    VALUES (#{docId}, #{userId}, #{workspaceId}, #{role})
+  </insert>
+
   <insert id="insertVisibilityMembers">
     INSERT IGNORE INTO doc_visibility_member (doc_id, user_id, workspace_id)
     VALUES

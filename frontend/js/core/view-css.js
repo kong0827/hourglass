@@ -45,36 +45,52 @@ export const CSS_ORDER = [
   "css/chain-health.css"
 ];
 
-/* 视图 → 首屏未加载的样式表（按需加载） */
+/* 视图 → 首屏未加载的样式表（按需加载）
+   说明：views-analysis-branches.css 中的 AI 设置/结果板、预计耗时、看板分支标签、弹窗表单外壳
+   已迁入首屏同步样式（assistant.css / views-drawer-blocks.css / views-workitems.css），
+   这里仍保留它给流程体检、分支管理、AI 草稿板等视图。 */
 const VIEW_CSS = {
-  requirements: ["css/views-req-docs.css"],
-  dochistory: ["css/views-req-docs.css"],
-  testcases: ["css/views-testcases.css"],
+  list: ["css/smart-table.css", "css/gantt.css", "css/views-projects-settings.css"],
+  workcolumn: ["css/workcolumn.css"],
+  canceled: ["css/workcolumn.css"],
+  gantt: ["css/gantt.css"],
+  requirements: ["css/views-req-docs.css", "css/views-analysis-branches.css", "css/ai-trust.css"],
+  dochistory: ["css/views-req-docs.css", "css/views-analysis-branches.css", "css/ai-trust.css"],
+  testcases: ["css/views-testcases.css", "css/views-analysis-branches.css", "css/smart-table.css", "css/gantt.css", "css/ai-trust.css", "css/chain-health.css"],
   /* 需求池列表用到 manager-panel/manager-tbl 以及 #demandBody 的勾选列/标题列规则 */
-  demands: ["css/views-projects-settings.css", "css/views-phase-demands.css", "css/stage-hours.css", "css/manager.css"],
-  phase: ["css/views-phase-demands.css", "css/stage-hours.css"],
-  version: ["css/version.css", "css/views-phase-demands.css", "css/delivery.css", "css/stage-hours.css"],
-  "set-versions": ["css/set-versions.css", "css/version.css", "css/delivery.css", "css/views-phase-demands.css"],
-  "release-feed": ["css/release-feed.css", "css/views-phase-demands.css", "css/delivery.css"],
+  demands: ["css/views-projects-settings.css", "css/views-phase-demands.css", "css/stage-hours.css", "css/manager.css",
+    "css/views-analysis-branches.css", "css/smart-table.css", "css/gantt.css", "css/ai-trust.css"],
+  phase: ["css/views-phase-demands.css", "css/stage-hours.css",
+    "css/views-analysis-branches.css", "css/smart-table.css", "css/gantt.css", "css/ai-trust.css"],
+  version: ["css/version.css", "css/views-phase-demands.css", "css/delivery.css", "css/stage-hours.css",
+    "css/views-analysis-branches.css", "css/ai-trust.css", "css/chain-health.css"],
+  "set-versions": ["css/set-versions.css", "css/version.css", "css/delivery.css", "css/views-phase-demands.css",
+    "css/views-analysis-branches.css", "css/ai-trust.css"],
+  "release-feed": ["css/release-feed.css", "css/views-phase-demands.css", "css/delivery.css",
+    "css/views-analysis-branches.css"],
   "version-guide": ["css/version-guide.css"],
-  record: ["css/version.css", "css/views-phase-demands.css", "css/delivery.css"],
-  release: ["css/views-phase-demands.css", "css/delivery.css", "css/version.css"],
+  record: ["css/version.css", "css/views-phase-demands.css", "css/delivery.css",
+    "css/views-analysis-branches.css", "css/ai-trust.css"],
+  release: ["css/views-phase-demands.css", "css/delivery.css", "css/version.css",
+    "css/views-analysis-branches.css", "css/smart-table.css", "css/gantt.css", "css/ai-trust.css"],
   "plan-wizard": ["css/plan-wizard.css", "css/views-phase-demands.css"],
-  delivery: ["css/delivery.css", "css/views-phase-demands.css", "css/version.css"],
-  projects: ["css/views-projects-settings.css"],
-  branches: ["css/manager.css"],
-  settings: ["css/views-projects-settings.css"],
-  profile: ["css/views-projects-settings.css"],
+  delivery: ["css/delivery.css", "css/views-phase-demands.css", "css/version.css", "css/views-analysis-branches.css"],
+  projects: ["css/views-projects-settings.css", "css/views-analysis-branches.css", "css/smart-table.css", "css/gantt.css", "css/ai-trust.css"],
+  branches: ["css/manager.css", "css/views-analysis-branches.css"],
+  settings: ["css/views-projects-settings.css", "css/views-analysis-branches.css", "css/sand-say.css"],
+  profile: ["css/views-projects-settings.css", "css/views-analysis-branches.css", "css/ai-trust.css", "css/ornament.css", "css/sand-say.css"],
   trash: ["css/views-projects-settings.css"],
-  review: ["css/views-projects-settings.css", "css/views-review.css"],
-  portfolio: ["css/manager.css"],
-  project: ["css/manager.css", "css/stage-hours.css"],
+  tree: ["css/views-projects-settings.css"],
+  review: ["css/views-projects-settings.css", "css/views-review.css", "css/views-analysis-branches.css", "css/smart-table.css"],
+  portfolio: ["css/manager.css", "css/views-projects-settings.css"],
+  project: ["css/manager.css", "css/stage-hours.css", "css/views-analysis-branches.css", "css/views-projects-settings.css"],
   workload: ["css/manager.css"],
   risks: ["css/manager.css"],
   riskregister: ["css/manager.css"],
   report: ["css/manager.css"],
   investment: ["css/manager.css", "css/investment.css"],
-  analysis: ["css/manager.css"]
+  analysis: ["css/manager.css", "css/views-analysis-branches.css"],
+  health: ["css/views-analysis-branches.css", "css/ai-trust.css", "css/chain-health.css"]
 };
 
 const loaded = Object.create(null);
@@ -122,6 +138,12 @@ function ensureOne(href) {
 
 export function ensureViewCss(name) {
   const list = VIEW_CSS[name];
+  if (!list || !list.length) return Promise.resolve();
+  return Promise.all(list.map(ensureOne)).then(function () {});
+}
+
+/* 延迟加载模块自带样式时用：如 assistant / tour / ai-stage / sand-say 等 */
+export function ensureCss(list) {
   if (!list || !list.length) return Promise.resolve();
   return Promise.all(list.map(ensureOne)).then(function () {});
 }

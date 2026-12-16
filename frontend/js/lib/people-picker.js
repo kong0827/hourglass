@@ -6,8 +6,23 @@ import { rt } from "../core/state.js";
 import { avatarHTML } from "./format.js";
 import { companyColor, companyNameOf } from "./company.js";
 import { effectiveMemberRole, memberRoleTitles, loadProjectMembers } from "./member-labels.js";
-import { pinyinInitials } from "./pinyin.js";
 import { peopleGroupMode } from "./people-prefs.js";
+
+/* 拼音词库约 64KB，只在人员浮层打开后才需要：按需加载，输入字母时若还没就绪则加载完重绘一次 */
+var pinyinInitialsFn = null, pinyinLoading = null;
+function ensurePinyin(){
+  if(pinyinInitialsFn) return Promise.resolve(pinyinInitialsFn);
+  if(!pinyinLoading){
+    pinyinLoading = import("./pinyin.js").then(function(m){
+      pinyinInitialsFn = m.pinyinInitials;
+      return pinyinInitialsFn;
+    }, function(){
+      pinyinLoading = null;
+      return null;
+    });
+  }
+  return pinyinLoading;
+}
 
 var SHEET_QUERY = "(max-width:700px)";
 function isSheetMode(){ return window.matchMedia(SHEET_QUERY).matches; }
@@ -136,7 +151,8 @@ export function openPeoplePicker(cfg){
     var hay = [o.name, o.company, o.dept, o.role, (o.secondary || []).join(" ")].join(" ");
     if(hay.toLowerCase().indexOf(q) !== -1) return true;
     if(/[\u4e00-\u9fff]/.test(q)) return false;
-    var py = pinyinInitials(hay);
+    if(!pinyinInitialsFn) return false;
+    var py = pinyinInitialsFn(hay);
     return py.indexOf(q.replace(/\s+/g, "")) !== -1;
   }
   function optionHTML(o, grouped){
@@ -301,7 +317,15 @@ export function openPeoplePicker(cfg){
     UI.closeAllPops();
     if(cfg.onPick) cfg.onPick(o || null);
   }
-  input.addEventListener("input", function(){ query = input.value; render(); });
+  input.addEventListener("input", function(){
+    query = input.value;
+    render();
+    if(query.trim() && !pinyinInitialsFn && !/[\u4e00-\u9fff]/.test(query.trim())){
+      ensurePinyin().then(function(fn){
+        if(fn && UI.popOpen(el) && query === input.value) render();
+      });
+    }
+  });
   clearSearchBtn.addEventListener("click", function(){ input.value = ""; query = ""; render(); input.focus(); });
   el.addEventListener("click", function(e){
     if(e.target.closest("[data-pp-cancel]")){ UI.closeAllPops(); return; }
@@ -345,6 +369,8 @@ export function openPeoplePicker(cfg){
     onClose: function(){ if(activeEl === el) activeEl = null; el.remove(); }
   });
   render();
+  /* 打开后再预取拼音词库：用户开始输入首字母前就绪，不占首屏 */
+  ensurePinyin();
   setTimeout(function(){ if(UI.popOpen(el)) input.focus(); }, 40);
   return {
     el: el,

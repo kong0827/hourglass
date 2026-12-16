@@ -14,7 +14,8 @@ import { drag, loadBoard, loadReqs, pending, refreshBoardPreserving } from "../v
 var sse = {conn:null, lastMsg:0, retry:0, timer:null, debounce:null, lastRefresh:0,
   pending:false, pendingEntity:"", disconnectedAt:0};
 function parseSseData(raw){
-  var out = {ws:"", taskId:"", actor:"", clientId:"", entity:"", docId:""};
+  var out = {ws:"", taskId:"", actor:"", clientId:"", entity:"", docId:"",
+    holderId:"", holderName:"", leaseState:"", expiresAt:0};
   if(!raw) return out;
   var s = String(raw);
   if(s.charAt(0) === "{"){
@@ -26,6 +27,10 @@ function parseSseData(raw){
       out.clientId = o.c || "";
       out.entity = o.e || "";
       out.docId = o.d || "";
+      out.holderId = o.u || "";
+      out.holderName = o.h || "";
+      out.leaseState = o.s || "";
+      out.expiresAt = Number(o.x) || 0;
       return out;
     }catch(e){ /* 解析失败则落回文本口径 */ }
   }
@@ -103,6 +108,21 @@ function refreshByEntity(entity){
   }
   refreshActiveView();
 }
+/* 编辑占用租约单独走 doclease：只转给文档视图做占用提示/接管，不触发列表与正文刷新 */
+function onSseDocLease(event){
+  sseTick();
+  var info = parseSseData(event && event.data);
+  if(info.clientId && info.clientId === window.DS_CLIENT_ID) return;
+  if(info.ws && window.CURRENT_WORKSPACE && info.ws !== window.CURRENT_WORKSPACE) return;
+  if(!info.docId) return;
+  var rq = viewModule("requirements");
+  if(rq && rq.notifyDocLease){
+    try{ rq.notifyDocLease(info.docId, {
+      holderId: info.holderId, holderName: info.holderName,
+      state: info.leaseState, expiresAt: info.expiresAt, actor: info.actor
+    }); }catch(e){ /* 忽略 */ }
+  }
+}
 function onSseChanged(event){
   sseTick();
   var info = parseSseData(event && event.data);
@@ -163,6 +183,7 @@ function sseConnect(){
   try{ sse.conn = new EventSource(API.base + "/api/events"); }
   catch(e){ sseScheduleReconnect(); return; }
   sse.conn.addEventListener("changed", onSseChanged);
+  sse.conn.addEventListener("doclease", onSseDocLease);
   sse.conn.addEventListener("ping", sseTick);
   sse.conn.onmessage = sseTick;
   sse.conn.onopen = function(){

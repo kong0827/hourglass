@@ -258,6 +258,14 @@ public interface RequirementDocMapper {
 
     int countVisibilityMember(@Param("docId") String docId, @Param("userId") String userId);
 
+    String selectVisibilityMemberRole(@Param("docId") String docId, @Param("userId") String userId);
+
+    /** 文档指定成员及其角色（userId / role） */
+    List<java.util.Map<String, Object>> selectVisibilityMemberRoles(@Param("docId") String docId);
+
+    int insertVisibilityMemberWithRole(@Param("workspaceId") String workspaceId, @Param("docId") String docId,
+                                       @Param("userId") String userId, @Param("role") String role);
+
     int insertVisibilityMembers(@Param("workspaceId") String workspaceId, @Param("docId") String docId,
                                 @Param("userIds") List<String> userIds);
 

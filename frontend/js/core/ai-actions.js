@@ -2,7 +2,7 @@
  *
  * 唯一事实来源是 GET /api/ai/capabilities：能力 id、适用页面、写权限、限额都由服务端算。
  * 这里只做三件事：
- *   1. 启动后加载并缓存；切换空间会整页刷新，缓存随页面重置；
+ *   1. 首次用到（菜单/按钮/引导）时加载并缓存；切换空间会整页刷新，缓存随页面重置；
  *   2. 按页面上下文渲染菜单（不可用项置灰，点击给出原因，不放行请求）；
  *   3. 让静态菜单按钮（编辑页）在能力到达后同步置灰 / 隐藏。
  * 取不到注册表时（旧后端 / 网络异常）调用方用 fallback 静态渲染，现有入口不消失。
@@ -64,13 +64,12 @@ export function isOff(id){
   return !!(c && c.available === false);
 }
 
-/* 启动：加载注册表并挂一次捕获阶段的点击拦截 */
+/* 启动：只挂一次捕获阶段的点击拦截；注册表由 ready()/load() 消费方按需触发 */
 export function initAiActions(){
   if(!interceptBound){
     interceptBound = true;
     document.addEventListener("click", interceptOff, true);
   }
-  load();
 }
 
 /* 按上下文渲染菜单项。opts:

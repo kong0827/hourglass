@@ -44,6 +44,7 @@ import { registerHelp, caliberMarkHTML, initCaliberHelp } from "../lib/caliber-h
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { defaultDraftOwnerOptions, draftOwnerFieldHTML, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, memberToOption, openDraftOwnerPicker, openPeoplePicker, peopleFieldHTML, readDraftOwner } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
+import { ensureCss } from "../core/view-css.js";
 
 /* 只读渲染与编辑器共用 DOMPurify；加载失败时只读路径降级为纯文本 */
 loadPurify().catch(function(){ /* 降级路径已兜底 */ });
@@ -5713,7 +5714,9 @@ function openDemandCheck(res, body){
   mountStage1DemandPrecheck(body);
 }
 function mountStage1DemandPrecheck(body){
-  import("../core/ai-stage1.js").then(function(m){
+  ensureCss(["css/ai-stage1.css", "css/ai-stage2.css"]).then(function(){
+    return import("../core/ai-stage1.js");
+  }).then(function(m){
     if(!m || !m.mountDemandPrecheck) return;
     m.mountDemandPrecheck({
       dialog: $("dlgDemandCheck"),

@@ -13,9 +13,25 @@ import { COLUMNS, COL_INDEX, colName, iso, parseDate } from "../lib/format.js";
 import { cancelDrag, drag, loadBoard, loadReqs, openInlineAdd } from "../views/board.js";
 import { loadView, viewModule } from "./view-loader.js";
 import { loadList, refreshListIfOpen } from "../views/list.js";
-import { init as initSearchPalette, openCapturePalette, openSearchPalette } from "./search-palette.js";
-
-initSearchPalette();
+/* 搜索/快速记录面板与拼音词库一样低频：首次呼唤再按需加载（含样式依赖），
+   不在首屏关键路径上；加载中重复触发共用同一个 Promise，加载后只 init 一次。 */
+var paletteApi = null, paletteLoading = null, palettePending = null;
+function withPalette(fn){
+  if(paletteApi){ fn(paletteApi); return; }
+  palettePending = fn;
+  if(paletteLoading) return;
+  paletteLoading = import("./search-palette.js").then(function(m){
+    paletteApi = m;
+    m.init();
+    var run = palettePending; palettePending = null;
+    if(run) run(m);
+  }).catch(function(){
+    paletteLoading = null; palettePending = null;
+    toast("搜索面板加载失败，请重试", "bad");
+  });
+}
+function openSearchPalette(){ withPalette(function(m){ m.openSearchPalette(); }); }
+function openCapturePalette(){ withPalette(function(m){ m.openCapturePalette(); }); }
 
 /* 手机顶栏搜索图标：打开全局搜索面板（项目 / 工作项 / 文档 / 需求 / 用例） */
 var mobSearchBtn = $("btnMobSearch");

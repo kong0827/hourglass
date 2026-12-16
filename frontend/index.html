@@ -18,31 +18,20 @@
   if(!cfg.showFooter) document.documentElement.classList.add("no-app-foot");
 })();
 </script>
+<!-- 首屏只阻塞加载外壳/看板/列表/抽屉/助手共用的样式；其余视图样式由 core/view-css.js 随视图懒加载，
+     登录/注册页样式由 login.html/join.html 自行引用。 -->
 <link rel="stylesheet" href="css/tokens.css" />
 <link rel="stylesheet" href="css/base.css" />
 <link rel="stylesheet" href="css/layout.css" />
 <link rel="stylesheet" href="css/components.css" />
 <link rel="stylesheet" href="css/views-workitems.css" />
 <link rel="stylesheet" href="css/views-drawer-blocks.css" />
-<link rel="stylesheet" href="css/views-analysis-branches.css" />
-<link rel="stylesheet" href="css/workcolumn.css" />
-<link rel="stylesheet" href="css/tour.css" />
-<link rel="stylesheet" href="css/ai-tour.css" />
-<link rel="stylesheet" href="css/gantt.css" />
-<link rel="stylesheet" href="css/smart-table.css" />
-<link rel="stylesheet" href="css/auth.css" />
 <link rel="stylesheet" href="css/my-work.css" />
 <link rel="stylesheet" href="css/responsive-base.css" />
 <script>if((window.innerWidth||0)<=1023)document.write('<link rel="stylesheet" href="css/mobile.css" id="cssMobile" />');</script>
 <link rel="stylesheet" href="css/assistant.css" />
-<link rel="stylesheet" href="css/ai-trust.css" />
-<link rel="stylesheet" href="css/ai-stage1.css" />
-<link rel="stylesheet" href="css/ai-stage2.css" />
-<link rel="stylesheet" href="css/ornament.css" />
-<link rel="stylesheet" href="css/sand-say.css" />
 <link rel="stylesheet" href="css/catchup.css" />
 <link rel="stylesheet" href="css/reminders.css" />
-<link rel="stylesheet" href="css/chain-health.css" />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#2563EB" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
@@ -70,7 +59,6 @@
 <link rel="modulepreload" href="js/core/filters.js" />
 <link rel="modulepreload" href="js/core/fullscreen.js" />
 <link rel="modulepreload" href="js/core/gestures.js" />
-<link rel="modulepreload" href="js/core/governance.js" />
 <link rel="modulepreload" href="js/core/group-dims.js" />
 <link rel="modulepreload" href="js/core/html-import.js" />
 <link rel="modulepreload" href="js/core/icons.js" />
@@ -92,7 +80,6 @@
 <link rel="modulepreload" href="js/core/recent-visits.js" />
 <link rel="modulepreload" href="js/core/reminders.js" />
 <link rel="modulepreload" href="js/core/router.js" />
-<link rel="modulepreload" href="js/core/search-palette.js" />
 <link rel="modulepreload" href="js/core/select-picker.js" />
 <link rel="modulepreload" href="js/core/shell.js" />
 <link rel="modulepreload" href="js/core/shortcuts.js" />
@@ -118,7 +105,6 @@
 <link rel="modulepreload" href="js/lib/member-labels.js" />
 <link rel="modulepreload" href="js/lib/people-picker.js" />
 <link rel="modulepreload" href="js/lib/people-prefs.js" />
-<link rel="modulepreload" href="js/lib/pinyin.js" />
 <link rel="modulepreload" href="js/lib/release-units.js" />
 <link rel="modulepreload" href="js/lib/version-name.js" />
 <link rel="modulepreload" href="js/main.js" />
@@ -2268,7 +2254,7 @@
             </button>
             <div class="dh-head-main">
               <h1 id="docHistoryDocName">加载中…</h1>
-              <div class="dh-sub"><span class="dh-kicker">历史版本</span><span class="dh-hint"><span class="dh-sep">·</span>正文每次保留一版快照，最多保留最近 20 版；恢复前当前内容会先留档</span></div>
+              <div class="dh-sub"><span class="dh-kicker">历史版本</span><span id="docHistoryProject"></span><span class="dh-hint"><span class="dh-sep">·</span>正文每次保留一版快照，最多保留最近 20 版；恢复前当前内容会先留档</span></div>
             </div>
           </header>
           <div class="rh-body">

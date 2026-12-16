@@ -27,6 +27,11 @@ import { openAttPreview } from "./att-preview.js";
 import { mountDraftBoard } from "./ai-draft-board.js";
 import { aiUsageText, aiApplyFailText } from "./ai-progress.js";
 import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
+import { ensureCss } from "./view-css.js";
+
+/* 助手可按需从任意页面动态 import（抽屉/通知/搜索/视图），样式不随首屏同步加载，
+   这里在模块求值时立刻插入对应样式表，保证直接打开的入口也有完整外观。 */
+ensureCss(["css/ai-trust.css", "css/ai-tour.css"]);
 
 var MAX_HISTORY = 8;
 /* 图片附件：最多 3 张；超过 1400px 或 900KB 才缩放重编码，避免截图文字被压糊 */

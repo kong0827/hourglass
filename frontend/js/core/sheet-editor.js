@@ -7,6 +7,8 @@ import { openAttPreview, copyImageElement } from "./att-preview.js";
 /* doc-editor 约 215KB，只有「查找替换」用得到：静态引入会让所有挂表格的页面
    （含文档目录）陪它一起下载编译，改为点开查找时再加载 */
 import { uiScriptUrl } from "./univer-ui-patch.js";
+import { sheetSnapshotText, sheetSnapshotToHtml } from "../lib/snapshot-text.js";
+export { sheetSnapshotText, sheetSnapshotToHtml };
 
 var VENDOR_BASE = API.url("/vendor/univer/");
 
@@ -700,104 +702,4 @@ export async function openSheetView(opts){
       container.innerHTML = "";
     }
   };
-}
-
-/* ---------- 快照 → 纯文本（字数、复制、历史对比共用） ---------- */
-
-function cellTextOf(cell){
-  if(!cell) return "";
-  if(cell.p && cell.p.body && typeof cell.p.body.dataStream === "string") return cell.p.body.dataStream;
-  if(cell.v === undefined || cell.v === null) return "";
-  if(typeof cell.v === "boolean") return cell.v ? "TRUE" : "FALSE";
-  return String(cell.v);
-}
-
-export function sheetSnapshotText(snapshot){
-  if(!snapshot) return "";
-  var out = [];
-  (snapshot.sheetOrder || []).forEach(function(sheetId){
-    var ss = (snapshot.sheets || {})[sheetId];
-    if(!ss) return;
-    out.push(ss.name || "");
-    var cellData = ss.cellData || {};
-    Object.keys(cellData).forEach(function(rKey){
-      var row = cellData[rKey] || {};
-      var line = [];
-      Object.keys(row).sort(function(a, b){ return a - b; }).forEach(function(cKey){
-        var text = cellTextOf(row[cKey]);
-        if(text !== "") line.push(text);
-      });
-      if(line.length) out.push(line.join("\t"));
-    });
-  });
-  return out.join("\n");
-}
-
-/* ---------- 快照 → 简单 HTML 表格（打印、Word 导出、历史预览） ---------- */
-
-function styleOfCell(snapshot, cell){
-  if(!cell || !cell.s) return null;
-  if(typeof cell.s === "object") return cell.s;
-  return (snapshot.styles || {})[cell.s] || null;
-}
-
-export function sheetSnapshotToHtml(snapshot){
-  if(!snapshot) return "";
-  var parts = [];
-  (snapshot.sheetOrder || []).forEach(function(sheetId){
-    var ss = (snapshot.sheets || {})[sheetId];
-    if(!ss) return;
-    if(ss.hidden === 2) return;
-    var cellData = ss.cellData || {};
-    var covered = {}, spans = {};
-    (ss.mergeData || []).forEach(function(range){
-      if(!range) return;
-      var sr = range.startRow, sc = range.startColumn, er = range.endRow, ec = range.endColumn;
-      for(var r = sr; r <= er; r++){
-        for(var c = sc; c <= ec; c++){
-          if(r === sr && c === sc) continue;
-          covered[r + "," + c] = true;
-        }
-      }
-      spans[sr + "," + sc] = { rows: er - sr + 1, cols: ec - sc + 1 };
-    });
-    var rowKeys = Object.keys(cellData).map(Number);
-    var maxRow = rowKeys.length ? Math.max.apply(null, rowKeys) : -1;
-    var maxCol = -1;
-    rowKeys.forEach(function(r){
-      Object.keys(cellData[r] || {}).forEach(function(c){ maxCol = Math.max(maxCol, +c); });
-    });
-    var html = ['<table class="sheet-doc-table"><caption>' + esc(ss.name || "") + '</caption>'];
-    for(var r = 0; r <= maxRow; r++){
-      html.push("<tr>");
-      for(var c = 0; c <= maxCol; c++){
-        if(covered[r + "," + c]) continue;
-        var cell = (cellData[r] || {})[c];
-        var style = styleOfCell(snapshot, cell);
-        var attrs = "";
-        var span = spans[r + "," + c];
-        if(span){
-          if(span.rows > 1) attrs += ' rowspan="' + span.rows + '"';
-          if(span.cols > 1) attrs += ' colspan="' + span.cols + '"';
-        }
-        var css = [];
-        if(style){
-          if(style.bg && style.bg.rgb) css.push("background:" + style.bg.rgb);
-          if(style.cl && style.cl.rgb) css.push("color:" + style.cl.rgb);
-          if(style.bl) css.push("font-weight:700");
-          if(style.it) css.push("font-style:italic");
-          if(style.fs) css.push("font-size:" + style.fs + "px");
-          if(style.ht === 2) css.push("text-align:center");
-          else if(style.ht === 3) css.push("text-align:right");
-          else if(style.ht === 1) css.push("text-align:left");
-        }
-        if(css.length) attrs += ' style="' + css.join(";") + '"';
-        html.push("<td" + attrs + ">" + esc(cellTextOf(cell)) + "</td>");
-      }
-      html.push("</tr>");
-    }
-    html.push("</table>");
-    parts.push(html.join(""));
-  });
-  return parts.join("");
 }

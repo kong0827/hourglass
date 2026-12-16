@@ -9,44 +9,33 @@
    3) 安装与后台回源一律 cache:"no-cache"，不吃 HTTP 缓存里的旧副本。
    慢链路适配：安装阶段限制并发，给首屏自己的请求留连接；运行期静态资源
    在新鲜期内直接命中、不逐文件回源（换版仍由 CACHE_NAME 统一兜底）。 */
-var CACHE_NAME = "hourglass-shell-v343";
+var CACHE_NAME = "hourglass-shell-v352";
 /* 安装预缓存并发数：慢链路上与首屏抢连接，最多占一半（浏览器每域 6 条） */
 var PRECACHE_PARALLEL = 3;
 /* 运行期命中缓存的新鲜期：期间不再回源校验，避免每次加载把上百个文件重新请求一遍 */
 var FRESH_MS = 10 * 60 * 1000;
-/* 只预缓存首屏必需：页面 + 样式 + 静态 import 闭包 + 默认视图。
-   低频视图模块不进 SHELL，首次打开时由 fetch 的运行时缓存落盘；
-   离线只能打开「已访问过」的视图，这是 10.5MB → 约 3MB 的取舍。 */
+/* 只预缓存首屏必需：页面 + 首屏同步样式 + 静态 import 闭包 + 默认视图。
+   低频视图模块、延迟加载的 AI/引导/摆件/沙漏说样式与脚本不进 SHELL，
+   首次打开时由 fetch 的运行时缓存落盘；离线只能打开「已访问过」的视图。 */
 var SHELL = [
   "./",
   "config.js",
-  "css/ai-stage1.css",
-  "css/ai-stage2.css",
-  "css/ai-tour.css",
-  "css/ai-trust.css",
   "css/assistant.css",
   "css/auth.css",
   "css/base.css",
   "css/catchup.css",
-  "css/chain-health.css",
   "css/components.css",
   "css/delivery.css",
   "css/gantt.css",
   "css/layout.css",
   "css/mobile.css",
   "css/my-work.css",
-  "css/ornament.css",
   "css/reminders.css",
   "css/responsive-base.css",
-  "css/sand-say.css",
   "css/share.css",
-  "css/smart-table.css",
   "css/tokens.css",
-  "css/tour.css",
-  "css/views-analysis-branches.css",
   "css/views-drawer-blocks.css",
   "css/views-workitems.css",
-  "css/workcolumn.css",
   "favicon.ico",
   "icons/apple-touch-icon.png",
   "icons/favicon-32.png",
@@ -56,9 +45,6 @@ var SHELL = [
   "js/core/ai-actions.js",
   "js/core/ai-doc-compose.js",
   "js/core/ai-progress.js",
-  "js/core/ai-stage1.js",
-  "js/core/ai-stage2.js",
-  "js/core/ai-trust.js",
   "js/core/api.js",
   "js/core/app-limits.js",
   "js/core/app.js",
@@ -68,11 +54,8 @@ var SHELL = [
   "js/core/combo.js",
   "js/core/comment-ai.js",
   "js/core/date-picker.js",
-  "js/core/deep-link.js",
   "js/core/delete-task-dialog.js",
-  "js/core/demand-link-hint.js",
   "js/core/desc-image.js",
-  "js/core/desktop-entry.js",
   "js/core/doc-editor.js",
   "js/core/doc-table-ops.js",
   "js/core/dom.js",
@@ -82,7 +65,6 @@ var SHELL = [
   "js/core/filters.js",
   "js/core/fullscreen.js",
   "js/core/gestures.js",
-  "js/core/governance.js",
   "js/core/group-dims.js",
   "js/core/html-import.js",
   "js/core/icons.js",
@@ -104,8 +86,6 @@ var SHELL = [
   "js/core/recent-visits.js",
   "js/core/reminders.js",
   "js/core/router.js",
-  "js/core/scope-chip-bar.js",
-  "js/core/search-palette.js",
   "js/core/select-picker.js",
   "js/core/sheet-editor.js",
   "js/core/sheet-mention.js",
@@ -130,16 +110,15 @@ var SHELL = [
   "js/lib/caliber-help.js",
   "js/lib/company.js",
   "js/lib/delivery-doc.js",
-  "js/lib/dem-log-prefs.js",
   "js/lib/download.js",
   "js/lib/format.js",
   "js/lib/gantt-shared.js",
   "js/lib/member-labels.js",
   "js/lib/people-picker.js",
   "js/lib/people-prefs.js",
-  "js/lib/pinyin.js",
   "js/lib/plan-doc.js",
   "js/lib/release-units.js",
+  "js/lib/snapshot-text.js",
   "js/lib/version-name.js",
   "js/main.js",
   "js/share.js",
@@ -150,7 +129,7 @@ var SHELL = [
   "js/views/mine.js",
   "login.html",
   "manifest.webmanifest",
-  "share.html"
+  "share.html",
 ];
 
 /* 逐项写入并限制并发，单个文件 404/超时不能让整次安装失败：addAll 一旦 reject，

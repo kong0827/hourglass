@@ -255,6 +255,8 @@ python3 tools/check_baseline_drift.py
 
 `207_workspace_doc_formats.sql` 给 `workspace` 增加可空列 `doc_formats_json`，保存空间级新建文档格式启停与显示名称；默认开启 Markdown 和表格、关闭旧富文本（Univer），导入与模板统一落 Markdown。只影响新建入口，不改存量文档，不新增表，执行后仍为 152 张表；存在性守卫可重复执行，必须先于包含该功能的新版 jar 启动。
 
+`208_doc_member_roles.sql` 给 `doc_visibility_member` 增加 `role`（`view` / `comment` / `edit`，默认 `edit`）：仅对可见范围为「指定成员」的文档生效，用于单独设置某篇文档的只读、可评论或可编辑；历史行默认 `edit` 行为不变，文档负责人与空间管理员仍可编辑，未指定成员时退回项目权限口径。只增列、不回填，存在性守卫可重复执行，执行后仍为 159 张表；已有库先执行本脚本，再启动新 jar。
+
 `210_req_doc_source.sql` 给 `requirement_doc` 增 `source_kind`（`ai_file` 助手对话上传文件生成 / 更新正文，`import_file` 新建文档时直接导入文件；空表示人工创建或其他）与 `source_files`（来源文件名清单 JSON：`name / ext / chars / truncated`）两列：用于记录文档正文由导入文件或 AI 助手文件生成，不保存原始文件本身；普通编辑保存不覆盖来源，新建文档直接导入与助手写入正文时落来源。只增列、不回填（存量文档为 NULL 按人工创建处理）、可重复执行，执行后仍为 152 张表。已有库先执行本脚本，再启动新 jar。
 
 `211_ai_knowledge_ci_automation.sql` 新增四张表并增三列：`ai_knowledge_chunk`（语义检索分块：按对象类型 / 对象 ID / 项目 / 空间保存正文分块、序号与词项 TF-IDF 索引，查询时按权限过滤）、`ai_knowledge_index_state`（索引构建状态：单空间一行，记录来源数、分块数、最近构建时间与耗时）、`ci_test_result`（CI / 自动化测试结果回传：项目、可选版本、来源 / 流水线 / 套件名、总数与通过 / 失败 / 跳过数、报告地址与执行时间，用于版本发布检查只读参考与发布时冻结快照）、`ai_automation_rule`（自然语言自动化规则：空间、名称、模板类型、阈值 JSON、接收人与执行状态 / 最近试运行摘要与时间）；另给 `ai_automation_rule` 增 `last_dry_run_at` / `last_dry_run_summary`（用于强制先试运行再启用与编辑后重置）、给 `ai_draft_item` 增 `feedback_reason`（点踩原因，200 字以内）。只建表与增列、不回填，可重复执行，表数由 152 增至 156。已有库先按 210 → 211 顺序执行，再启动新 jar。

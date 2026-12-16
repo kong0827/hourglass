@@ -32,6 +32,7 @@ import { downloadCsv } from "./manager-shared.js";
 import { openImportDialog } from "../core/import-wizard.js";
 import { triggerDownload } from "../lib/download.js";
 import { taskPayloadWith } from "../core/shortcuts.js";
+import { ensureCss } from "../core/view-css.js";
 
 var cases = [];
 var stats = { total: 0, passed: 0, failed: 0, blocked: 0, skipped: 0, untested: 0 };
@@ -9957,7 +9958,9 @@ function mountDefectDialog(c, run){
   loadDefectVersions(c.reqId || caseReqId, fv, fpref.id);
 }
 function mountStage1FailureTriage(caseId, run){
-  import("../core/ai-stage1.js").then(function(m){
+  ensureCss(["css/ai-stage1.css", "css/ai-stage2.css"]).then(function(){
+    return import("../core/ai-stage1.js");
+  }).then(function(m){
     if(!m || !m.mountFailureTriage) return;
     m.mountFailureTriage({
       dialogEl: $("dlgCaseDefect"),

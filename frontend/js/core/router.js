@@ -7,6 +7,7 @@ import { loadPriorities } from "./priorities.js";
 import { rt, state } from "./state.js";
 import { handleDeepLink } from "./task-actions.js";
 import { UI } from "./ui.js";
+import { ensureViewCss } from "./view-css.js";
 import { loadView, viewModule } from "./view-loader.js";
 import { loadBoard, loadReqs, render, showBoardSkeleton } from "../views/board.js";
 import { enterCalendarView, loadCalendar } from "../views/calendar.js";
@@ -367,12 +368,17 @@ function showView(name, opts){
   syncDocTitle();
   updateBrand();
   window.dispatchEvent(new CustomEvent("ds:view-change", { detail: { view: name } }));
+  /* 项目列表（reqList / projectSets）是多数视图筛选与标题的来源：离开「我的工作」时按需补一次，
+     同一空间进行中请求复用；个人页/通知中心等不用项目的页面不拉 */
+  if(name !== "mine" && name !== "reminders" && name !== "catchup" && name !== "messages" && name !== "profile"
+    && !rt.reqsLoaded && !rt.reqsLoading) loadReqs();
+  if(name !== "mine" && rt.currentWs) window.dispatchEvent(new CustomEvent("ds:ws-members-needed"));
   UI.closeAllPops();
   /* 已经回到来源视图（手动导航或胶囊返回）就结束这次返回上下文，别让胶囊跟到后续页面 */
   if(returnOrigin && activeView === returnOrigin.view) setReturnOrigin(null);
   else syncReturnPill();
   syncViewHash(name);
-  var entered = loadPriorities().then(function(){
+  var entered = Promise.all([loadPriorities(), ensureViewCss(name)]).then(function(){
     if(!isCurrent()) return null;
     return VIEWS[name].enter ? VIEWS[name].enter(isCurrent, opts) : null;
   }).then(function(r){

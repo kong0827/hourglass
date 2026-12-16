@@ -18,6 +18,7 @@ import { PRIORITIES, VERSION_STATUS_META, addDays, colName, dayDiff, fmtShortMD,
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { effectiveMemberRole } from "../lib/member-labels.js";
 import { openTaskTable } from "./manager-shared.js";
+import { ensureCss } from "../core/view-css.js";
 
 registerHelp({
   "mine.doneRate": {
@@ -391,6 +392,7 @@ function demandRow(d) {
   return {
     kind: "demand", type: "demand", id: d.id, wsId: nowWs.id || "", wsName: nowWs.name || "",
     title: d.title || "未命名需求", project: reqNameOf(d.reqId), version: d.versionName || "",
+    pendingProject: !!d.reqId && !reqNameOf(d.reqId),
     pri: d.priority || "", blocked: false, col: "", dueKind: "none", dueN: 0, dueDate: "",
     status: st, statusLabel: meta.label, tone: meta.tone,
     updatedTs: tsOf(d.updatedAt), updatedRaw: d.updatedAt || "",
@@ -677,8 +679,36 @@ function ensureReqNames() {
   mw.reqNamesTried = true;
   API.getAllPages("/api/reqs").then(function (list) {
     (list || []).forEach(function (r) { if (r && r.id) mw.reqNames[r.id] = r.name || ""; });
-    render();
+    if (document.body.dataset.view === "mine") render();
   }).catch(function () { /* 项目名取不到时保留为空，不影响列表主体 */ });
+}
+
+/* 待我评审的行来自需求实体，不带项目名：先用空值展示，延后再补拉 /api/reqs，
+   不占「我的工作」启动请求；用户一交互立即补拉 */
+var reqNamesTimer = 0, reqNamesBound = false;
+function queueReqNames() {
+  if (mw.reqNamesTried) return;
+  var missing = false;
+  allDemandItems().forEach(function (d) {
+    if (d.reqId && !reqNameOf(d.reqId)) missing = true;
+  });
+  if (!missing || reqNamesTimer) return;
+  reqNamesTimer = setTimeout(function () { reqNamesTimer = 0; ensureReqNames(); }, 2500);
+  if (!reqNamesBound) {
+    reqNamesBound = true;
+    window.addEventListener("pointerdown", function () {
+      if (!reqNamesTimer) return;
+      clearTimeout(reqNamesTimer);
+      reqNamesTimer = 0;
+      ensureReqNames();
+    }, true);
+    window.addEventListener("keydown", function () {
+      if (!reqNamesTimer) return;
+      clearTimeout(reqNamesTimer);
+      reqNamesTimer = 0;
+      ensureReqNames();
+    }, true);
+  }
 }
 
 function loadTab(tab, opts) {
@@ -763,13 +793,27 @@ function loadTab(tab, opts) {
   return runJobs(tab, jobs, append, seq).then(function (r) {
     if (seq !== mw.seq[tab]) return;
     if (r.ok && r.spaces.length) {
-      /* 跨空间优先级标签不阻塞列表首屏：定义回来后若仍停在本页签再补画一次 */
-      loadPrioritySpaces(r.spaces).then(function () {
-        if (seq === mw.seq[tab]) render();
-      });
+      /* 跨空间优先级标签不阻塞列表首屏：先用内置 P0–P3 名称展示，延后再补自定义定义 */
+      queuePrioritySpaces(r.spaces);
     }
     render();
   });
+}
+
+var priSpacesTimer = 0, priSpacesQueue = [];
+function queuePrioritySpaces(spaces) {
+  (spaces || []).forEach(function (id) {
+    if (id && priSpacesQueue.indexOf(id) < 0) priSpacesQueue.push(id);
+  });
+  if (priSpacesTimer || !priSpacesQueue.length) return;
+  priSpacesTimer = setTimeout(function () {
+    var list = priSpacesQueue.slice();
+    priSpacesQueue = [];
+    priSpacesTimer = 0;
+    loadPrioritySpaces(list).then(function () {
+      if (document.body.dataset.view === "mine") render();
+    }).catch(function () {});
+  }, 2500);
 }
 
 function runJobs(tab, jobs, append, seq) {
@@ -804,7 +848,7 @@ function runJobs(tab, jobs, append, seq) {
     } : null;
     if (list.some(function (x) { return !x.err; })) {
       mw.everLoaded = true;
-      ensureReqNames();
+      queueReqNames();
     }
     return { ok: true, spaces: spaces };
   }, function (ex) {
@@ -1049,6 +1093,7 @@ function titleCell(r, view) {
   } else {
     if (view === "created") bits.push(typeTag(r));
     if (r.project) bits.push(esc(r.project));
+    else if (r.pendingProject) bits.push('<span class="mw-muted">项目名称加载中…</span>');
     if (r.version) bits.push('<span class="vtag">' + esc(r.version) + '</span>');
     if (r.kind === "demand" && r.reviewer) bits.push('评审人 ' + esc(r.reviewer));
     if (view === "created" && r.kind === "task" && r.submitter) bits.push('负责人 ' + esc(r.submitter));
@@ -2126,13 +2171,17 @@ function render() {
 }
 
 function syncMineAiBrief(isTeam) {
-  import("../core/ai-stage1.js").then(function (m) {
+  ensureCss(["css/ai-stage1.css", "css/ai-stage2.css"]).then(function () {
+    return import("../core/ai-stage1.js");
+  }).then(function (m) {
     if (m && m.mountMineBrief) m.mountMineBrief({ team: !!isTeam });
   }).catch(function () { /* 今日简报是增强模块，加载失败不影响我的工作主流程 */ });
 }
 
 function syncMineAiInbox(isTeam) {
-  import("../core/ai-stage2.js").then(function (m) {
+  ensureCss(["css/ai-stage1.css", "css/ai-stage2.css"]).then(function () {
+    return import("../core/ai-stage2.js");
+  }).then(function (m) {
     if (m && m.mountMineInbox) m.mountMineInbox({ team: !!isTeam });
   }).catch(function () { /* 洞察收件箱是增强模块，加载失败不影响我的工作主流程 */ });
 }

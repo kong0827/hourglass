@@ -595,3 +595,70 @@
 /* 工作项抽屉：项目投入时间区的行内属性与补充说明（原先只写在文档视图按需样式里） */
 .time-attr{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-height:34px;font-size:13px;color:var(--text);}
 .time-attr-note{font-size:12px;color:var(--text-3);}
+
+
+/* ===== 预计耗时（任务抽屉 + 卡片；从 views-analysis-branches.css 迁入，首屏抽屉需要） ===== */
+/* ===== 预计耗时（任务抽屉 + 卡片） ===== */
+.est-wrap{position:relative;display:flex;align-items:center;}
+.est-wrap input{flex:1 1 auto;padding-right:46px;}
+.est-unit{
+  position:absolute;right:12px;font-size:12px;color:var(--text-3);
+  pointer-events:none;user-select:none;
+}
+.est-actual{
+  min-height:36px;display:flex;align-items:center;gap:6px;
+  font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums;
+}
+.est-actual .ea-ratio{font-size:12px;color:var(--text-3);}
+.est-actual.over{color:var(--danger-fg);font-weight:600;}
+.est-actual.over .ea-ratio{color:var(--danger-fg);}
+.est-actual.near{color:var(--warning-fg);font-weight:600;}
+
+/* 卡片 meta 行：实际/预估，超了标红 */
+.est-chip.over{color:var(--danger-fg);font-weight:600;}
+.est-chip.near{color:var(--warning-fg);font-weight:600;}
+
+
+/* ===== 侧滑表单外壳与项目表单两列（从 views-analysis-branches.css 迁入，多个弹窗共用） ===== */
+.proj-dlg-body .panel{border:none;padding:0;background:none;}
+/* 侧滑表单按段分组：组标题横跨整行，右侧接一条分隔线，长表单滚动时不至于一屏堆到底 */
+.proj-dlg-body .proj-form-grid > .form-sec{
+  grid-column:1 / -1;display:flex;align-items:center;gap:10px;
+  margin:6px 0 -6px;font-size:12px;font-weight:650;color:var(--text-2);letter-spacing:.02em;
+}
+.proj-dlg-body .proj-form-grid > .form-sec:first-child{margin-top:0;}
+.proj-dlg-body .proj-form-grid > .form-sec::after{content:"";flex:1 1 auto;height:1px;background:var(--border);}
+/* 编辑项目：字段两列排布压缩纵向高度；模块列表限高滚动，避免长列表把按钮推出屏幕 */
+.proj-dlg-body .stack.proj-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4) 20px;align-items:start;}
+.proj-dlg-body .proj-form-grid > .span2{grid-column:1 / -1;}
+.proj-dlg-body .proj-form-grid .cfg-list{max-height:236px;overflow:auto;}
+/* 项目抽屉：标题与底部操作栏常驻，只有中间表单滚动。
+   字段多时（编辑态带发布策略/分类）按钮始终可点，内容不满一屏时也不会悬在中间。
+   通用 .proj-dlg-body 不能锁滚动：版本、文档模板、用例等抽屉也复用这个外壳，
+   它们没有内层滚动区，由 .sheet-body 自身滚动即可 */
+.modal-layer.side .proj-dlg-body{display:flex;flex-direction:column;gap:12px;padding:var(--space-5);}
+.modal-layer.side .proj-sheet .proj-dlg-body{overflow:hidden;}
+.proj-dlg-body .panel{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}
+.proj-dlg-body .stack.proj-form-grid{
+  flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding-right:4px;margin-right:-4px;
+}
+.proj-dlg-body .proj-form-foot{flex:0 0 auto;padding-top:8px;border-top:1px solid var(--border);}
+.proj-dlg-body .proj-form-foot .foot-note{margin:8px 0 0;}
+/* 新建项目：初始成员勾选（复用 project_member，不新增字段）；两列减小纵向高度 */
+.proj-member-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;max-height:200px;overflow:auto;
+  padding:var(--space-2) 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);}
+.proj-member-grid > .foot-note{grid-column:1 / -1;margin:0;}
+.proj-member-row{display:flex;align-items:center;gap:10px;min-height:30px;}
+.proj-member-pick{display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;cursor:pointer;font-size:13px;color:var(--text);}
+.proj-member-pick input{flex:0 0 auto;margin:0;}
+.proj-member-pick .avatar{width:24px;height:24px;font-size:11px;flex:0 0 auto;}
+.proj-member-role{flex:0 0 auto;font-size:11px;line-height:16px;padding:0 6px;border-radius:var(--r-pill);
+  color:var(--text-3);background:var(--surface-sunken);border:1px solid var(--border);}
+.proj-member-row select{flex:0 0 92px;height:28px;font-size:12px;padding:0 6px;}
+.proj-member-row select:disabled{opacity:.5;}
+@media (max-width:760px){
+  .proj-dlg-body .stack.proj-form-grid{grid-template-columns:1fr;}
+  .proj-dlg-body .proj-form-grid > .span2{grid-column:auto;}
+  .proj-member-grid{grid-template-columns:1fr;}
+}

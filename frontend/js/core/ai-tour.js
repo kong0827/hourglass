@@ -716,7 +716,13 @@ function maybeAutoWelcome(){
 function onDocClick(e){
   var t = e.target;
   if(t.closest("[data-ai-onb-dismiss]")){ hideAiBanner(); return; }
-  if(t.closest("[data-ai-tour-open]")){ hideAiBanner(); openWelcome(); return; }
+  if(t.closest("[data-ai-tour-open]")){
+    hideAiBanner();
+    /* 已看过的用户启动时没拉能力注册表：点开入口时再按需加载 */
+    if(snapshot()) openWelcome();
+    else ready(function(){ openWelcome(); });
+    return;
+  }
 
   var welcome = $("aiOnbMask");
   if(welcome && !welcome.hidden){
@@ -781,5 +787,11 @@ export function initAiTour(){
     ready(function(){ whenUserReady(function(){ whenWorkspaceReady(function(){ startTour(0); }); }); });
     return;
   }
-  ready(function(){ whenUserReady(function(){ whenWorkspaceReady(maybeAutoWelcome); }); });
+  /* 首次自动欢迎需要能力注册表；已看过的用户启动时不拉，点开入口时再按需加载 */
+  whenUserReady(function(){
+    whenWorkspaceReady(function(){
+      if(seen()) return;
+      ready(function(){ maybeAutoWelcome(); });
+    });
+  });
 }
