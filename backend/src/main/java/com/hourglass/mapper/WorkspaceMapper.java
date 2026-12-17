@@ -15,6 +15,9 @@ public interface WorkspaceMapper {
     /** 全量空间（启动兜底补齐配置用） */
     List<Workspace> selectAll();
 
+    /** 全部共享空间（含成员数），供平台管理员在账号管理中分配空间 */
+    List<Workspace> selectSharedWithMemberCount();
+
     Workspace selectById(String id);
 
     int insert(Workspace workspace);

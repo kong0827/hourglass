@@ -223,6 +223,49 @@ public class WorkspaceService {
         return ws;
     }
 
+    /** 平台管理员身份（账号级，按数据库实时角色判断） */
+    private boolean isPlatformAdmin(String userId) {
+        if (userId == null) return false;
+        AppUser u = userMapper.selectById(userId);
+        return u != null && "admin".equals(u.getRole());
+    }
+
+    /** 空间主或平台管理员：后台账号管理按登录名加人 / 搜索候选沿用同一入口 */
+    private Workspace requireOwnerOrPlatformAdmin(String userId, String workspaceId) {
+        if (!isPlatformAdmin(userId)) {
+            return requireOwner(userId, workspaceId);
+        }
+        Workspace ws = workspaceMapper.selectById(workspaceId);
+        if (ws == null) {
+            throw AppException.notFound("空间不存在：" + workspaceId);
+        }
+        return ws;
+    }
+
+    /** 成员或平台管理员：平台管理员不在空间内也能只读成员列表（用于账号管理聚合所属空间） */
+    private Workspace requireMemberOrPlatformAdmin(String userId, String workspaceId) {
+        Workspace ws = memberCache.view(workspaceId, userId);
+        if (ws != null) {
+            return ws;
+        }
+        if (!isPlatformAdmin(userId)) {
+            throw AppException.notFound("空间不存在：" + workspaceId);
+        }
+        Workspace raw = workspaceMapper.selectById(workspaceId);
+        if (raw == null || !"shared".equals(raw.getType())) {
+            throw AppException.notFound("空间不存在：" + workspaceId);
+        }
+        return raw;
+    }
+
+    /** 平台管理员可见的全部共享空间（含成员数），用于账号管理页分配空间 */
+    public List<Workspace> sharedWorkspacesForPlatformAdmin(String operatorId) {
+        if (!isPlatformAdmin(operatorId)) {
+            throw new AppException(403, "没有权限执行该操作");
+        }
+        return workspaceMapper.selectSharedWithMemberCount();
+    }
+
     /** 空间管理操作（邀请/移除成员、调整成员与查看者角色）：空间主或管理员 */
     public Workspace requireManager(String userId, String workspaceId) {
         Workspace ws = requireMember(userId, workspaceId);
@@ -485,7 +528,7 @@ public class WorkspaceService {
     /** 成员列表分页：COUNT 与明细分离，无参数默认第一页。 */
     public PageResult<WorkspaceMember> membersPage(String userId, String workspaceId,
                                                    Integer offset, Integer limit) {
-        requireMember(userId, workspaceId);
+        requireMemberOrPlatformAdmin(userId, workspaceId);
         int off = Paging.offset(offset);
         int lim = Paging.limit(limit);
         int total = memberMapper.countByWorkspace(workspaceId);
@@ -782,7 +825,7 @@ public class WorkspaceService {
 
     @Transactional
     public void addMember(String operatorId, String workspaceId, String username) {
-        Workspace ws = requireOwner(operatorId, workspaceId);
+        Workspace ws = requireOwnerOrPlatformAdmin(operatorId, workspaceId);
         if ("personal".equals(ws.getType())) {
             throw AppException.badRequest("个人空间仅自己可见，不能添加成员");
         }
@@ -807,7 +850,7 @@ public class WorkspaceService {
 
     /** 添加成员时的候选搜索：排除已在空间内的账号；旧全量入口保留给内部调用 */
     public List<MemberCandidate> searchMemberCandidates(String operatorId, String workspaceId, String keyword) {
-        Workspace ws = requireOwner(operatorId, workspaceId);
+        Workspace ws = requireOwnerOrPlatformAdmin(operatorId, workspaceId);
         if ("personal".equals(ws.getType())) {
             return Collections.emptyList();
         }
@@ -817,7 +860,7 @@ public class WorkspaceService {
     /** 添加成员候选分页：COUNT 与明细分离，无参数默认第一页 20 条。 */
     public PageResult<MemberCandidate> searchMemberCandidatesPage(String operatorId, String workspaceId,
                                                                   String keyword, Integer offset, Integer limit) {
-        Workspace ws = requireOwner(operatorId, workspaceId);
+        Workspace ws = requireOwnerOrPlatformAdmin(operatorId, workspaceId);
         int off = Paging.offset(offset);
         int lim = Paging.limit(limit);
         if ("personal".equals(ws.getType())) {

@@ -786,16 +786,16 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
   overflow-x:auto;border:1px solid var(--border);border-radius:var(--r-lg);
   background:var(--surface);
 }
-.user-table{width:100%;min-width:860px;border-collapse:collapse;font-size:13px;table-layout:fixed;}
+.user-table{width:100%;min-width:900px;border-collapse:collapse;font-size:13px;table-layout:fixed;}
 .user-table th,.user-table td{
   padding:9px 14px;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle;
 }
 .user-table th{height:34px;padding:0 14px;background:var(--tbl-head);font-size:11px;font-weight:550;color:var(--text-3);white-space:nowrap;}
-.user-table th:nth-child(1){width:28%;}
-.user-table th:nth-child(2){width:20%;}
-.user-table th:nth-child(3){width:12%;}
+.user-table th:nth-child(1){width:25%;}
+.user-table th:nth-child(2){width:17%;}
+.user-table th:nth-child(3){width:10%;}
 .user-table th:nth-child(4){width:26%;}
-.user-table th:nth-child(5){width:14%;}
+.user-table th:nth-child(5){width:22%;}
 .user-table tbody tr:last-child td{border-bottom:none;}
 .user-table tbody tr:hover{background:var(--surface-hover);}
 .user-table .user-th-acts{text-align:left;}
@@ -823,6 +823,18 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .user-spaces-sect h4{margin:0;font-size:13px;font-weight:650;color:var(--text);}
 .user-space-row .nm{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .user-space-current{font-size:11px;font-weight:500;color:var(--text-3);}
+.user-join-list{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;}
+.user-join-row{
+  display:flex;align-items:center;gap:10px;padding:8px 10px;
+  border:1px solid var(--border);border-radius:var(--r-md);cursor:pointer;
+}
+.user-join-row:hover{border-color:var(--border-strong);background:var(--surface-hover);}
+.user-join-row.is-member{cursor:default;background:var(--surface-sunken);}
+.user-join-row.is-member:hover{border-color:var(--border);}
+.user-join-row input{margin:0;flex:0 0 auto;}
+.user-join-row .mi{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto;}
+.user-join-row .nm{font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.user-join-row .sub{font-size:12px;color:var(--text-3);}
 /* 项目可见范围：固定四列摘要 + 右侧分配抽屉 */
 .access-summary-wrap{overflow:visible;border:1px solid var(--border);border-radius:var(--r-lg);}
 .access-summary{min-width:0;table-layout:fixed;}

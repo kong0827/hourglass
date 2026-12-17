@@ -30,6 +30,15 @@
     SELECT <include refid="plainCols"/> FROM workspace
   </select>
 
+  <!-- 平台管理员账号管理：全部共享空间与成员数（不含推送地址与 token） -->
+  <select id="selectSharedWithMemberCount" resultType="Workspace">
+    SELECT w.id, w.name, w.type, w.created_at,
+           (SELECT COUNT(*) FROM workspace_member m WHERE m.workspace_id = w.id) AS member_count
+    FROM workspace w
+    WHERE w.type = 'shared'
+    ORDER BY w.created_at, w.id
+  </select>
+
   <select id="selectById" resultType="Workspace">
     SELECT <include refid="plainCols"/> FROM workspace WHERE id = #{id}
   </select>

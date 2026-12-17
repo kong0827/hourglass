@@ -512,9 +512,9 @@ function enterSettingsView(){
   if(nh) nh.textContent = canNotify
     ? "改动立即生效；站内通知与外部推送可分别开关（测试推送只走外部渠道）"
     : "仅空间主可配置与测试";
-  /* 按登录名直接加人只有平台管理员可用；普通空间主只能走邀请链接（对方确认后加入） */
+  /* 按登录名直接加人只有平台管理员可用（后台账号管理与空间成员页共用）；普通空间主只能走邀请链接 */
   var isAdmin = !!(rt.currentUser && rt.currentUser.role === "admin");
-  $("wsMemberAdd").hidden = !(isOwner && isAdmin);
+  $("wsMemberAdd").hidden = isPersonal || !isAdmin;
   resetMemberPicker();
   if($("wsMemberHint")) $("wsMemberHint").hidden = isPersonal || isAdmin;
   var canInvite = !isPersonal && isManager;
@@ -5238,9 +5238,6 @@ $("dlgWsDeleteForm").addEventListener("submit", function(e){
 if($("btnInviteCreateAccount")) $("btnInviteCreateAccount").addEventListener("click", function(){
   openCreateAccountFromMember("");
 });
-if($("btnAccountGotoMembers")) $("btnAccountGotoMembers").addEventListener("click", function(){
-  setSettingsTab("members");
-});
 if($("btnOpenTrash")) $("btnOpenTrash").addEventListener("click", function(){ showView("trash"); });
 $("btnInviteGen").addEventListener("click", function(){
   openInviteCreate();
@@ -5456,15 +5453,14 @@ function loadUsers(silent){
     bindRetry(userListEl, function(){ loadUsers(false); });
   });
 }
-/* 账号是平台身份，空间角色是「账号 × 空间」的关系。这里只聚合当前管理员能进入的共享空间；
-   拿不到的空间不展示，避免把平台账号列表变成跨空间越权入口。 */
+/* 账号是平台身份，空间角色是「账号 × 空间」的关系。平台管理员可读取全部共享空间成员，这里聚合全部共享空间。 */
 function loadUserMemberships(force){
   if(userMembershipPromise && !force) return userMembershipPromise;
   if(userMembershipState.loaded && !force && Date.now() - userMembershipState.loadedAt < 60000) return Promise.resolve();
   userMembershipState.loading = true;
   userMembershipState.error = "";
   var seq = ++userMembershipSeq;
-  userMembershipPromise = API.get("/api/workspaces").then(function(list){
+  userMembershipPromise = API.get("/api/admin/workspaces").then(function(list){
     var shared = (list || []).filter(function(ws){ return ws && ws.type !== "personal"; });
     return Promise.all(shared.map(function(ws){
       return API.getAllPages("/api/workspaces/" + encodeURIComponent(ws.id) + "/members").then(function(members){
@@ -5500,7 +5496,7 @@ function userSpacesCell(u){
   if(userMembershipState.loading && !userMembershipState.loaded) return '<span class="foot-note">加载中…</span>';
   if(userMembershipState.error) return '<span class="foot-note" title="' + esc(userMembershipState.error) + '">加载失败</span>';
   var list = userMembershipMap[u.id] || [];
-  if(!list.length) return '<span class="foot-note" title="仅统计你有权进入的共享空间">无可见共享空间</span>';
+  if(!list.length) return '<span class="foot-note">未加入共享空间</span>';
   var shown = list.slice(0, 2).map(function(m){
     return '<span class="tag ghost" title="' + esc(m.workspaceName + " · " + roleLabel(m.role)) + '">' +
       esc(m.workspaceName) + ' · ' + esc(roleLabel(m.role)) + '</span>';
@@ -5521,7 +5517,7 @@ function openUserSpaces(u){
       '<span class="tag ' + (m.role === "owner" ? "tag-primary" : "ghost") + '">' + esc(roleLabel(m.role)) + '</span>' +
     '</div>';
   }).join("");
-  if(!rows) rows = '<div class="foot-note">尚未加入任何共享空间，或你无权查看其空间成员。</div>';
+  if(!rows) rows = '<div class="foot-note">尚未加入任何共享空间。</div>';
   var layer = document.createElement("div");
   layer.className = "modal-layer";
   layer.setAttribute("role", "dialog");
@@ -5544,16 +5540,136 @@ function openUserSpaces(u){
         '</div>' +
         '<section class="user-spaces-sect"><h4>所属共享空间与空间角色</h4>' +
           '<div class="member-list">' + rows + '</div>' +
-          '<p class="foot-note">仅显示你有权进入的共享空间；每个账号另有仅本人可见的个人空间。</p>' +
+          '<p class="foot-note">每个账号另有仅本人可见的个人空间。</p>' +
         '</section>' +
         '<section class="user-spaces-sect"><h4>在哪里调整</h4>' +
-          '<p class="set-hint">空间角色：设置 → 成员与角色（由该空间主/管理员调整）。平台管理员身份：账号管理 → 编辑。</p>' +
+          '<p class="set-hint">加入新的共享空间：账号管理行「加入空间」。空间角色与项目权限：设置 → 成员与角色（由该空间主/管理员调整）。平台管理员身份：账号管理 → 编辑。</p>' +
         '</section>' +
       '</div>' +
     '</div>';
   layer.querySelector("[data-user-spaces-close]").addEventListener("click", function(){ UI.closeModal(layer); });
   document.body.appendChild(layer);
   UI.openModal(layer, "[data-user-spaces-close]");
+}
+/* 后台把已有账号直接加入共享空间：默认空间成员、不参与任何项目，项目权限仍需到空间内分配 */
+function openUserJoinSpaces(u){
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", "加入共享空间");
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
+  layer.innerHTML =
+    '<div class="sheet user-spaces-sheet">' +
+      '<div class="sheet-head">' +
+        '<div style="flex:1 1 auto;min-width:0">' +
+          '<h2>加入共享空间</h2>' +
+          '<div class="desc">' + esc(u.displayName || u.username) + ' · @' + esc(u.username) + '</div>' +
+        '</div>' +
+        '<button class="icon-btn sm" type="button" data-u-join-close aria-label="关闭">' + icon("close", 15) + '</button>' +
+      '</div>' +
+      '<div class="sheet-body">' +
+        '<section class="user-spaces-sect"><h4>选择要加入的共享空间</h4>' +
+          '<div class="user-join-list" data-u-join-list><div class="foot-note">加载中…</div></div>' +
+          '<p class="foot-note">加入后成为空间成员，默认不参与任何项目；项目权限由该空间主/管理员在「分配项目 / 项目可见范围」中调整。</p>' +
+        '</section>' +
+        '<p class="set-hint" data-u-join-error hidden></p>' +
+      '</div>' +
+      '<div class="sheet-foot">' +
+        '<button class="btn ghost" type="button" data-u-join-close>取消</button>' +
+        '<button class="btn primary" type="button" data-u-join-ok disabled>加入所选空间</button>' +
+      '</div>' +
+    '</div>';
+  layer.querySelectorAll("[data-u-join-close]").forEach(function(b){
+    b.addEventListener("click", function(){ UI.closeModal(layer); });
+  });
+  var listEl = layer.querySelector("[data-u-join-list]");
+  var okBtn = layer.querySelector("[data-u-join-ok]");
+  var errEl = layer.querySelector("[data-u-join-error]");
+  var spaces = [];
+  function selectedIds(){
+    return Array.prototype.slice.call(listEl.querySelectorAll("input[data-join-ws]:checked")).map(function(i){
+      return i.dataset.joinWs;
+    });
+  }
+  function syncOk(){
+    var n = selectedIds().length;
+    okBtn.disabled = !n || okBtn.dataset.busy === "1";
+    if(okBtn.dataset.busy !== "1") okBtn.textContent = n ? ("加入所选空间（" + n + "）") : "加入所选空间";
+  }
+  function renderList(){
+    var joined = {};
+    (userMembershipMap[u.id] || []).forEach(function(m){ joined[m.workspaceId] = m.role || "member"; });
+    if(!spaces.length){
+      listEl.innerHTML = '<div class="foot-note">暂无共享空间。</div>';
+      syncOk();
+      return;
+    }
+    listEl.innerHTML = spaces.map(function(ws){
+      var role = joined[ws.id];
+      var name = '<span class="mi"><span class="nm">' + esc(ws.name) + '</span>' +
+        '<span class="sub">' + esc((ws.memberCount || 0) + " 位成员") + '</span></span>';
+      if(role){
+        return '<div class="user-join-row is-member">' + name +
+          '<span class="tag ' + (role === "owner" ? "tag-primary" : "ghost") + '">' + esc(roleLabel(role)) + '</span>' +
+        '</div>';
+      }
+      return '<label class="user-join-row">' +
+        '<input type="checkbox" data-join-ws="' + esc(ws.id) + '" />' + name +
+      '</label>';
+    }).join("");
+    syncOk();
+  }
+  listEl.addEventListener("change", syncOk);
+  okBtn.addEventListener("click", function(){
+    var ids = selectedIds();
+    if(!ids.length || okBtn.dataset.busy === "1") return;
+    okBtn.dataset.busy = "1";
+    errEl.hidden = true;
+    okBtn.textContent = "加入中…";
+    syncOk();
+    var okCount = 0;
+    var failMsgs = [];
+    var chain = Promise.resolve();
+    ids.forEach(function(id){
+      chain = chain.then(function(){
+        var ws = spaces.filter(function(x){ return x.id === id; })[0];
+        var nm = ws ? ws.name : id;
+        return API.post("/api/workspaces/" + encodeURIComponent(id) + "/members", { username: u.username }).then(function(){
+          okCount++;
+        }).catch(function(ex){
+          failMsgs.push(nm + "：" + ((ex && ex.message) || "加入失败"));
+        });
+      });
+    });
+    chain.then(function(){
+      okBtn.dataset.busy = "";
+      if(okCount){
+        toast("已将 @" + u.username + " 加入 " + okCount + " 个共享空间", "fs");
+        loadUserMemberships(true);
+        loadWorkspaces(rt.currentUser);
+      }
+      if(!failMsgs.length){
+        UI.closeModal(layer);
+        return;
+      }
+      errEl.hidden = false;
+      errEl.textContent = "部分空间未加入：" + failMsgs.join("；");
+      loadUserMemberships(true).then(renderList);
+      syncOk();
+    });
+  });
+  document.body.appendChild(layer);
+  UI.openModal(layer, "[data-u-join-close]");
+  Promise.all([
+    API.get("/api/admin/workspaces"),
+    loadUserMemberships(true)
+  ]).then(function(res){
+    spaces = (res[0] || []).filter(function(ws){ return ws && ws.type === "shared"; });
+    renderList();
+  }).catch(function(ex){
+    listEl.innerHTML = '<div class="foot-note">空间列表加载失败：' + esc((ex && ex.message) || "网络异常") + '</div>';
+  });
 }
 var userCache = [];
 var userAdminCount = 0;
@@ -5604,6 +5720,7 @@ function renderUsers(list){
           '<td>' + userSpacesCell(u) + '</td>' +
           '<td><div class="user-row-acts">' +
             '<button class="btn sm" type="button" data-u-edit>编辑</button>' +
+            '<button class="btn sm" type="button" data-u-join>加入空间</button>' +
             '<button class="btn sm ghost" type="button" data-u-more aria-haspopup="true" aria-expanded="false">更多</button>' +
           '</div></td>' +
         '</tr>';
@@ -5729,6 +5846,7 @@ userListEl.addEventListener("click", function(e){
   var u = userCache.filter(function(x){ return x.id === row.dataset.userId; })[0];
   if(!u) return;
   if(e.target.closest("[data-u-edit]")){ openUserEdit(u); return; }
+  if(e.target.closest("[data-u-join]")){ openUserJoinSpaces(u); return; }
   if(e.target.closest("[data-u-spaces]")){ openUserSpaces(u); return; }
   var more = e.target.closest("[data-u-more]");
   if(more) openUserMenu(more, u);

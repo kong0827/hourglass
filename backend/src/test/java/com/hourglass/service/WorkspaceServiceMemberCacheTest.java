@@ -151,6 +151,49 @@ class WorkspaceServiceMemberCacheTest {
     }
 
     @Test
+    void platformAdminNotInSpaceCanAddMember() {
+        when(userMapper.selectById("ADM")).thenReturn(user("ADM", "admin"));
+        com.hourglass.entity.AppUser wang = user("U3", "user");
+        wang.setUsername("wang");
+        wang.setDisplayName("小王");
+        when(userMapper.selectByUsername("wang")).thenReturn(wang);
+        when(memberMapper.selectMember(WS, "U3")).thenReturn(null);
+
+        service.addMember("ADM", WS, "wang");
+
+        verify(memberMapper).insert(any(WorkspaceMember.class));
+        verify(activityService).logConfig(WS, "ADM", "添加成员「小王」");
+    }
+
+    @Test
+    void nonOwnerNonAdminStillCannotAddMember() {
+        when(userMapper.selectById(MEMBER)).thenReturn(user(MEMBER, "user"));
+
+        assertThrows(AppException.class, () -> service.addMember(MEMBER, WS, "wang"));
+        verify(memberMapper, times(0)).insert(any(WorkspaceMember.class));
+    }
+
+    @Test
+    void platformAdminCanReadMembersOfSpaceNotJoined() {
+        when(userMapper.selectById("ADM")).thenReturn(user("ADM", "admin"));
+        when(memberMapper.countByWorkspace(WS)).thenReturn(0);
+
+        assertEquals(0, service.membersPage("ADM", WS, null, null).getTotal());
+
+        assertThrows(AppException.class, () -> service.membersPage(MEMBER, "other-space", null, null));
+    }
+
+    @Test
+    void sharedWorkspaceListOnlyForPlatformAdmin() {
+        when(userMapper.selectById("ADM")).thenReturn(user("ADM", "admin"));
+        when(userMapper.selectById(MEMBER)).thenReturn(user(MEMBER, "user"));
+        when(workspaceMapper.selectSharedWithMemberCount()).thenReturn(java.util.Collections.singletonList(workspace()));
+
+        assertEquals(1, service.sharedWorkspacesForPlatformAdmin("ADM").size());
+        assertThrows(AppException.class, () -> service.sharedWorkspacesForPlatformAdmin(MEMBER));
+    }
+
+    @Test
     void joinByInviteLeavesConfigActivity() {
         when(memberMapper.selectMember(WS, "U4")).thenReturn(null);
 
@@ -343,6 +386,14 @@ class WorkspaceServiceMemberCacheTest {
         request.setRoleTitles(java.util.Arrays.asList(" 开发 ", "开发", ""));
         request.setCompanyNames(java.util.Collections.singletonList(" 公司 "));
         return request;
+    }
+
+    private static com.hourglass.entity.AppUser user(String id, String role) {
+        com.hourglass.entity.AppUser u = new com.hourglass.entity.AppUser();
+        u.setId(id);
+        u.setRole(role);
+        u.setUsername(id);
+        return u;
     }
 
     private static Workspace workspace() {
