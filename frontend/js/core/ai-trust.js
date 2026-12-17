@@ -679,16 +679,56 @@ function fetchNextActions(obj){
   return nextActionsCache[key];
 }
 
+var NEXT_CHEV = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>';
+
+function nextContextText(obj){
+  if(!obj || !obj.objectType) return "";
+  var map = { demand:"需求", task:"工作项", case:"用例", defect:"缺陷", version:"版本", doc:"文档", reminder:"提醒", release_note:"发布记录", project:"项目" };
+  var type = map[obj.objectType] || obj.objectType;
+  var id = obj.objectId || obj.itemNo || "";
+  return type + (id ? " " + id : "");
+}
+
+function closeAllNextMenus(except){
+  document.querySelectorAll(".ai-next-actions .nmore-wrap").forEach(function(w){
+    if(w === except) return;
+    var menu = w.querySelector(".nmenu");
+    var btn = w.querySelector("[data-ai-next-more]");
+    if(menu && !menu.hidden){
+      menu.hidden = true;
+      if(btn) btn.setAttribute("aria-expanded", "false");
+    }
+  });
+}
+
 function renderNextActionsInto(container, obj){
   if(!container) return;
   fetchNextActions(obj).then(function(data){
     if(!container.isConnected) return;
     var acts = (data && data.actions) || [];
     if(!acts.length) return;
-    container.innerHTML = '<span class="ai-next-label">下一步</span>' + acts.map(function(a){
-      return '<button type="button" data-ai-next-href="' + esc(a.href || "") + '" data-ai-next-key="' + esc(a.key || "") + '"'
-        + ' title="' + esc(a.hint || "") + '">' + esc(a.label || a.key) + '</button>';
+    container.__aiNextActs = acts;
+    var ctxText = nextContextText(obj);
+    var primary = acts.slice(0, 2);
+    var more = acts.slice(2);
+    var html = '<span class="ai-next-label">下一步</span>';
+    if(ctxText) html += '<span class="nxt-ctx" title="' + esc(ctxText) + '">' + esc(ctxText) + '</span>';
+    html += primary.map(function(a){
+      var idx = acts.indexOf(a);
+      return '<button type="button" class="nbtn' + (a.draft ? "" : " plain") + '" data-ai-next-idx="' + idx + '"'
+        + ' data-ai-next-href="' + esc(a.href || "") + '" data-ai-next-key="' + esc(a.key || "") + '"'
+        + ' title="' + esc(a.hint || a.reason || "") + '">' + esc(a.label || a.key) + '</button>';
     }).join("");
+    if(more.length){
+      html += '<span class="nmore-wrap"><button type="button" class="nmore" data-ai-next-more aria-expanded="false">更多 ' + NEXT_CHEV + '</button>'
+        + '<span class="nmenu" hidden>' + more.map(function(a){
+          var idx = acts.indexOf(a);
+          var why = a.reason || (a.draft ? "AI · 草稿" : "");
+          return '<button type="button" data-ai-next-idx="' + idx + '" data-ai-next-href="' + esc(a.href || "") + '" data-ai-next-key="' + esc(a.key || "") + '">'
+            + '<span>' + esc(a.label || a.key) + '</span>' + (why ? '<span class="mwhy">' + esc(why) + '</span>' : "") + '</button>';
+        }).join("") + '</span></span>';
+    }
+    container.innerHTML = html;
     container.hidden = false;
   });
 }
@@ -1203,6 +1243,19 @@ function latestServerSession(){
 function onDocClick(e){
   var t = e.target;
   if(!t || !t.closest) return;
+  if(!t.closest(".nmore-wrap")) closeAllNextMenus();
+  var nextMore = t.closest("[data-ai-next-more]");
+  if(nextMore){
+    var wrap = nextMore.closest(".nmore-wrap");
+    var menu = wrap && wrap.querySelector(".nmenu");
+    if(menu){
+      var willOpen = menu.hidden;
+      closeAllNextMenus(wrap);
+      menu.hidden = !willOpen;
+      nextMore.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    }
+    return;
+  }
   var ctxChip = t.closest("[data-ctx-toggle]");
   if(ctxChip){ toggleCtxChip(ctxChip.getAttribute("data-ctx-toggle")); return; }
   if(t.closest("[data-ctx-preview]")){
@@ -1246,6 +1299,25 @@ function onDocClick(e){
   var nextBtn = t.closest("[data-ai-next-href]");
   if(nextBtn){
     var href = nextBtn.getAttribute("data-ai-next-href") || "";
+    var key = nextBtn.getAttribute("data-ai-next-key") || "";
+    var box = nextBtn.closest(".ai-next-actions");
+    var idx = parseInt(nextBtn.getAttribute("data-ai-next-idx"), 10);
+    var action = box && box.__aiNextActs && !isNaN(idx) ? box.__aiNextActs[idx] : null;
+    var obj = resolveObject(bridge.currentContext());
+    /* 先问业务模块是否接管（如拆解任务、排期弹窗）；未接管则按 href 跳转 */
+    var ev = new CustomEvent("ds:ai-next-act", {
+      cancelable: true,
+      detail: {
+        action: action || { key: key, href: href },
+        key: key,
+        act: action ? (action.act || "") : "",
+        href: href || (action && action.href) || "",
+        object: obj
+      }
+    });
+    var handled = !window.dispatchEvent(ev);
+    closeAllNextMenus();
+    if(handled) return;
     if(href){
       try{ bridge.closePanel(); }catch(err){ /* noop */ }
       bridge.goHref(href);

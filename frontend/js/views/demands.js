@@ -6062,6 +6062,7 @@ function doSaveDemand(body, checkTip){
   };
   /* 描述图片已在新建时上传为草稿，保存时由后端认领 */
   var editId = editingDemandId;
+  var savedId = null, savedItemNo = "";
   var attFiles = demandFormAttFiles();
   var done = function(attText){
     toast((!wasEdit ? "已提交评审「" + title + "」"
@@ -6072,6 +6073,14 @@ function doSaveDemand(body, checkTip){
     if(seq === demandFormSeq){
       closeDemandDialog();
       if(wasEdit) closeDemandDetailIfOpen();
+      /* 新建保存成功：通知主动推荐模块挂出「下一步」条（只读预填，不直接写入） */
+      if(!wasEdit && savedId){
+        try{
+          window.dispatchEvent(new CustomEvent("ds:demand-saved", {
+            detail: { id: savedId, title: title, reqId: body.reqId, itemNo: savedItemNo }
+          }));
+        }catch(e){ /* 无监听方不影响保存 */ }
+      }
       /* 聚焦项目时跳到新建需求所在项目；「全部项目」本来就能看到，不切范围。
          编辑迁移则保持原筛选，让这条需求从当前列表里消失即可 */
       if(!wasEdit && rt.demandReqId && body.reqId !== rt.demandReqId){
@@ -6114,6 +6123,16 @@ function doSaveDemand(body, checkTip){
   var afterWrite = function(created){
     var targetId = wasEdit ? editId : (created && created.id);
     if(!targetId) return attachMissing();
+    if(!wasEdit){
+      savedId = targetId;
+      savedItemNo = (created && created.itemNo) || "";
+      /* 新建保存成功：让推荐关联条把用户勾选的关联随本次保存写入 */
+      try{
+        window.dispatchEvent(new CustomEvent("ds:demand-created", {
+          detail: { id: targetId, title: title, reqId: body.reqId, itemNo: savedItemNo }
+        }));
+      }catch(e){ /* 无监听方不影响保存 */ }
+    }
     if(createdHook && !wasEdit){
       demandCreatedHook = null;
       try{
@@ -12050,4 +12069,4 @@ function openDemandSplitById(id){
   return showDemandDetail(id, { autoSplit:true });
 }
 
-export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, openNewDemand, refreshDemandDetailIfOpen, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById, openDemandCommentSummary };
+export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, openNewDemand, openPlanDialog, refreshDemandDetailIfOpen, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById, openDemandCommentSummary };

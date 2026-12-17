@@ -1,0 +1,1032 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>AI 主动推荐 · 主动关联 · 下一步 · 原型 · 2026-12-17</title>
+<style>
+  :root{
+    --surface:#FFFFFF; --surface-2:#F9FAFB; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#3370FF; --primary-fg:#2B5FD9; --primary-soft:#EFF4FF; --primary-border:#B7CDF7;
+    --plum:#7A5AF8; --plum-fg:#5B3FD1; --plum-soft:#F4F3FF; --plum-border:#D9D6FE;
+    --info-fg:#175CD3; --info-soft:#EFF8FF; --info-border:#B2DDFF;
+    --success-fg:#389E0D; --success-soft:#F0F9EB; --success-border:#C2E7B0;
+    --warn-fg:#D48806; --warn-soft:#FFF7E6; --warn-border:#FFE58F;
+    --danger-fg:#CF1322; --danger-soft:#FFF1F0; --danger-border:#FFA39E;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+    --shadow-sm:0 1px 2px rgba(16,24,40,.06);
+    --shadow-md:0 4px 16px rgba(16,24,40,.12),0 1px 2px rgba(16,24,40,.06);
+    --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  html[data-theme="dark"]{
+    --surface:#161A22; --surface-2:#1C212B; --surface-sunken:#222834; --surface-hover:#242B38;
+    --border:#2C3442; --border-strong:#3A4456;
+    --text:#E7EAF0; --text-2:#B5BDCB; --text-3:#8C95A6; --text-4:#6B7485;
+    --primary:#5B8CFF; --primary-fg:#8AAEFF; --primary-soft:#1E2A45; --primary-border:#31456F;
+    --plum:#9B8AFB; --plum-fg:#B9ACFC; --plum-soft:#1D1933; --plum-border:#3B3266;
+    --info-fg:#84CAFF; --info-soft:#10202F; --info-border:#1F4468;
+    --success-fg:#73C24D; --success-soft:#1B2A18; --success-border:#2E4527;
+    --warn-fg:#E6A23C; --warn-soft:#2E2616; --warn-border:#4A3C1E;
+    --danger-fg:#F26A6A; --danger-soft:#2E1A1A; --danger-border:#4C2A2A;
+    --shadow-sm:0 1px 2px rgba(0,0,0,.3);
+    --shadow-md:0 4px 16px rgba(0,0,0,.4),0 1px 2px rgba(0,0,0,.3);
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{margin:0;font-family:var(--font);color:var(--text);background:var(--surface);font-size:13px;-webkit-font-smoothing:antialiased;}
+  button{font-family:inherit;}
+  .hidden{display:none !important;}
+
+  /* 原型条 */
+  .strip{height:38px;display:flex;align-items:center;gap:6px;padding:0 12px;background:#101828;color:#fff;font-size:12px;overflow:hidden;}
+  .strip b{font-weight:600;white-space:nowrap;}
+  .strip .tip{flex:1;min-width:0;color:rgba(255,255,255,.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;}
+  .pbtn{border:1px solid rgba(255,255,255,.16);background:transparent;color:rgba(255,255,255,.82);font:inherit;font-size:12px;padding:4px 9px;border-radius:7px;cursor:pointer;white-space:nowrap;}
+  .pbtn.on{background:#fff;color:#101828;border-color:#fff;font-weight:600;}
+  .pbtn:hover:not(.on){background:rgba(255,255,255,.1);}
+
+  .app{display:grid;grid-template-columns:208px 1fr;height:calc(100vh - 38px);overflow:hidden;}
+  /* 侧栏 */
+  .side{border-right:1px solid var(--border);padding:12px 10px;display:flex;flex-direction:column;gap:2px;background:var(--surface-2);overflow:hidden;}
+  .ws{display:flex;align-items:center;gap:9px;padding:4px 8px 12px;}
+  .ws .av{width:28px;height:28px;border-radius:8px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center;font-weight:700;font-size:12px;}
+  .ws .t{font-size:12.5px;font-weight:600;line-height:1.3;}
+  .ws .s{font-size:11px;color:var(--text-4);}
+  .grp{margin:10px 8px 4px;font-size:11px;color:var(--text-4);letter-spacing:.4px;}
+  .nav a{display:flex;align-items:center;gap:8px;height:31px;padding:0 8px;border-radius:7px;color:var(--text-2);text-decoration:none;font-size:12.5px;}
+  .nav a.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .nav a .dot{width:6px;height:6px;border-radius:50%;background:var(--border-strong);}
+  .nav a.on .dot{background:var(--primary);}
+
+  /* 主区 */
+  .layout{display:flex;min-width:0;height:100%;}
+  .main-wrap{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;}
+  .topbar{flex:none;height:46px;display:flex;align-items:center;gap:8px;padding:0 18px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;}
+  .topbar b{color:var(--text);font-weight:600;}
+  .topbar .sep{color:var(--text-4);}
+  .content{flex:1;overflow:auto;padding:16px 22px 28px;}
+  .narrow{max-width:980px;}
+
+  .page-head{margin-bottom:12px;}
+  .page-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .page-title-row h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-.1px;line-height:1.35;}
+  .page-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:7px;font-size:12px;color:var(--text-3);}
+
+  .tag{display:inline-flex;align-items:center;height:21px;padding:0 8px;border-radius:var(--r-pill);font-size:11.5px;background:var(--surface-sunken);color:var(--text-2);white-space:nowrap;}
+  .tag.success{background:var(--success-soft);color:var(--success-fg);}
+  .tag.warn{background:var(--warn-soft);color:var(--warn-fg);}
+  .tag.danger{background:var(--danger-soft);color:var(--danger-fg);}
+  .tag.primary{background:var(--primary-soft);color:var(--primary-fg);}
+  .tag.plum{background:var(--plum-soft);color:var(--plum-fg);}
+  .tag.ghost{background:transparent;border:1px solid var(--border);color:var(--text-3);}
+  .cnt{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:var(--r-pill);background:var(--surface-sunken);font-size:10.5px;color:var(--text-3);margin-left:2px;}
+  .cnt-pill{display:inline-flex;align-items:center;justify-content:center;height:18px;min-width:18px;padding:0 5px;border-radius:var(--r-pill);background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:600;}
+
+  .tabs{display:flex;gap:16px;border-bottom:1px solid var(--border);margin:12px 0 14px;}
+  .tab{padding:8px 0;font-size:13px;color:var(--text-3);border:0;border-bottom:2px solid transparent;cursor:pointer;margin-bottom:-1px;background:none;font:inherit;}
+  .tab.on{color:var(--primary-fg);border-bottom-color:var(--primary);font-weight:600;}
+  .tab:hover:not(.on){color:var(--text-2);}
+
+  .card{border:1px solid var(--border);border-radius:var(--r-md);padding:13px 15px;margin-bottom:12px;background:var(--surface);}
+  .card h4{margin:0 0 9px;font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px;}
+  .para{margin:0;font-size:13px;line-height:1.75;color:var(--text-2);}
+  .ul{margin:0;padding-left:18px;font-size:12.5px;line-height:1.9;color:var(--text-2);}
+  .rel-list{display:flex;flex-direction:column;}
+  .rel{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px;}
+  .rel:last-child{border-bottom:0;padding-bottom:0;}
+  .rel .rn{flex:1;min-width:0;color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .rel .rm{font-size:11.5px;color:var(--text-3);white-space:nowrap;}
+
+  .btn{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text-2);font:inherit;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:500;}
+  .btn.primary:hover{filter:brightness(.95);background:var(--primary);}
+  .btn.plum{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg);font-weight:600;}
+  .btn.plum:hover{border-color:var(--plum);background:var(--plum-soft);}
+  .btn.on{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-weight:600;}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--text-3);}
+  .btn.ghost:hover{background:var(--surface-hover);color:var(--text-2);}
+  .btn.sm{height:27px;font-size:12px;padding:0 10px;}
+  .btn.xs{height:25px;font-size:12px;padding:0 8px;border-radius:7px;}
+  .btn[disabled]{opacity:.45;cursor:not-allowed;}
+
+  /* ============ 对象页建议条（AI · plum） ============ */
+  .sbar{border:1px solid var(--plum-border);border-radius:var(--r-md);background:linear-gradient(90deg,var(--plum-soft),var(--surface) 80%);margin-bottom:12px;box-shadow:var(--shadow-sm);overflow:hidden;}
+  .sbar-h{display:flex;align-items:center;gap:7px;padding:8px 10px 8px 12px;min-height:38px;cursor:pointer;user-select:none;}
+  .sbar-h:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--plum-border);border-radius:var(--r-md);}
+  .sbar-ico{color:var(--plum-fg);display:inline-grid;place-items:center;flex:none;}
+  .sbar-title{font-size:12.5px;font-weight:650;color:var(--plum-fg);white-space:nowrap;}
+  .sbar-sum{font-size:12px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;}
+  .sbar-link{font-size:11.5px;color:var(--text-3);background:none;border:0;padding:3px 6px;border-radius:6px;cursor:pointer;flex:none;white-space:nowrap;}
+  .sbar-link:hover{background:var(--surface-hover);color:var(--text-2);}
+  .sbar-chev{color:var(--text-3);flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;transition:transform .15s;}
+  .sbar.open>.sbar-h .sbar-chev{transform:rotate(180deg);}
+  .sbar-body{border-top:1px solid var(--plum-border);padding:2px 12px 6px;display:flex;flex-direction:column;background:rgba(255,255,255,.28);}
+  html[data-theme="dark"] .sbar-body{background:rgba(0,0,0,.12);}
+  .sug{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-bottom:1px dashed var(--border);}
+  .sug:last-child{border-bottom:0;padding-bottom:4px;}
+  .sug-main{flex:1;min-width:0;}
+  .sug-t{font-size:13px;font-weight:600;color:var(--text);line-height:1.45;}
+  .sug-why{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;}
+  .why{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--r-pill);background:var(--surface-sunken);font-size:11px;color:var(--text-3);white-space:nowrap;}
+  .sug-acts{display:flex;align-items:center;gap:5px;flex:0 0 auto;padding-top:1px;}
+  .sbar-done{display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:12.5px;color:var(--text);}
+  .sbar-done b{font-weight:600;}
+  .sbar-done .sp{flex:1;}
+  .sbar-note{padding:0 12px 9px;font-size:11.5px;color:var(--text-3);line-height:1.5;}
+  .sbar-done .ok,.ok{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;background:var(--success-soft);color:var(--success-fg);font-size:11px;font-weight:700;flex:none;}
+
+  /* ============ 统一推荐关联条 ============ */
+  .lbar{border:1px solid var(--primary-border);border-radius:var(--r-md);background:var(--surface);overflow:hidden;box-shadow:var(--shadow-sm);}
+  .lbar-h{display:flex;align-items:center;gap:7px;padding:8px 10px 8px 12px;background:linear-gradient(90deg,var(--primary-soft),var(--surface) 80%);border-bottom:1px solid var(--primary-border);min-height:38px;}
+  .lbar-title{font-size:12.5px;font-weight:650;color:var(--primary-fg);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+  .lbar-note{font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;}
+  .lbar-rows{display:flex;flex-direction:column;}
+  .lrow{display:flex;align-items:center;gap:9px;padding:8px 12px;border-bottom:1px solid var(--border);cursor:pointer;}
+  .lrow:hover{background:var(--surface-hover);}
+  .lrow input{margin:0;accent-color:var(--primary);width:14px;height:14px;flex:none;}
+  .lt{display:inline-flex;align-items:center;height:19px;padding:0 6px;border-radius:5px;font-size:10.5px;font-weight:600;flex:none;white-space:nowrap;}
+  .lt.doc{background:var(--info-soft);color:var(--info-fg);}
+  .lt.demand{background:var(--plum-soft);color:var(--plum-fg);}
+  .lt.task{background:var(--primary-soft);color:var(--primary-fg);}
+  .lt.case{background:var(--warn-soft);color:var(--warn-fg);}
+  .lrow-main{flex:1;min-width:0;}
+  .lname{display:block;font-size:12.5px;color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .lwhy{display:block;font-size:11.5px;color:var(--text-3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .lweak{display:inline-flex;align-items:center;height:19px;padding:0 7px;border-radius:var(--r-pill);font-size:10.5px;font-weight:600;background:var(--warn-soft);color:var(--warn-fg);white-space:nowrap;flex:none;}
+  .lbar-f{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--surface-2);}
+  .lbar-f .hint{font-size:11.5px;color:var(--text-3);flex:1;min-width:0;}
+  .lbar-done{display:flex;align-items:center;gap:8px;padding:10px 12px;}
+  .lchips{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0;}
+  .lchip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px 0 4px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-2);font-size:12px;color:var(--text-2);}
+  .lbar-note2{padding:0 12px 9px;font-size:11.5px;color:var(--text-3);}
+  .lbar-none{font-size:12px;color:var(--text-3);padding:8px 2px;}
+
+  .fld{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--text-3);}
+  .fld>span{font-weight:500;}
+  .req{color:var(--danger-fg);font-style:normal;font-size:11px;margin-left:3px;}
+  .fin{border:1px solid var(--border-strong);border-radius:7px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;padding:6px 8px;width:100%;}
+  .fin::placeholder{color:var(--text-4);}
+  .fgrid2{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;}
+  .frow2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .formfoot{display:flex;align-items:center;gap:8px;margin-top:4px;padding:10px 2px 0;border-top:1px dashed var(--border);}
+  .formfoot .hint{font-size:11.5px;color:var(--text-3);}
+  .formfoot .sp{flex:1;}
+
+  /* ============ 下一步条（保存后 / 执行后） ============ */
+  .nextbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 10px 8px 12px;border:1px solid var(--plum-border);border-radius:var(--r-md);background:linear-gradient(90deg,var(--plum-soft),var(--surface) 85%);margin-bottom:12px;box-shadow:var(--shadow-sm);}
+  .nextbar .sp{flex:1;}
+  .nb-ok{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:var(--success-fg);white-space:nowrap;}
+  .nb-ok svg{color:var(--success-fg);}
+  .nb-lbl{font-size:11.5px;color:var(--text-3);margin:0 1px 0 4px;white-space:nowrap;}
+  .nb-detail{flex-basis:100%;font-size:11.5px;color:var(--text-3);line-height:1.55;border-top:1px dashed var(--border);padding-top:6px;margin-top:1px;}
+
+  /* ============ AI 面板 ============ */
+  .ai-col{width:392px;flex:none;border-left:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;overflow:hidden;}
+  .ai-head{flex:none;height:46px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--border);font-size:13px;font-weight:600;background:var(--surface);}
+  .ai-head .ai-dot{width:20px;height:20px;border-radius:6px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:10.5px;font-weight:700;}
+  .ai-head .sp{flex:1;}
+  .ai-head .sub{font-size:11px;color:var(--text-4);font-weight:400;}
+  .ai-body{flex:1;overflow:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;}
+  .ai-empty{font-size:12px;color:var(--text-3);line-height:1.7;background:var(--surface);border:1px dashed var(--border);border-radius:10px;padding:10px 12px;}
+  .bubble{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.65;color:var(--text-2);box-shadow:var(--shadow-sm);}
+  .bubble.user{align-self:flex-end;background:var(--primary-soft);border-color:var(--primary-border);color:var(--text);max-width:86%;}
+
+  .rcard{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:11px 12px;box-shadow:var(--shadow-sm);}
+  .rcard-h{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;color:var(--text);margin-bottom:6px;}
+  .rcard-h svg{color:var(--plum-fg);}
+  .rcard ul{margin:0;padding-left:16px;font-size:12.5px;line-height:1.8;color:var(--text-2);}
+  .rcard li b,.rcard li strong{color:var(--text);font-weight:600;}
+  .rcard-sub{font-size:12px;color:var(--text-3);line-height:1.6;margin-bottom:2px;}
+  .rcard .nxt{border-top:0;padding-top:2px;margin-top:5px;}
+
+  .nxt{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px;padding-top:9px;border-top:1px dashed var(--border);}
+  .nxt-lbl{font-size:11px;color:var(--text-3);display:inline-flex;align-items:center;gap:4px;margin-right:1px;white-space:nowrap;}
+  .nxt-ctx{display:inline-flex;align-items:center;height:19px;padding:0 7px;border-radius:var(--r-pill);background:var(--surface-sunken);font-size:10.5px;color:var(--text-3);margin-right:2px;white-space:nowrap;}
+  .nbtn{height:27px;padding:0 9px;border-radius:7px;border:1px solid var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+  .nbtn:hover{border-color:var(--plum);}
+  .nbtn.plain{border-color:var(--border-strong);background:var(--surface);color:var(--text-2);font-weight:500;}
+  .nbtn.plain:hover{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+  .nbtn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:500;}
+  .nbtn.primary:hover{filter:brightness(.95);border-color:var(--primary);}
+  .nbtn[disabled]{opacity:.5;cursor:not-allowed;}
+  .nmore-wrap{display:inline-flex;}
+  .nmore{height:27px;padding:0 7px;border-radius:7px;border:1px solid transparent;background:none;color:var(--text-3);font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;}
+  .nmore:hover{background:var(--surface-hover);color:var(--text-2);}
+  .nmenu{position:absolute;right:0;top:calc(100% + 2px);z-index:30;min-width:186px;background:var(--surface);border:1px solid var(--border);border-radius:9px;box-shadow:var(--shadow-md);padding:4px;display:flex;flex-direction:column;}
+  .nmenu button{text-align:left;border:0;background:none;font-size:12px;color:var(--text-2);padding:7px 8px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:14px;align-items:center;}
+  .nmenu button:hover{background:var(--surface-hover);color:var(--text);}
+  .mwhy{font-size:11px;color:var(--text-4);white-space:nowrap;}
+
+  .draft{border:1px solid var(--plum-border);border-radius:10px;background:var(--surface);overflow:hidden;box-shadow:var(--shadow-sm);}
+  .draft-h{display:flex;align-items:center;gap:7px;padding:9px 11px;font-size:12.5px;font-weight:650;border-bottom:1px solid var(--border);}
+  .draft-h .ico{width:19px;height:19px;border-radius:6px;background:var(--plum-soft);color:var(--plum-fg);display:grid;place-items:center;flex:none;}
+  .draft-h .sp{flex:1;}
+  .draft-h .dsub{font-size:11px;color:var(--text-4);font-weight:400;white-space:nowrap;}
+  .draft-list{padding:2px 11px;}
+  .drow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px;cursor:pointer;}
+  .drow:last-child{border-bottom:0;}
+  .drow input{margin:0;accent-color:var(--plum);width:14px;height:14px;flex:none;}
+  .drow .dn{flex:1;min-width:0;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .drow .dm{font-size:11px;color:var(--text-3);white-space:nowrap;}
+  .draft-f{display:flex;align-items:center;gap:7px;padding:9px 11px;border-top:1px solid var(--border);background:var(--surface-2);}
+  .draft-f .hint{font-size:11px;color:var(--text-3);flex:1;line-height:1.5;}
+
+  .receipt{display:flex;align-items:flex-start;gap:8px;padding:10px 11px;border:1px solid var(--success-border);background:var(--success-soft);border-radius:10px;font-size:12.5px;line-height:1.6;color:var(--text);}
+  .receipt .ok{background:var(--surface);}
+  .receipt b{font-weight:600;}
+  .receipt ul{margin:4px 0 0;padding-left:16px;font-size:12px;color:var(--text-2);line-height:1.75;}
+
+  .fgrid{display:flex;flex-direction:column;gap:8px;padding:10px 11px;}
+  .fgrid label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--text-3);}
+  .fgrid textarea.fin{min-height:72px;resize:none;line-height:1.55;}
+  .src{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11px;color:var(--text-3);background:var(--surface-sunken);border-radius:7px;padding:6px 8px;}
+  .src b{color:var(--text-2);font-weight:600;}
+  .fchips{display:flex;gap:5px;flex-wrap:wrap;}
+  .from-exec{font-size:10.5px;color:var(--text-4);margin-left:auto;font-weight:400;}
+
+  /* ============ 测试执行 ============ */
+  .steps{display:flex;flex-direction:column;}
+  .step{display:flex;align-items:flex-start;gap:9px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px;}
+  .step:last-child{border-bottom:0;padding-bottom:2px;}
+  .step .no{width:19px;height:19px;border-radius:50%;background:var(--surface-sunken);color:var(--text-3);font-size:11px;display:grid;place-items:center;flex:none;margin-top:1px;}
+  .step.fail .no{background:var(--danger-soft);color:var(--danger-fg);font-weight:600;}
+  .step .sbody{flex:1;min-width:0;}
+  .step .stitle{color:var(--text);line-height:1.5;}
+  .step .smeta{font-size:11.5px;color:var(--text-3);margin-top:4px;line-height:1.75;}
+  .mono{font-family:var(--mono);background:var(--surface-sunken);padding:1px 5px;border-radius:4px;font-size:11px;color:var(--text-2);}
+  .sres{flex:none;font-size:11.5px;white-space:nowrap;padding-top:2px;}
+  .okline{display:inline-flex;align-items:center;gap:4px;color:var(--success-fg);}
+  .failtxt{color:var(--danger-fg);font-weight:600;}
+  .sim{margin-top:2px;border:1px solid var(--border);border-radius:9px;overflow:hidden;background:var(--surface);}
+  .sim-h{display:flex;align-items:center;gap:7px;padding:8px 11px;background:var(--surface-2);font-size:12px;font-weight:600;color:var(--text-2);border-bottom:1px solid var(--border);}
+  .sim-h svg{color:var(--plum-fg);}
+  .sim-h .sp{flex:1;}
+  .sim-row{display:flex;align-items:center;gap:9px;padding:8px 11px;border-bottom:1px solid var(--border);}
+  .sim-row:last-child{border-bottom:0;}
+  .sm-main{flex:1;min-width:0;}
+  .sm-t{font-size:12.5px;font-weight:500;color:var(--text);}
+  .sm-why{font-size:11.5px;color:var(--text-3);margin-top:2px;}
+
+  /* ============ 缺陷修复后回归 ============ */
+  .reg-list{margin:2px 0 8px;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface);}
+  .rrow{display:flex;align-items:center;gap:8px;padding:7px 9px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px;}
+  .rrow:last-child{border-bottom:0;}
+  .rrow:hover{background:var(--surface-hover);}
+  .rrow input{accent-color:var(--primary);margin:0;width:14px;height:14px;flex:none;}
+  .rname{flex:1;min-width:0;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .rtag{display:inline-flex;align-items:center;height:19px;padding:0 6px;border-radius:var(--r-pill);font-size:10.5px;background:var(--surface-sunken);color:var(--text-3);white-space:nowrap;flex:none;}
+  .rtag.danger{background:var(--danger-soft);color:var(--danger-fg);font-weight:600;}
+  .rtag.warn{background:var(--warn-soft);color:var(--warn-fg);}
+  .rwhy{font-size:11px;color:var(--text-3);white-space:nowrap;flex:none;max-width:230px;overflow:hidden;text-overflow:ellipsis;}
+  .kv2{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;}
+  .kv2 .k{font-size:11.5px;color:var(--text-4);margin-bottom:3px;}
+  .kv2 .v{font-size:12.5px;color:var(--text);line-height:1.6;}
+  .act-ul{margin:0;padding-left:17px;font-size:12px;line-height:1.95;color:var(--text-2);}
+  .act-ul b{color:var(--text);font-weight:600;}
+
+  /* ============ 版本页预检 ============ */
+  .pre{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow-sm);margin-bottom:12px;overflow:hidden;}
+  .pre-h{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);}
+  .pre-title{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:var(--text);white-space:nowrap;}
+  .pre-title svg{color:var(--plum-fg);}
+  .pre-count{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:var(--r-pill);font-size:11px;font-weight:600;background:var(--warn-soft);color:var(--warn-fg);white-space:nowrap;}
+  .pre-count.ok{background:var(--success-soft);color:var(--success-fg);}
+  .pre-h .sp{flex:1;}
+  .prow{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border-bottom:1px solid var(--border);}
+  .prow:hover{background:var(--surface-2);}
+  .pdot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none;background:var(--warn-fg);}
+  .prow.danger .pdot{background:var(--danger-fg);}
+  .prow.info .pdot{background:var(--info-fg);}
+  .pbody{flex:1;min-width:0;}
+  .pt{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.5;}
+  .pwhy{font-size:11.5px;color:var(--text-3);line-height:1.6;margin-top:2px;}
+  .pacts{display:flex;align-items:center;gap:5px;flex:none;padding-top:1px;}
+  .pre-f{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;background:var(--surface-2);font-size:11.5px;color:var(--text-3);line-height:1.6;}
+  .pre-f .sp{flex:1;}
+  .pre-f .okline{flex:none;}
+  .pre-empty{padding:14px 12px;font-size:12.5px;color:var(--success-fg);display:flex;align-items:center;gap:7px;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .grid2 .card{margin-bottom:0;}
+  .prog{height:7px;border-radius:var(--r-pill);background:var(--surface-sunken);overflow:hidden;margin:6px 0 7px;}
+  .prog span{display:block;height:100%;border-radius:var(--r-pill);background:var(--primary);}
+  .prog-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--text-2);}
+  .foot{font-size:11.5px;color:var(--text-3);line-height:1.6;margin-top:8px;}
+
+  /* ============ 状态与降级 ============ */
+  .states{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .stcard{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:12px 14px;min-width:0;}
+  .stcard h5{margin:0 0 4px;font-size:12.5px;font-weight:650;color:var(--text);}
+  .stcard>p{margin:0 0 10px;font-size:11.5px;color:var(--text-3);line-height:1.6;}
+  .inline-toast{margin-top:8px;font-size:11.5px;color:var(--text-3);display:flex;align-items:center;gap:4px;}
+  .mini-head{padding:8px 10px;border:1px solid var(--border);border-radius:8px 8px 0 0;background:var(--surface-2);}
+  .mini-title{font-size:12.5px;font-weight:600;color:var(--text);}
+  .mini-meta{font-size:11px;color:var(--text-3);margin-top:2px;}
+  .ph-dash{margin-top:8px;border:1px dashed var(--border-strong);border-radius:8px;padding:10px;font-size:11.5px;color:var(--text-4);line-height:1.6;}
+  .mini-card{margin-top:8px;border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text-3);}
+  .foot-line{font-size:11.5px;color:var(--text-3);line-height:1.7;margin:12px 0 0;}
+
+  .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);background:#101828;color:#fff;font-size:12.5px;padding:8px 14px;border-radius:8px;z-index:99;box-shadow:var(--shadow-md);max-width:70vw;}
+
+  @media (max-width:1280px){ .ai-col{width:352px;} .states{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<div class="strip">
+  <b>原型：AI 主动推荐 · 主动关联 · 下一步</b>
+  <button class="pbtn" type="button" data-scene="sbar">1 建议条</button>
+  <button class="pbtn" type="button" data-scene="linkbar">2 关联条</button>
+  <button class="pbtn" type="button" data-scene="next">3 下一步</button>
+  <button class="pbtn" type="button" data-scene="after">4 保存后</button>
+  <button class="pbtn" type="button" data-scene="fail">5 失败转缺陷</button>
+  <button class="pbtn" type="button" data-scene="fix">6 修复回归</button>
+  <button class="pbtn" type="button" data-scene="version">7 版本预检</button>
+  <button class="pbtn" type="button" data-scene="states">8 状态</button>
+  <span class="tip" id="stripTip"></span>
+  <button class="pbtn" type="button" id="btnTheme">切换深色</button>
+</div>
+<div class="app">
+  <aside class="side">
+    <div class="ws"><div class="av">东</div><div><div class="t">东证研发空间</div><div class="s">需求与交付</div></div></div>
+    <div class="grp">工作</div>
+    <nav class="nav">
+      <a href="javascript:;" data-nav="mine"><span class="dot"></span>我的工作</a>
+      <a href="javascript:;" data-nav="demands"><span class="dot"></span>需求池</a>
+      <a href="javascript:;" data-nav="board"><span class="dot"></span>看板</a>
+      <a href="javascript:;" data-nav="versions"><span class="dot"></span>版本与发布</a>
+    </nav>
+    <div class="grp">当前项目</div>
+    <nav class="nav">
+      <a href="javascript:;" data-nav="project"><span class="dot"></span>订单中心</a>
+      <a href="javascript:;" data-nav="test"><span class="dot"></span>测试管理</a>
+      <a href="javascript:;" data-nav="docs"><span class="dot"></span>文档</a>
+    </nav>
+  </aside>
+  <div class="layout">
+    <div class="main-wrap">
+      <header class="topbar" id="topbar"></header>
+      <div class="content" id="content"></div>
+    </div>
+    <aside class="ai-col hidden" id="aiCol">
+      <div class="ai-head"><span class="ai-dot">AI</span>AI 助手<span class="sp"></span><span class="sub" id="aiHeadSub"></span></div>
+      <div class="ai-body" id="aiBody"></div>
+    </aside>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+(function(){
+  var ICON = {
+    spark: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.4 4 4 1.4-4 1.4L8 12.6 6.6 8.6l-4-1.4 4-1.4L8 1.8Z"/><path d="M12.8 11.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z" fill="currentColor" stroke="none"/></svg>',
+    chev: '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>',
+    check: '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.3l2.6 2.6L11 4.4"/></svg>'
+  };
+
+  var SCENE_TIPS = {
+    sbar: '对象详情标题下的就地建议：带依据、可采纳 / 忽略',
+    linkbar: '收敛已有推荐为一条关联条：默认不勾选、保存才写入',
+    next: '下一步按对象排序，前 2 个主按钮，可连续下一步',
+    after: '保存需求后给出下一步链路，AI 只出草稿',
+    fail: '失败后转缺陷带入步骤 / 环境 / 截图，并给相似失败',
+    fix: '缺陷修复后推荐回归用例与验证任务',
+    version: '版本页就地预检：每项带依据与一键动作，不阻断发布',
+    states: '忽略降频 · 采纳撤销 · 弱匹配 · 无建议不占位'
+  };
+
+  var SBAR_ITEMS = [
+    { id: 'rel', title: '关联 3 个相关对象：2 个工作项、1 份文档', whys: ['正文提到「企微审批回调」', '同项目匹配 2 个工作项 · 1 份文档'], act: 'sbar-adopt', actLabel: '查看并关联' },
+    { id: 'dup', title: '与需求「审批流对接企微」可能重复', whys: ['标题相似 82%', '同负责人 · 同一项目'], act: 'sbar-view', actLabel: '查看对比' }
+  ];
+
+  var LINK_ITEMS = [
+    { id: 'doc', type: 'doc', typeLabel: '文档', name: '订单审批接口说明', why: '标题匹配「订单」「审批」· 同项目' },
+    { id: 'demand', type: 'demand', typeLabel: '需求', name: '审批流对接企微', why: '标题相似 82% · 同负责人', weak: true },
+    { id: 'task', type: 'task', typeLabel: '工作项', name: 'WI-118 审批流对接-企微侧回调', why: '同项目 · 描述提到「侧回调」' },
+    { id: 'case', type: 'case', typeLabel: '用例', name: 'TC-301 审批通过后订单状态同步', why: '所属版本一致 V2.4' }
+  ];
+
+  var NEXT_TASKS = [
+    { id: 't1', name: '审批流对接-企微侧回调', meta: '建议 王强' },
+    { id: 't2', name: '审批单同步接口联调', meta: '建议 李雷' },
+    { id: 't3', name: '审批结果消息推送', meta: '建议 王强' },
+    { id: 't4', name: '审批异常重试与告警', meta: '建议 李雷' },
+    { id: 't5', name: '旧审批人配置兼容', meta: '未分派' }
+  ];
+
+  var FIX_CASES = [
+    { id: 'c1', name: 'TC-301 审批通过后订单状态同步', res: '上次失败', lvl: 'danger', why: '缺陷关联用例' },
+    { id: 'c2', name: 'TC-305 回调超时后重试', res: '从未执行', lvl: 'warn', why: '同模块 · 命中「回调超时」' },
+    { id: 'c3', name: 'TC-308 审批单重复回调幂等', res: '上次通过', lvl: '', why: '同模块 · 建议回归确认' },
+    { id: 'c4', name: 'TC-302 审批驳回后订单状态保持', res: '上次通过', lvl: '', why: '同版本 · 关联需求验收项' }
+  ];
+
+  var PRE = [
+    { key: 'scope', level: 'warn', title: '未关联工作项 2 项', why: '「订单对账」「审批回调重试」与版本需求标题匹配，尚未绑定版本。', act: '查看并关联', toast: '已打开「查看并关联」：推荐 2 项可绑定到 V2.4（原型）' },
+    { key: 'cases', level: 'warn', title: '相关用例 6 条未执行', why: '测试计划「V2.4 回归」共 12 条；本次改动涉及 12 条，其中 6 条尚未执行。', act: '查看回归建议', toast: '已打开回归建议：TEST-PLAN-12 未执行 6 条' },
+    { key: 'blocked', level: 'danger', title: '阻塞 1 项', why: 'WI-118 审批流对接-企微侧回调 阻塞 2 天（外部依赖：企微审批模板未配置）。', act: '提醒负责人', toast: '已提醒 WI-118 负责人：外部依赖待解除' },
+    { key: 'defect', level: 'danger', title: '未关闭严重缺陷 1 个', why: 'DEF-2041 审批回调偶发 500 · 已失败 3 次 · 仍处于未关闭状态。', act: '查看缺陷', toast: '已打开 DEF-2041' },
+    { key: 'doc', level: 'info', title: '文档变更 1 份', why: '《订单审批接口说明》12-16 更新，关联用例 3 条未同步。', act: '查看变更', toast: '已打开《订单审批接口说明》12-16 与 12-15 的差异' }
+  ];
+
+  var allTrue = function(arr, key){ var o = {}; arr.forEach(function(x){ o[x[key || 'id']] = true; }); return o; };
+
+  var state = {
+    scene: 'sbar',
+    sbarOpen: true, sbarIgnored: {}, sbarAdopted: false,
+    linkSel: {}, linkApplied: false, linkIgnored: false,
+    nextPhase: 0, nextMore: false, nextTasks: allTrue(NEXT_TASKS),
+    afterPhase: 0, afterCollapsed: false, afterTasks: allTrue(NEXT_TASKS),
+    failSimOpen: true, failRegress: false, failCreated: false,
+    fixOpen: true, fixSel: allTrue(FIX_CASES), fixDone: false, fixDupDone: false, fixIgnored: false, fixDupIgnored: false,
+    preIgnored: {}, preCollapsed: false
+  };
+
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function crumb(parts){
+    return parts.map(function(p, i){
+      return i < parts.length - 1 ? '<span>' + esc(p) + '</span><span class="sep">/</span>' : '<b>' + esc(p) + '</b>';
+    }).join('');
+  }
+  var toastTimer = 0;
+  function toast(msg){
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.add('hidden'); }, 2300);
+  }
+
+  /* ---------- 需求详情公共片段 ---------- */
+  function demandHead(){
+    return '<div class="page-head">'
+      + '<div class="page-title-row"><h1>订单中心对接企业微信审批</h1><span class="tag primary">进行中</span><span class="tag ghost">D-1024</span></div>'
+      + '<div class="page-meta"><span>项目：订单中心</span><span>目标版本：V2.4 订单审批改造</span><span>负责人：李明</span><span>更新于 12-17 10:12</span></div>'
+      + '</div>';
+  }
+  function demandTabs(){
+    return '<div class="tabs">'
+      + '<button class="tab on" type="button">概览</button>'
+      + '<button class="tab" type="button">验收标准</button>'
+      + '<button class="tab" type="button">关联 <span class="cnt">3</span></button>'
+      + '<button class="tab" type="button">动态 <span class="cnt">2</span></button>'
+      + '</div>';
+  }
+  function demandCards(){
+    return '<div class="card"><h4>需求描述</h4>'
+      + '<p class="para">对接企业微信审批流：用户在企微发起审批后，回调订单中心更新订单状态为「已审批」；审批驳回时保持原状态并记录原因。需覆盖审批单同步、回调重试与旧审批人配置兼容。</p></div>'
+      + '<div class="card"><h4>验收标准</h4><ul class="ul">'
+      + '<li>审批通过后 3 秒内订单状态更新为「已审批」</li>'
+      + '<li>审批驳回时订单状态不变，并写入驳回原因</li>'
+      + '<li>回调失败时按 3 次、间隔 5 秒重试并告警</li></ul></div>'
+      + '<div class="card"><h4>关联对象 <span class="tag ghost">2 个工作项 · 1 份文档</span></h4><div class="rel-list">'
+      + '<div class="rel"><span class="lt task">工作项</span><span class="rn">WI-118 审批流对接-企微侧回调</span><span class="rm">王强 · 进行中</span></div>'
+      + '<div class="rel"><span class="lt task">工作项</span><span class="rn">WI-121 审批单同步接口联调</span><span class="rm">李雷 · 待处理</span></div>'
+      + '<div class="rel"><span class="lt doc">文档</span><span class="rn">订单审批接口说明</span><span class="rm">DOC-12 · 12-16 更新</span></div>'
+      + '</div></div>';
+  }
+
+  /* ---------- 对象页建议条 ---------- */
+  function renderSbar(){
+    if(state.sbarAdopted){
+      return '<div class="sbar open" role="status"><div class="sbar-done">'
+        + '<span class="ok">' + ICON.check + '</span><span>已关联 <b>2 个工作项</b>、<b>1 份文档</b></span><span class="sp"></span>'
+        + '<button class="btn xs ghost" type="button" data-act="sbar-view-rel">查看关联</button>'
+        + '<button class="btn xs" type="button" data-act="sbar-undo">撤销</button></div>'
+        + '<div class="sbar-note">采纳只建立关联，不改正文；撤销会移除本次关联。</div></div>';
+    }
+    var remaining = SBAR_ITEMS.filter(function(it){ return !state.sbarIgnored[it.id]; });
+    if(!remaining.length) return '';
+    var body = state.sbarOpen ? ('<div class="sbar-body">' + remaining.map(function(it){
+      return '<div class="sug"><div class="sug-main"><div class="sug-t">' + esc(it.title) + '</div>'
+        + '<div class="sug-why">' + it.whys.map(function(w){ return '<span class="why">' + esc(w) + '</span>'; }).join('') + '</div></div>'
+        + '<div class="sug-acts">'
+        + '<button class="btn xs" type="button" data-act="' + it.act + '">' + esc(it.actLabel) + '</button>'
+        + '<button class="btn xs ghost" type="button" data-act="sbar-ignore" data-item="' + it.id + '">忽略</button>'
+        + '</div></div>';
+    }).join('') + '</div>') : '';
+    return '<div class="sbar' + (state.sbarOpen ? ' open' : '') + '" role="region" aria-label="AI 建议">'
+      + '<div class="sbar-h" data-act="sbar-toggle" role="button" tabindex="0" aria-expanded="' + state.sbarOpen + '">'
+      + '<span class="sbar-ico">' + ICON.spark + '</span>'
+      + '<span class="sbar-title">' + remaining.length + ' 条建议</span>'
+      + '<span class="sbar-sum">' + esc(remaining[0].title) + '</span>'
+      + '<button class="sbar-link" type="button" data-act="sbar-ignore-all">忽略全部</button>'
+      + '<span class="sbar-chev">' + ICON.chev + '</span>'
+      + '</div>' + body + '</div>';
+  }
+
+  function viewSbar(){
+    return {
+      nav: 'demands',
+      crumb: crumb(['需求池', '订单中心', '订单中心对接企业微信审批']),
+      html: demandHead() + renderSbar() + demandTabs() + demandCards(),
+      ai: null
+    };
+  }
+
+  /* ---------- 统一推荐关联条 ---------- */
+  function renderLinkBar(){
+    if(state.linkIgnored){
+      return '<div class="lbar-none">已忽略推荐关联，可在「关联」中手动选择。<button class="sbar-link" type="button" data-act="link-restore">恢复推荐</button></div>';
+    }
+    if(state.linkApplied){
+      var picked = LINK_ITEMS.filter(function(it){ return state.linkSel[it.id]; });
+      return '<div class="lbar"><div class="lbar-h"><span class="lbar-title">' + ICON.spark + ' 推荐关联</span><span class="lbar-note">已关联 ' + picked.length + ' 项，随本次保存写入</span></div>'
+        + '<div class="lbar-done"><span class="ok">' + ICON.check + '</span><div class="lchips">' + picked.map(function(it){
+            return '<span class="lchip"><span class="lt ' + it.type + '">' + it.typeLabel + '</span>' + esc(it.name) + '</span>';
+          }).join('') + '</div>'
+        + '<button class="btn xs ghost" type="button" data-act="link-undo">撤销</button></div>'
+        + '<div class="lbar-note2">可继续勾选其他推荐；未勾选的对象不会建立关联。</div></div>';
+    }
+    var selected = LINK_ITEMS.filter(function(it){ return state.linkSel[it.id]; }).length;
+    var rows = LINK_ITEMS.map(function(it){
+      return '<label class="lrow"><input type="checkbox" data-cb="link" data-id="' + it.id + '"' + (state.linkSel[it.id] ? ' checked' : '') + '>'
+        + '<span class="lt ' + it.type + '">' + it.typeLabel + '</span>'
+        + '<span class="lrow-main"><span class="lname">' + esc(it.name) + '</span><span class="lwhy">' + esc(it.why) + '</span></span>'
+        + (it.weak ? '<span class="lweak">建议核对</span>' : '')
+        + '</label>';
+    }).join('');
+    return '<div class="lbar">'
+      + '<div class="lbar-h"><span class="lbar-title">' + ICON.spark + ' 推荐关联 <span class="cnt-pill">' + LINK_ITEMS.length + '</span></span>'
+      + '<span class="lbar-note">按标题、项目与描述匹配</span>'
+      + '<button class="sbar-link" type="button" data-act="link-ignore-all">全部忽略</button></div>'
+      + '<div class="lbar-rows">' + rows + '</div>'
+      + '<div class="lbar-f"><span class="hint">勾选后随保存建立关联；不勾选不会写入</span>'
+      + '<button class="btn sm primary" type="button" data-act="link-apply"' + (selected ? '' : ' disabled') + '>关联所选（' + selected + '）</button></div>'
+      + '</div>';
+  }
+
+  function viewLinkbar(){
+    var html = '<div class="narrow">'
+      + '<div class="page-head"><div class="page-title-row"><h1>新建需求</h1><span class="tag ghost">订单中心</span></div>'
+      + '<div class="page-meta"><span>保存后可继续拆解任务、加入版本或发起评审</span></div></div>'
+      + '<div class="card">'
+      + '<div class="fgrid2">'
+      + '<label class="fld"><span>需求标题<em class="req">*</em></span><input class="fin" value="订单中心对接企业微信审批" readonly></label>'
+      + '<label class="fld"><span>负责人</span><input class="fin" value="李明" readonly></label>'
+      + '<label class="fld"><span>所属项目</span><input class="fin" value="订单中心" readonly></label>'
+      + '<label class="fld"><span>目标版本</span><input class="fin" value="V2.4 订单审批改造" readonly></label>'
+      + '</div>'
+      + '<label class="fld" style="margin-top:10px"><span>需求描述</span><textarea class="fin" rows="3" readonly>对接企业微信审批流：审批通过后订单状态更新为「已审批」；审批驳回保持原状态并记录原因。需覆盖审批单同步、回调重试与旧审批人配置兼容。</textarea></label>'
+      + '<div style="margin-top:12px">' + renderLinkBar() + '</div>'
+      + '</div>'
+      + '<div class="formfoot"><span class="hint">未勾选的推荐不会建立关联</span><span class="sp"></span>'
+      + '<button class="btn sm" type="button">取消</button><button class="btn sm primary" type="button">创建需求</button></div>'
+      + '</div>';
+    return { nav: 'demands', crumb: crumb(['需求池', '订单中心', '新建需求']), html: html, ai: null };
+  }
+
+  /* ---------- 下一步动作行 ---------- */
+  function nextRow(o){
+    var acts = o.actions.map(function(a){
+      return '<button class="nbtn ' + a.cls + '" type="button" data-act="' + a.act + '"'
+        + (a.dataK ? ' data-k="' + a.dataK + '"' : '')
+        + (a.title ? ' title="' + esc(a.title) + '"' : '') + '>'
+        + (a.icon ? ICON[a.icon] : '') + esc(a.label) + '</button>';
+    }).join('');
+    var more = '';
+    if(o.more && o.more.length){
+      more = '<span class="nmore-wrap"><button class="nmore" type="button" data-act="next-more" aria-expanded="' + (!!o.moreOpen) + '">更多 ' + ICON.chev + '</button>'
+        + (o.moreOpen ? '<span class="nmenu" role="menu">' + o.more.map(function(m){
+            return '<button type="button" role="menuitem" data-act="next-menu" data-k="' + m.k + '"><span>' + esc(m.label) + '</span>' + (m.why ? '<span class="mwhy">' + esc(m.why) + '</span>' : '') + '</button>';
+          }).join('') + '</span>' : '')
+        + '</span>';
+    }
+    return '<div class="nxt"><span class="nxt-lbl">下一步</span><span class="nxt-ctx">' + esc(o.ctx) + '</span>' + acts + more + '</div>';
+  }
+
+  function draftCard(title, sub, tasks, key, hint){
+    var rows = tasks.map(function(t){
+      return '<label class="drow"><input type="checkbox" data-cb="' + key + '" data-id="' + t.id + '"' + (state[key][t.id] ? ' checked' : '') + '>'
+        + '<span class="dn">' + esc(t.name) + '</span><span class="dm">' + esc(t.meta || '') + '</span></label>';
+    }).join('');
+    return '<div class="draft"><div class="draft-h"><span class="ico">' + ICON.spark + '</span>' + esc(title)
+      + ' <span class="cnt-pill">' + tasks.length + '</span><span class="sp"></span><span class="dsub">' + esc(sub) + '</span></div>'
+      + '<div class="draft-list">' + rows + '</div>'
+      + '<div class="draft-f"><span class="hint">' + esc(hint) + ' · 取消勾选不创建；确认前不写库</span></div></div>';
+  }
+
+  /* ---------- 3. next-actions 上下文化 ---------- */
+  function viewNext(){
+    var html = demandHead() + demandTabs() + demandCards();
+    var ai = '';
+    if(state.nextPhase === 0){
+      ai += '<div class="bubble user">评审前帮我看下这个需求还缺什么</div>';
+      ai += '<div class="rcard"><div class="rcard-h">' + ICON.spark + ' 评审前检查</div><ul>'
+        + '<li>验收标准缺少<strong>异常与重试</strong>场景</li>'
+        + '<li>3 条工作项尚未排期到版本</li>'
+        + '<li>关联文档 1 份，正文未引用</li></ul>'
+        + nextRow({
+            ctx: '需求 D-1024',
+            actions: [
+              { cls: 'plum', icon: 'spark', label: 'AI 拆解任务', act: 'next-draft', title: '带入需求标题与验收标准，结果先落草稿' },
+              { cls: 'plain', label: '加入版本 V2.4', act: 'next-version', title: '直接排入目标版本' }
+            ],
+            moreOpen: state.nextMore,
+            more: [
+              { k: 'review', label: '发起评审', why: '需 2 位评审人' },
+              { k: 'cases', label: '生成测试用例初稿', why: 'AI · 草稿' },
+              { k: 'docs', label: '打开关联文档', why: '1 份' }
+            ]
+          })
+        + '</div>';
+    } else if(state.nextPhase === 1){
+      ai += '<div class="bubble user">帮我拆解这个需求的工作项</div>';
+      ai += draftCard('任务拆解草稿', 'AI · 确认前不写入', NEXT_TASKS, 'nextTasks', '来自需求 D-1024');
+      ai += '<div class="rcard">' + nextRow({
+          ctx: '需求 D-1024',
+          actions: [
+            { cls: 'primary', label: '确认创建 5 条任务', act: 'next-confirm' },
+            { cls: 'plain', label: '加入版本 V2.4', act: 'next-version' }
+          ],
+          moreOpen: state.nextMore,
+          more: [
+            { k: 'review', label: '发起评审', why: '' },
+            { k: 'cases', label: '生成测试用例初稿', why: 'AI · 草稿' }
+          ]
+        }) + '</div>';
+    } else {
+      ai += '<div class="bubble user">帮我拆解这个需求的工作项</div>';
+      ai += '<div class="receipt"><span class="ok">' + ICON.check + '</span><div><b>已创建 5 条工作项</b>并关联需求 D-1024'
+        + '<ul>' + NEXT_TASKS.map(function(t){ return '<li>' + esc(t.name) + '</li>'; }).join('') + '</ul></div></div>';
+      ai += '<div class="rcard"><div class="rcard-h">' + ICON.spark + ' 下一步</div><div class="rcard-sub">任务已就绪，排入版本后再发起评审更顺。</div>'
+        + nextRow({
+            ctx: '需求 D-1024',
+            actions: [
+              { cls: 'plain', label: '加入版本 V2.4', act: 'next-version' },
+              { cls: 'plum', icon: 'spark', label: '生成测试用例初稿', act: 'next-menu', dataK: 'cases', title: '按验收标准生成初稿，先落草稿' }
+            ],
+            moreOpen: false, more: []
+          })
+        + '</div>';
+    }
+    return { nav: 'demands', crumb: crumb(['需求池', '订单中心', '订单中心对接企业微信审批']), html: html, ai: ai, aiSub: '上下文：需求 D-1024' };
+  }
+
+  /* ---------- 4. 新建需求保存后的下一步链路 ---------- */
+  function afterBar(){
+    var b = '';
+    var n = NEXT_TASKS.filter(function(t){ return state.afterTasks[t.id]; }).length;
+    if(state.afterPhase === 0){
+      b = '<span class="nb-ok">' + ICON.check + ' 需求已保存</span><span class="nb-lbl">下一步</span>'
+        + '<button class="btn sm plum" type="button" data-act="after-split">' + ICON.spark + ' AI 拆解任务</button>'
+        + '<button class="btn sm" type="button" data-act="after-version">加入版本 V2.4</button>'
+        + '<button class="btn sm" type="button" data-act="after-review">发起评审</button>';
+    } else if(state.afterPhase === 1){
+      b = '<span class="nb-ok">' + ICON.spark + ' 任务拆解草稿</span><span class="nb-lbl">下一步</span>'
+        + '<button class="btn sm primary" type="button" data-act="after-confirm"' + (n ? '' : ' disabled') + '>确认创建 ' + n + ' 条任务</button>'
+        + '<button class="btn sm" type="button" data-act="after-version">先加入版本 V2.4</button>'
+        + '<button class="btn sm ghost" type="button" data-act="after-cancel-draft">取消拆解</button>';
+    } else {
+      b = '<span class="nb-ok">' + ICON.check + ' 已创建 ' + n + ' 条工作项</span><span class="nb-lbl">下一步</span>'
+        + '<button class="btn sm" type="button" data-act="after-version">加入版本 V2.4</button>'
+        + '<button class="btn sm" type="button" data-act="after-review">发起评审</button>'
+        + '<button class="btn sm plum" type="button" data-act="after-cases">' + ICON.spark + ' 生成测试用例初稿</button>';
+    }
+    return '<div class="nextbar" role="region" aria-label="下一步">' + b
+      + '<span class="sp"></span><button class="sbar-link" type="button" data-act="after-collapse">收起</button>'
+      + '<div class="nb-detail">AI 拆解会带入需求标题、描述与验收标准；加入版本与发起评审都预选当前需求，确认前不写入。</div></div>';
+  }
+
+  function viewAfter(){
+    var html = demandHead();
+    if(!state.afterCollapsed){
+      html += afterBar();
+    } else {
+      html += '<div class="foot-line" style="margin:0 0 10px">下一步已收起　<button class="sbar-link" type="button" data-act="after-expand">展开</button></div>';
+    }
+    html += demandTabs() + demandCards();
+    var ai = '';
+    var n = NEXT_TASKS.filter(function(t){ return state.afterTasks[t.id]; }).length;
+    if(state.afterPhase === 0){
+      ai = '<div class="ai-empty">从左侧「下一步」选择动作。<br>AI 生成类只出草稿，确认后才写入。</div>';
+    } else if(state.afterPhase === 1){
+      ai = '<div class="bubble user">拆解这个需求的工作项</div>'
+        + draftCard('任务拆解草稿', 'AI · 确认前不写入', NEXT_TASKS, 'afterTasks', '来自需求 D-1024 · 第 1 步');
+    } else {
+      ai = '<div class="bubble user">拆解这个需求的工作项</div>'
+        + '<div class="receipt"><span class="ok">' + ICON.check + '</span><div><b>已创建 ' + n + ' 条工作项</b>并关联需求 D-1024</div></div>'
+        + '<div class="ai-empty">下一步已更新到左侧；确认后的动作可以继续串下去。</div>';
+    }
+    return { nav: 'demands', crumb: crumb(['需求池', '订单中心', '订单中心对接企业微信审批']), html: html, ai: ai, aiSub: '上下文：需求 D-1024' };
+  }
+
+  /* ---------- 5. 测试失败后转缺陷并带入 ---------- */
+  function failAi(){
+    if(!state.failCreated){
+      return '<div class="draft"><div class="draft-h"><span class="ico">!</span>转缺陷 <span class="sp"></span><span class="dsub">草稿 · 确认后写入</span></div>'
+        + '<div class="fgrid">'
+        + '<div class="src">来源：<b>EX-2088</b> · TC-301 · 第 3 步</div>'
+        + '<label>标题<input class="fin" value="[测试失败] 审批通过后订单状态未同步（回调 500）"></label>'
+        + '<div class="frow2"><label>严重程度<select class="fin"><option>严重</option><option>一般</option><option>致命</option></select></label><label>指派给<input class="fin" value="王强（回调负责人）"></label></div>'
+        + '<div class="fchips"><span class="tag ghost">需求 D-1024</span><span class="tag ghost">版本 V2.4</span><span class="tag ghost">测试计划 V2.4 回归</span></div>'
+        + '<label><span style="display:flex;align-items:center">复现步骤<span class="from-exec">来自执行记录</span></span><textarea class="fin" rows="4">1. 发起企业微信审批\n2. 审批通过回调订单中心\n3. 断言订单状态更新为「已审批」</textarea></label>'
+        + '<label>环境与附件<input class="fin" value="Chrome 120 · staging · 截图 1 张"></label>'
+        + '</div>'
+        + '<div class="draft-f"><span class="hint">创建后回填执行记录与失败次数；不会自动合并重复缺陷</span>'
+        + '<button class="btn sm" type="button" data-act="fail-cancel">取消</button>'
+        + '<button class="btn sm primary" type="button" data-act="fail-create">创建缺陷</button></div></div>';
+    }
+    return '<div class="receipt"><span class="ok">' + ICON.check + '</span><div><b>已创建缺陷 DEF-2052</b><br>已回填执行记录 EX-2088 · 第 3 步；失败次数 1</div></div>'
+      + '<div class="rcard"><div class="rcard-h">' + ICON.spark + ' 下一步</div>'
+      + nextRow({
+          ctx: '缺陷 DEF-2052',
+          actions: [
+            { cls: 'plain', label: '查看相似失败（2）', act: 'fail-view-sim' },
+            { cls: 'plain', label: state.failRegress ? '已标记加入回归' : '标记加入回归', act: 'fail-regress' }
+          ],
+          moreOpen: false, more: []
+        })
+      + '</div>';
+  }
+
+  function viewFail(){
+    var html = '<div class="page-head">'
+      + '<div class="page-title-row"><h1>TC-301 审批通过后订单状态同步</h1><span class="tag danger">失败</span><span class="tag ghost">V2.4 回归</span></div>'
+      + '<div class="page-meta"><span>执行人：孔祥劲</span><span>执行于 12-17 14:02</span><span>关联需求：D-1024 订单中心对接企业微信审批</span><span>上一轮结果：通过</span></div>'
+      + '</div>';
+    html += '<div class="card"><h4>执行步骤 <span class="tag danger">第 3 步失败</span></h4><div class="steps">'
+      + '<div class="step"><span class="no">1</span><div class="sbody"><div class="stitle">发起企业微信审批</div></div><span class="sres okline">' + ICON.check + ' 通过</span></div>'
+      + '<div class="step"><span class="no">2</span><div class="sbody"><div class="stitle">审批通过回调订单中心</div></div><span class="sres okline">' + ICON.check + ' 通过</span></div>'
+      + '<div class="step fail"><span class="no">3</span><div class="sbody"><div class="stitle">断言订单状态更新为「已审批」</div>'
+      + '<div class="smeta">期望：<span class="mono">已审批</span>　实际：<span class="mono">待支付</span><br>记录：等待 3s 后回调接口返回 <span class="mono">500</span>，前端超时；已附截图 1 张</div></div>'
+      + '<span class="sres failtxt">✕ 失败</span></div>'
+      + '</div></div>';
+    html += '<div class="nextbar" role="region" aria-label="下一步">'
+      + '<span class="nb-ok">' + ICON.check + ' 已记录失败</span><span class="nb-lbl">下一步</span>'
+      + '<button class="btn sm primary" type="button" data-act="fail-to-defect">转缺陷并带入失败信息</button>'
+      + '<button class="btn sm' + (state.failSimOpen ? ' on' : '') + '" type="button" data-act="fail-sim">相似失败（2）</button>'
+      + '<button class="btn sm' + (state.failRegress ? ' on' : '') + '" type="button" data-act="fail-regress">' + (state.failRegress ? ICON.check + ' 已加入回归' : '加入回归') + '</button>'
+      + '<div class="nb-detail">转缺陷会带入：第 3 步失败步骤 · 环境 Chrome 120 / staging · 截图 1 张；创建后回填本次执行。</div></div>';
+    if(state.failSimOpen){
+      html += '<div class="sim"><div class="sim-h">' + ICON.spark + ' 相似失败 <span class="cnt-pill">2</span><span class="sp"></span><button class="btn xs ghost" type="button" data-act="fail-sim">收起</button></div>'
+        + '<div class="sim-row"><div class="sm-main"><div class="sm-t">DEF-2041 审批回调偶发 500</div><div class="sm-why">同接口 <span class="mono">/api/wecom/callback</span> · 同报错 <span class="mono">timeout after 3000ms</span></div></div><button class="btn xs" type="button" data-act="fail-view-sim" data-id="DEF-2041">查看</button></div>'
+        + '<div class="sim-row"><div class="sm-main"><div class="sm-t">DEF-1988 审批回调超时重试无效</div><div class="sm-why">同接口 <span class="mono">/api/wecom/callback</span> · 同报错 <span class="mono">timeout after 3000ms</span></div></div><button class="btn xs" type="button" data-act="fail-view-sim" data-id="DEF-1988">查看</button></div>'
+        + '</div>';
+    }
+    return { nav: 'test', crumb: crumb(['测试管理', '测试计划 V2.4 回归', 'TC-301 审批通过后订单状态同步']), html: html, ai: failAi(), aiSub: state.failCreated ? '下一步' : '转缺陷草稿' };
+  }
+
+  /* ---------- 6. 缺陷修复后回归 ---------- */
+  function viewFix(){
+    var html = '<div class="page-head"><div class="page-title-row"><h1>审批回调偶发 500</h1><span class="tag danger">严重</span><span class="tag success">已修复</span><span class="tag ghost">DEF-2041</span></div>'
+      + '<div class="page-meta"><span>项目：订单中心</span><span>负责人：王强</span><span>目标版本：V2.4 订单审批改造</span><span>修复于 12-17 11:20</span></div></div>';
+    var showMain = !state.fixIgnored;
+    var showDup = !state.fixDupIgnored;
+    if(showMain || showDup){
+      var count = (showMain ? 1 : 0) + (showDup ? 1 : 0);
+      var body = '';
+      var selCount = FIX_CASES.filter(function(c){ return state.fixSel[c.id]; }).length;
+      if(showMain){
+        if(state.fixDone){
+          body += '<div class="sug"><div class="sug-main"><div class="sug-t">已创建验证任务 WI-1290 并关联 4 条用例</div><div class="sug-why"><span class="why">来自建议「回归这 4 条用例」</span></div></div>'
+            + '<div class="sug-acts"><button class="btn xs ghost" type="button" data-act="fix-undo">撤销</button></div></div>';
+        } else {
+          body += '<div class="sug"><div class="sug-main"><div class="sug-t">建议回归这 4 条用例</div><div class="sug-why"><span class="why">同模块 2 条</span><span class="why">描述命中「订单状态同步」</span><span class="why">上次失败 1 条</span></div></div>'
+            + '<div class="sug-acts"><button class="btn xs primary" type="button" data-act="fix-create"' + (selCount ? '' : ' disabled') + '>建验证任务并关联（' + selCount + '）</button></div></div>'
+            + '<div class="reg-list">' + FIX_CASES.map(function(c){
+                return '<label class="rrow"><input type="checkbox" data-cb="fix-case" data-id="' + c.id + '"' + (state.fixSel[c.id] ? ' checked' : '') + '>'
+                  + '<span class="rname">' + esc(c.name) + '</span>'
+                  + '<span class="rtag ' + (c.lvl || '') + '">' + esc(c.res) + '</span>'
+                  + '<span class="rwhy">' + esc(c.why) + '</span></label>';
+              }).join('') + '</div>';
+        }
+      }
+      if(showDup){
+        if(state.fixDupDone){
+          body += '<div class="sug"><div class="sug-main"><div class="sug-t">已关联为重复缺陷 DEF-1023</div></div><div class="sug-acts"><button class="btn xs ghost" type="button" data-act="fix-dup-undo">撤销</button></div></div>';
+        } else {
+          body += '<div class="sug"><div class="sug-main"><div class="sug-t">可能与 DEF-1023「审批回调超时」重复</div><div class="sug-why"><span class="why">同接口 /api/wecom/callback</span><span class="why">同报错 timeout after 3000ms</span></div></div>'
+            + '<div class="sug-acts"><button class="btn xs" type="button" data-act="fix-dup">关联</button><button class="btn xs ghost" type="button" data-act="fix-ignore-dup">忽略</button></div></div>';
+        }
+      }
+      html += '<div class="sbar' + (state.fixOpen ? ' open' : '') + '" role="region" aria-label="AI 建议">'
+        + '<div class="sbar-h" data-act="fix-toggle" role="button" tabindex="0" aria-expanded="' + state.fixOpen + '">'
+        + '<span class="sbar-ico">' + ICON.spark + '</span><span class="sbar-title">' + count + ' 条建议</span>'
+        + '<span class="sbar-sum">' + (state.fixDone ? '回归验证任务已创建' : '建议回归 4 条用例') + '</span>'
+        + '<button class="sbar-link" type="button" data-act="fix-ignore-all">忽略全部</button>'
+        + '<span class="sbar-chev">' + ICON.chev + '</span></div>'
+        + (state.fixOpen ? '<div class="sbar-body">' + body + '</div>' : '')
+        + '</div>';
+    }
+    html += '<div class="card"><h4>修复信息</h4><div class="kv2">'
+      + '<div><div class="k">复现步骤</div><div class="v">审批通过后回调订单中心，等待 3s 返回 500，前端超时</div></div>'
+      + '<div><div class="k">环境</div><div class="v">Chrome 120 · staging · 回调服务 v2.4.1</div></div>'
+      + '<div><div class="k">修复说明</div><div class="v">回调超时阈值 1s → 3s，补充重试日志；已由王强提交并验证</div></div>'
+      + '<div><div class="k">影响范围</div><div class="v">订单状态同步、回调重试、重复回调幂等</div></div>'
+      + '</div></div>';
+    html += '<div class="card"><h4>活动</h4><ul class="act-ul">'
+      + '<li><b>王强</b> 将状态改为「已修复」 · 12-17 11:20</li>'
+      + '<li><b>李明</b> 关联需求 D-1024 订单中心对接企业微信审批 · 12-15 16:02</li>'
+      + '<li><b>孔祥劲</b> 记录第 3 次失败并附加截图 · 12-16 18:40</li></ul></div>';
+    return { nav: 'project', crumb: crumb(['订单中心', '缺陷', 'DEF-2041 审批回调偶发 500']), html: html, ai: null };
+  }
+
+  /* ---------- 7. 版本页预检建议卡 ---------- */
+  function viewVersion(){
+    var remain = PRE.filter(function(p){ return !state.preIgnored[p.key]; });
+    var ignoredCount = PRE.length - remain.length;
+    var rows = remain.map(function(p){
+      return '<div class="prow ' + p.level + '"><span class="pdot"></span><div class="pbody"><div class="pt">' + esc(p.title) + '</div><div class="pwhy">' + esc(p.why) + '</div></div>'
+        + '<div class="pacts"><button class="btn xs" type="button" data-act="pre-act" data-key="' + p.key + '">' + esc(p.act) + '</button>'
+        + '<button class="btn xs ghost" type="button" data-act="pre-ignore" data-key="' + p.key + '">忽略</button></div></div>';
+    }).join('');
+    var headPills = remain.length
+      ? '<span class="pre-count">' + remain.length + ' 项可处理</span><span class="pre-count ok">2 项通过</span>'
+      : '<span class="pre-count ok">预检通过</span>';
+    var pre = '<div class="pre"><div class="pre-h"><span class="pre-title">' + ICON.spark + ' 提测 / 发布前预检</span>' + headPills + '<span class="sp"></span>'
+      + (ignoredCount ? '<button class="sbar-link" type="button" data-act="pre-restore">恢复忽略（' + ignoredCount + '）</button>' : '')
+      + '<button class="sbar-link" type="button" data-act="pre-collapse">' + (state.preCollapsed ? '展开' : '收起') + '</button></div>'
+      + (state.preCollapsed ? '' : '<div class="pre-rows">' + (rows || ('<div class="pre-empty">' + ICON.check + ' 当前没有需要处理的项，预检不阻断提测与发布。</div>')) + '</div>'
+        + '<div class="pre-f"><span class="okline">' + ICON.check + ' 已通过：文档已关联 2 份 · 无逾期工作项</span><span class="sp"></span>'
+        + '<span>预检不阻断提测与发布；忽略后 7 天内不再提示同类。与洞察收件箱「版本就绪预检」同源。</span></div>')
+      + '</div>';
+    var html = '<div class="page-head"><div class="page-title-row"><h1>V2.4 订单审批改造</h1><span class="tag primary">进行中</span><span class="tag ghost">计划发布 2026-12-19 · 还剩 2 天</span></div>'
+      + '<div class="page-meta"><span>项目：订单中心</span><span>负责人：李明</span><span>需求 2</span><span>工作项 14</span><span>用例 12</span></div></div>'
+      + '<div class="tabs"><button class="tab on" type="button">概览</button><button class="tab" type="button">工作项</button><button class="tab" type="button">需求</button>'
+      + '<button class="tab" type="button">文档</button><button class="tab" type="button">测试</button><button class="tab" type="button">发布</button><button class="tab" type="button">交付报告</button></div>'
+      + pre
+      + '<div class="grid2">'
+      + '<div class="card"><h4>范围完成</h4><div class="prog"><span style="width:64%"></span></div><div class="prog-meta"><span>已完成 9 / 14 项工作项</span><span>64%</span></div><div class="foot">另 1 项阻塞、2 项未关联到版本（见预检）。</div></div>'
+      + '<div class="card"><h4>发布计划</h4><div class="kv2"><div><div class="k">计划发布</div><div class="v">2026-12-19（还剩 2 天）</div></div><div><div class="k">提测</div><div class="v">未提测</div></div><div><div class="k">发布记录</div><div class="v">暂无</div></div><div><div class="k">风险</div><div class="v">已登记 1 条</div></div></div></div>'
+      + '</div>';
+    return { nav: 'versions', crumb: crumb(['版本与发布', '订单中心', 'V2.4 订单审批改造']), html: html, ai: null };
+  }
+
+  /* ---------- 8. 状态与降级 ---------- */
+  function viewStates(){
+    var html = '<div class="page-head"><div class="page-title-row"><h1>组件状态与降级</h1><span class="tag ghost">对象页建议条 · 推荐关联条 · 下一步</span></div>'
+      + '<div class="page-meta"><span>四种关键状态：忽略降频、采纳撤销、弱匹配、无建议不占位</span></div></div>'
+      + '<div class="states">'
+      + '<div class="stcard"><h5>1　忽略后降频</h5><p>忽略单条后从建议条移除；同一对象同类型 7 天内不再出现，可撤销一次。</p>'
+      + '<div class="sbar open" style="margin:0"><div class="sbar-h" style="cursor:default"><span class="sbar-ico">' + ICON.spark + '</span><span class="sbar-title">1 条建议</span>'
+      + '<span class="sbar-sum">与需求「审批流对接企微」可能重复</span><span class="sbar-link">忽略全部</span><span class="sbar-chev">' + ICON.chev + '</span></div>'
+      + '<div class="sbar-body"><div class="sug" style="border-bottom:0"><div class="sug-main"><div class="sug-t">与需求「审批流对接企微」可能重复</div>'
+      + '<div class="sug-why"><span class="why">标题相似 82%</span><span class="why">同负责人 · 同一项目</span></div></div>'
+      + '<div class="sug-acts"><button class="btn xs" type="button" disabled>查看对比</button><button class="btn xs ghost" type="button" disabled>忽略</button></div></div></div></div>'
+      + '<div class="inline-toast">已忽略 1 条，同类建议 7 天内不再提示 <button class="sbar-link" type="button">撤销</button></div>'
+      + '</div>'
+      + '<div class="stcard"><h5>2　采纳后可撤销</h5><p>采纳只建立关联，不改正文，不写其他字段；撤销移除本次关联。</p>'
+      + '<div class="sbar open" style="margin:0"><div class="sbar-done"><span class="ok">' + ICON.check + '</span><span>已关联 <b>2 个工作项</b>、<b>1 份文档</b></span><span class="sp"></span>'
+      + '<button class="btn xs ghost" type="button" disabled>查看关联</button><button class="btn xs" type="button" disabled>撤销</button></div>'
+      + '<div class="sbar-note">采纳只建立关联，不改正文；撤销会移除本次关联。</div></div></div>'
+      + '<div class="stcard"><h5>3　弱匹配不默认选中</h5><p>弱匹配打「建议核对」标，默认不勾选；强匹配也不默认勾选，勾选才写入。</p>'
+      + '<div class="lbar" style="box-shadow:none"><div class="lbar-h"><span class="lbar-title">' + ICON.spark + ' 推荐关联 <span class="cnt-pill">2</span></span><span class="lbar-note">按标题、项目与描述匹配</span></div>'
+      + '<div class="lbar-rows">'
+      + '<label class="lrow"><input type="checkbox" disabled><span class="lt doc">文档</span><span class="lrow-main"><span class="lname">订单审批接口说明</span><span class="lwhy">标题匹配「订单」「审批」· 同项目</span></span></label>'
+      + '<label class="lrow"><input type="checkbox" disabled><span class="lt demand">需求</span><span class="lrow-main"><span class="lname">审批流对接企微</span><span class="lwhy">标题相似 82% · 同负责人</span></span><span class="lweak">建议核对</span></label>'
+      + '</div>'
+      + '<div class="lbar-f"><span class="hint">勾选后随保存建立关联；不勾选不会写入</span><button class="btn sm primary" type="button" disabled>关联所选（0）</button></div></div></div>'
+      + '<div class="stcard"><h5>4　无建议 / 加载失败不占位</h5><p>没有命中依据或接口失败时不渲染建议条、不占位、不弹错；用户可继续正常操作。</p>'
+      + '<div class="mini-head"><div class="mini-title">审批流对接企微</div><div class="mini-meta">项目：订单中心 · 负责人：李明</div></div>'
+      + '<div class="ph-dash">此处无建议条、无占位与加载骨架；页面内容直接开始。</div>'
+      + '<div class="mini-card">概览 · 验收标准 · 关联</div>'
+      + '</div>'
+      + '</div>'
+      + '<p class="foot-line">同页最多 1–2 条；每条带依据（对象名 / 数字 / 时间）；页面建议不进通知中心；跨对象汇总仍走洞察收件箱与订阅简报。</p>';
+    return { nav: 'demands', crumb: crumb(['组件', 'AI 建议与下一步', '状态与降级']), html: html, ai: null };
+  }
+
+  /* ---------- 渲染入口 ---------- */
+  var VIEWS = { sbar: viewSbar, linkbar: viewLinkbar, next: viewNext, after: viewAfter, fail: viewFail, fix: viewFix, version: viewVersion, states: viewStates };
+
+  function render(){
+    var v = (VIEWS[state.scene] || VIEWS.sbar)();
+    document.getElementById('topbar').innerHTML = v.crumb;
+    document.getElementById('content').innerHTML = v.html;
+    var aiCol = document.getElementById('aiCol');
+    if(v.ai != null){
+      aiCol.classList.remove('hidden');
+      document.getElementById('aiHeadSub').textContent = v.aiSub || '';
+      document.getElementById('aiBody').innerHTML = v.ai;
+    } else {
+      aiCol.classList.add('hidden');
+    }
+    document.getElementById('stripTip').textContent = SCENE_TIPS[state.scene] || '';
+    document.querySelectorAll('.nav a').forEach(function(a){ a.classList.toggle('on', a.dataset.nav === v.nav); });
+    document.querySelectorAll('.strip [data-scene]').forEach(function(b){ b.classList.toggle('on', b.dataset.scene === state.scene); });
+  }
+
+  /* ---------- 交互 ---------- */
+  function handleAct(act, data){
+    switch(act){
+      case 'sbar-toggle': state.sbarOpen = !state.sbarOpen; render(); break;
+      case 'sbar-adopt': state.sbarAdopted = true; toast('已关联 2 个工作项、1 份文档'); render(); break;
+      case 'sbar-undo': state.sbarAdopted = false; render(); break;
+      case 'sbar-view-rel': toast('已打开「关联」页签（原型）'); break;
+      case 'sbar-view': toast('已打开与「审批流对接企微」的差异对比（原型）'); break;
+      case 'sbar-ignore':
+        state.sbarIgnored[data.item] = true;
+        toast('已忽略，同类建议 7 天内不再提示');
+        render(); break;
+      case 'sbar-ignore-all':
+        SBAR_ITEMS.forEach(function(it){ state.sbarIgnored[it.id] = true; });
+        toast('已忽略全部建议，同类 7 天内不再提示');
+        render(); break;
+      case 'link-apply': state.linkApplied = true; toast('已关联所选对象，随本次保存写入'); render(); break;
+      case 'link-undo': state.linkApplied = false; render(); break;
+      case 'link-ignore-all': state.linkIgnored = true; toast('已忽略推荐关联，可在关联处手动选择'); render(); break;
+      case 'link-restore': state.linkIgnored = false; render(); break;
+      case 'next-draft': state.nextPhase = 1; state.nextMore = false; render(); break;
+      case 'next-confirm': state.nextPhase = 2; toast('已创建 5 条工作项并关联需求 D-1024'); render(); break;
+      case 'next-more': state.nextMore = !state.nextMore; render(); break;
+      case 'next-menu': {
+        var map = { review: '已发起需求评审，带入 D-1024（原型）', cases: 'AI 生成测试用例初稿：草稿将出现在面板（原型）', docs: '已打开《订单审批接口说明》（原型）' };
+        state.nextMore = false;
+        toast(map[data.k] || '已执行（原型）');
+        render(); break;
+      }
+      case 'next-version': toast('已加入版本 V2.4 订单审批改造'); break;
+      case 'after-split': state.afterPhase = 1; state.afterCollapsed = false; render(); break;
+      case 'after-confirm': state.afterPhase = 2; toast('已创建工作项并关联需求 D-1024'); render(); break;
+      case 'after-cancel-draft': state.afterPhase = 0; render(); break;
+      case 'after-version': toast('已打开「加入版本」选择器，预选 V2.4（原型）'); break;
+      case 'after-review': toast('已发起需求评审，带入需求 D-1024（原型）'); break;
+      case 'after-cases': toast('AI 生成测试用例初稿：草稿将出现在面板（原型）'); break;
+      case 'after-collapse': state.afterCollapsed = true; render(); break;
+      case 'after-expand': state.afterCollapsed = false; render(); break;
+      case 'fail-to-defect': toast('缺陷草稿已按执行记录预填'); break;
+      case 'fail-sim': state.failSimOpen = !state.failSimOpen; render(); break;
+      case 'fail-regress': state.failRegress = !state.failRegress; toast(state.failRegress ? '已标记加入回归' : '已取消加入回归'); render(); break;
+      case 'fail-create': state.failCreated = true; toast('已创建缺陷 DEF-2052 并回填测试执行'); render(); break;
+      case 'fail-cancel': toast('已取消，不会写入缺陷'); break;
+      case 'fail-view-sim': toast('已打开 ' + (data.id || 'DEF-2041') + '（原型）'); break;
+      case 'fix-toggle': state.fixOpen = !state.fixOpen; render(); break;
+      case 'fix-create':
+        state.fixDone = true;
+        toast('已创建验证任务 WI-1290 并关联 4 条用例');
+        render(); break;
+      case 'fix-undo': state.fixDone = false; render(); break;
+      case 'fix-dup': state.fixDupDone = true; toast('已关联为重复缺陷 DEF-1023'); render(); break;
+      case 'fix-dup-undo': state.fixDupDone = false; render(); break;
+      case 'fix-ignore-dup': state.fixDupIgnored = true; toast('已忽略重复提示，7 天内不再提示'); render(); break;
+      case 'fix-ignore-all':
+        state.fixIgnored = true; state.fixDupIgnored = true;
+        toast('已忽略全部建议，7 天内不再提示');
+        render(); break;
+      case 'pre-ignore': {
+        var p = PRE.filter(function(x){ return x.key === data.key; })[0];
+        state.preIgnored[data.key] = true;
+        toast((p ? p.title + '：' : '') + '已忽略，7 天内不再提示');
+        render(); break;
+      }
+      case 'pre-restore': state.preIgnored = {}; render(); break;
+      case 'pre-collapse': state.preCollapsed = !state.preCollapsed; render(); break;
+      case 'pre-act': {
+        var pp = PRE.filter(function(x){ return x.key === data.key; })[0];
+        toast((pp && pp.toast) || '已执行（原型）'); break;
+      }
+      default: break;
+    }
+  }
+
+  document.addEventListener('click', function(e){
+    var sb = e.target.closest('[data-scene]');
+    if(sb){ state.scene = sb.dataset.scene; state.nextMore = false; render(); return; }
+    if(e.target.closest('#btnTheme')){
+      var root = document.documentElement;
+      var dark = root.getAttribute('data-theme') !== 'dark';
+      root.setAttribute('data-theme', dark ? 'dark' : 'light');
+      document.getElementById('btnTheme').textContent = dark ? '切换浅色' : '切换深色';
+      return;
+    }
+    var a = e.target.closest('[data-act]');
+    if(!a){
+      if(state.nextMore){ state.nextMore = false; render(); }
+      return;
+    }
+    handleAct(a.dataset.act, a.dataset);
+  });
+
+  document.addEventListener('change', function(e){
+    var cb = e.target.closest('input[data-cb]');
+    if(!cb) return;
+    var k = cb.dataset.cb, id = cb.dataset.id;
+    if(k === 'link') state.linkSel[id] = cb.checked;
+    else if(k === 'nextTasks' || k === 'afterTasks') state[k][id] = cb.checked;
+    else if(k === 'fix-case') state.fixSel[id] = cb.checked;
+    render();
+  });
+
+  /* 深链：?scene=next&theme=dark */
+  try {
+    var q = new URLSearchParams(location.search);
+    if(q.get('scene') && VIEWS[q.get('scene')]) state.scene = q.get('scene');
+    if(q.get('theme') === 'dark'){
+      document.documentElement.setAttribute('data-theme', 'dark');
+      document.getElementById('btnTheme').textContent = '切换浅色';
+    }
+  } catch(e){ /* 忽略 */ }
+
+  window.__proto = { state: state, render: render };
+  render();
+})();
+</script>
+</body>
+</html>

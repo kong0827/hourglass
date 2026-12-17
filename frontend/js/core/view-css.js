@@ -42,7 +42,8 @@ export const CSS_ORDER = [
   "css/views-review.css",
   "css/catchup.css",
   "css/reminders.css",
-  "css/chain-health.css"
+  "css/chain-health.css",
+  "css/ai-proactive.css"
 ];
 
 /* 视图 → 首屏未加载的样式表（按需加载）

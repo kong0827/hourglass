@@ -199,6 +199,8 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
       import("./core/ai-trust.js").then(function(m){ m.initAiTrust(); }).catch(function(){});
       import("./core/release-ai.js").then(function(m){ m.initReleaseAi(); }).catch(function(){});
       import("./core/similar-hints.js").then(function(m){ m.initSimilarHints(); }).catch(function(){});
+      /* AI 主动推荐 / 主动关联 / 下一步：运行时注入建议条与预检卡，不改各视图主结构 */
+      importWithCss(["css/ai-proactive.css"], "./core/ai-proactive.js").then(function(m){ m.initAiProactive(); }).catch(function(){});
       /* 工作项抽屉的「推荐关联需求」：只读推荐，失败不影响抽屉本身 */
       import("./core/demand-link-hint.js").then(function(m){ m.initDemandLinkHint(); }).catch(function(){});
       /* 桌面悬浮条下载入口：只是一颗右下角小胶囊，静默失败不影响主流程 */

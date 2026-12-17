@@ -95,12 +95,13 @@ public class AiStage1Controller {
     @GetMapping("/api/ai/next-actions")
     public ApiResult<Map<String, Object>> nextActions(@RequestParam(required = false) String objectType,
                                                       @RequestParam(required = false) String objectId,
+                                                      @RequestParam(required = false) String after,
                                                       @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         if (Texts.trimToNull(objectType) == null || Texts.trimToNull(objectId) == null) {
-            return ApiResult.ok(service.nextActions(userId, ws.getId(), "none", ""));
+            return ApiResult.ok(service.nextActions(userId, ws.getId(), "none", "", after));
         }
-        return ApiResult.ok(service.nextActions(userId, ws.getId(), objectType, objectId));
+        return ApiResult.ok(service.nextActions(userId, ws.getId(), objectType, objectId, after));
     }
 }

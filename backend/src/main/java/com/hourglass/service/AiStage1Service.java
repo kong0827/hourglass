@@ -1370,11 +1370,18 @@ public class AiStage1Service {
     // ==================== 结果卡 · 下一步动作 ====================
 
     public Map<String, Object> nextActions(String userId, String workspaceId, String objectType, String objectId) {
+        return nextActions(userId, workspaceId, objectType, objectId, null);
+    }
+
+    public Map<String, Object> nextActions(String userId, String workspaceId, String objectType, String objectId,
+                                           String after) {
         requireMember(workspaceId, userId);
         String type = norm(objectType, "");
         String id = trim(objectId);
+        String afterCtx = trim(after);
         String reqId = null;
         String versionId = null;
+        Map<String, Object> demandRow = null;
         if (id != null && type != null && !"none".equals(type)) {
             if ("version".equals(type)) {
                 Map<String, Object> r = one("select id, req_id from project_version where id = ? and workspace_id = ?", id, workspaceId);
@@ -1383,9 +1390,10 @@ public class AiStage1Service {
                     reqId = trim(str(r.get("req_id")));
                 }
             } else if ("demand".equals(type)) {
-                Map<String, Object> r = one("select id, req_id, version_id, candidate_version_id from demand "
+                Map<String, Object> r = one("select id, req_id, version_id, candidate_version_id, title, status from demand "
                         + "where id = ? and workspace_id = ? and deleted_at is null", id, workspaceId);
                 if (r != null) {
+                    demandRow = r;
                     reqId = trim(str(r.get("req_id")));
                     versionId = trim(str(r.get("version_id")));
                     if (versionId == null) {
@@ -1419,6 +1427,7 @@ public class AiStage1Service {
             if (reqId != null && !projectAccess.canView(workspaceId, userId, reqId)) {
                 reqId = null;
                 versionId = null;
+                demandRow = null;
             }
             if (versionId != null) {
                 Map<String, Object> v = one("select id, req_id from project_version where id = ? and workspace_id = ?",
@@ -1435,15 +1444,14 @@ public class AiStage1Service {
                 }
             }
         }
-        List<Map<String, Object>> actions = new ArrayList<Map<String, Object>>();
-        actions.add(nextAction("task", "转任务", "把这段结果转成一个工作项草稿", "#/board?newTask=1&from=ai"));
-        actions.add(nextAction("case", "转用例", "把这段结果转成测试用例草稿", "#/testcases?newCase=1&from=ai"));
-        actions.add(nextAction("defect", "转缺陷", "把失败信息转成缺陷草稿", "#/testcases?from=ai&action=defect"));
-        actions.add(nextAction("reminder", "设提醒", "给相关对象或自己设一个提醒", "#/reminders?from=ai"));
-        if (versionId != null) {
-            String href = "#/version?id=" + versionId + (reqId == null ? "" : "&reqId=" + reqId)
-                    + "&releaseNote=1&from=ai";
-            actions.add(nextAction("release_note", "写发布说明", "把这段内容带入版本发布说明", href));
+        List<Map<String, Object>> actions;
+        if ("demand".equals(type) && demandRow != null) {
+            actions = demandNextActions(workspaceId, id, demandRow, reqId, versionId, afterCtx);
+        } else {
+            actions = genericNextActions(reqId, versionId, afterCtx);
+        }
+        for (int i = 0; i < actions.size(); i++) {
+            actions.get(i).put("primary", Boolean.valueOf(i < 2));
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("actions", actions);
@@ -1451,16 +1459,136 @@ public class AiStage1Service {
         out.put("objectId", trim(objectId));
         out.put("versionId", versionId);
         out.put("reqId", reqId);
-        out.put("note", "下一步动作只生成草稿并打开对应入口，必须由人确认后才会写入");
+        out.put("after", afterCtx == null ? "" : afterCtx);
+        out.put("note", "下一步动作只生成草稿或预填入口，必须由人确认后才会写入");
         return out;
     }
 
+    private List<Map<String, Object>> genericNextActions(String reqId, String versionId, String afterCtx) {
+        List<Map<String, Object>> actions = new ArrayList<Map<String, Object>>();
+        actions.add(nextAction("task", "转任务", "把这段结果转成一个工作项草稿", "#/board?newTask=1&from=ai",
+                "生成草稿", true, null, afterCtx));
+        actions.add(nextAction("case", "转用例", "把这段结果转成测试用例草稿", "#/testcases?newCase=1&from=ai",
+                "生成草稿", true, null, afterCtx));
+        actions.add(nextAction("defect", "转缺陷", "把失败信息转成缺陷草稿", "#/testcases?from=ai&action=defect",
+                "生成草稿", true, null, afterCtx));
+        actions.add(nextAction("reminder", "设提醒", "给相关对象或自己设一个提醒", "#/reminders?from=ai",
+                "设置定时提醒", false, null, afterCtx));
+        if (versionId != null) {
+            String href = "#/version?id=" + versionId + (reqId == null ? "" : "&reqId=" + reqId)
+                    + "&releaseNote=1&from=ai";
+            actions.add(nextAction("release_note", "写发布说明", "把这段内容带入版本发布说明", href,
+                    "带入发布说明", false, null, afterCtx));
+        }
+        return actions;
+    }
+
+    /**
+     * 需求对象上的下一步：顺序随「刚完成的动作」变化；AI 拆解、排期、生成用例都只打开预填入口或草稿，
+     * 前端确认后才写库。排序固定：拆解 → 排期/查看版本 → 生成用例 → 打开需求 → 打开关联文档。
+     */
+    private List<Map<String, Object>> demandNextActions(String workspaceId, String id, Map<String, Object> d,
+                                                        String reqId, String versionId, String afterCtx) {
+        String status = trim(str(d.get("status")));
+        String title = trim(str(d.get("title")));
+        String versionName = null;
+        if (versionId != null) {
+            Map<String, Object> v = one("select name from project_version where id = ? and workspace_id = ?",
+                    versionId, workspaceId);
+            if (v != null) {
+                versionName = trim(str(v.get("name")));
+            }
+        }
+        boolean terminal = "done".equals(status) || "closed".equals(status) || "rej".equals(status);
+        String openHref = "#/demands?demand=" + id;
+
+        Map<String, Object> split = nextAction("ai_split", "AI 拆解任务",
+                "按需求标题、描述与验收标准拆成任务草稿，确认前不写入", openHref, "AI · 草稿", true,
+                "demand.split", afterCtx);
+        Map<String, Object> splitPrefill = new LinkedHashMap<String, Object>();
+        splitPrefill.put("demandId", id);
+        if (reqId != null) splitPrefill.put("reqId", reqId);
+        if (title != null) splitPrefill.put("title", title);
+        split.put("prefill", splitPrefill);
+
+        Map<String, Object> plan = null;
+        if ("pass".equals(status)) {
+            String label = "加入版本" + (versionName == null ? "" : " " + versionName);
+            plan = nextAction("plan_version", label, "打开排期弹窗并预选当前需求，确认前不写入", openHref,
+                    "排期到版本", true, "demand.plan", afterCtx);
+            Map<String, Object> pf = new LinkedHashMap<String, Object>();
+            pf.put("demandId", id);
+            if (reqId != null) pf.put("reqId", reqId);
+            if (versionId != null) pf.put("versionId", versionId);
+            plan.put("prefill", pf);
+        } else if ("plan".equals(status) && versionId != null) {
+            String href = "#/version?id=" + versionId + (reqId == null ? "" : "&reqId=" + reqId);
+            plan = nextAction("view_version", "查看版本" + (versionName == null ? "" : " " + versionName),
+                    "打开需求当前排期版本", href, "已排期", false, null, afterCtx);
+        }
+
+        Map<String, Object> genCases = nextAction("gen_cases", "生成测试用例初稿",
+                "根据需求内容生成用例草稿，需人工确认", "#/testcases?newCase=1&from=ai", "AI · 草稿", true,
+                null, afterCtx);
+        Map<String, Object> gpf = new LinkedHashMap<String, Object>();
+        gpf.put("demandId", id);
+        if (reqId != null) gpf.put("reqId", reqId);
+        genCases.put("prefill", gpf);
+
+        Map<String, Object> open = nextAction("open_demand", "打开需求", "查看需求详情、关联对象与评审状态",
+                openHref, "查看详情", false, null, afterCtx);
+
+        Map<String, Object> docAct = null;
+        List<Map<String, Object>> docs = rows("select d.id from demand_doc_link l join requirement_doc d "
+                + "on d.id = l.doc_id and d.workspace_id = l.workspace_id "
+                + "where l.workspace_id = ? and l.demand_id = ? and d.deleted_at is null "
+                + "order by l.created_at desc limit 5", workspaceId, id);
+        if (!docs.isEmpty()) {
+            String docId = str(docs.get(0).get("id"));
+            docAct = nextAction("open_doc", "打开关联文档", "打开需求关联的文档",
+                    "#/requirements?doc=" + docId + "&view=read", docs.size() + " 份", false, null, afterCtx);
+        }
+
+        LinkedHashMap<String, Map<String, Object>> merged = new LinkedHashMap<String, Map<String, Object>>();
+        if ("demand.tasks.created".equals(afterCtx)) {
+            if (plan != null) merged.put("plan_version", plan);
+            merged.put("gen_cases", genCases);
+            merged.put("open_demand", open);
+            if (docAct != null) merged.put("open_doc", docAct);
+            if (!terminal) merged.put("ai_split", split);
+        } else {
+            if (!terminal) merged.put("ai_split", split);
+            if (plan != null) {
+                merged.put("plan_version".equals(plan.get("key")) ? "plan_version" : "view_version", plan);
+            } else if (!terminal) {
+                merged.put("open_demand", open);
+            }
+            if (!merged.containsKey("gen_cases")) merged.put("gen_cases", genCases);
+            if (!merged.containsKey("open_demand")) merged.put("open_demand", open);
+            if (docAct != null) merged.put("open_doc", docAct);
+        }
+        return new ArrayList<Map<String, Object>>(merged.values());
+    }
+
     private Map<String, Object> nextAction(String key, String label, String hint, String href) {
+        return nextAction(key, label, hint, href, "", false, null, null);
+    }
+
+    private Map<String, Object> nextAction(String key, String label, String hint, String href, String reason,
+                                           boolean draft, String act, String afterCtx) {
         Map<String, Object> m = new LinkedHashMap<String, Object>();
         m.put("key", key);
         m.put("label", label);
         m.put("hint", hint);
-        m.put("href", href);
+        m.put("href", href == null ? "" : href);
+        m.put("reason", reason == null ? "" : reason);
+        m.put("draft", Boolean.valueOf(draft));
+        if (act != null) {
+            m.put("act", act);
+        }
+        if (afterCtx != null) {
+            m.put("after", afterCtx);
+        }
         return m;
     }
 
@@ -1503,6 +1631,15 @@ public class AiStage1Service {
             return rows.isEmpty() ? null : rows.get(0);
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    private List<Map<String, Object>> rows(String sql, Object... args) {
+        try {
+            List<Map<String, Object>> list = jdbc.queryForList(sql, args);
+            return list == null ? new ArrayList<Map<String, Object>>() : list;
+        } catch (Exception e) {
+            return new ArrayList<Map<String, Object>>();
         }
     }
 
