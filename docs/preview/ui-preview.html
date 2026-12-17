@@ -9670,7 +9670,7 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 @media (max-width:1180px){
   #reqDocReader.with-comments{display:block;}
   #reqDocReader.with-comments .rrd-resizer{display:none;}
-  #reqDocReader.with-comments .rrd-comments{width:auto !important;margin-top:14px;position:static;max-height:none;
+  #reqDocReader.with-comments .rrd-comments{width:auto !important;margin-top:14px;position:static;height:auto;max-height:none;
     border-left:0;border-top:1px solid var(--border);padding:12px 0 0;
     scroll-margin-top:calc(var(--rrd-bar-h,44px) + 10px);}
   /* 评论改为正文下方后，回到顶部不再按评论栏宽度左移 */
@@ -10024,6 +10024,8 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 .reqdoc-ctx button.danger,.tc-ctx button.danger{color:var(--danger-fg);}
 .reqdoc-ctx button.danger .ic,.tc-ctx button.danger .ic{color:var(--danger-fg);}
 .reqdoc-ctx button.danger:hover,.tc-ctx button.danger:hover{background:var(--danger-soft);}
+.reqdoc-ctx button[disabled],.tc-ctx button[disabled]{opacity:.45;cursor:default;}
+.reqdoc-ctx button[disabled]:hover,.tc-ctx button[disabled]:hover{background:none;}
 .reqdoc-ctx .sep,.tc-ctx .sep{height:1px;margin:4px 6px;background:var(--border);}
 .reqdoc-ctx .ctx-note,.tc-ctx .ctx-note{padding:6px 9px;font-size:12px;line-height:1.5;color:var(--text-3);}
 
@@ -11353,12 +11355,21 @@ body.doc-cmt-open .ai-fab{display:none;}
 #rrdBar .rrd-acts .rrd-pubbtn{height:28px;padding:0 11px;border-radius:7px;font-size:12px;gap:4px;
   box-shadow:0 1px 2px rgba(37,99,235,.18);}
 
-/* 评论侧栏：独立圆角卡片 → 正文右侧的一条分隔栏（与正文同一张纸），顶部让出工具条 */
+/* 评论侧栏：独立圆角卡片 → 正文右侧的一条分隔栏（与正文同一张纸），顶部让出工具条；
+   高度撑满阅读区可见范围（见下方 --rrd-cmt-h：按侧栏当前顶边到滚动视口底部计算），
+   评论列表在上滚动、输入框贴底，避免内容少时面板提前结束在评论框下方留下大片空白 */
 #reqDocReader .rrd-comments{border:0;border-left:1px solid var(--border);border-radius:0;
   background:transparent;padding:12px 12px 10px 14px;top:calc(var(--rrd-bar-h,44px) - 12px);
-  max-height:calc(100vh - 190px - var(--rrd-bar-h,44px));}
+  height:calc(100vh - var(--topbar-h) - var(--app-foot-h) - var(--rrd-bar-h,44px) - 12px);
+  max-height:none;}
 #reqDocReader .rrd-resizer{top:calc(var(--rrd-bar-h,44px) - 12px);
-  height:calc(100vh - 190px - var(--rrd-bar-h,44px));}
+  height:calc(100vh - var(--topbar-h) - var(--app-foot-h) - var(--rrd-bar-h,44px) - 12px);}
+/* 评论栏高度跟随滚动视口实际可见区域（JS 写入 --rrd-cmt-h）：页面顶部有页头 / 提示条时
+   100vh 公式会让底部的「发表评论」落到视口外，滚动吸顶后再按可见高度撑满到底 */
+@media (min-width:1181px){
+  #reqDocReader:not(.is-editing) .rrd-comments,
+  #reqDocReader:not(.is-editing) .rrd-resizer{height:var(--rrd-cmt-h, calc(100vh - 185px));}
+}
 #reqDocReader .rrdc-head{height:46px;padding:0 0 0 2px;margin-bottom:0;gap:8px;
   border-bottom:1px solid var(--border);}
 #reqDocReader .rrdc-title{font-size:13px;letter-spacing:.01em;flex:0 1 auto;min-width:0;}
@@ -11397,8 +11408,9 @@ body.doc-cmt-open .ai-fab{display:none;}
 #reqDocReader .rrdc-filter .seg.rrdc-sort button[aria-pressed="true"]{background:var(--surface-sunken);
   box-shadow:none;color:var(--text);font-weight:600;}
 
-/* 评论列表：按引用分组的描边卡片，组与组之间 16px；回复平铺在组内 */
-#reqDocReader .rrdc-list{gap:16px;padding:12px 0 6px;}
+/* 评论列表：按引用分组的描边卡片，组与组之间 16px；回复平铺在组内。
+   高度紧张时列表先收缩（min-height:0），把底部输入框与「发表评论」留在可视区 */
+#reqDocReader .rrdc-list{gap:16px;padding:12px 0 6px;min-height:0;}
 #reqDocReader .rrdc-grp{gap:7px;}
 #reqDocReader .rrdc-grp-body{gap:8px;}
 #reqDocReader .rrdc-grp-body.has-rail{margin-left:9px;padding-left:9px;border-left:2px solid var(--primary-border);}
@@ -11594,8 +11606,6 @@ body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-title-row{ali
   body.doc-reader-open .reqdoc-split-tree,
   body.doc-reader-open .rsp-rail{max-height:calc(100vh - 174px - var(--rrd-bar-h,44px) - 12px);}
   body.doc-reader-open .rs-tree-resizer{height:calc(100vh - 174px - var(--rrd-bar-h,44px) - 12px);}
-  body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-comments{max-height:calc(100vh - 133px - var(--rrd-bar-h,44px));}
-  body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-resizer{height:calc(100vh - 133px - var(--rrd-bar-h,44px));}
 }
 
 /* ---- 分享面板：发布 / 链接 / 通知三页签共用一块面板 ---- */
@@ -26854,6 +26864,17 @@ select.aib-mini{padding:0 17px 0 6px;appearance:none;cursor:pointer;
 }
 .ai-inbox-fill{display:block;height:100%;border-radius:var(--r-pill);background:var(--plum-fg);}
 .ai-inbox-proj{margin-left:auto;font-size:10.5px;line-height:15px;color:var(--text-3);}
+.ai-inbox-top > .ai-inbox-fold{margin-left:auto;}
+.ai-inbox-proj + .ai-inbox-fold{margin-left:0;}
+.ai-inbox-fold{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+  width:22px;height:22px;margin:-2px -3px -2px 0;padding:0;
+  border:0;border-radius:var(--r-xs);background:transparent;color:var(--text-3);cursor:pointer;
+}
+.ai-inbox-fold:hover{background:var(--surface-sunken);color:var(--text);}
+.ai-inbox-fold:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.ai-inbox-detail[hidden]{display:none;}
+.ai-inbox-item.is-collapsed .ai-inbox-title{margin-top:5px;}
 .ai-inbox-title{
   display:block;width:100%;margin:6px 0 0;padding:0;border:0;background:transparent;
   text-align:left;font:inherit;font-size:12.5px;line-height:18px;font-weight:650;color:var(--text);
@@ -39593,6 +39614,8 @@ var channelCards = $("channelCards"), notifyStatus = $("notifyStatus"),
     /* 列宽：等分 / 按内容自适应 */
     colEven: function (s) { return svg(s, '<rect x="3.6" y="4.4" width="12.8" height="11.2" rx="1.4"/><path d="M7.9 4.4v11.2M12.1 4.4v11.2"/>'); },
     colFit: function (s) { return svg(s, '<rect x="3.6" y="4.4" width="12.8" height="11.2" rx="1.4"/><path d="M6.4 7.6h2.8M6.4 10h2.8M6.4 12.4h2.8" opacity=".6"/><path d="M12.2 7.6h1.6M12.2 10h1.6M12.2 12.4h1.6" opacity=".6"/>'); },
+    /* 全选表格：虚线选区框罩住整张表 */
+    selectAll: function (s) { return svg(s, '<rect x="3.4" y="4" width="13.2" height="12" rx="1.6" stroke-dasharray="2.4 2"/><path d="M3.4 8h13.2M3.4 12h13.2M8.2 4v12M11.8 4v12" opacity=".45"/>'); },
 
     /* ---- 播放 / 暂停 ---- */
     play: function (s) { return fillSvg(s, '<path d="M6.4 4.2 15 10l-8.6 5.8Z"/>'); },
@@ -86640,6 +86663,7 @@ if (__LATE_DEP["core/ai-stage1.js"]) { __LATE_DEP["core/ai-stage1.js"].splice(0)
 
 var esc = esc2;
 var PAGE_SIZE = 10;
+var INBOX_STORE_KEY = "hg.aiInboxCollapsed.v1";
 var KIND_ORDER = ["version_readiness", "duplicate_defects", "risk_suggestion", "review_stale"];
 var KIND_LABEL = {
   version_readiness: "版本就绪",
@@ -86671,12 +86695,20 @@ var inp = {
   convertKey: "",
   convertDraft: null,
   lastAction: null,
-  lastConverted: null
+  lastConverted: null,
+  collapsed: safeGet(INBOX_STORE_KEY) !== "0",
+  expanded: {}
 };
 
 function str(v){ return v == null ? "" : String(v); }
 function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
 function clamp(n, lo, hi){ return Math.max(lo, Math.min(hi, n)); }
+function safeGet(key){
+  try{ return localStorage.getItem(key); }catch(e){ return null; }
+}
+function safeSet(key, val){
+  try{ localStorage.setItem(key, val); }catch(e){ /* 受限环境忽略 */ }
+}
 
 function setHash(h){
   try{ history.replaceState(null, "", window.location.pathname + window.location.search + h); }
@@ -86807,7 +86839,8 @@ function itemHTML(it){
   var confPct = clamp(Math.round(num(it.confidence) * 100), 0, 100);
   var ev = Array.isArray(it.evidence) ? it.evidence : [];
   var busy = inp.busyKey === key;
-  var html = '<article class="ai-inbox-item" data-inbox-item="' + kAttr + '">'
+  var expanded = !!inp.expanded[key];
+  var html = '<article class="ai-inbox-item' + (expanded ? '' : ' is-collapsed') + '" data-inbox-item="' + kAttr + '">'
     + '<div class="ai-inbox-top">'
       + '<span class="ai-pill">' + esc(it.kindName || KIND_LABEL[it.kind] || "主动发现") + '</span>'
       + '<span class="ai-pill ' + impactCls + '">' + esc(it.impactLabel || "影响待评估") + '</span>'
@@ -86815,23 +86848,30 @@ function itemHTML(it){
         + '<span class="ai-inbox-track"><span class="ai-inbox-fill" style="width:' + confPct + '%"></span></span>'
         + '置信度 ' + confPct + '%</span>'
       + (it.projectName ? '<span class="ai-inbox-proj">' + esc(it.projectName) + '</span>' : '')
+      + '<button class="ai-inbox-fold" type="button" data-inbox-fold="' + kAttr + '"'
+        + ' aria-expanded="' + (expanded ? "true" : "false") + '"'
+        + ' aria-label="' + (expanded ? "收起详情" : "展开详情") + '"'
+        + ' title="' + (expanded ? "收起" : "展开") + '">'
+        + icon(expanded ? "chevronDown" : "chevronRight", 14) + '</button>'
     + '</div>'
     + '<button class="ai-inbox-title" type="button" data-inbox-href="' + esc(it.href || "") + '">' + esc(it.title || "洞察") + '</button>'
     + (it.summary ? '<p class="ai-inbox-summary">' + esc(it.summary) + '</p>' : '')
-    + (ev.length ? '<div class="ai-inbox-ev"><span class="ai-inbox-ev-label">依据</span><ul>'
-        + ev.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join("")
-        + '</ul></div>' : '')
-    + (it.nudgeScript ? '<div class="ai-inbox-script">'
-        + '<div class="ai-inbox-script-head"><span>催办话术</span>'
-          + '<button class="ai-link-btn" type="button" data-inbox-copy="' + kAttr + '">复制话术</button></div>'
-        + '<p>' + esc(it.nudgeScript) + '</p></div>' : '')
-    + '<div class="ai-inbox-actions">'
-      + '<button class="ai-mini-btn primary" type="button" data-inbox-convert="' + kAttr + '"' + (busy ? " disabled" : "") + '>转为任务</button>'
-      + '<button class="ai-mini-btn" type="button" data-inbox-snooze="' + kAttr + '"' + (busy ? " disabled" : "") + '>稍后 ' + num(inp.prefs.snoozeDays || 3) + ' 天</button>'
-      + '<button class="ai-mini-btn" type="button" data-inbox-ignore="' + kAttr + '"' + (busy ? " disabled" : "") + '>忽略</button>'
-    + '</div>';
-  if(inp.convertKey === key) html += convertPanelHTML(it);
-  html += '</article>';
+    + '<div class="ai-inbox-detail"' + (expanded ? '' : ' hidden') + '>'
+      + (ev.length ? '<div class="ai-inbox-ev"><span class="ai-inbox-ev-label">依据</span><ul>'
+          + ev.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join("")
+          + '</ul></div>' : '')
+      + (it.nudgeScript ? '<div class="ai-inbox-script">'
+          + '<div class="ai-inbox-script-head"><span>催办话术</span>'
+            + '<button class="ai-link-btn" type="button" data-inbox-copy="' + kAttr + '">复制话术</button></div>'
+          + '<p>' + esc(it.nudgeScript) + '</p></div>' : '')
+      + '<div class="ai-inbox-actions">'
+        + '<button class="ai-mini-btn primary" type="button" data-inbox-convert="' + kAttr + '"' + (busy ? " disabled" : "") + '>转为任务</button>'
+        + '<button class="ai-mini-btn" type="button" data-inbox-snooze="' + kAttr + '"' + (busy ? " disabled" : "") + '>稍后 ' + num(inp.prefs.snoozeDays || 3) + ' 天</button>'
+        + '<button class="ai-mini-btn" type="button" data-inbox-ignore="' + kAttr + '"' + (busy ? " disabled" : "") + '>忽略</button>'
+      + '</div>'
+      + (inp.convertKey === key ? convertPanelHTML(it) : '')
+    + '</div>'
+    + '</article>';
   return html;
 }
 
@@ -86933,6 +86973,7 @@ function renderInbox(){
   }
   var d = inp.data;
   var paused = d.paused || inp.prefs.enabled === false;
+  var collapsed = !!inp.collapsed;
   var title = '洞察收件箱 <span class="ai-pill">规则发现</span>'
     + (paused ? ' <span class="ai-pill warn">已暂停</span>' : '');
   if(!paused && num(inp.total) > 0) title += ' <span class="ai-pill info">共 ' + num(inp.total) + ' 条</span>';
@@ -86948,12 +86989,15 @@ function renderInbox(){
         + '<div class="ai-brief-sub">' + esc(subBits.join(" · ")) + '</div>'
       + '</div>'
       + '<div class="ai-brief-actions">'
+        + '<button class="ai-mini-btn" type="button" data-inbox-toggle>' + (collapsed ? "展开" : "收起") + '</button>'
         + (paused ? '<button class="ai-mini-btn primary" type="button" data-inbox-enable>开启收件箱</button>' : '')
         + '<button class="ai-mini-btn" type="button" data-inbox-refresh>刷新</button>'
         + '<button class="ai-mini-btn" type="button" data-inbox-prefs-toggle>设置</button>'
       + '</div>'
     + '</div>'
-    + bodyHTML(d)
+    + '<div class="ai-inbox-collapsible"' + (collapsed ? ' hidden' : '') + '>'
+      + bodyHTML(d)
+    + '</div>'
     + '</div>';
 }
 
@@ -87197,12 +87241,28 @@ function onClick(e){
     fetchInsights(true);
     return;
   }
+  if(e.target.closest("[data-inbox-toggle]")){
+    inp.collapsed = !inp.collapsed;
+    safeSet(INBOX_STORE_KEY, inp.collapsed ? "1" : "0");
+    renderInbox();
+    return;
+  }
+  if((btn = e.target.closest("[data-inbox-fold]"))){
+    var fk = btn.getAttribute("data-inbox-fold");
+    inp.expanded[fk] = !inp.expanded[fk];
+    renderInbox();
+    return;
+  }
   if(e.target.closest("[data-inbox-refresh]")){
     fetchInsights(true);
     return;
   }
   if(e.target.closest("[data-inbox-prefs-toggle]")){
     inp.prefsOpen = !inp.prefsOpen;
+    if(inp.prefsOpen && inp.collapsed){
+      inp.collapsed = false;
+      safeSet(INBOX_STORE_KEY, "0");
+    }
     inp.prefsDraft = inp.prefsOpen ? prefsToDraft(inp.prefs) : null;
     renderInbox();
     return;
@@ -115637,6 +115697,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       + ctxBtn("copy", "copy", "复制单元格", false)
       + ctxBtn("cut", "edit", "剪切单元格", false)
       + ctxBtn("paste", "clip", "粘贴到所选格", false)
+      + ctxBtn("select-all", "selectAll", "全选表格", area === rowCount * colCount)
       + ctxSep()
       + ctxBtn("clear", "eraser", area > 1 ? "清空所选 " + area + " 格" : "清空内容", false)
       + ctxSep()
@@ -115774,6 +115835,36 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   function normalizeClipText(text) {
     return String(text == null ? "" : text).replace(/\r\n?/g, "\n");
   }
+  /* 表格选区里没有原生文字光标：把折叠光标放进选区左上角格，
+     浏览器才会把 Ctrl/⌘+V 当作正文粘贴派发原生 paste 事件（非 HTTPS 环境没有 Clipboard API） */
+  function focusSelectionCaret() {
+    if(!selected || !selected.table || !selected.table.isConnected) return false;
+    const rows = vdTableRows(selected.table);
+    let cell = null;
+    for(let r = selected.r0; r <= selected.r1 && !cell; r++) {
+      if(!rows[r]) continue;
+      const cells = vdTableCells(rows[r]);
+      for(let c = selected.c0; c <= selected.c1; c++) {
+        const cur = cells[c];
+        if(cur && !cur.hasAttribute("data-hg-covered")) { cell = cur; break; }
+      }
+    }
+    if(!cell) return false;
+    const host = getEl();
+    try { if(host && typeof host.focus === "function") host.focus({ preventScroll: true }); }
+    catch (e) { /* 焦点失败仍尽量放光标 */ }
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      range.collapse(true);
+      const sel = window.getSelection();
+      if(sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      return true;
+    } catch (e) { return false; }
+  }
   function selectionArea() {
     return selected ? (selected.r1 - selected.r0 + 1) * (selected.c1 - selected.c0 + 1) : 0;
   }
@@ -115789,7 +115880,11 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   }
   function applyPastedText(text) {
     if(!selected) return false;
-    const grid = normalizeClipText(text).split("\n")
+    let clean = normalizeClipText(text);
+    /* Excel / WPS / 飞书复制单元格时最后一行也带换行符：去掉这个行结束符，
+       否则会多铺一行空单元格，甚至触发多插一行 */
+    if(clean.charAt(clean.length - 1) === "\n") clean = clean.slice(0, -1);
+    const grid = clean.split("\n")
       .map(function(line) { return line.split("\t"); });
     const needCols = grid.reduce(function(n, line) { return Math.max(n, line.length); }, 0);
     if(!needCols) return false;
@@ -115805,7 +115900,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       const cells = vdTableCells(rows[r0 + r]);
       for(let c = 0; c < grid[r].length; c++) {
         const cell = cells[c0 + c];
-        if(!cell) continue;
+        if(!cell || cell.hasAttribute("data-hg-covered")) continue;
         cell.innerHTML = escHtml(grid[r][c]);
       }
     }
@@ -115815,10 +115910,19 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   }
   async function pasteCells() {
     if(!selected) return;
+    if(!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+      focusSelectionCaret();
+      UI.toast("当前浏览器不支持读取剪贴板，请直接按 Ctrl/⌘+V 粘贴到所选格", "warn");
+      return;
+    }
     let text = "";
     try { text = await navigator.clipboard.readText(); }
-    catch (e) { UI.toast("浏览器未授权读取剪贴板，请右键选择「粘贴到所选格」", "warn"); return; }
-    if(!text) { UI.toast("剪贴板里没有内容", "warn"); return; }
+    catch (e) {
+      focusSelectionCaret();
+      UI.toast("浏览器未允许读取剪贴板，请直接按 Ctrl/⌘+V 粘贴到所选格", "warn");
+      return;
+    }
+    if(!text) { UI.toast("剪贴板里没有可粘贴的文字", "warn"); return; }
     applyPastedText(text);
   }
   /* 剪贴板里的文字要不要按单元格网格铺开：
@@ -115872,13 +115976,11 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     const hasCaret = !!(sel && sel.rangeCount && sel.getRangeAt(0).commonAncestorContainer
       && host.contains(sel.getRangeAt(0).commonAncestorContainer));
     /* 有光标时浏览器会照常派发 paste 事件，交给 onTablePaste 从事件里同步读剪贴板判断；
-       只有拖选多格后原生选区被清空（没有光标）的情况才在这里接管 */
+       拖选多格 / 全选表格后没有原生光标，把光标收进选区左上角格并放行浏览器默认粘贴，
+       让原生 paste 事件带着 clipboardData 进来（不走 navigator.clipboard：
+       非 HTTPS 环境不可用，也读不到 Excel / WPS 同时挂上的表格截图） */
     if(hasCaret) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if(typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
-    if(ctx && !ctx.hidden) closeCtx();
-    pasteCells();
+    focusSelectionCaret();
   }
   function onTablePaste(e) {
     if(!enabled || !selected || !selected.table || !selected.table.isConnected) return;
@@ -115886,10 +115988,10 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     if(!host || !e.target || !(e.target === host || host.contains(e.target))) return;
     const dt = e.clipboardData;
     if(!dt) return;
-    const files = dt.files ? Array.prototype.slice.call(dt.files) : [];
-    if(files.length) return; /* 图片 / 附件粘贴仍走原有通道 */
     if(nativeTextSelected()) return;
     const text = dt.getData("text/plain");
+    /* 纯文本优先按单元格铺开：Excel / WPS / 飞书复制单元格时剪贴板里常同时挂一张预览截图，
+       先看 files 会把整张截图插进正文；纯图片 / 附件（没有可用文字）仍走原有通道 */
     if(!text || !wantCellPaste(text)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -115973,8 +116075,20 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     if(table.parentNode) table.parentNode.removeChild(table);
     if(onChange) onChange();
   }
+  /* 右键「全选表格」：选区铺满整张表，随后复制 / 粘贴都从左上角整表生效；
+     光标收进左上角格，既不落回旧段落，Ctrl+V 也能照常派发原生 paste 事件 */
+  function selectWholeTable() {
+    if(!selected || !selected.table || !selected.table.isConnected) return;
+    const table = selected.table;
+    const rowCount = vdTableRows(table).length;
+    const colCount = vdTableColumnCount(table);
+    if(!rowCount || colCount < 1) return;
+    choose(table, { r: 0, c: 0 }, { r: rowCount - 1, c: colCount - 1 });
+    focusSelectionCaret();
+  }
   function ctxRun(act) {
     if(act === "back") { ctxMode = ""; renderCtx(); return; }
+    if(act === "select-all") { selectWholeTable(); renderCtx(); return; }
     if(act === "rows-more") { ctxMode = "rows"; if(!ctxSide) ctxSide = "above"; renderCtx(); return; }
     if(act === "cols-more") { ctxMode = "cols"; if(!ctxSide) ctxSide = "left"; renderCtx(); return; }
     if(act === "filter") { ctxMode = "filter"; renderCtx(); return; }
@@ -116648,10 +116762,15 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     e.preventDefault();
     down.last = at;
     choose(table, down.at, at);
+    if(selecting && down.last && !down.caretSet) {
+      down.caretSet = true;
+      focusSelectionCaret();
+    }
   }
   function selectUp() {
     if (!down) return;
     const current = down;
+    const wasSelecting = selecting;
     down = null;
     removeSelectionListeners();
     root.classList.remove("is-table-selecting");
@@ -116660,6 +116779,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       selecting = false;
       suppressClick = true;
       choose(current.table, current.at, current.last || current.at);
+      if (wasSelecting && !current.caretSet) focusSelectionCaret();
     } else {
       choose(current.table, current.at, current.at);
     }
@@ -117747,29 +117867,41 @@ async function openVditorDocView(opts) {
     "bold", "italic", "strike", "list", "ordered-list", "check", "outdent", "indent",
     "quote", "inline-code", "link"
   ]);
-  function prepareNativeStyleCommand(e) {
-    if (readOnly || !e.target || !e.target.closest) return;
-    const btn = e.target.closest(".vditor-toolbar button[data-type]");
-    if (!btn || !root.contains(btn) || !VD_NATIVE_STYLE_COMMANDS.has(btn.getAttribute("data-type"))) return;
+  function vdPrepareStyleRangeForNative() {
     const el = contentEl();
-    if (!el || !el.querySelector("span[data-hg-style]")) return;
+    if (!el || !el.querySelector("span[data-hg-style]")) return false;
     const range = vdCurrentRange(el, vd);
-    if (!range) return;
+    if (!range) return false;
     const nodes = textNodes(el);
     const offsets = vdOffsetsOf(el, nodes, range);
-    if (!offsets) return;
+    if (!offsets) return false;
     vdUnwrapStyleSpans(el);
     const restored = rangeAt(textNodes(el), offsets.start, offsets.end);
-    if (!restored) return;
+    if (!restored) return false;
     const sel = window.getSelection();
     if (sel) {
       sel.removeAllRanges();
       sel.addRange(restored);
     }
     if (vd.vditor && vd.vditor.wysiwyg) vd.vditor.wysiwyg.range = restored;
+    return true;
+  }
+  function prepareNativeStyleCommand(e) {
+    if (readOnly || !e.target || !e.target.closest) return;
+    const btn = e.target.closest(".vditor-toolbar button[data-type]");
+    if (!btn || !root.contains(btn) || !VD_NATIVE_STYLE_COMMANDS.has(btn.getAttribute("data-type"))) return;
+    if (!vdPrepareStyleRangeForNative()) return;
     setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
   }
   root.addEventListener("mousedown", prepareNativeStyleCommand, true);
+  /* 输入事件立即标脏：Vditor 的 options.input 受 undoDelay 延迟，
+     离线点击保存 / 立即导出这类紧跟输入的操作用户已经看到正文变了 */
+  root.addEventListener("input", function(e) {
+    if (readOnly || !opts.onDirty) return;
+    const el = contentEl();
+    if (!el || !e.target || !el.contains(e.target)) return;
+    opts.onDirty();
+  }, true);
   /* 外部正文粘贴（企业微信 / 网页）：Vditor 会先剥掉所有内联 style，还会把带
      rowspan 的表格转成 kramdown IAL 字面量写进正文。带样式或合并表格的粘贴
      改走 htmlToMarkdownRich：颜色 / 底色保留成内联 HTML，合并表格原样保留。 */
@@ -118175,7 +118307,9 @@ async function openVditorDocView(opts) {
         btn = tb.querySelector('[data-type="' + name + '"]');
       }
       if (!btn) return false;
+      if (VD_NATIVE_STYLE_COMMANDS.has(name)) vdPrepareStyleRangeForNative();
       try { btn.click(); } catch (e) { return false; }
+      setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
       return true;
     },
     /* 选区浮条「清除格式」：只去 Markdown 能表达的粗体/斜体/删除线/行内代码，链接保留 */
@@ -124883,14 +125017,14 @@ if (__LATE_DEP["core/similar-hints.js"]) { __LATE_DEP["core/similar-hints.js"].s
 /* ---- core/task-batch-ai.js ---- */
 /* core/task-batch-ai · 列表多选后「用一句话调整」：只出预览，确认后逐条写入 */
 
-var { isAssistantEnabled } = __NS["core/assistant.js"];
+var { readAiPref } = __NS["core/ai-entry.js"];
 var esc = esc2;
 var MAX_BATCH = 20;
 
 function openBatchAiDialog(ids, onApplied){
   var taskIds = (ids || []).slice();
   if(!taskIds.length) return;
-  if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+  if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
   if(taskIds.length > MAX_BATCH){ toast("单次最多调整 " + MAX_BATCH + " 项，请减少选择", "warn"); return; }
 
   var layer = document.createElement("div");
@@ -129676,11 +129810,7 @@ function versionSetTextSuffix(v, reqId){
 }
 
 /* ---- lib/wecom.js ---- */
-/* 企业微信：个人绑定、空间启用、平台企业登记（多企业：甲方与多家供应商） */
-
-
-
-var esc = esc2;
+/* 企业微信：个人绑定、空间启用、平台企业登记（多企业：甲方与多家供应商） */var esc = esc2;
 function target() {
   return "/#/profile";
 }
@@ -130059,7 +130189,7 @@ function renderAdminBox() {
     + '<div class="frow"><div class="lb">企业名称</div><div class="field"><input id="wcCorpName" maxlength="64" autocomplete="off" /></div></div>'
     + '<div class="frow"><div class="lb">AgentId</div><div class="field"><input id="wcAgentId" maxlength="12" autocomplete="off" inputmode="numeric" /></div></div>'
     + '<div class="frow"><div class="lb">应用 Secret</div><div class="field"><input id="wcSecret" type="password" autocomplete="new-password" placeholder="修改时留空表示不改" /><span class="hint">密文保存；换 Deployment 的 AI_CRYPTO_KEY 后需重填。</span></div></div>'
-    + '<div class="frow"><div class="lb">回调根地址</div><div class="field"><input id="wcCallback" maxlength="255" autocomplete="off" placeholder="选填：https://pm.corp.com/hourglass" /><span class="hint">填该企业可信域名下指向本部署的地址（不要带 /wecom/callback）可开通企微免登与入口链接；留空则仅消息推送，消息卡片链接仍与邮件一致使用站点地址。</span></div></div>'
+    + '<div class="frow"><div class="lb">回调根地址</div><div class="field"><input id="wcCallback" maxlength="255" autocomplete="off" placeholder="选填：https://pm.corp.com/hourglass" /><span class="hint">填该企业可信域名下指向本部署的地址（不要带 /wecom/callback）可开通企微免登与入口链接；留空则仅消息推送，消息卡片链接不再包装免登入口，改用站点地址直链。</span></div></div>'
     + '<div class="frow"><div class="lb">备注</div><div class="field"><input id="wcRemark" maxlength="200" autocomplete="off" placeholder="如：甲方生产 / 供应商A测试" /></div></div>'
     + "</div>"
     + '<div class="set-actions"><button class="btn primary" type="button" id="btnWeComCorpSave">新增企业</button>'
@@ -130446,7 +130576,6 @@ function saveAdminCorp() {
     toast(ex.message || "保存失败", "warn");
   });
 }
-
 /* ---- views/gantt.js ---- */
 __NS["views/gantt.js"] = (function(){
 /* views/gantt · 甘特图（窗口化渲染、依赖、导出、分享） */
@@ -136595,6 +136724,27 @@ function syncDocWatchFollowState(docId, val){
     syncReqDocFollowBtn();
   }
 }
+/* 阅读页评论侧栏可用高度不足时把关注提示卡挪到底部浮条，避免它把评论输入框和
+   「发表评论」顶出侧栏可视区 */
+function docWatchPromptToFloat(el){
+  if(!el || (el.parentNode && el.parentNode.id === "docWatchPromptFloat")) return false;
+  var host = $("docWatchPromptFloat");
+  if(!host){
+    host = document.createElement("div");
+    host.id = "docWatchPromptFloat";
+    var parent = $("reqDocReader") || $("view-requirements") || document.body;
+    parent.appendChild(host);
+  }
+  host.appendChild(el);
+  return true;
+}
+function docWatchPromptEnsureFit(el){
+  var target = el || docWatchPromptEl;
+  var pane = $("rrdPaneComments");
+  if(!target || !pane || !pane.contains(target)) return;
+  if(pane.scrollHeight <= pane.clientHeight + 1) return;
+  docWatchPromptToFloat(target);
+}
 function docWatchPromptMount(el, docId, scope){
   if(scope === "editor"){
     var host = $("docWatchPromptFloat");
@@ -136608,22 +136758,16 @@ function docWatchPromptMount(el, docId, scope){
     return true;
   }
   /* 阅读页优先贴评论输入框上方；新阅读默认是可编辑面，只要评论栏开着且输入框可见就仍贴在评论区，
-     只有评论侧栏收起或输入框隐藏时才改为底部浮条 */
+     只有评论侧栏收起、输入框隐藏或侧栏高度不够放不下时改为底部浮条 */
   var form = $("rrdCommentForm");
   var panel = $("rrdComments");
   var formVisible = form && form.style.display !== "none" && (!panel || !panel.hidden);
   if(formVisible){
     form.insertBefore(el, form.firstChild);
+    docWatchPromptEnsureFit(el);
     return true;
   }
-  var floatBox = $("docWatchPromptFloat");
-  if(!floatBox){
-    floatBox = document.createElement("div");
-    floatBox.id = "docWatchPromptFloat";
-    var parent = $("reqDocReader") || $("view-requirements") || document.body;
-    parent.appendChild(floatBox);
-  }
-  floatBox.appendChild(el);
+  docWatchPromptToFloat(el);
   return true;
 }
 function docWatchPromptResult(docId, kind){
@@ -140210,7 +140354,7 @@ function renderReqDocReader(doc){
               (doc.format === "sheet"
                 ? '<button class="menu-item" type="button" data-rrd-export="' + esc(doc.id) + '">' + icon("download", 14) + '导出 Excel（.xlsx）</button>'
                 : (doc.format === "markdown"
-                    ? '<button class="menu-item" type="button" data-rrd-export="' + esc(doc.id) + '">' + icon("download", 14) + '导出 Markdown（.md）</button>'
+                    ? '<button class="menu-item" type="button" data-rrd-export="' + esc(doc.id) + '" data-rrd-export-md="' + esc(doc.id) + '">' + icon("download", 14) + '导出 Markdown（.md）</button>'
                     : '<button class="menu-item" type="button" data-rrd-export-md="' + esc(doc.id) + '" data-tip="把正文转成 Markdown，表格 / 代码块 / 图片保留，颜色、字号等样式会丢失">' + icon("download", 14) + '导出 Markdown（.md）</button>' +
                       '<button class="menu-item" type="button" data-rrd-export="' + esc(doc.id) + '">' + icon("download", 14) + '导出 HTML（.html）</button>')) +
               '<div class="menu-sep"></div>' +
@@ -142900,12 +143044,25 @@ function rrdCtxCut(payload){
   }
   rrdInlineMarkDirty();
 }
-/* 粘贴：接管右键后浏览器原生菜单没了，这里自己读剪贴板写进正文 */
+/* 粘贴：接管右键后浏览器原生菜单没了，这里自己读剪贴板写进正文；
+   读不到剪贴板（非 HTTPS / 拒绝授权）时把焦点和光标放回正文，让用户直接 Ctrl/⌘+V 走原生粘贴 */
+function rrdCtxPasteFallback(payload, msg){
+  var view = payload && payload.view;
+  if(view){
+    try{
+      if(!payload.sel && payload.at && payload.at.start != null && typeof view.setCaretAt === "function"){
+        view.setCaretAt(payload.at.start);
+      }
+      if(typeof view.focus === "function") view.focus();
+    }catch(e){ /* 光标还原失败仍给出提示 */ }
+  }
+  toast(msg, "warn");
+}
 function rrdCtxPaste(payload, plain){
   var view = payload.view;
   if(!view || view.kind !== "vditor"){ toast("当前正文不支持粘贴", "warn"); return; }
   if(!navigator.clipboard || !navigator.clipboard.readText){
-    toast("当前浏览器不支持读取剪贴板，请按 Ctrl/⌘+V 粘贴", "warn");
+    rrdCtxPasteFallback(payload, "当前浏览器不支持读取剪贴板，请按 Ctrl/⌘+V 粘贴");
     return;
   }
   var sel = payload.sel;
@@ -142922,7 +143079,7 @@ function rrdCtxPaste(payload, plain){
     rrdInlineMarkDirty();
     toast("已粘贴", "fs");
   }, function(){
-    toast("浏览器拒绝了剪贴板读取，请按 Ctrl/⌘+V 粘贴", "warn");
+    rrdCtxPasteFallback(payload, "浏览器拒绝了剪贴板读取，请按 Ctrl/⌘+V 粘贴");
   });
 }
 /* 粘贴为纯文本：把 Markdown 记号转义掉，粘进来是什么字符就是什么字符 */
@@ -143264,9 +143421,12 @@ function reqDocApplySortItems(items){
 /* ---------- 阅读模式：划线评论 ---------- */
 
 function setRrdQuote(text, anchor){
-  rrdQuote = (text || "").trim() || null;
+  var raw = text || "";
+  var lead = raw.length - raw.replace(/^\s+/, "").length;
+  var trail = raw.length - raw.replace(/\s+$/, "").length;
+  rrdQuote = raw.trim() || null;
   rrdQuoteAnchor = rrdQuote && anchor && anchor.end > anchor.start
-    ? { start: anchor.start, end: anchor.end } : null;
+    ? { start: anchor.start + lead, end: anchor.end - trail } : null;
   var chip = $("rrdQuoteChip");
   var txt = $("rrdQuoteText");
   if(chip) chip.hidden = !rrdQuote;
@@ -143307,6 +143467,35 @@ function rrdSnapCommentWidth(w){
   if(Math.abs(x - RRD_W_WIDE) <= 8) return RRD_W_WIDE;
   return x;
 }
+/* 评论侧栏按滚动视口实际可见高度撑满：顶部有页头 / 提示条时 100vh 公式会把底部输入框挤出视口，
+   改为「滚动容器底边 − 侧栏当前顶边 − 12px」写进 --rrd-cmt-h，吸顶后自动撑满到视口底 */
+var rrdCmtHeightRaf = 0;
+var rrdCmtSizeRO = null;
+function rrdSyncCommentsHeight(){
+  var rd = $("reqDocReader");
+  if(!rd) return;
+  if(rd.classList.contains("is-editing") || rrdCommentsStacked()){
+    rd.style.removeProperty("--rrd-cmt-h");
+    return;
+  }
+  var panel = $("rrdComments");
+  if(!panel || panel.hidden) return;
+  var sc = rrdScrollRoot();
+  if(!sc) return;
+  var scRect = sc.getBoundingClientRect(), pRect = panel.getBoundingClientRect();
+  var h = Math.floor(scRect.bottom - pRect.top - 12);
+  if(!(h > 0)) return;
+  var v = Math.round(h) + "px";
+  if(rd.style.getPropertyValue("--rrd-cmt-h") !== v) rd.style.setProperty("--rrd-cmt-h", v);
+  docWatchPromptEnsureFit();
+}
+function scheduleRrdCommentsHeight(){
+  if(rrdCmtHeightRaf) return;
+  rrdCmtHeightRaf = requestAnimationFrame(function(){
+    rrdCmtHeightRaf = 0;
+    rrdSyncCommentsHeight();
+  });
+}
 function rrdSyncCommentHeadUI(){
   var eb = $("rrdExpandBtn");
   if(eb){
@@ -143336,6 +143525,7 @@ function rrdApplyCommentWidth(animate){
     if(chip) chip.textContent = rrdCommentWidth + "px";
   }
   rrdSyncCommentHeadUI();
+  scheduleRrdCommentsHeight();
 }
 function rrdSetCommentWidth(w, animate, remember){
   rrdCommentWidth = rrdClampCommentWidth(w);
@@ -147023,13 +147213,9 @@ function rrdApplyHighlights(){
   });
   if(!pending.length) return;
   var nodes = rrdBodyTextNodes(body);
-  var used = [];
   var segments = [];
-  var overlapsUsed = function(s, e){
-    return used.some(function(r){ return s < r.end && e > r.start; });
-  };
   /* 先认锚点：区间取出的文本必须与引用一致，否则视为正文已改；
-     同一区间被多条评论引用时合并到同一个高亮上 */
+     同一区间被多条评论引用时合并到同一个高亮上；部分重叠区间各自保留高亮 */
   var anchored = [];
   pending.forEach(function(entry){
     if(entry.start == null || entry.end == null || entry.end <= entry.start) return;
@@ -147039,11 +147225,8 @@ function rrdApplyHighlights(){
       if(anchored[i].start === entry.start && anchored[i].end === entry.end){ grp = anchored[i]; break; }
     }
     if(!grp){
-      /* 与已有锚点部分重叠（不同区间）时不再强行包高亮，留给文本回退 */
-      if(overlapsUsed(entry.start, entry.end)) return;
       grp = { start: entry.start, end: entry.end, ids: [] };
       anchored.push(grp);
-      used.push({ start: entry.start, end: entry.end });
     }
     entry.done = true;
     if(grp.ids.indexOf(entry.id) < 0) grp.ids.push(entry.id);
@@ -147069,9 +147252,7 @@ function rrdApplyHighlights(){
   });
   var heads = null;
   groupOrder.forEach(function(g){
-    var avail = rrdQuoteOccurrences(joined, norm, normMap, g.q).filter(function(r){
-      return !overlapsUsed(r.start, r.end);
-    });
+    var avail = rrdQuoteOccurrences(joined, norm, normMap, g.q);
     if(!avail.length){
       g.ids.forEach(function(id){ rrdQuoteStates[id] = "missing"; });
       return;
@@ -147079,7 +147260,6 @@ function rrdApplyHighlights(){
     if(avail.length === 1){
       var hit = avail[0];
       rrdSegmentsForInterval(nodes, hit.start, hit.end, g.ids, segments, "text");
-      used.push({ start: hit.start, end: hit.end });
       var patch = [];
       g.ids.forEach(function(id){
         rrdQuoteStates[id] = "text";
@@ -147112,10 +147292,7 @@ function rrdApplyHighlights(){
       if(!hit){ hit = { node: seg.node, segs: [] }; byNode.push(hit); }
       hit.segs.push(seg);
     });
-    byNode.forEach(function(grp){
-      grp.segs.sort(function(a, b){ return b.s - a.s; });
-      grp.segs.forEach(function(seg){ rrdMarkSegment(grp.node, seg.s, seg.e, seg.ids, seg.state); });
-    });
+    byNode.forEach(function(grp){ rrdDecorateNodeSegments(grp.node, grp.segs); });
   }else{
     rrdPaintInlineCommentHighlights(segments);
   }
@@ -147242,6 +147419,54 @@ function rrdSegmentsForInterval(nodes, start, end, ids, out, state){
     var s = Math.max(start, ns), e = Math.min(end, ne);
     if(e > s) out.push({ node: n.node, s: s - ns, e: e - ns, ids: ids, state: state || "" });
   });
+}
+/* 同一文本节点上的多段评论区间可能相互重叠：按边界切成基本段，
+   每段合并覆盖它的评论 id，一次性替换节点，避免从右往左切时区间错位 */
+function rrdDecorateNodeSegments(node, segs){
+  if(!node || !node.parentNode) return;
+  var text = node.nodeValue || "";
+  var bounds = [];
+  segs.forEach(function(seg){
+    var s = Math.max(0, seg.s), e = Math.min(text.length, seg.e);
+    if(e <= s) return;
+    bounds.push(s, e);
+  });
+  if(!bounds.length) return;
+  bounds.sort(function(a, b){ return a - b; });
+  var uniq = [];
+  bounds.forEach(function(v){ if(!uniq.length || uniq[uniq.length - 1] !== v) uniq.push(v); });
+  var pieces = [];
+  for(var bi = 0; bi < uniq.length - 1; bi++){
+    var a = uniq[bi], b = uniq[bi + 1];
+    if(b <= a) continue;
+    var ids = [], allText = true;
+    segs.forEach(function(seg){
+      if(seg.s < b && seg.e > a){
+        if(seg.state !== "text") allText = false;
+        (seg.ids || []).forEach(function(id){ if(ids.indexOf(id) < 0) ids.push(id); });
+      }
+    });
+    if(!ids.length) continue;
+    var state = allText ? "text" : "";
+    var last = pieces[pieces.length - 1];
+    if(last && last.e === a && last.state === state && last.ids.join(" ") === ids.join(" ")) last.e = b;
+    else pieces.push({ s: a, e: b, ids: ids, state: state });
+  }
+  if(!pieces.length) return;
+  var frag = document.createDocumentFragment();
+  var cursor = 0;
+  pieces.forEach(function(pc){
+    if(pc.s > cursor) frag.appendChild(document.createTextNode(text.slice(cursor, pc.s)));
+    var mark = document.createElement("mark");
+    mark.className = "rrd-hl" + (pc.state === "text" ? " rrd-hl--text" : "");
+    mark.dataset.rrdHlComment = pc.ids.join(" ");
+    mark.title = "查看划线评论";
+    mark.textContent = text.slice(pc.s, pc.e);
+    frag.appendChild(mark);
+    cursor = pc.e;
+  });
+  if(cursor < text.length) frag.appendChild(document.createTextNode(text.slice(cursor)));
+  node.parentNode.replaceChild(frag, node);
 }
 /* 手写拆分文本节点，跨标签的引用按段各自包 mark，正文结构不被改动；
    state=text 时加虚线样式，提示这是按文本兜底匹配、不是精确锚点。 */
@@ -149332,7 +149557,7 @@ function showNewReqDocPreview(meta, html){
     $("newReqDocPreviewMeta").textContent = meta;
     $("newReqDocPreviewMeta").title = meta;
   }
-  if($("newReqDocPreviewFrame")) $("newReqDocPreviewFrame").srcdoc = docPreviewDocument(html);
+  if($("newReqDocPreviewFrame")) $("newReqDocPreviewFrame").srcdoc = docPreviewDocument(reqDocHtmlPadImg(html, { original: true }));
   if($("newReqDocPreview")) $("newReqDocPreview").hidden = false;
 }
 function resetNewReqDocPreview(){
@@ -153770,7 +153995,7 @@ function reqDocRunSelAct(act, snap, value){
     if(reqDocSelInReader()){
       if(!rrdCommentsDocId) return;
       toggleRrdComments(true);
-      setRrdQuote(snap.text, null);
+      setRrdQuote(snap.text, snap.start != null && snap.end != null ? { start: snap.start, end: snap.end } : null);
       reqDocSelHide();
       var rta = $("rrdCommentInput");
       if(rta) rta.focus();
@@ -157209,7 +157434,7 @@ function closeDocImportPreview(){
 function openDocImportPreview(file, html, label, onConfirm){
   importPreviewConfirm = onConfirm || null;
   if($("docImportPreviewMeta")) $("docImportPreviewMeta").textContent = docImportMetaText(file, label, html);
-  if($("docImportPreviewFrame")) $("docImportPreviewFrame").srcdoc = docPreviewDocument(html);
+  if($("docImportPreviewFrame")) $("docImportPreviewFrame").srcdoc = docPreviewDocument(reqDocHtmlPadImg(html, { original: true }));
   UI.openModal($("dlgDocImportPreview"));
 }
 function onReqDocImportFile(e){
@@ -157390,7 +157615,9 @@ function rrdInlineApplyImport(view, name, md){
   if(!view || rrdInlineVditorView() !== view) return;
   var before = "";
   try{ before = view.getMarkdown(); }catch(e){ before = ""; }
-  Promise.resolve(view.importMarkdown(md == null ? "" : String(md))).then(function(ok){
+  /* 导入的 Markdown 与打开文档同一口径：显示前补部署前缀，保存时 reqDocMdStripImg 再摘掉，
+     否则回环导入里的 /api/attachments 图片会在 /hourglass 前缀下 404 */
+  Promise.resolve(view.importMarkdown(reqDocMdPadImg(md == null ? "" : String(md)))).then(function(ok){
     if(!ok){ toast("导入失败，请重试", "bad"); return; }
     if(rrdInlineVditorView() !== view) return;
     rrdInlineMarkDirty();
@@ -157580,6 +157807,9 @@ function exportAttachHint(){
   return n ? "（附件 " + n + " 个需单独下载）" : "";
 }
 function exportReqDocFromReader(docId){
+  rrdFlushInlineBeforeExport(docId, function(){ exportReqDocFromReaderNow(docId); });
+}
+function exportReqDocFromReaderNow(docId){
   var doc = reqDocById(docId);
   if(!doc){ toast("文档信息未加载", "bad"); return; }
   var seq = ++readerExportSeq;
@@ -157627,6 +157857,9 @@ function exportReqDocMarkdownFile(title, html){
   });
 }
 function exportReqDocMarkdownFromReader(docId){
+  rrdFlushInlineBeforeExport(docId, function(){ exportReqDocMarkdownFromReaderNow(docId); });
+}
+function exportReqDocMarkdownFromReaderNow(docId){
   var doc = reqDocById(docId);
   if(!doc){ toast("文档信息未加载", "bad"); return; }
   var seq = ++readerExportSeq;
@@ -157852,6 +158085,9 @@ function reqDocFullById(id){
   return API.get("/api/req-docs/" + encodeURIComponent(id));
 }
 function exportReqDocWordFromReader(docId){
+  rrdFlushInlineBeforeExport(docId, function(){ exportReqDocWordFromReaderNow(docId); });
+}
+function exportReqDocWordFromReaderNow(docId){
   var doc = reqDocById(docId);
   if(!doc){ toast("文档信息未加载", "bad"); return; }
   reqDocFullById(docId).then(function(full){
@@ -157861,6 +158097,9 @@ function exportReqDocWordFromReader(docId){
   }).catch(function(ex){ toast(ex.message || "导出失败", "bad"); });
 }
 function exportReqDocPdfFromReader(docId){
+  rrdFlushInlineBeforeExport(docId, function(){ exportReqDocPdfFromReaderNow(docId); });
+}
+function exportReqDocPdfFromReaderNow(docId){
   var doc = reqDocById(docId);
   if(!doc){ toast("文档信息未加载", "bad"); return; }
   reqDocFullById(docId).then(function(full){
@@ -158883,14 +159122,25 @@ function populateReqDocSelect(keep){
   });
 
   /* 阅读大纲跟随滚动：滚动发生在 .view 容器里，用捕获阶段接住任意容器滚动 */
-  document.addEventListener("scroll", scheduleRrdTocActive, true);
-  window.addEventListener("resize", function(){ scheduleRrdTocActive(); applyDocWideState(); refreshDocWidthAvail(); });
+  document.addEventListener("scroll", function(e){
+    if(e.target === rrdScrollRoot()) scheduleRrdCommentsHeight();
+    scheduleRrdTocActive();
+  }, true);
+  window.addEventListener("resize", function(){ scheduleRrdTocActive(); applyDocWideState(); refreshDocWidthAvail(); scheduleRrdCommentsHeight(); });
+  if(window.ResizeObserver && !rrdCmtSizeRO){
+    try{
+      rrdCmtSizeRO = new ResizeObserver(function(){ scheduleRrdCommentsHeight(); });
+      var cmtViewBox = $("view-requirements");
+      if(cmtViewBox) rrdCmtSizeRO.observe(cmtViewBox);
+    }catch(e){ rrdCmtSizeRO = null; }
+  }
   /* 应用内全屏不触发 resize（原生全屏会），编辑体高度与目录滚动位置要手动补一次 */
   window.addEventListener("ds:fullscreen", function(){
     rrdInlineSyncHeight();
     applyDocWideState();
     refreshDocWidthAvail();
     scheduleRrdTocActive();
+    scheduleRrdCommentsHeight();
   });
   /* 关标签页/刷新时把最后的阅读位置存下来（滚动里的 600ms 防抖可能来不及触发） */
   window.addEventListener("pagehide", function(){ saveRrdPosNow(); });
@@ -161093,17 +161343,22 @@ function rrdAiReaderSave(view){
   return rrdInlineAutoSave();
 }
 /* 请求提案前先把阅读画布上未保存的改动手动落库，保证 AI 读到的是眼下这一版 */
-function rrdAiFlushReader(docId, view, fn){
+function rrdAiFlushReader(docId, view, fn, tips){
+  tips = tips || {};
+  var conflictMsg = tips.conflict || "保存冲突：文档已被他人修改，请先处理保存冲突再试";
+  var failMsg = tips.fail || "正文保存失败，稍后再试";
+  var titleMsg = tips.title || "先填写标题，再使用 AI 功能";
+  var offlineMsg = tips.offline || "网络断开，恢复连接后再试";
   var st = rrdInline;
   if(!st || st.id !== docId || st.view !== view){ fn(); return; }
-  if(st.conflict){ toast("保存冲突：文档已被他人修改，请先处理保存冲突再试", "warn"); return; }
+  if(st.conflict){ toast(conflictMsg, "warn"); return; }
   if(st.saving && st.savePromise){
     st.savePromise.then(function(saved){
       if(!rrdInline || rrdInline !== st) return;
-      if(st.conflict){ toast("保存冲突：文档已被他人修改，请先处理保存冲突再试", "warn"); return; }
-      if(st.dirty){ rrdAiFlushReader(docId, view, fn); return; }
-      if(saved) fn(); else toast("正文保存失败，稍后再试", "warn");
-    }, function(){ if(rrdInline === st) toast("正文保存失败，稍后再试", "warn"); });
+      if(st.conflict){ toast(conflictMsg, "warn"); return; }
+      if(st.dirty){ rrdAiFlushReader(docId, view, fn, tips); return; }
+      if(saved) fn(); else toast(failMsg, "warn");
+    }, function(){ if(rrdInline === st) toast(failMsg, "warn"); });
     return;
   }
   if(!st.dirty){
@@ -161113,13 +161368,13 @@ function rrdAiFlushReader(docId, view, fn){
   if(!String(st.titleValue || "").trim()){
     st.needTitle = true;
     rrdInlineRenderState();
-    toast("先填写标题，再使用 AI 功能", "warn");
+    toast(titleMsg, "warn");
     return;
   }
   if(!navigator.onLine){
     st.offline = true;
     rrdInlineRenderState();
-    toast("网络断开，恢复连接后再试", "warn");
+    toast(offlineMsg, "warn");
     return;
   }
   st.restored = false; st.needTitle = false; st.offline = false;
@@ -161128,9 +161383,9 @@ function rrdAiFlushReader(docId, view, fn){
   clearTimeout(st.autoRetryTimer); st.autoRetryTimer = null;
   rrdInlineAutoSave().then(function(saved){
     if(!rrdInline || rrdInline !== st) return;
-    if(st.conflict){ toast("保存冲突：文档已被他人修改，请先处理保存冲突再试", "warn"); return; }
+    if(st.conflict){ toast(conflictMsg, "warn"); return; }
     if(saved && !st.dirty){ fn(); return; }
-    toast("正文保存失败，稍后再试", "warn");
+    toast(failMsg, "warn");
   });
 }
 /* 阅读页发起 AI 前，先把阅读面上的未落库改动补齐保存（后端 AI 读的是库里的正文）；
@@ -161139,6 +161394,17 @@ function rrdFlushInlineBeforeAi(docId, fn){
   var st = rrdInline;
   if(!st || st.id !== docId || !st.view){ fn(); return; }
   rrdAiFlushReader(docId, st.view, fn);
+}
+/* 导出前先把阅读面上的未保存改动落库，导出内容与作者眼下看到的一致 */
+function rrdFlushInlineBeforeExport(docId, fn){
+  var st = rrdInline;
+  if(!st || st.id !== docId || !st.view){ fn(); return; }
+  rrdAiFlushReader(docId, st.view, fn, {
+    conflict: "保存冲突：文档已被他人修改，请先处理保存冲突再导出",
+    fail: "正文保存失败，稍后再导出",
+    title: "先填写标题，再导出文档",
+    offline: "网络断开，恢复连接后再导出"
+  });
 }
 function rrdAiWaitVditor(docId, ready, attempt){
   if(!rrdAiReadingSurface(docId)) return;
@@ -182784,7 +183050,7 @@ __NS["views/health.js"] = (function(){
    只读核对缺口，不修改任何对象。AI 只在用户点击后打开助手草拟处理建议，
    页面上展示的每个数字都来自 /api/chain-health 的实时汇总。 */
 
-var { isAssistantEnabled, openAssistantWith } = __NS["core/assistant.js"];
+var { openAssistantLazy, readAiPref } = __NS["core/ai-entry.js"];
 
 
 
@@ -183043,7 +183309,7 @@ function insightHTML(d){
     : '<span class="tag tag-success">0 条待补</span>';
   var acts = '<button class="btn sm ghost" type="button" data-ch-recheck">' + icon("refresh", 14) + ' 重新体检</button>'
     + '<button class="btn sm ghost" type="button" data-ch-export">' + icon("download", 14) + ' 导出清单</button>';
-  if(isAssistantEnabled() && gaps){
+  if(readAiPref() && gaps){
     acts = '<button class="btn sm" type="button" data-ch-ai-all><span class="spark" aria-hidden="true">✦</span> 按类生成处理草稿</button>' + acts;
   }
   var notes = (d.notes || []).map(function(n){ return esc(n); }).join("<br>");
@@ -183059,7 +183325,7 @@ function insightHTML(d){
     + '<p class="ch-reason">' + esc(reason) + '</p>'
     + '<div class="ch-acts">' + acts + '</div>'
     + (notes ? '<p class="ch-note">' + notes + '</p>' : "")
-    + (!isAssistantEnabled() && gaps
+    + (!readAiPref() && gaps
       ? '<div class="ch-degraded">' + icon("alert", 13)
         + '<span>AI 助手尚未开启，当前只提供规则缺口与明细；在「个人设置 → AI 设置」开启后可生成处理草稿。</span></div>'
       : "")
@@ -183236,7 +183502,7 @@ function bulkHTML(){
     + '<span class="sel">已选 ' + items.length + ' 项</span>'
     + '<span class="tag ghost">' + esc(label.join(" · ")) + '</span>'
     + '<span class="sp"></span>'
-    + (isAssistantEnabled()
+    + (readAiPref()
       ? '<button class="btn sm ghost" type="button" data-ch-ai-sel><span class="spark" aria-hidden="true">✦</span> 为选中项生成处理草稿</button>'
       : "")
     + '<button class="btn sm ghost" type="button" data-ch-sel-clear">清空选择</button></div>';
@@ -183446,11 +183712,12 @@ function selectionPrompt(items){
 }
 
 function openAI(prompt){
-  if(!isAssistantEnabled()){
+  if(!readAiPref()){
     toast("AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用", "warn");
     return;
   }
-  openAssistantWith(prompt, { send: true });
+  openAssistantLazy(prompt, { send: true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 
 function openCase(reqId, caseId){
@@ -185204,7 +185471,7 @@ __NS["views/phase.js"] = (function(){
 
 
 var esc = esc2;
-var { isAssistantEnabled, openAssistantWith } = __NS["core/assistant.js"];
+var { openAssistantLazy, readAiPref } = __NS["core/ai-entry.js"];
 
 var { openReminderModal, offerReminderSuggestion } = __NS["core/reminders.js"];
 
@@ -185891,7 +186158,7 @@ function vlistToolbarHTML(){
     + '<button class="btn sm ghost smart-sort-dir" type="button" data-vlist-sortdir aria-label="切换排序方向" title="' +
       (vlistSortDir() === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' +
       (vlistSortDir() === "desc" ? "↓" : "↑") + '</button>'
-    + (isAssistantEnabled() ? '<button class="link-btn vlist-ai" type="button" data-vlist-ai>✦ AI 汇总</button>' : '')
+    + (readAiPref() ? '<button class="link-btn vlist-ai" type="button" data-vlist-ai>✦ AI 汇总</button>' : '')
     + '<div class="vlist-search">' + icon("search", 14)
     + '<input type="search" data-vlist-q value="' + esc(listUi.q) + '" placeholder="搜索版本名称" aria-label="搜索版本名称" autocomplete="off"></div>'
     + '</div>';
@@ -186374,7 +186641,7 @@ function vlistAiPrompt(){
     + "请按优先级给出这周先推进哪些版本、各自的卡点，以及部分发布还需要补的发布动作。";
 }
 function openVlistAi(){
-  if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+  if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
   if(allVersionsPage.hasMore){
     toast("正在汇总全部版本…", "fs");
     API.getAllPages("/api/versions/cross-project").then(function(rows){
@@ -186388,7 +186655,8 @@ function openVlistAi(){
   }
   var prompt = vlistAiPrompt();
   if(!prompt){ toast("当前范围内还没有可汇总的版本", "warn"); return; }
-  openAssistantWith(prompt, { replace: true });
+  openAssistantLazy(prompt, { replace: true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 function loadVersionList(){
   /* 默认停在「全部项目」，项目 / 项目集由范围下拉自行选择；深链 ?pmode=allversions 也落全部 */
@@ -202748,7 +203016,7 @@ var esc = esc2;
 
 
 
-var { openAssistantWith } = __NS["core/assistant.js"];
+var { openAssistantLazy, readAiPref } = __NS["core/ai-entry.js"];
 
 var host = null, seq = 0;
 var ver = null, reqId = "", versionId = "";
@@ -203189,7 +203457,9 @@ function draftDeviation(){
   parts.push("实际记录：环境 " + releaseEnvironmentName(form.environment) + "，结果 " + (labels[form.result] || form.result)
     + (form.occurredAt ? "，时间 " + form.occurredAt.replace("T", " ") : ""));
   parts.push("偏差项：" + (st.deviations.length ? st.deviations.join("、") : "无"));
-  openAssistantWith(parts.join("\n"), { replace:true });
+  if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+  openAssistantLazy(parts.join("\n"), { replace:true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 function affectsRows(){
   var plan = selectedPlan();
@@ -206654,13 +206924,19 @@ function aiRiskPrefillForm(key){
 function ignoreAiRisk(key){
   var it = aiRiskByKey(key);
   if(!it) return;
+  var idx = aiRiskState.items.indexOf(it), scope = aiRiskState.scope;
   aiRiskState.items = aiRiskState.items.filter(function(x){ return x.key !== key; });
   aiRiskState.total = Math.max(0, aiRiskState.total - 1);
   paintRiskAiCard();
   API.post("/api/ai/insights/action/ignore", { insightKey: key }).then(function(){
     toast("已忽略这条建议", "fs");
   }).catch(function(ex){
-    toast(ex && ex.message || "忽略失败，已先从列表移除", "warn");
+    if(aiRiskState.scope === scope && !aiRiskByKey(key)){
+      aiRiskState.items.splice(Math.min(idx, aiRiskState.items.length), 0, it);
+      aiRiskState.total += 1;
+      paintRiskAiCard();
+    }
+    toast(ex && ex.message ? ex.message + "；已恢复该条建议" : "忽略失败，已恢复该条建议", "warn");
   });
 }
 function removeAiRiskByTask(taskId){
@@ -206921,6 +207197,7 @@ function openRiskForm(risk){
   formReq.addEventListener("change", function(){
     current.versionId = "";
     current.demandId = "";
+    current.taskId = "";
     refreshOptions();
   });
   layer.addEventListener("click", function(e){
@@ -207155,6 +207432,7 @@ __NS["views/risks.js"] = (function(){
 
 
 
+var { readAiPref, openAssistantLazy } = __NS["core/ai-entry.js"];
 var esc = esc2;
 
 var { fullscreenButtonHTML } = __NS["core/fullscreen.js"];
@@ -207167,6 +207445,7 @@ function riskSortDir(){ return filter.sortDir === "asc" || filter.sortDir === "d
 var extra = { overdue:[], blocked:[], stagnant:[] };
 var moreLoading = {};
 var qTimer = null;
+var risksAiDismissed = {};
 var KIND_META = {
   overdue: { title:"逾期", cls:"overdue" },
   blocked: { title:"被阻塞", cls:"blocked" },
@@ -207325,11 +207604,109 @@ function railHTML(){
     '<div class="risk-rail-note">' + icon("clock", 13) + '<span>每天 18:30 自动刷新快照</span></div>' +
   '</aside>';
 }
+/* AI 主动建议：先用规则筛出逾期/阻塞/停滞信号，用户点击后才把当前范围事实交给助手；不自动调模型 */
+function risksAiStats(){
+  if(!cache) return null;
+  var c = cache.counts || {};
+  var overdue = typeof c.overdue === "number" ? c.overdue : (cache.overdue || []).length;
+  var blocked = typeof c.blocked === "number" ? c.blocked : (cache.blocked || []).length;
+  var stagnant = typeof c.stagnant === "number" ? c.stagnant : (cache.stagnant || []).length;
+  return { overdue:overdue, blocked:blocked, stagnant:stagnant, overloaded:cache.overloaded || [] };
+}
+function risksAiScopeLabel(){
+  var bits = [filter.scope === "mine" ? "我负责" : "全部项目"];
+  if(filter.owner) bits.push("负责人 " + filter.owner);
+  if(filter.q) bits.push("搜索“" + filter.q + "”");
+  return bits.join(" · ");
+}
+function risksAiSig(){
+  var s = risksAiStats();
+  if(!s) return "";
+  return [filter.scope || "all", cache.today || "", s.overdue, s.blocked, s.stagnant, s.overloaded.length].join("|");
+}
+function risksAiAdviceHTML(){
+  var s = risksAiStats();
+  if(!s || (!s.overdue && !s.blocked && !s.stagnant)) return "";
+  var sig = risksAiSig();
+  if(risksAiDismissed[sig]) return "";
+  var aiOn = readAiPref();
+  var tags = [];
+  if(s.overdue) tags.push('<span class="mini-tag over">逾期 ' + s.overdue + ' 项</span>');
+  if(s.blocked) tags.push('<span class="mini-tag warn">被阻塞 ' + s.blocked + ' 项</span>');
+  if(s.stagnant) tags.push('<span class="mini-tag mute">7 天未动 ' + s.stagnant + ' 项</span>');
+  if(s.overloaded.length) tags.push('<span class="mini-tag over">' + s.overloaded.length + ' 人超载</span>');
+  return '<section class="ai-advice" data-risks-ai-card aria-label="AI 逾期与阻塞建议">'
+    + '<div class="ai-advice-head"><span class="ai-advice-badge"><span class="spark" aria-hidden="true">✦</span>AI 建议</span>'
+    + '<span class="tag tag-ghost">规则检测 · 只读</span>'
+    + '<span class="ai-advice-meta">只给建议，不会自动催办、改派或修改工作项</span>'
+    + '<span class="ai-advice-sp"></span>'
+    + '<button class="icon-btn xs" type="button" data-risks-ai-dismiss aria-label="收起本次建议" title="收起本次建议">' + icon("close", 12) + '</button></div>'
+    + '<div class="ai-advice-body">'
+    + '<div class="ai-advice-verdict"><span>当前范围（' + esc(risksAiScopeLabel()) + '）有 ' + (s.overdue + s.blocked + s.stagnant) + ' 项次风险信号</span>' + tags.join("") + '</div>'
+    + '<p class="ai-advice-text">可以让 AI 根据当前范围的逾期、阻塞、停滞清单与超载成员事实，给出今日处理顺序、具体动作和沟通对象；只输出草稿，由你确认后自行处理。</p>'
+    + (aiOn
+        ? '<div class="ai-advice-acts"><button class="btn sm primary" type="button" data-risks-ai-advice><span class="spark" aria-hidden="true">✦</span> 让 AI 给出今日处理建议</button>'
+          + '<span class="ai-advice-foot">会带上当前范围的前几项清单、逾期/阻塞天数与超载成员汇总</span></div>'
+        : '<div class="ai-advice-degraded">' + icon("alert", 13)
+          + '<span>AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用。</span></div>')
+    + '</div></section>';
+}
+function paintRisksAdvice(){
+  var box = $("risksAiAdvice");
+  if(!box) return;
+  var html = risksAiAdviceHTML();
+  box.innerHTML = html;
+  box.hidden = !html;
+}
+function risksAdvicePrompt(){
+  if(!cache) return "";
+  var s = risksAiStats();
+  if(!s || (!s.overdue && !s.blocked && !s.stagnant)) return "";
+  var lines = [];
+  lines.push("请基于以下逾期、阻塞与停滞事实，给出今日处理顺序与推进建议（只输出建议草稿，由我人工确认后操作）：");
+  lines.push("- 统计范围：" + risksAiScopeLabel() + "（快照 " + (cache.today || "") + "）");
+  lines.push("- 分组计数（同一工作项可能同时计入逾期、阻塞或停滞）：逾期 " + s.overdue + " 项，被阻塞 " + s.blocked + " 项，7 天未动 " + s.stagnant + " 项");
+  var maxDays = cache.stats ? Number(cache.stats.overdueMaxDays) || 0 : 0;
+  if(maxDays) lines.push("- 最长逾期：" + maxDays + " 天");
+  function taskLine(t, kind){
+    var bits = [t.title || "未命名", t.reqName || "未归类", t.owner ? "负责人 " + t.owner : "未指派"];
+    if(t.priority) bits.push("优先级 " + t.priority);
+    if(kind === "overdue") bits.push((t.dueDate ? "截止 " + t.dueDate + "，" : "") + riskText(t, kind, cache.today));
+    else if(kind === "blocked") bits.push("阻塞原因：" + (t.blockedReason || "未填写"));
+    else bits.push(riskText(t, kind, cache.today));
+    return bits.join("，");
+  }
+  var top = railTop();
+  if(top.length){
+    lines.push("- 今天先做（规则排序前 " + top.length + " 项）：" + top.map(function(x, i){
+      return (i + 1) + ") " + taskLine(x.t, x.kind);
+    }).join("；"));
+  }
+  ["overdue", "blocked", "stagnant"].forEach(function(kind){
+    var rows = rowsOf(kind);
+    if(!rows.length) return;
+    var list = rows.slice(0, 6);
+    lines.push("- " + KIND_META[kind].title + "工作项（当前清单已加载 " + rows.length + " 项，列出前 " + list.length + " 项）："
+      + list.map(function(t){ return taskLine(t, kind); }).join("；"));
+  });
+  if(s.overloaded.length){
+    lines.push("- 超载成员（全空间负载，不随本页筛选变化）：" + s.overloaded.slice(0, 5).map(function(m){
+      var gap = m.capacityGapMinutes != null ? Number(m.capacityGapMinutes) || 0 : 0;
+      return m.name + "（负载 " + (Number(m.loadPct) || 0) + "%，待完成 " + Math.round((Number(m.remainingMinutes) || 0) / 60 * 10) / 10 + "h"
+        + (gap < 0 ? "，缺口 " + Math.round(-gap / 60 * 10) / 10 + "h" : "") + "）";
+    }).join("；"));
+  }
+  lines.push("");
+  lines.push("请输出：1）今天最该先处理的 2–3 项及理由（结合逾期天数、阻塞、停滞与负责人负载）；2）每项建议的具体动作（催办、转风险登记、拆分或请人协助）与沟通对象；3）哪些可以延后；4）需要人工确认的风险点。");
+  lines.push("只输出建议草稿供人工确认：不要创建或修改任何对象，不要编造未列出的对象、数字或人名。");
+  return lines.join("\n");
+}
 function renderRiskLists(){
   var main = $("riskMain");
   if(main) main.innerHTML = riskGroupHTML("overdue") + riskGroupHTML("blocked") + riskGroupHTML("stagnant");
   var rail = $("riskRail");
   if(rail) rail.innerHTML = railHTML();
+  paintRisksAdvice();
   syncFilterUi();
 }
 function syncFilterUi(){
@@ -207358,6 +207735,7 @@ function syncFilterUi(){
 }
 function renderRisks(){
   var today = cache.today, over = cache.overloaded || [];
+  var aiCard = risksAiAdviceHTML();
   var overdueN = cache.totals && cache.totals.all ? Number(cache.totals.all.overdue) || 0 : (cache.overdue || []).length;
   var nudgeAll = canManage()
     ? '<button class="btn sm" type="button" data-nudge-all ' + (overdueN ? '' : 'disabled') + '>' + icon("bell", 13) + '催办逾期 ' + overdueN + '</button>'
@@ -207400,6 +207778,7 @@ function renderRisks(){
       '</select>' +
       '<button class="btn sm ghost smart-sort-dir" type="button" data-risk-sortdir aria-label="切换排序方向" title="' + (riskSortDir() === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' + (riskSortDir() === "desc" ? "↓" : "↑") + '</button>' +
     '</div>' +
+    '<div id="risksAiAdvice"' + (aiCard ? '' : ' hidden') + '>' + aiCard + '</div>' +
     '<div class="risk-layout"><div id="riskMain"></div><div id="riskRail"></div></div>';
   syncFilterUi();
   renderRiskLists();
@@ -207505,6 +207884,19 @@ function nudge(ids){
     .catch(function(ex){toast(ex.message||"催办失败","bad");}).then(function(){sending=false;});
 }
 if($("risksBody"))$("risksBody").addEventListener("click",function(e){
+  if(e.target.closest("[data-risks-ai-dismiss]")){
+    var aiSig = risksAiSig();
+    if(aiSig) risksAiDismissed[aiSig] = true;
+    paintRisksAdvice();
+    return;
+  }
+  if(e.target.closest("[data-risks-ai-advice]")){
+    if(!readAiPref()){ toast("AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用", "warn"); return; }
+    var aiPrompt = risksAdvicePrompt();
+    if(!aiPrompt) return;
+    openAssistantLazy(aiPrompt, { send:true }).catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
+    return;
+  }
   if(e.target.closest("[data-empty-action]")){loadRisks();return;}
   if(e.target.closest("[data-risk-overload]")){showView("workload");return;}
   if(e.target.closest("[data-risk-register]")){showView("riskregister");return;}
@@ -207557,7 +207949,7 @@ __NS["views/set-versions.js"] = (function(){
 var esc = esc2;
 
 
-var { isAssistantEnabled, openAssistantWith } = __NS["core/assistant.js"];
+var { openAssistantLazy, readAiPref } = __NS["core/ai-entry.js"];
 
 
 
@@ -207596,10 +207988,11 @@ function versionSetId(v){
   return (p && p.setId) || state.setId;
 }
 /* AI 只出草稿：打开助手并预填，发送仍由用户确认 */
-function aiReady(){ return isAssistantEnabled(); }
+function aiReady(){ return readAiPref(); }
 function aiDraft(prompt){
   if(!aiReady()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
-  openAssistantWith(prompt, { replace:true });
+  openAssistantLazy(prompt, { replace:true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 function aiDraftBtn(attr, text){
   return aiReady() ? '<button class="link-btn sv-ai" type="button" ' + attr + '>✦ ' + text + '</button>' : '';
@@ -216485,7 +216878,7 @@ __NS["views/testcases.js"] = (function(){
 /* views/testcases · 测试用例：用例库、执行结果标记、失败一键转缺陷 */
 
 var { apply: aiApplyCapabilities, get: aiCap, ready: aiReady } = __NS["core/ai-actions.js"];
-var { isAssistantEnabled, openAssistantWith } = __NS["core/assistant.js"];
+var { openAssistantLazy, readAiPref } = __NS["core/ai-entry.js"];
 var { runPageCapability } = __NS["core/ai-field.js"];
 
 var { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } = __NS["core/ai-progress.js"];
@@ -229006,11 +229399,12 @@ function planFailureTriagePrompt(){
 }
 function runPlanFailureTriage(){
   if(!planDetail) return;
-  if(!isAssistantEnabled()){
+  if(!readAiPref()){
     toast("还没有可用的 AI：先在「个人设置 → AI 设置」里配置", "warn");
     return;
   }
-  openAssistantWith(planFailureTriagePrompt(), { send: true });
+  openAssistantLazy(planFailureTriagePrompt(), { send: true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 
 var planReqBusy = {};
@@ -233304,7 +233698,9 @@ if($("btnCaseAi")) $("btnCaseAi").addEventListener("click", function(){ openAiCa
 if($("btnCaseAudit")) $("btnCaseAudit").addEventListener("click", aiStartCaseAudit);
 /* AI 分诊：只读能力路由到助手，范围由服务端按可见项目解析，前端不拼筛选参数 */
 if($("btnDefTriage")) $("btnDefTriage").addEventListener("click", function(){
-  openAssistantWith("帮我做缺陷分诊，看看哪些缺陷应该优先处理", { send: true });
+  if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+  openAssistantLazy("帮我做缺陷分诊，看看哪些缺陷应该优先处理", { send: true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 });
 /* 工具条 AI 按钮（生成用例 / 检查完整性 / 分诊）跟注册表对齐：不可用时置灰，
    点击由全局拦截给原因；注册表缺失保持原样。显隐仍由 syncModeUI 按页签与权限控制 */
@@ -234887,7 +235283,9 @@ $("runsList").addEventListener("click", function(e){
   if(diagnose){
     var dcase = caseById(runsCaseId);
     var dtitle = (dcase && dcase.title) || runsCaseTitle || "这条用例";
-    openAssistantWith("用例「" + cut(dtitle, 40) + "」最近的执行失败了，请结合执行记录、逐步结果和失败证据帮我诊断原因。");
+    if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+    openAssistantLazy("用例「" + cut(dtitle, 40) + "」最近的执行失败了，请结合执行记录、逐步结果和失败证据帮我诊断原因。")
+      .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
     return;
   }
   var bug = e.target.closest("[data-run-bug]");
@@ -236477,7 +236875,7 @@ __NS["views/version.js"] = (function(){
    写操作不在此重写：统一借版本页的弹窗（同一份校验、留痕与 CAS），见 phase.js 的 openVersionTool。 */
 
 
-var { focusAssistantInput, isAssistantBusy, isAssistantEnabled, openAssistantWith } = __NS["core/assistant.js"];
+var { ensureAssistant, readAiPref } = __NS["core/ai-entry.js"];
 
 
 
@@ -236632,8 +237030,22 @@ var VERSION_AI_QUICK_TABS = {
   overview:["releaseCheck"],
   log:["releaseCheck"]
 };
+function openVersionAssistant(prompt, opts, checkBusy){
+  ensureAssistant().then(function(m){
+    if(!m.isAssistantEnabled || !m.isAssistantEnabled()){
+      toast("问沙漏已在个人设置中关闭", "warn");
+      return;
+    }
+    if(checkBusy && m.isAssistantBusy && m.isAssistantBusy()){
+      toast("助手正在回答，等这一轮结束后再继续", "warn");
+      return;
+    }
+    m.openAssistantWith(prompt || "", opts || {});
+    if(m.focusAssistantInput) m.focusAssistantInput();
+  }).catch(function(){ toast("问沙漏暂时不可用，请稍后重试", "bad"); });
+}
 function aiQuickHTML(){
-  if(!st.id || !isAssistantEnabled()) return "";
+  if(!st.id || !readAiPref()) return "";
   var canWrite = writable() && !readOnly();
   var chips = (VERSION_AI_QUICK_TABS[st.tab] || []).map(function(k){
     var q = VERSION_AI_QUICK[k];
@@ -240164,7 +240576,7 @@ function releaseInsightHTML(){
     reason = "阻断项与提醒均已清零" + (bits.length ? "，但仍需留意 " + bits.join("、") + "。" : "；记录发布后交付报告草稿会自动生成。");
   }
   var canRecord = st.version && st.version.canPublish === true && !readOnly();
-  var aiOn = isAssistantEnabled();
+  var aiOn = readAiPref();
   var acts = "";
   if(aiOn){
     if(blockers || reminders) acts += '<button class="btn sm soft" type="button" data-vd-rel-ai="tasks">生成处理清单</button>';
@@ -242684,9 +243096,8 @@ function wire(){
     if(e.target.closest("[data-vd-copy-link]")){ copyDeepLink(deepLinkBase() + routeHash(), "已复制版本链接"); return; }
     /* 页头「问沙漏」与其他页面一致：打开右下角浮层，不再停靠版本页右栏 */
     if(e.target.closest("[data-ai-open]")){
-      if(!isAssistantEnabled()) return;
-      openAssistantWith("");
-      focusAssistantInput();
+      if(!readAiPref()) return;
+      openVersionAssistant("");
       e.stopPropagation();
       return;
     }
@@ -242786,7 +243197,7 @@ function wire(){
     if(e.target.closest("[data-vd-cmt-retry]")){ extra.comments.error = ""; loadComments(false); return; }
     var aiInlineHit = e.target.closest("[data-vd-ai-inline]");
     if(aiInlineHit){
-      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+      if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
       openAiInline(aiInlineHit.getAttribute("data-vd-ai-inline"));
       return;
     }
@@ -242824,22 +243235,15 @@ function wire(){
     }
     var aiQuick = e.target.closest("[data-vd-ai-quick]");
     if(aiQuick){
-      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+      if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
       /* 回答还在流式输出时再点入口：说明原因，别静默吞掉这次点击 */
-      if(isAssistantBusy()){
-        toast("助手正在回答，等这一轮结束后再继续", "warn");
-        return;
-      }
-      openAssistantWith(aiQuick.getAttribute("data-vd-ai-quick"), { send:true });
-      focusAssistantInput();
+      openVersionAssistant(aiQuick.getAttribute("data-vd-ai-quick"), { send:true }, true);
       return;
     }
     var relAi = e.target.closest("[data-vd-rel-ai]");
     if(relAi){
-      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
-      if(isAssistantBusy()){ toast("助手正在回答，等这一轮结束后再继续", "warn"); return; }
-      openAssistantWith(releaseInsightPrompt(relAi.getAttribute("data-vd-rel-ai")), { send:true });
-      focusAssistantInput();
+      if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+      openVersionAssistant(releaseInsightPrompt(relAi.getAttribute("data-vd-rel-ai")), { send:true }, true);
       return;
     }
     var sideMore = e.target.closest("[data-vd-side-more]");
@@ -246689,6 +247093,6 @@ window.__HG_MODULES__["riskregister"] = __NS["views/riskregister.js"];
 window.__HG_MODULES__["reminders"] = __NS["views/reminders.js"];
 })();
 </script>
-<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-12-16 15:00</span></div>
+<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-12-17 05:34</span></div>
 </body>
 </html>
