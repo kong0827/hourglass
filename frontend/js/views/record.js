@@ -359,6 +359,7 @@ function openExecutorPicker(anchor){
     currentId:found ? found.id : "", currentName:cur ? cur.name : "",
     unavailable:(form.executorUserId && !found) ? { id:form.executorUserId, name:cur ? cur.name : form.executorUserId } : null,
     allowClear:false,
+    rec:{ params:{ role:"executor", title:(ver && ver.name) || "", projectId:reqId || "" } },
     emptyText:"覆盖项目的花名册里暂无可执行成员",
     foot:"<b>岗位</b> = 空间默认岗位；执行人必须是当前空间成员，保存时服务端会再校验。",
     onPick:function(o){

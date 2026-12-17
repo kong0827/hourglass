@@ -291,6 +291,29 @@
     LIMIT #{limit}
   </select>
 
+  <!-- 可合并需求候选：在 SQL 里先收窄到可见、活跃、同项目，避免已关闭或其他项目占满 LIMIT 后漏掉本项目的重复需求 -->
+  <select id="selectMergeCandidates" resultType="com.hourglass.dto.SimilarSourceRow">
+    SELECT d.id, d.demand_no AS itemNo, d.title, LEFT(d.description, 400) AS description,
+           d.req_id AS projectId, r.name AS projectName, d.status AS status
+    FROM demand d
+    LEFT JOIN requirement r ON r.workspace_id = d.workspace_id AND r.id = d.req_id
+    WHERE d.workspace_id = #{workspaceId}
+      AND d.deleted_at IS NULL
+      AND d.title IS NOT NULL AND d.title != ''
+      AND d.req_id IS NOT NULL AND d.req_id != ''
+      AND COALESCE(d.status, '') NOT IN ('done', 'closed', 'rej', 'canceled', 'cancelled')
+      <if test="viewerId != null">
+        AND NOT EXISTS (SELECT 1 FROM project_member pm
+                        WHERE pm.workspace_id = d.workspace_id
+                          AND pm.project_id = d.req_id
+                          AND pm.user_id = #{viewerId}
+                          AND pm.access = 'none')
+      </if>
+      <if test="projectId != null"> AND d.req_id = #{projectId} </if>
+    ORDER BY d.updated_at DESC, d.id
+    LIMIT #{limit}
+  </select>
+
   <!-- 待确认队列：按需求聚合，只提示跨过完成或交付边界、证据还差一步的需求。
        cases：工作项全部完成但用例未全部通过；version：已完成但没有目标版本；
        evidence：目标版本已发布，但还没有该需求的有效发布或人工交付。 -->

@@ -14,4 +14,6 @@ public class SimilarSourceRow {
     private String projectName;
     private String status;
     private String statusName;
+    /** 工作项已关联的文档 ID（仅文档侧推荐回填，其它查询可为空） */
+    private String reqDocId;
 }

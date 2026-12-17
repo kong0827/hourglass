@@ -334,25 +334,33 @@ export function openImportDialog(kind, opts) {
       html += '<div class="imp-note ok">校验通过' + (p.truncated ? '（至少前 50 行）' : '') + '，可以开始导入。</div>';
     }
 
-    var simRows = (p.rows || []).filter(function (r) { return r.ok && r.similar && r.similar.length; });
+    var simRows = (p.rows || []).filter(function (r) { return r.ok && ((r.similar && r.similar.length) || r.duplicateRow); });
     if (simRows.length) {
       html += '<div class="imp-sim"><div class="imp-sim-head"><b>可能已有类似条目（' + simRows.length + ' 行）</b>' +
         '<span class="tiny">按标题与描述字面匹配，仅供核对；不阻止导入，也不会自动合并或关联。</span></div>' +
         simRows.map(function (r) {
+          var items = '';
+          if (r.duplicateRow) {
+            items += '<li class="imp-sim-item">' +
+              '<span class="imp-sim-no">第 ' + r.duplicateRow + ' 行</span>' +
+              '<span class="imp-sim-title">与本文件该行标题相同</span>' +
+              '<span class="imp-sim-meta">同一项目 · 本文件内重复</span></li>';
+          }
+          items += (r.similar || []).map(function (s) {
+            var no = p.kind === "demand" ? demandNoText(s.itemNo)
+              : p.kind === "case" ? caseNoText(s.itemNo) : itemNoText(s.itemNo);
+            var meta = [s.projectName || "未归属项目", s.statusName || s.status || "状态未知",
+              "相似 " + Math.round((s.score || 0) * 100) + "%"];
+            return '<li class="imp-sim-item">' +
+              (no ? '<span class="imp-sim-no">' + esc(no) + '</span>' : '') +
+              '<span class="imp-sim-title">' + esc(s.title || "") + '</span>' +
+              '<span class="imp-sim-meta">' + esc(meta.join(" · ")) + '</span>' +
+              (s.snippet ? '<span class="imp-sim-snip">' + esc(s.snippet) + '</span>' : '') + '</li>';
+          }).join("");
           return '<div class="imp-sim-row">' +
             '<div class="imp-sim-src"><span class="imp-sim-line">第 ' + r.row + ' 行</span><b>' + esc(r.title || "—") + '</b>' +
             (r.project ? '<span class="tiny"> · ' + esc(r.project) + '</span>' : '') + '</div>' +
-            '<ul class="imp-sim-list">' + r.similar.map(function (s) {
-              var no = p.kind === "demand" ? demandNoText(s.itemNo)
-                : p.kind === "case" ? caseNoText(s.itemNo) : itemNoText(s.itemNo);
-              var meta = [s.projectName || "未归属项目", s.statusName || s.status || "状态未知",
-                "相似 " + Math.round((s.score || 0) * 100) + "%"];
-              return '<li class="imp-sim-item">' +
-                (no ? '<span class="imp-sim-no">' + esc(no) + '</span>' : '') +
-                '<span class="imp-sim-title">' + esc(s.title || "") + '</span>' +
-                '<span class="imp-sim-meta">' + esc(meta.join(" · ")) + '</span>' +
-                (s.snippet ? '<span class="imp-sim-snip">' + esc(s.snippet) + '</span>' : '') + '</li>';
-            }).join("") + '</ul></div>';
+            '<ul class="imp-sim-list">' + items + '</ul></div>';
         }).join("") + '</div>';
     }
 

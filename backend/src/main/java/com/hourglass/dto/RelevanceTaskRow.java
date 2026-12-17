@@ -18,5 +18,7 @@ public class RelevanceTaskRow {
     private String statusName;
     private String itemType;
     private String demandId;
+    /** 已关联的文档 ID；非空表示工作项已挂到某篇文档上 */
+    private String reqDocId;
     private LocalDate dueDate;
 }

@@ -179,10 +179,10 @@ function render() {
     var cfgLink = /配置|AI|Key|密钥|模型|额度|能力/.test(state.aiError || "")
       ? ' <a href="#/profile" target="_blank" rel="noopener">去 AI 设置</a>' : "";
     box.innerHTML = '<div class="dlh-head"><b>暂无匹配需求</b><span>同项目没有在办需求与当前标题相近</span></div>'
-      + '<div class="dlh-empty"><span>可用 AI 起草一条新需求，或手动新建，建好会自动选中。</span>'
+      + '<div class="dlh-empty"><span>可用 AI 起草一条新需求，或手动新建；建好会自动选入表单，保存工作项后生效。</span>'
       + '<button class="btn soft xs dlh-ai' + (state.aiBusy ? " loading" : "") + '" type="button" data-dlh-ai'
       + (state.aiBusy ? ' disabled aria-busy="true"' : '') + '>'
-      + '<span>' + (state.aiBusy ? "AI 起草中…" : "AI 起草并关联") + '</span></button>'
+      + '<span>' + (state.aiBusy ? "AI 起草中…" : "AI 起草并选用") + '</span></button>'
       + '<button class="btn ghost xs" type="button" data-dlh-new>手动新建</button></div>'
       + (state.aiError ? '<div class="dlh-ai-err">' + esc(state.aiError) + cfgLink + '</div>' : '');
     box.hidden = false;
@@ -198,10 +198,10 @@ function render() {
       + '<span class="dlh-main"><span class="dlh-title">'
       + (no ? '<i class="dlh-no">' + esc(no) + "</i> " : "") + esc(it.title || "") + "</span>"
       + '<span class="dlh-meta">' + esc(meta) + "</span></span>"
-      + '<span class="dlh-pick">关联</span></button></li>';
+      + '<span class="dlh-pick" title="填入下方「关联需求」，保存工作项后生效">选用</span></button></li>';
   }).join("");
   box.innerHTML = '<div class="dlh-head"><b>推荐关联需求</b>'
-    + '<span>按标题与描述的字面相似度，仅供参考</span></div>'
+    + '<span>按标题与描述的字面相似度，仅供参考；点「选用」只填入表单，保存工作项后才会建立关联</span></div>'
     + '<ul class="dlh-list">' + rows + "</ul>";
   box.hidden = false;
 }
@@ -229,7 +229,7 @@ function decorateAi() {
     b.removeAttribute("aria-disabled");
     var qh = cap.dailyLimit != null && cap.remainingToday != null
       ? "（今日剩余 " + cap.remainingToday + " 次）" : "";
-    b.title = "用 AI 根据当前工作项起草一条需求，打开新建表单确认后创建并自动关联" + qh;
+    b.title = "用 AI 根据当前工作项起草一条需求，打开新建表单确认后创建并选入本工作项，保存后生效" + qh;
   }
 }
 
@@ -285,6 +285,7 @@ function applySelection(info, tries) {
   e.sel.value = info.id;
   e.sel.dispatchEvent(new Event("change", { bubbles: true }));
   state.applying = false;
+  toast("已选入关联需求，保存工作项后生效", "fs");
 }
 
 function optionOf(sel, id) {

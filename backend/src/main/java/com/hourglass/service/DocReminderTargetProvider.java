@@ -3,12 +3,17 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Paging;
 import com.hourglass.dto.PageResult;
+import com.hourglass.dto.ReminderAnchor;
 import com.hourglass.dto.ReminderOptionView;
 import com.hourglass.dto.ReqDocView;
+import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.RequirementDoc;
+import com.hourglass.entity.RequirementDocComment;
+import com.hourglass.mapper.RequirementDocCommentMapper;
 import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.RequirementMapper;
+import com.hourglass.mapper.UserMapper;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -22,13 +27,18 @@ public class DocReminderTargetProvider implements ReminderTargetProvider {
 
     private final RequirementDocMapper docMapper;
     private final RequirementMapper requirementMapper;
+    private final RequirementDocCommentMapper docCommentMapper;
+    private final UserMapper userMapper;
     private final ProjectAccessService projectAccess;
     private final RequirementDocService docService;
 
     public DocReminderTargetProvider(RequirementDocMapper docMapper, RequirementMapper requirementMapper,
+                                     RequirementDocCommentMapper docCommentMapper, UserMapper userMapper,
                                      ProjectAccessService projectAccess, RequirementDocService docService) {
         this.docMapper = docMapper;
         this.requirementMapper = requirementMapper;
+        this.docCommentMapper = docCommentMapper;
+        this.userMapper = userMapper;
         this.projectAccess = projectAccess;
         this.docService = docService;
     }
@@ -69,6 +79,60 @@ public class DocReminderTargetProvider implements ReminderTargetProvider {
                 && docMapper.countVisibilityMember(doc.getId(), userId) > 0;
         return RequirementDocService.canSeeDoc(doc.getVisibility(), doc.getOwnerUserId(), doc.getPublishedAt(),
                 userId, projectAccess.roleOf(workspaceId, userId), member);
+    }
+
+    /** 文档支持：文档评论、正文选中文字、阅读模式表格单元格（{表序号}!{A1}）。 */
+    @Override
+    public ReminderAnchor normalizeAnchor(String workspaceId, String userId, String objectId, ReminderAnchor input) {
+        String kind = ReminderAnchors.kindOf(input);
+        if (ReminderAnchor.KIND_COMMENT.equals(kind)) {
+            RequirementDocComment comment = findComment(workspaceId, objectId, input.getRef());
+            if (comment == null) {
+                throw AppException.badRequest("评论不属于该对象");
+            }
+            return ReminderAnchors.commentAnchor(comment.getId(), comment.getContent(),
+                    "文档评论", displayName(comment.getUserId()), comment.getCreatedAt());
+        }
+        if (ReminderAnchor.KIND_TEXT.equals(kind)) {
+            return ReminderAnchors.textAnchor(input, "文档正文");
+        }
+        if (ReminderAnchor.KIND_CELL.equals(kind)) {
+            return ReminderAnchors.cellAnchor(input);
+        }
+        return ReminderAnchors.unsupported(kind);
+    }
+
+    @Override
+    public boolean anchorAlive(String workspaceId, String objectId, ReminderAnchor anchor) {
+        if (!ReminderAnchors.isComment(anchor)) {
+            return true;
+        }
+        return findComment(workspaceId, objectId, anchor.getRef()) != null;
+    }
+
+    private RequirementDocComment findComment(String workspaceId, String docId, String rawId) {
+        String id = rawId == null ? null : rawId.trim();
+        if (id == null || id.isEmpty() || id.length() > 32) {
+            return null;
+        }
+        RequirementDocComment comment = docCommentMapper.selectById(id);
+        if (comment == null || !workspaceId.equals(comment.getWorkspaceId())
+                || !docId.equals(comment.getDocId())) {
+            return null;
+        }
+        return comment;
+    }
+
+    private String displayName(String userId) {
+        if (userId == null) {
+            return null;
+        }
+        try {
+            AppUser user = userMapper.selectById(userId);
+            return user == null ? null : user.getDisplayName();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     @Override

@@ -1,12 +1,18 @@
 package com.hourglass.service;
 
+import com.hourglass.common.AppException;
 import com.hourglass.common.Paging;
 import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.PageResult;
 import com.hourglass.dto.DemandQuery;
+import com.hourglass.dto.ReminderAnchor;
 import com.hourglass.dto.ReminderOptionView;
+import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Demand;
+import com.hourglass.entity.DemandComment;
+import com.hourglass.mapper.DemandCommentMapper;
 import com.hourglass.mapper.DemandMapper;
+import com.hourglass.mapper.UserMapper;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -19,12 +25,17 @@ public class DemandReminderTargetProvider implements ReminderTargetProvider {
     private static final int MAX_OPTIONS = 20;
 
     private final DemandMapper demandMapper;
+    private final DemandCommentMapper demandCommentMapper;
+    private final UserMapper userMapper;
     private final ProjectAccessService projectAccess;
     private final DemandService demandService;
 
-    public DemandReminderTargetProvider(DemandMapper demandMapper, ProjectAccessService projectAccess,
+    public DemandReminderTargetProvider(DemandMapper demandMapper, DemandCommentMapper demandCommentMapper,
+                                        UserMapper userMapper, ProjectAccessService projectAccess,
                                         DemandService demandService) {
         this.demandMapper = demandMapper;
+        this.demandCommentMapper = demandCommentMapper;
+        this.userMapper = userMapper;
         this.projectAccess = projectAccess;
         this.demandService = demandService;
     }
@@ -53,6 +64,57 @@ public class DemandReminderTargetProvider implements ReminderTargetProvider {
     @Override
     public boolean canView(String workspaceId, String userId, ReminderService.Target target) {
         return target != null && projectAccess.canView(workspaceId, userId, target.getReqId());
+    }
+
+    /** 需求支持：评论（精确到那条评论）与需求描述选中文字；不支持表格单元格。 */
+    @Override
+    public ReminderAnchor normalizeAnchor(String workspaceId, String userId, String objectId, ReminderAnchor input) {
+        String kind = ReminderAnchors.kindOf(input);
+        if (ReminderAnchor.KIND_COMMENT.equals(kind)) {
+            DemandComment comment = findComment(workspaceId, objectId, input.getRef());
+            if (comment == null) {
+                throw AppException.badRequest("评论不属于该对象");
+            }
+            return ReminderAnchors.commentAnchor(comment.getId(), comment.getContent(),
+                    "评论", displayName(comment.getUserId()), comment.getCreatedAt());
+        }
+        if (ReminderAnchor.KIND_TEXT.equals(kind)) {
+            return ReminderAnchors.textAnchor(input, "需求描述");
+        }
+        return ReminderAnchors.unsupported(kind);
+    }
+
+    @Override
+    public boolean anchorAlive(String workspaceId, String objectId, ReminderAnchor anchor) {
+        if (!ReminderAnchors.isComment(anchor)) {
+            return true;
+        }
+        return findComment(workspaceId, objectId, anchor.getRef()) != null;
+    }
+
+    private DemandComment findComment(String workspaceId, String demandId, String rawId) {
+        String id = rawId == null ? null : rawId.trim();
+        if (id == null || id.isEmpty() || id.length() > 32) {
+            return null;
+        }
+        DemandComment comment = demandCommentMapper.selectById(id);
+        if (comment == null || !workspaceId.equals(comment.getWorkspaceId())
+                || !demandId.equals(comment.getDemandId())) {
+            return null;
+        }
+        return comment;
+    }
+
+    private String displayName(String userId) {
+        if (userId == null) {
+            return null;
+        }
+        try {
+            AppUser user = userMapper.selectById(userId);
+            return user == null ? null : user.getDisplayName();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     @Override

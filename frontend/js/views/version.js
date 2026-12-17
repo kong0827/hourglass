@@ -21,6 +21,7 @@ import { createMentionPicker } from "../core/mention-picker.js";
 import { openReminderModal, offerReminderSuggestion } from "../core/reminders.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
+import "../core/selection-remind.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { loadView } from "../core/view-loader.js";
@@ -735,7 +736,7 @@ var st = {
   testFilter:"all",
   relChip:"all", planChip:"all",
   /* 版本评论（概览底部）：筛选、草稿与回复目标跨整页重画保留，避免侧栏数据迟到打断输入 */
-  cmtFilter:"unresolved", cmtDraft:"", cmtReply:null, cmtEditing:"", cmtFiles:[]
+  cmtFilter:"unresolved", cmtForceAll:"", cmtDraft:"", cmtReply:null, cmtEditing:"", cmtFiles:[]
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
 function side(){ return { rows:null, loading:false, error:"", page:null, loadingMore:false }; }
@@ -871,6 +872,7 @@ function syncRoute(push){
 }
 /* 跳转入口：先把完整 hash 压栈，再切视图；router 的 syncViewHash 会保留查询参数。
    opts.uncovered=true 时直接落在「只看未覆盖需求」，供记录页发布检查缺口跳转 */
+var anchorWaitSeq = 0;
 function openVersionDetail(reqId, versionId, tab, opts){
   if(!versionId){ toast("这一行没有归属版本", "warn"); return; }
   st.id = versionId;
@@ -881,8 +883,47 @@ function openVersionDetail(reqId, versionId, tab, opts){
   st.filters = blankFilters();
   resetDemTable();
   if(opts && opts.uncovered) demTable.uncovered = true;
+  /* 评论锚点提醒：目标评论可能已解决，进入该版本时把评论筛选放到「全部」（adopt 重画时保持在 all） */
+  var anchor = (opts && opts.anchor && opts.anchor.kind) ? opts.anchor : null;
+  var anchorToken = ++anchorWaitSeq;
+  var anchorComment = !!(anchor && anchor.kind === "comment");
+  if(anchorComment && !(anchor.stale) && anchor.ref){
+    st.cmtFilter = "all";
+    st.cmtForceAll = versionId;
+  }else{
+    st.cmtForceAll = "";
+  }
+  /* 评论列表按版本缓存：换版本带评论锚点时先清掉旧版本评论，等新列表就绪再定位 */
+  if(anchorComment) extra.comments = side();
   syncRoute(true);
   showView("version");
+  /* 深链带锚点（提醒「打开定位」或站内/邮件通知）：等版本数据与评论列表就绪后再定位，
+     避免先闪到上一次留下的评论节点、随后被重绘清掉 */
+  if(anchor){
+    var seq0 = st.seq;
+    var needComments = anchor.kind === "comment" && !anchor.stale;
+    (function waitAnchorReady(started){
+      if(anchorToken !== anchorWaitSeq) return;
+      /* 离开版本页、路由被守卫拦下或已切到别的版本：放弃本次定位 */
+      if(activeView !== "version" || st.id !== versionId) return;
+      var waited = Date.now() - started;
+      /* st.id 在进入前已预置，enterVersionView 的 adopt 可能判定未变更：必须等一次新的 load 完成 */
+      var loaded = st.seq > seq0 && !st.loading
+        && ((st.version && st.version.id === versionId) || (st.stat && st.stat.id === versionId));
+      if(loaded && needComments && st.tab === "home") ensureSide("comments");
+      var ready = loaded;
+      if(ready && needComments && (extra.comments.loading || !extra.comments.rows)) ready = false;
+      if(!ready){
+        if(waited < 12000) setTimeout(function(){ waitAnchorReady(started); }, 100);
+        return;
+      }
+      import("../core/anchor-locate.js").then(function(m){
+        if(anchorToken !== anchorWaitSeq) return;
+        if(activeView !== "version" || st.id !== versionId) return;
+        m.locateAnchor("version", anchor, { timeout: 6000 });
+      }).catch(function(){ /* 定位是增强项 */ });
+    })(Date.now());
+  }
 }
 
 var gitOn = false;
@@ -932,7 +973,10 @@ function adopt(route){
     st.tasks = []; st.versions = []; st.milestones = []; st.cats = []; st.allDemands = [];
     st.relChip = "all"; st.planChip = "all"; st.testFilter = "all";
     clearCmtFiles();
-    st.cmtFilter = "unresolved"; st.cmtDraft = ""; st.cmtReply = null; st.cmtEditing = "";
+    /* 评论锚点提醒跳进来的版本：目标评论可能已解决，首次进入把筛选放到「全部」 */
+    var wantAll = st.cmtForceAll === route.id;
+    st.cmtForceAll = "";
+    st.cmtFilter = wantAll ? "all" : "unresolved"; st.cmtDraft = ""; st.cmtReply = null; st.cmtEditing = "";
     resetDemTable();
     aiInline = null;
     extra = { demands:side(), docs:side(), docPick:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
@@ -4890,14 +4934,18 @@ function cmtItemHTML(c, isReply){
       + '<button class="btn sm ghost" type="button" data-vd-cmt-edit-cancel="' + esc(id) + '">取消</button>'
       + '<button class="btn sm primary" type="button" data-vd-cmt-edit-save="' + esc(id) + '">保存</button>'
       + '</div></div>'
-    : '<div class="reqdoc-comment-body">' + esc(String(c.content || "").replace(/\s+$/, "")) + '</div>';
+    : '<div class="reqdoc-comment-body" data-remind-scope data-obj-type="version" data-obj-id="' + esc(st.id || "")
+      + '" data-obj-title="' + esc(versionName() || "版本") + '" data-scope-label="评论"'
+      + ' data-anchor-kind="comment" data-anchor-ref="' + esc(id) + '">' + esc(String(c.content || "").replace(/\s+$/, "")) + '</div>';
   var actions = "";
   if(!isEditing){
     var canReply = !isReply && cmtCanInteract();
     /* 解决只作用于顶层讨论：回复跟着所属讨论一起标记，避免子树各自一套状态 */
     var canResolve = !isReply && writable();
-    if(canReply || canResolve){
+    /* 提醒是个人操作：只要能看到版本就能对某条评论设提醒 */
+    if(st.id){
       actions = '<div class="reqdoc-comment-actions-r">';
+      actions += '<button class="btn sm soft" type="button" data-vd-cmt-remind="' + esc(id) + '" title="到点提醒你看这条评论">提醒我</button>';
       if(canReply) actions += '<button class="btn sm soft" type="button" data-vd-cmt-reply="' + esc(id)
         + '" data-vd-cmt-reply-user="' + esc(c.userName || "") + '">回复</button>';
       if(canResolve) actions += '<button class="btn sm soft' + (c.resolved ? '' : ' is-ok') + '" type="button" data-vd-cmt-resolve="' + esc(id)
@@ -6417,6 +6465,17 @@ function wire(){
       if(!st.id){ toast("版本还没加载完，请稍后重试", "warn"); return; }
       openReminderModal({ objectType: "version", objectId: st.id, objectTitle: versionName(),
         dueDate: (st.version && st.version.targetDate) || (st.stat && st.stat.targetDate) || null });
+      return;
+    }
+    var vdCmtRemind = e.target.closest("[data-vd-cmt-remind]");
+    if(vdCmtRemind){
+      if(!st.id){ toast("版本还没加载完，请稍后重试", "warn"); return; }
+      var vdRemItem = vdCmtRemind.closest(".reqdoc-comment-item");
+      var vdRemBody = vdRemItem && vdRemItem.querySelector(".reqdoc-comment-body");
+      var vdRemQuote = vdRemBody ? String(vdRemBody.textContent || "").replace(/[\s\u00a0\u3000]+/g, " ").trim().slice(0, 500) : "";
+      openReminderModal({ objectType: "version", objectId: st.id, objectTitle: versionName(),
+        dueDate: (st.version && st.version.targetDate) || (st.stat && st.stat.targetDate) || null,
+        anchor: { kind: "comment", ref: vdCmtRemind.getAttribute("data-vd-cmt-remind"), label: "版本评论", quote: vdRemQuote } });
       return;
     }
     var tool = e.target.closest("[data-vd-tool]");

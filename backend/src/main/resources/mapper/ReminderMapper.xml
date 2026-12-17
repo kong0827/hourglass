@@ -4,9 +4,13 @@
 
   <insert id="insert">
     INSERT INTO reminder (id, workspace_id, object_type, object_id, object_title, req_id,
-                          creator_id, note, repeat_rule, rule_base, fire_at, status, attempts)
+                          creator_id, note, repeat_rule, rule_base,
+                          anchor_kind, anchor_ref, anchor_quote, anchor_label,
+                          fire_at, status, attempts)
     VALUES (#{id}, #{workspaceId}, #{objectType}, #{objectId}, #{objectTitle}, #{reqId},
-            #{creatorId}, #{note}, #{repeatRule}, #{ruleBase}, #{fireAt}, 'scheduled', 0)
+            #{creatorId}, #{note}, #{repeatRule}, #{ruleBase},
+            COALESCE(#{anchorKind}, ''), #{anchorRef}, #{anchorQuote}, #{anchorLabel},
+            #{fireAt}, 'scheduled', 0)
   </insert>
 
   <insert id="insertRecipient">
@@ -188,10 +192,18 @@
     WHERE workspace_id = #{workspaceId} AND creator_id = #{userId} AND status = 'scheduled'
   </select>
 
+  <!-- 同一对象的 20 条上限只统计对象级提醒（anchor_kind=''）；锚定到具体位置另按 countPendingAnchor 限 5 条 -->
   <select id="countPendingObject" resultType="int">
     SELECT COUNT(*) FROM reminder
     WHERE workspace_id = #{workspaceId} AND object_type = #{objectType}
-      AND object_id = #{objectId} AND status = 'scheduled'
+      AND object_id = #{objectId} AND status = 'scheduled' AND anchor_kind = ''
+  </select>
+
+  <select id="countPendingAnchor" resultType="int">
+    SELECT COUNT(*) FROM reminder
+    WHERE workspace_id = #{workspaceId} AND object_type = #{objectType}
+      AND object_id = #{objectId} AND anchor_kind = #{anchorKind} AND anchor_ref = #{anchorRef}
+      AND status = 'scheduled'
   </select>
 
   <select id="countPendingMine" resultType="int">

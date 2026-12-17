@@ -45,4 +45,79 @@
     ORDER BY t.updated_at DESC, t.id
     LIMIT #{limit}
   </select>
+
+  <select id="selectCaseContext" resultType="com.hourglass.dto.AiDefectOwnerContextRow">
+    SELECT c.id, c.title,
+           concat_ws(' ', c.precondition, c.test_data, c.steps) AS description,
+           c.req_id AS reqId, r.name AS reqName,
+           c.demand_id AS demandId, d.demand_no AS demandNo, d.title AS demandTitle,
+           d.reviewer_user_id AS demandReviewerUserId,
+           d.created_by AS demandCreatedBy,
+           c.module_id AS categoryId, coalesce(cat.name, c.module) AS categoryName
+    FROM test_case c
+    LEFT JOIN requirement r ON r.workspace_id = c.workspace_id AND r.id = c.req_id
+    LEFT JOIN demand d ON d.workspace_id = c.workspace_id AND d.id = c.demand_id AND d.deleted_at IS NULL
+    LEFT JOIN category cat ON cat.workspace_id = c.workspace_id AND cat.id = c.module_id
+    WHERE c.workspace_id = #{workspaceId}
+      AND c.id = #{caseId}
+  </select>
+
+  <select id="selectTaskContext" resultType="com.hourglass.dto.AiDefectOwnerContextRow">
+    SELECT t.id, t.title, t.description, t.item_type AS itemType, t.item_no AS itemNo,
+           t.req_id AS reqId, r.name AS reqName,
+           t.demand_id AS demandId, d.demand_no AS demandNo, d.title AS demandTitle,
+           d.reviewer_user_id AS demandReviewerUserId,
+           d.created_by AS demandCreatedBy,
+           t.category_id AS categoryId, cat.name AS categoryName,
+           t.owner_user_id AS ownerUserId, t.owner,
+           CASE WHEN t.completed_at IS NOT NULL OR t.canceled_at IS NOT NULL
+                     OR t.board_column IN ('done', 'canceled') THEN 1 ELSE 0 END AS closed
+    FROM task t
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
+    LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id AND d.deleted_at IS NULL
+    LEFT JOIN category cat ON cat.workspace_id = t.workspace_id AND cat.id = t.category_id
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.id = #{taskId}
+      AND t.deleted_at IS NULL
+  </select>
+
+  <select id="selectSimilarDefectRows" resultType="com.hourglass.dto.AiDefectOwnerSimilarRow">
+    SELECT t.id, t.item_no AS itemNo, t.title, t.description,
+           t.owner_user_id AS ownerUserId, t.owner
+    FROM task t
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.item_type = 'bug'
+      AND t.req_id = #{reqId}
+      AND t.owner_user_id IS NOT NULL AND t.owner_user_id != ''
+      <if test="excludeTaskId != null">
+        AND t.id != #{excludeTaskId}
+      </if>
+    ORDER BY t.updated_at DESC, t.id
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectOwnerMembers" resultType="com.hourglass.dto.AiDefectOwnerMemberRow">
+    SELECT u.id AS userId,
+           coalesce(nullif(u.display_name, ''), u.username) AS name,
+           u.username, wm.role, wm.job_title AS jobTitle, u.disabled
+    FROM workspace_member wm
+    JOIN app_user u ON u.id = wm.user_id
+    WHERE wm.workspace_id = #{workspaceId}
+      AND wm.user_id IN
+      <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
+  <select id="selectOpenLoadRows" resultType="com.hourglass.dto.AiDefectOwnerLoadRow">
+    SELECT t.owner_user_id AS userId, count(*) AS openCount
+    FROM task t
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.completed_at IS NULL
+      AND t.canceled_at IS NULL
+      AND (t.board_column IS NULL OR t.board_column NOT IN ('done', 'canceled'))
+      AND t.owner_user_id IN
+      <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    GROUP BY t.owner_user_id
+  </select>
 </mapper>

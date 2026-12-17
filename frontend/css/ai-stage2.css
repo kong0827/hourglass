@@ -22,6 +22,17 @@
   padding:10px 12px;min-width:0;
 }
 .ai-inbox-item:hover{border-color:var(--plum-border);}
+.ai-inbox-item.is-done{border-color:var(--success-border);}
+.ai-inbox-item.is-done:hover{border-color:var(--success-border);}
+.ai-inbox-receipt{
+  margin-top:8px;padding:9px 10px;border:1px solid var(--success-border);
+  border-radius:var(--r-sm);background:var(--success-soft);
+}
+.ai-inbox-receipt-title{font-size:12px;line-height:18px;color:var(--text-2);word-break:break-word;}
+.ai-inbox-receipt-title b{color:var(--text);font-weight:650;}
+.ai-inbox-receipt-meta{margin-top:2px;font-size:11px;line-height:16px;color:var(--text-2);}
+.ai-inbox-receipt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;}
+.ai-inbox-receipt-src{margin-top:7px;font-size:10.5px;line-height:16px;color:var(--text-3);word-break:break-word;}
 .ai-inbox-top{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;}
 .ai-inbox-conf{
   display:inline-flex;align-items:center;gap:6px;font-size:10.5px;line-height:15px;

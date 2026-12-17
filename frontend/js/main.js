@@ -12,7 +12,7 @@ import { loadAppLimits } from "./core/app-limits.js";
 import { API } from "./core/api.js";
 import { $, offlineBadge } from "./core/dom.js";
 import "./core/fullscreen.js";
-import { handleGoLink, loadUnread, routeNotificationLink } from "./core/notifications.js";
+import { handleGoLink, loadUnread, openNotificationLink } from "./core/notifications.js";
 import { initSSE } from "./core/realtime.js";
 import { VIEWS, showView, viewFromHash } from "./core/router.js";
 import { wireAiEntry } from "./core/ai-entry.js";
@@ -150,7 +150,7 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
       }
     }catch(e){ pendingLink = null; }
     if(pendingLink && pendingLink.kind && pendingLink.id){
-      routeNotificationLink(pendingLink.kind, pendingLink.id, pendingLink.type, pendingLink.sub);
+      openNotificationLink(pendingLink.kind, pendingLink.id, pendingLink.type, pendingLink.sub, pendingLink.remindId);
     }
   }
   if(bootView === "board"){

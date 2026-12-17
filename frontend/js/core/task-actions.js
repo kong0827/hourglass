@@ -35,7 +35,8 @@ function rememberTaskVisit(t){
 function openTaskById(id, opts){
   var seq = ++openTaskSeq;
   var local = taskById(id);
-  if(local && !local.deletedAt){ rememberTaskVisit(local); openTaskDrawer(null, local, opts); return Promise.resolve(true); }
+  /* 提醒定位等场景需要对象当前内容（描述/评论可能已被别人改过），跳过本地缓存重取一次 */
+  if(local && !local.deletedAt && !(opts && opts.refresh)){ rememberTaskVisit(local); openTaskDrawer(null, local, opts); return Promise.resolve(true); }
   /* 路径用单数 /api/task/{id}：与 /api/tasks/list、/api/tasks/done 零歧义 */
   return API.get("/api/task/" + encodeURIComponent(id)).then(function(t){
     if(seq !== openTaskSeq) return false;

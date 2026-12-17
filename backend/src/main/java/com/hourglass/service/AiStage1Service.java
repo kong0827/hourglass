@@ -666,16 +666,15 @@ public class AiStage1Service {
         m.put("diff", diff);
         String advice;
         if (score >= 70) {
-            advice = "标题关键词高度重合，建议优先确认是否重复，可关联或合并到已有需求。";
+            advice = "标题关键词高度重合，建议先打开已有需求核对；确认重复时取消本次新建，到已有需求里补充，避免重复排期。";
         } else if (score >= 50) {
-            advice = "存在较多共同关键词，可能是同一件事的不同表述，建议对比差异后决定关联。";
+            advice = "存在较多共同关键词，可能是同一件事的不同表述，建议对比差异后再决定是否继续提交。";
         } else {
-            advice = "仅部分关键词相近，可先查看差异再决定是否忽略。";
+            advice = "仅部分关键词相近，可先查看差异再决定是否继续提交。";
         }
         m.put("advice", advice);
         List<Map<String, Object>> actions = new ArrayList<Map<String, Object>>();
-        actions.add(action("link", "关联到已有需求", "在新需求保存后关联到该需求"));
-        actions.add(action("merge", "合并补充到已有需求", "在已有需求上补充这次新增的差异点"));
+        actions.add(action("view", "查看已有需求", "打开已有需求详情核对，关闭后回到本次填写"));
         actions.add(action("ignore", "忽略", "继续提交新需求，不再提示这一条"));
         m.put("actions", actions);
         return m;

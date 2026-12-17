@@ -189,6 +189,10 @@ var runSavedRun = null;     /* 执行已保存但缺陷创建失败：重试只�
 var runDefectEnabled = false;
 var runEnvSession = "";     /* 本次页面会话最近填写的执行环境：连续执行切条时带过去，免重复输入 */
 var defectEvidence = [];    /* 最近一轮失败证据：转缺陷弹框展示与携带 */
+var defectOwner = null;     /* 转缺陷弹框选中的负责人：{userId,name,roleLabel,source:"manual"|"ai",sourceLabel,confidence}；null = 待领取 */
+var defectProjectId = null;
+var defectRoster = { pid: null, members: null, pending: null, error: "" };
+var defectRec = { seq: 0, loading: false, data: null, error: "", expanded: false, ignored: false, adopted: null };
 var loadSeq = 0;
 /* 项目需求池条目缓存：候选浮层先给一页，输入关键词后走服务端搜索 */
 var DEMAND_OPTIONS_PAGE_SIZE = 100;
@@ -2243,12 +2247,15 @@ function openDefectBatchEditDialog(){
   }
   ownerField.addEventListener("click", function(){
     var v = ownerHidden.value, cur = (v && v !== "__clear") ? members.map(memberToOption).filter(function(o){ return o.id === v; })[0] : null;
+    var firstRow = rows[0] || {};
     openPeoplePicker({
       anchor:ownerField, title:"负责人",
       options:members.map(memberToOption),
       currentId:cur ? cur.id : "", currentName:cur ? cur.name : "",
       unavailable:(v && v !== "__clear" && !cur) ? { id:v, name:v } : null,
       allowClear:true, clearLabel:"保持原值（不修改）",
+      rec:{ params:{ role:"owner", title:firstRow.title || "",
+        projectId:firstRow.reqId || firstRow.projectId || "", categoryId:firstRow.categoryId || "" } },
       foot:"<b>岗位</b> = 空间默认岗位；只修改你确认的字段，其余保持原值。",
       onPick:function(o){ ownerHidden.value = o ? o.id : ""; paintOwner(); }
     });
@@ -9909,7 +9916,7 @@ function defectFormSnapshot(){
   return JSON.stringify([$("defectTitle") ? $("defectTitle").value : "",
     $("defectSeverity").value, $("defectEnvironment").value,
     $("defectFoundVersion") ? $("defectFoundVersion").value : "", $("defectNote").value,
-    $("defectCarry").checked, files]);
+    $("defectCarry").checked, files, defectOwner ? defectOwner.userId + ":" + defectOwner.source : ""]);
 }
 function defectFormDirty(){
   return !!defectFormBaseline && defectFormSnapshot() !== defectFormBaseline;
@@ -10001,6 +10008,13 @@ function closeDefectDialog(){
   defectDraftSeq++;
   defectPlanId = null;
   defectEvidence = [];
+  defectOwner = null;
+  defectProjectId = null;
+  defectRoster = { pid: null, members: null, pending: null, error: "" };
+  defectRec = { seq: defectRec.seq + 1, loading: false, data: null, error: "", expanded: false, ignored: false, adopted: null };
+  var recHost = $("defectOwnerRec");
+  if(recHost) recHost.innerHTML = "";
+  UI.closeAllPops();
   if(defectKit){ defectKit.destroy(); defectKit = null; }
   UI.closeModal($("dlgCaseDefect"));
 }
@@ -10840,11 +10854,299 @@ function defectDefaultTitle(c, run){
   if(!suffix && run && run.createdAt) suffix = "执行于 " + (fmtTs(run.createdAt) || "");
   return suffix ? cut(cut(base, 42) + " · " + suffix, 60) : cut(base, 60);
 }
+function defectRecCand(userId){
+  var d = defectRec.data;
+  if(!d) return null;
+  var id = String(userId || "");
+  var list = d.candidates || [];
+  for(var i = 0; i < list.length; i++){
+    if(String(list[i].userId || "") === id) return list[i];
+  }
+  return d.recommendation && String(d.recommendation.userId || "") === id ? d.recommendation : null;
+}
+function defectConf(c){
+  return Math.max(0, Math.min(100, Math.round((Number(c && c.confidence) || 0) * 100)));
+}
+function defectRecSignals(c){
+  var sig = (c && c.signals) || [];
+  if(sig.length) return sig;
+  return c && c.reason ? [c.reason] : [];
+}
+function paintDefectOwner(){
+  var btn = $("defectOwnerBtn");
+  if(!btn) return;
+  var o = defectOwner;
+  var chev = '<span class="ob-chev" aria-hidden="true">' + icon("caretDown", 12) + '</span>';
+  if(!o){
+    btn.innerHTML = '<span class="avatar none" aria-hidden="true">—</span>'
+      + '<span class="ob-empty">待领取（不指定）</span>'
+      + '<span class="tag tag-warning">待领取</span><span class="sp"></span>' + chev;
+    btn.setAttribute("aria-label", "负责人：待领取，点击修改");
+    return;
+  }
+  var role = o.roleLabel || "";
+  btn.innerHTML = avatarHTML(o.name || "?", o.source === "ai" ? "ai" : "")
+    + '<span class="ob-name">' + esc(o.name || "") + '</span>'
+    + (o.source === "ai" ? '<span class="tag tag-plum">AI 推荐</span>' : "")
+    + (role ? '<span class="ob-sub">' + esc(role) + '</span>' : "")
+    + '<span class="sp"></span>' + chev;
+  btn.setAttribute("aria-label", "负责人：" + (o.name || "") + "，点击修改");
+}
+function renderDefectRec(){
+  var host = $("defectOwnerRec");
+  if(!host) return;
+  var d = defectRec.data;
+  var rec = d && d.recommendation ? d.recommendation : null;
+  if(defectRec.loading && !d){
+    host.hidden = false;
+    host.innerHTML = '<div class="rec" role="status"><div class="rec-h"><span class="spark">' + icon("ai", 14) + '</span>'
+      + '<b>AI 推荐负责人</b><span class="note">正在按关联性查找候选人…</span></div>'
+      + '<div class="rec-body"><div class="rec-skel"><span class="skel-av"></span>'
+      + '<div class="skel-col"><span class="skel w60"></span><span class="skel w40"></span></div></div></div></div>';
+    return;
+  }
+  if(!d || !rec || !(d.candidates || []).length){
+    host.hidden = true;
+    host.innerHTML = "";
+    return;
+  }
+  host.hidden = false;
+  var meName = (rt.currentUser && (rt.currentUser.displayName || rt.currentUser.username)) || "";
+  if(defectRec.ignored && !defectOwner){
+    host.innerHTML = '<div class="rec"><div class="rec-ignored"><span>已忽略推荐负责人，保持待领取</span><span class="sp"></span>'
+      + '<button class="link-btn" type="button" data-rec-act="restore">恢复推荐</button></div></div>';
+    return;
+  }
+  if(defectOwner && defectOwner.source === "ai" && defectRec.adopted){
+    host.innerHTML = '<div class="rec"><div class="rec-done"><span class="ok-ico">' + icon("check", 11) + '</span>'
+      + '<span>已采用推荐负责人：<b>' + esc(defectOwner.name) + '</b>（' + esc(defectOwner.sourceLabel || "规则推荐") + ' · 置信度 ' + defectOwner.confidence + '%）</span>'
+      + '<span class="sp"></span><button class="btn xs ghost" type="button" data-rec-act="undo">撤销</button></div>'
+      + '<div class="rec-note2">新建缺陷时写入负责人；测试负责人仍是转出人' + (meName ? '（' + esc(meName) + '）' : '') + '。不采纳可撤销后保持「待领取」。</div></div>';
+    return;
+  }
+  var canAct = !!d.canAssign;
+  var roReason = d.readonlyReason || "你对该项目只有查看权限，不能指派负责人";
+  var degraded = !!d.degraded;
+  var headNote = degraded ? (d.degradedReason || "模型暂不可用，已按规则推荐") : "按关联性推荐 · 只提示不自动指派";
+  var recLow = !!rec.lowConfidence;
+  var recSignals = defectRecSignals(rec);
+  var head = '<div class="rec-h">'
+    + '<span class="spark">' + icon("ai", 14) + '</span><b>AI 推荐负责人</b>'
+    + '<span class="note">' + esc(headNote) + '</span><span class="sp"></span>'
+    + (defectRec.expanded
+      ? '<button class="btn xs ghost" type="button" data-rec-act="collapse">收起</button>'
+      : '<button class="btn xs ghost" type="button" data-rec-act="expand">查看 ' + (d.candidates || []).length + ' 位候选 ' + icon("chevronDown", 12) + '</button>')
+    + '</div>';
+  if(!defectRec.expanded){
+    host.innerHTML = '<div class="rec" role="region" aria-label="AI 推荐负责人">' + head
+      + '<div class="rec-body"><div class="rec-top">'
+      + avatarHTML(rec.name || rec.userId || "?", "rec-av")
+      + '<div class="who"><div class="rt-name">' + esc(rec.name || rec.userId || "候选人")
+      + '<span class="conf' + (recLow ? " low" : "") + '">' + defectConf(rec) + '%</span>'
+      + (rec.roleLabel ? '<span class="tag ghost">' + esc(rec.roleLabel) + '</span>' : "")
+      + (degraded ? '<span class="weak-tag">规则推荐</span>' : "")
+      + (recLow ? '<span class="weak-tag">建议核对</span>' : "") + '</div>'
+      + '<div class="rt-sub">推荐依据：' + esc(recSignals[0] || rec.reason || "暂无说明") + '</div></div>'
+      + '<div class="rec-acts">'
+      + '<button class="btn sm primary" type="button" data-rec-act="adopt" data-rec-id="' + esc(rec.userId) + '"'
+      + (!canAct ? ' disabled title="' + esc(roReason) + '"' : '') + '>采用推荐</button>'
+      + '<button class="btn sm ghost" type="button" data-rec-act="keep">保持待领取</button>'
+      + '</div></div>'
+      + (recSignals.length ? '<div class="rec-why">' + recSignals.map(function(w, i){
+        return '<span class="why' + (i === 0 ? " ai" : "") + '">' + esc(w) + '</span>';
+      }).join("") + '</div>' : "")
+      + '<div class="rec-foot">规则信号顺序：<b>关联需求评审人 → 需求创建人 → 同模块近期缺陷指派 → 相似缺陷负责人 → 当前负载</b>；模型只在候选内复核，不编造候选外的人。不采纳则保持「待领取」。</div>'
+      + (!canAct ? '<div class="rec-ro">' + icon("alert", 12) + '<span>' + esc(roReason) + '</span></div>' : "")
+      + '</div></div>';
+    return;
+  }
+  var topId = String(rec.userId || "");
+  var rows = (d.candidates || []).map(function(c){
+    var low = !!c.lowConfidence;
+    var isTop = String(c.userId || "") === topId;
+    var sigs = defectRecSignals(c);
+    return '<button class="cand' + (isTop ? " on" : "") + '" type="button" data-rec-act="adopt" data-rec-id="' + esc(c.userId) + '"'
+      + (!canAct ? ' disabled title="' + esc(roReason) + '"' : '') + '>'
+      + '<span class="tick" aria-hidden="true">' + icon("check", 11) + '</span>'
+      + '<span class="cmain"><span class="ctop"><b>' + esc(c.name || c.userId || "") + '</b>'
+      + (c.roleLabel ? '<span class="crole">' + esc(c.roleLabel) + '</span>' : "")
+      + '<span class="conf' + (low ? " low" : "") + '">' + defectConf(c) + '%</span>'
+      + (isTop ? '<span class="tag tag-plum">推荐</span>' : "")
+      + (degraded && isTop ? '<span class="weak-tag">规则推荐</span>' : "")
+      + (low ? '<span class="weak-tag">建议核对</span>' : "")
+      + '</span>'
+      + (sigs.length ? '<span class="cwhy">' + sigs.map(function(w){ return '<span class="why">' + esc(w) + '</span>'; }).join("") + '</span>' : "")
+      + '</span>'
+      + (c.sourceLabel ? '<span class="ctail"><span class="tag ghost">' + esc(c.sourceLabel) + '</span></span>' : "")
+      + '</button>';
+  }).join("");
+  host.innerHTML = '<div class="rec" role="region" aria-label="AI 推荐负责人">' + head
+    + '<div class="rec-cands"><div class="cand-list">' + rows + '</div>'
+    + '<button class="cand keep" type="button" data-rec-act="keep">'
+    + '<span class="ctop">保持待领取（不指定）</span>'
+    + '<span class="crole">不指派负责人，进入待领取队列，列表与详情可一键领取</span></button></div>'
+    + '<div class="rec-body">'
+    + (!canAct ? '<div class="rec-ro">' + icon("alert", 12) + '<span>' + esc(roReason) + '</span></div>' : "")
+    + '<div class="rec-foot">依据来自规则：<b>关联需求评审人 → 需求创建人 → 同模块近期缺陷指派 → 相似缺陷负责人 → 当前负载</b>；模型只在候选内复核并调整置信度，不会编造候选外的人；模型不可用时规则候选照常可用。置信度低于 60% 标「建议核对」，默认不选。</div>'
+    + '</div></div>';
+}
+function adoptDefectRec(userId){
+  var d = defectRec.data;
+  var c = defectRecCand(userId) || (d && d.recommendation);
+  if(!d || !c) return;
+  if(!d.canAssign){ toast(d.readonlyReason || "你对该项目只有查看权限，不能指派负责人", "warn"); return; }
+  defectRec.adopted = c.userId;
+  defectRec.ignored = false;
+  defectRec.expanded = false;
+  defectOwner = {
+    userId: c.userId, name: c.name || c.userId, roleLabel: c.roleLabel || "",
+    source: "ai", sourceLabel: c.sourceLabel || "规则推荐", confidence: defectConf(c)
+  };
+  paintDefectOwner();
+  renderDefectRec();
+}
+function keepDefectRecPending(){
+  defectRec.adopted = null;
+  defectRec.ignored = true;
+  defectRec.expanded = false;
+  defectOwner = null;
+  paintDefectOwner();
+  renderDefectRec();
+  toast("已保持待领取，可在列表或详情一键领取", "fs");
+}
+function undoDefectRec(){
+  if(!defectRec.adopted && !(defectOwner && defectOwner.source === "ai")) return;
+  if(defectOwner && defectOwner.source === "ai") defectOwner = null;
+  defectRec.adopted = null;
+  paintDefectOwner();
+  renderDefectRec();
+  toast("已撤销推荐负责人，负责人保持待领取", "fs");
+}
+function defectRosterShared(){
+  return !!(rt.currentWs && rt.currentWs.type === "shared" && defectProjectId);
+}
+function loadDefectRoster(force){
+  var ws = rt.currentWs, pid = defectProjectId;
+  if(!ws || ws.type !== "shared" || !pid) return Promise.resolve([]);
+  if(!force && defectRoster.pid === pid && defectRoster.members) return Promise.resolve(defectRoster.members);
+  if(!force && defectRoster.pid === pid && defectRoster.pending) return defectRoster.pending;
+  if(defectRoster.pid !== pid) defectRoster = { pid: pid, members: null, pending: null, error: "", seq: 0 };
+  defectRoster.error = "";
+  var seq = ++defectRoster.seq;
+  var p = loadProjectMembers(ws.id, pid, !!force).then(function(data){
+    if(defectRoster.pid !== pid || defectRoster.seq !== seq) return [];
+    defectRoster.members = ((data && data.members) || []).filter(function(m){
+      return (m.role || "member") !== "viewer" && m.access !== "none";
+    });
+    defectRoster.pending = null;
+    return defectRoster.members;
+  }, function(ex){
+    if(defectRoster.pid === pid && defectRoster.seq === seq){
+      defectRoster.pending = null;
+      defectRoster.error = (ex && ex.message) || "成员加载失败";
+    }
+    throw ex;
+  });
+  defectRoster.pending = p;
+  return p;
+}
+function defectRosterLoading(){
+  return defectRosterShared() && !(defectRoster.pid === defectProjectId && defectRoster.members)
+    && !(defectRoster.pid === defectProjectId && defectRoster.error);
+}
+function defectRosterOptions(){
+  if(defectRosterShared()){
+    var members = defectRoster.pid === defectProjectId ? defectRoster.members : null;
+    return (members || []).map(memberToOption).filter(function(o){ return !!o.id; });
+  }
+  var me = rt.currentUser;
+  if(!me) return [];
+  return [{ id: me.id, name: me.displayName || me.username || me.id, role: "", secondary: [], company: "", dept: "" }];
+}
+var defectOwnerPickerRef = null;
+function openDefectOwnerPicker(){
+  var btn = $("defectOwnerBtn");
+  if(!btn) return;
+  var cur = defectOwner ? { id: defectOwner.userId, name: defectOwner.name } : null;
+  var pending = defectRosterLoading();
+  var rosterErr = defectRoster.pid === defectProjectId ? defectRoster.error : "";
+  var ref = null;
+  function cfg(loading, error){
+    var opts = loading || error ? [] : defectRosterOptions();
+    return {
+      anchor: btn, title: "负责人", options: opts,
+      currentId: cur ? cur.id : "", currentName: cur ? cur.name : "",
+      unavailable: (cur && !loading && !error && !opts.some(function(o){ return o.id === cur.id; })) ? { id: cur.id, name: cur.name } : null,
+      allowClear: true, clearLabel: "待领取（不指定）",
+      emptyText: "暂无可指派成员",
+      foot: "负责人只有一个：按谁推进到完成来选，不按岗位选；不选保持待领取，转出人自动设为测试负责人。",
+      loading: loading, error: error || "",
+      onRetry: function(){
+        loadDefectRoster(true).then(function(){
+          if(ref && UI.popOpen(ref.el)) ref.refresh({ options: defectRosterOptions(), loading: false, error: "", unavailable: null });
+        }).catch(function(ex){
+          if(ref && UI.popOpen(ref.el)) ref.refresh({ loading: false, error: (ex && ex.message) || "成员加载失败" });
+        });
+      },
+      onPick: function(o){
+        if(!o){
+          defectOwner = null;
+          defectRec.adopted = null;
+          defectRec.ignored = false;
+          paintDefectOwner();
+          renderDefectRec();
+          return;
+        }
+        defectOwner = {
+          userId: o.id, name: o.name, source: "manual",
+          roleLabel: [o.role].concat(o.secondary || []).filter(Boolean).join(" / ")
+        };
+        defectRec.adopted = null;
+        defectRec.ignored = false;
+        paintDefectOwner();
+        renderDefectRec();
+      }
+    };
+  }
+  ref = openPeoplePicker(cfg(pending, pending ? "" : rosterErr));
+  defectOwnerPickerRef = ref;
+  if(ref && pending){
+    loadDefectRoster().then(function(){
+      if(ref && UI.popOpen(ref.el)) ref.refresh({ options: defectRosterOptions(), loading: false, error: "", unavailable: null });
+    }).catch(function(ex){
+      if(ref && UI.popOpen(ref.el)) ref.refresh({ loading: false, error: (ex && ex.message) || "成员加载失败" });
+    });
+  }
+}
+function loadDefectOwnerRec(){
+  if(!defectCaseId) return;
+  var seq = ++defectRec.seq;
+  defectRec.loading = true;
+  defectRec.data = null;
+  defectRec.error = "";
+  renderDefectRec();
+  var title = ($("defectTitle") && $("defectTitle").value.trim()) || "";
+  API.get("/api/ai/defects/owner-suggest", { caseId: defectCaseId, title: title }).then(function(data){
+    if(seq !== defectRec.seq) return;
+    defectRec.loading = false;
+    defectRec.data = (data && data.found && data.recommendation && (data.candidates || []).length) ? data : null;
+    renderDefectRec();
+  }).catch(function(){
+    if(seq !== defectRec.seq) return;
+    defectRec.loading = false;
+    defectRec.data = null;
+    renderDefectRec();
+  });
+}
 function mountDefectDialog(c, run){
   var id = c.id;
   defectCaseId = id;
   defectRunId = run.id;
   defectRunRef = run;
+  defectOwner = null;
+  defectProjectId = c.reqId || caseReqId;
+  defectRoster = { pid: defectProjectId, members: null, pending: null, error: "", seq: 0 };
+  defectRec = { seq: defectRec.seq + 1, loading: true, data: null, error: "", expanded: false, ignored: false, adopted: null };
   $("caseDefectDesc").textContent = "「" + c.title + "」本次失败将生成一条缺陷工作项：执行步骤、失败备注、执行人与环境自动写入描述。";
   var titleInp = $("defectTitle");
   if(titleInp) titleInp.value = defectDefaultTitle(c, run);
@@ -10869,7 +11171,11 @@ function mountDefectDialog(c, run){
     onChange: function(){ /* 脏检查快照实时读取 defectKit.files() */ }
   });
   defectFormBaseline = defectFormSnapshot();
+  paintDefectOwner();
+  renderDefectRec();
+  loadDefectRoster().catch(function(){ /* 花名册失败只影响手动选人，不影响 AI 推荐 */ });
   UI.openModal($("dlgCaseDefect"), "select");
+  loadDefectOwnerRec();
   mountStage1FailureTriage(id, run);
   /* 「AI 起草」也走 field.form_draft：不可用时置灰并说明原因，额度剩余写进 title */
   aiApplyCapabilities($("dlgCaseDefect"), {
@@ -11027,6 +11333,9 @@ function doDefect(){
   setCaseBusy($("btnDoDefect"), true, "新建中…");
   recordEnv($("defectEnvironment").value);
   var extraFiles = defectKit ? defectKit.files().slice() : [];
+  var chosenOwner = defectOwner ? {
+    name: defectOwner.name, source: defectOwner.source, sourceLabel: defectOwner.sourceLabel || ""
+  } : null;
   API.post("/api/test-cases/" + encodeURIComponent(defectCaseId) + "/defect", {
     runId: defectRunId,
     title: ($("defectTitle") && $("defectTitle").value.trim()) || null,
@@ -11034,7 +11343,8 @@ function doDefect(){
     environment: $("defectEnvironment").value.trim() || null,
     foundVersionId: ($("defectFoundVersion") && $("defectFoundVersion").value) || null,
     note: $("defectNote").value.trim() || null,
-    carryEvidence: $("defectCarry").checked
+    carryEvidence: $("defectCarry").checked,
+    ownerUserId: defectOwner ? defectOwner.userId : null
   }).then(function(task){
     var carried = $("defectCarry").checked && defectEvidence.length > 0;
     var sourcePlanId = defectPlanId;
@@ -11042,7 +11352,10 @@ function doDefect(){
     var open = function(){
       caseDefecting = false;
       setCaseBusy($("btnDoDefect"), false);
-      toast("缺陷已创建" + (carried ? "，失败证据已复制到缺陷附件" : ""));
+      var ownerMsg = chosenOwner
+        ? ("负责人 " + chosenOwner.name + (chosenOwner.source === "ai" ? "（来自 AI 推荐）" : ""))
+        : "负责人保持「待领取」（可在缺陷详情或列表一键领取）";
+      toast("缺陷已创建，" + ownerMsg + (carried ? "，失败证据已复制到缺陷附件" : ""));
       loadCasesKeepingScroll().then(function(){ if(caseDetailId) renderCaseDetail(); });
       if(sourcePlanId){ closePlanFailureDrawer(); openPlanDetail(sourcePlanId); }
       openTaskById(task.id);
@@ -12179,6 +12492,8 @@ function openPlanAssignPicker(anchor, caseIds, currentId){
     currentId: currentId || "",
     allowClear: true,
     clearLabel: "取消分派",
+    rec: { params: { role:"executor", title:(planDetail.plan.name || ""),
+      projectId:(planDetail.plan.reqId || ""), categoryId:"" } },
     foot: "<b>分派</b>只决定谁来做，不改变实际执行记录；执行结果仍由当时的执行人写入。",
     onPick: function(o){ doPlanAssign(ids, o ? o.id : null); }
   });
@@ -12653,6 +12968,9 @@ function openExecutorPicker(selId, title){
     options:members.map(memberToOption).filter(function(o){ return !!o.id; }),
     currentId:sel.value || "", currentName:cur ? (cur.displayName || cur.username || cur.userId) : "",
     allowClear:selId !== "runExecutor", clearLabel:"未指派",
+    rec:{ params:{ role:"executor",
+      title:(($("pName") && $("pName").value) || (planDetail && planDetail.plan && planDetail.plan.name) || ""),
+      projectId:planFormReqId || (planDetail && planDetail.plan && planDetail.plan.reqId) || "" } },
     emptyText:"暂无可指派成员",
     foot:"执行人取当前空间成员；公司 / 部门 / 岗位仅展示。执行权限仍由服务端按项目校验。",
     onPick:function(o){
@@ -18346,6 +18664,18 @@ $("dlgPlanFailures").addEventListener("click", function(e){
 });
 
 $("btnDoDefect").addEventListener("click", doDefect);
+$("defectOwnerBtn").addEventListener("click", openDefectOwnerPicker);
+$("defectOwnerRec").addEventListener("click", function(e){
+  var btn = e.target.closest("[data-rec-act]");
+  if(!btn || btn.disabled) return;
+  var act = btn.getAttribute("data-rec-act");
+  if(act === "expand"){ defectRec.expanded = true; renderDefectRec(); }
+  else if(act === "collapse"){ defectRec.expanded = false; renderDefectRec(); }
+  else if(act === "adopt"){ adoptDefectRec(btn.getAttribute("data-rec-id")); }
+  else if(act === "keep"){ keepDefectRecPending(); }
+  else if(act === "undo"){ undoDefectRec(); }
+  else if(act === "restore"){ defectRec.ignored = false; renderDefectRec(); }
+});
 $("btnDefectAiDraft").addEventListener("click", draftDefectNote);
 $("runDefectSeverity").addEventListener("change", function(){ $("fRunDefectSeverity").classList.remove("invalid"); });
 $("defectSeverity").addEventListener("change", function(){ $("fDefectSeverity").classList.remove("invalid"); });

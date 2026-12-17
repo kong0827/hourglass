@@ -461,15 +461,43 @@ function vdCodeTextOf(block) {
   const code = block ? block.querySelector("pre.vditor-wysiwyg__pre > code") : null;
   return code ? String(code.textContent || "") : "";
 }
-/* 正文缩放：标题栏挂在 body 上，不跟着正文一起缩，按缩放系数自己放大 */
+/* 正文缩放：标题栏挂在 body 上，不跟着正文一起缩，按缩放系数自己放大。
+   祖先上的 CSS zoom 不会体现在元素自己的 computed zoom 里，只能按包围盒与布局宽度的比值反推 */
 function vdCodeZoomOf(el) {
   try {
-    const cs = getComputedStyle(el);
-    let z = parseFloat(cs.zoom);
-    if (z > 0) return z;
-    z = parseFloat(cs.getPropertyValue("--doc-zoom"));
-    return z > 0 ? z : 1;
+    const rw = el.getBoundingClientRect ? el.getBoundingClientRect().width : 0;
+    const ow = el.offsetWidth;
+    if (rw > 0 && ow > 0) {
+      const ratio = rw / ow;
+      if (ratio > 0.1 && ratio < 5) return Math.abs(ratio - 1) < 0.005 ? 1 : Math.round(ratio * 1000) / 1000;
+    }
+    let z = 1;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const zz = parseFloat(getComputedStyle(n).zoom);
+      if (zz > 0) z *= zz;
+    }
+    return z > 0 ? Math.round(z * 1000) / 1000 : 1;
   } catch (e) { return 1; }
+}
+/* 标题栏只跟着「真正露出来」的正文走：预热副本 / 换装前不可见的画布不画；
+   代码块顶被吸顶工具栏盖住时也收掉，别浮在工具栏上 */
+function vdCodeBarBlockVisible(block) {
+  const mount = block.closest ? block.closest(".rrd-inline-mount") : null;
+  if (mount && (!mount.classList.contains("is-ready") || mount.classList.contains("rrd-warm"))) return false;
+  const sticky = document.getElementById("rrdBar");
+  if (sticky && !sticky.hidden) {
+    try {
+      const cs = getComputedStyle(sticky);
+      if (cs.display !== "none" && cs.visibility !== "hidden") {
+        const sr = sticky.getBoundingClientRect();
+        if (sr.height > 0 && sr.bottom > 0) {
+          const br = block.getBoundingClientRect();
+          if (br.top < sr.bottom - 0.5) return false;
+        }
+      }
+    } catch (e) { /* 量不到就不按遮挡处理 */ }
+  }
+  return true;
 }
 /* 代码块样式：字号 / 缩进宽度 / 自动换行。Markdown 存不下块级样式，
    做成文档级并落在本机（按文档 id），重开还在。 */
@@ -499,7 +527,7 @@ function vdBindCodeBar(root, getEl, canEdit, onChange, opt) {
   const bars = new Map();
   const collapsed = new WeakSet();
   let langMenu = null, moreMenu = null, subMenu = null;
-  let rafId = 0, observer = null, resizeObserver = null;
+  let rafId = 0, observer = null, bodyObserver = null, attrObserver = null, resizeObserver = null;
 
   function applyStyle() {
     root.setAttribute("data-hg-code-size", style.size);
@@ -777,7 +805,8 @@ function vdBindCodeBar(root, getEl, canEdit, onChange, opt) {
       seen.add(block);
       const rec = barOf(block);
       const rect = block.getBoundingClientRect();
-      const on = rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+      const on = rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight
+        && vdCodeBarBlockVisible(block);
       rec.el.hidden = !on;
       if (!on) return;
       rec.el.style.left = Math.round(rect.left) + "px";
@@ -825,18 +854,28 @@ function vdBindCodeBar(root, getEl, canEdit, onChange, opt) {
       observer = new MutationObserver(scheduleSync);
       observer.observe(cel, { childList: true, subtree: true });
     }
+    /* 正文外的东西（标题、目录、AI 提示条）晚一步插进来会把代码块整体挪位，
+       自身尺寸未必变：盯住整页新增/移除，以及外层容器与换装容器的 class/style */
+    bodyObserver = new MutationObserver(scheduleSync);
+    bodyObserver.observe(document.body, { childList: true, subtree: true });
+    if (cel) {
+      attrObserver = new MutationObserver(scheduleSync);
+      let n = cel;
+      while (n && n.nodeType === 1) {
+        attrObserver.observe(n, { attributes: true, attributeFilter: ["class", "style", "hidden"] });
+        n = n.parentElement;
+      }
+    }
   }
-  /* 正文外的东西（标题、目录、提示条）晚一步渲染时会把代码块整体推下去，
-     只盯着正文收不到通知，标题栏就会停在旧位置：连祖先一起看尺寸。 */
   if (window.ResizeObserver) {
     resizeObserver = new ResizeObserver(scheduleSync);
     const cel = getEl();
-    let node = cel, depth = 0;
-    while (node && depth < 10) {
+    let node = cel;
+    while (node && node.nodeType === 1) {
       resizeObserver.observe(node);
       node = node.parentElement;
-      depth++;
     }
+    if (document.documentElement) resizeObserver.observe(document.documentElement);
   }
 
   return {
@@ -848,6 +887,8 @@ function vdBindCodeBar(root, getEl, canEdit, onChange, opt) {
       window.removeEventListener("resize", scheduleSync);
       window.removeEventListener("scroll", scheduleSync, true);
       if (observer) { observer.disconnect(); observer = null; }
+      if (bodyObserver) { bodyObserver.disconnect(); bodyObserver = null; }
+      if (attrObserver) { attrObserver.disconnect(); attrObserver = null; }
       if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       closeLangMenu();

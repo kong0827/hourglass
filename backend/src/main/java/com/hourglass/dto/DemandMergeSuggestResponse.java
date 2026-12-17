@@ -10,6 +10,10 @@ import java.util.List;
 public class DemandMergeSuggestResponse {
 
     private List<Pair> items = new ArrayList<Pair>();
+    /** 截断前匹配到的配对总数 */
+    private int total;
+    /** 是否因上限只返回了前部分配对 */
+    private boolean truncated;
 
     @Data
     public static class Pair {

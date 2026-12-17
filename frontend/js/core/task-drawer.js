@@ -28,6 +28,7 @@ import { buildNlChanges, demandLabel, fmtDue, loadNlContext, parseTaskCommand } 
 import { taskPayloadWith } from "./shortcuts.js";
 import { guard, serverDecision } from "./transitions.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "./ui.js";
+import { selectionInside } from "./selection-remind.js";
 import { isHtml, normalizedIds, taskVersionIds, taskVersionsText, taskVersionLinksHTML, assocLinkHTML, sameIds, selectedVersionIds, taskPublicationHTML, releaseSnapshotHTML, fmtReleaseTime, itemNoText, taskDescText, COLUMNS, CAT_DEFAULT_COLOR, ITEM_TYPE_DESCS, PRIORITIES, avatarHTML, colMeta, dayDiff, docTypeName, duePresetDate, elapsedText, spanText, fmtMinutes, fmtMinutesShort, fmtSize, fmtShortMD, fmtTs, itemTypeInfoHTML, pad2, parseDate, priColor, priName, severityBadgeHTML, startPresetDate, versionPhaseInfoHTML, weekdayCN } from "../lib/format.js";
 import { GS } from "../lib/gantt-shared.js";
 import { loadBoard, loadReqs } from "../views/board.js";
@@ -525,8 +526,16 @@ function demandNameNow(){
 }
 function renderReadDesc(){
   var box = $("readDesc");
-  if(!box || box.isContentEditable || inlineDesc) return;
-  var html = readTask().description || "";
+  if(!box) return;
+  var descTask = readTask() || {};
+  /* 选中即提醒的作用域：描述属于当前工作项 */
+  box.setAttribute("data-remind-scope", "");
+  box.setAttribute("data-obj-type", "task");
+  box.setAttribute("data-obj-id", rt.editingId || "");
+  box.setAttribute("data-obj-title", descTask.title || "");
+  box.setAttribute("data-scope-label", "描述");
+  if(box.isContentEditable || inlineDesc) return;
+  var html = descTask.description || "";
   /* 历史 HTML 可能带脚本/事件属性：只读渲染必须经 DOMPurify，库未就绪时降级为文本 */
   box.innerHTML = html
     ? (isHtml(html)
@@ -5214,6 +5223,8 @@ function renderComments(list){
     return;
   }
   var myId = rt.currentUser ? rt.currentUser.id : "";
+  var remObjId = rt.editingId || "";
+  var remObjTitle = (taskDrawerTitle && taskDrawerTitle.textContent) || (taskCacheExtra[remObjId] && taskCacheExtra[remObjId].title) || "";
   commentList.innerHTML = commentsCache.map(function(c){
     var mine = c.authorId && c.authorId === myId;
     var files = c.attachments || [];
@@ -5222,7 +5233,7 @@ function renderComments(list){
     var acts = "";
     if(commentEditingId == null){
       acts = '<span class="ci-acts">' +
-        '<button class="ci-act" type="button" data-comment-remind title="到点提醒你看这条讨论">提醒</button>';
+        '<button class="ci-act" type="button" data-comment-remind title="到点提醒你看这条评论">提醒</button>';
       if(mine && rt.drawerCanComment){
         acts += '<button class="ci-act" type="button" data-comment-edit="' + esc(c.id) + '">编辑</button>' +
           '<button class="ci-act danger" type="button" data-comment-del="' + esc(c.id) + '">删除</button>';
@@ -5238,7 +5249,9 @@ function renderComments(list){
             '<button class="btn sm primary" type="button" data-comment-edit-save="' + esc(c.id) + '">保存</button>' +
           '</span>' +
         '</span>'
-      : (c.content ? '<span class="ci-body">' + esc(c.content) + '</span>' : '');
+      : (c.content ? '<span class="ci-body" data-remind-scope data-obj-type="task" data-obj-id="' + esc(remObjId)
+          + '" data-obj-title="' + esc(remObjTitle) + '" data-scope-label="评论"'
+          + ' data-anchor-kind="comment" data-anchor-ref="' + esc(c.id) + '">' + esc(c.content) + '</span>' : '');
     return '<div class="comment-item' + (mine ? " mine" : "") + '" data-cid="' + esc(c.id) + '">' +
       avatarHTML(c.authorName || "?", "sm") +
       '<span class="ci-main">' +
@@ -5692,14 +5705,20 @@ if(commentList){
     }
     var edit = e.target.closest("[data-comment-edit]");
     if(edit){ startCommentEdit(edit.dataset.commentEdit); return; }
-    if(e.target.closest("[data-comment-remind]")){
+    var remBtn = e.target.closest("[data-comment-remind]");
+    if(remBtn){
       var remId = rt.editingId;
       if(!remId) return;
       var remExtra = taskCacheExtra[remId] || {};
       var remTitle = (taskDrawerTitle && taskDrawerTitle.textContent) || remExtra.title || "这个工作项";
+      var remCmt = remBtn.closest("[data-cid]");
+      var remCmtId = remCmt ? remCmt.getAttribute("data-cid") : "";
+      var remBodyEl = remCmt && remCmt.querySelector(".ci-body");
+      var remQuote = remBodyEl ? String(remBodyEl.textContent || "").replace(/[\s\u00a0\u3000]+/g, " ").trim().slice(0, 500) : "";
+      var remAnchor = remCmtId ? { kind: "comment", ref: remCmtId, label: "评论", quote: remQuote } : null;
       import("./reminders.js").then(function(m){
         m.openReminderModal({ objectType: "task", objectId: remId, objectTitle: remTitle,
-          dueDate: remExtra.dueDate || null });
+          dueDate: remExtra.dueDate || null, anchor: remAnchor });
       });
       return;
     }
@@ -5869,6 +5888,8 @@ function buildWatchPickerCfg(anchor){
     anchor:anchor, title:"添加关注人",
     options:st.pending || st.error ? [] : options,
     currentId:"", allowClear:false,
+    rec:{ params:{ role:"watcher", title:(iTitle && iTitle.value) || readTask().title || "",
+      projectId:currentProjectId(), categoryId:rt.formCat || "" } },
     loading:st.pending, error:st.error ? (st.error.message || "网络异常") : "",
     onRetry:function(){ ensureProjectRoles(currentProjectId(), true); refreshWatchPicker(); },
     foot:"<b>关注</b>只决定通知与可见性：新评论、状态流转、回收站操作会通知到人；不参与状态推进，也不提升权限。",
@@ -6839,6 +6860,8 @@ var readDescBox = $("readDesc");
 if(readDescBox){
   readDescBox.addEventListener("click", function(e){
     if(readDescBox.isContentEditable) return;
+    /* 拖选描述文字时不要顺带进入编辑态 */
+    if(selectionInside(readDescBox)) return;
     var img = e.target.closest("img");
     if(img && openImageElementPreview(img)){
       e.preventDefault();

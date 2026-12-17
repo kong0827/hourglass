@@ -426,7 +426,7 @@ class NotificationEventServiceTest {
                 .thenReturn(new NotificationPreferenceItem(
                         UserNotificationPreferenceService.SCHEDULED_REMINDER, true, false, true));
 
-        service.notifyReminder("U1", "W1", "文档提醒", "正文", "doc", "D1", "P1", false, true);
+        service.notifyReminder("U1", "W1", "文档提醒", "正文", "doc", "D1", "P1", null, false, true);
 
         verify(wecom).enqueueForUser("W1", "U1", UserNotificationPreferenceService.SCHEDULED_REMINDER,
                 "文档提醒", "正文",

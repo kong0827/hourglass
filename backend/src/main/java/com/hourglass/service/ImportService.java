@@ -6,6 +6,7 @@ import com.hourglass.common.Csv;
 import com.hourglass.common.DefectMeta;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Nos;
+import com.hourglass.common.SimilarityText;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.DemandSaveRequest;
 import com.hourglass.dto.ImportPreview;
@@ -264,6 +265,7 @@ public class ImportService {
         int invalid = 0;
         if (mapping.errors.isEmpty()) {
             Map<String, SimilarItemService.Matcher> matchers = new HashMap<String, SimilarItemService.Matcher>();
+            Map<String, Integer> seenTitles = new HashMap<String, Integer>();
             for (int i = table.headerIndex + 1; i < table.rows.size(); i++) {
                 Map<String, String> values = valuesOf(table.rows.get(i), mapping, kind);
                 if (isEmptyRow(values)) {
@@ -278,12 +280,14 @@ public class ImportService {
                 }
                 if (rows.size() < PREVIEW_LIMIT) {
                     ImportPreview.Row row = new ImportPreview.Row();
-                    row.setRow(i + 1);
+                    int rowNo = i + 1;
+                    row.setRow(rowNo);
                     row.setOk(check.errors.isEmpty());
                     row.setErrors(check.errors);
                     row.setTitle(check.title);
                     row.setProject(check.project);
                     if (check.errors.isEmpty()) {
+                        row.setDuplicateRow(duplicateRow(kind, check, rowNo, seenTitles));
                         row.setSimilar(similarFor(kind, check, workspaceId, userId, matchers));
                     }
                     rows.add(row);
@@ -304,16 +308,7 @@ public class ImportService {
         if (KIND_WORKLOG.equals(kind) || c.title == null) {
             return null;
         }
-        String simKind;
-        if (KIND_BUG.equals(kind)) {
-            simKind = SimilarItemService.KIND_DEFECT;
-        } else if (KIND_DEMAND.equals(kind)) {
-            simKind = SimilarItemService.KIND_DEMAND;
-        } else if (KIND_CASE.equals(kind)) {
-            simKind = SimilarItemService.KIND_CASE;
-        } else {
-            simKind = "bug".equals(c.itemType) ? SimilarItemService.KIND_DEFECT : SimilarItemService.KIND_TASK;
-        }
+        String simKind = similarKind(kind, c);
         String desc = KIND_CASE.equals(kind) ? c.precondition : c.description;
         try {
             SimilarItemService.Matcher matcher = matchers.get(simKind);
@@ -326,6 +321,38 @@ public class ImportService {
         } catch (RuntimeException ex) {
             return null;
         }
+    }
+
+    private static String similarKind(String kind, Check c) {
+        if (KIND_BUG.equals(kind)) {
+            return SimilarItemService.KIND_DEFECT;
+        }
+        if (KIND_DEMAND.equals(kind)) {
+            return SimilarItemService.KIND_DEMAND;
+        }
+        if (KIND_CASE.equals(kind)) {
+            return SimilarItemService.KIND_CASE;
+        }
+        return "bug".equals(c.itemType) ? SimilarItemService.KIND_DEFECT : SimilarItemService.KIND_TASK;
+    }
+
+    /** 同一次预检里「同类型 + 同项目 + 同标题」已出现过的首个行号；不阻断导入 */
+    private static Integer duplicateRow(String kind, Check c, int rowNo, Map<String, Integer> seenTitles) {
+        if (KIND_WORKLOG.equals(kind) || c.title == null) {
+            return null;
+        }
+        String norm = SimilarityText.normalize(c.title);
+        if (norm.isEmpty()) {
+            return null;
+        }
+        String projectKey = c.projectId != null ? c.projectId : String.valueOf(c.project);
+        String key = similarKind(kind, c) + "|" + projectKey + "|" + norm;
+        Integer first = seenTitles.get(key);
+        if (first == null) {
+            seenTitles.put(key, rowNo);
+            return null;
+        }
+        return first;
     }
 
     /* ==================== 写入 ==================== */

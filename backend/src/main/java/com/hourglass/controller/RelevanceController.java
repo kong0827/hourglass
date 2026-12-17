@@ -107,7 +107,7 @@ public class RelevanceController {
                 ctx.getWsId(), ctx.getUserId(), id));
     }
 
-    /** 人员选择器：按待填标题 / 项目 / 分类推荐负责人（owner）或评审人（reviewer），只提示不自动指派 */
+    /** 人员选择器：按待填标题 / 项目 / 分类推荐负责人（owner）、评审人（reviewer）、执行人（executor / tester）或关注/提醒人（watcher），只提示不自动指派 */
     @GetMapping("/api/people/suggestions")
     public ApiResult<List<AiAssistantDemandAssignCandidate>> peopleSuggestions(
             @RequestParam(required = false) String role,

@@ -101,6 +101,7 @@ class AiCapabilityRegistryTest {
                 AiCapabilityRegistry.CTX_RELEASE_DETAIL,
                 AiCapabilityRegistry.CTX_REPORT_WEEKLY, AiCapabilityRegistry.CTX_REPORT_INVESTMENT,
                 AiCapabilityRegistry.CTX_REPORT_PORTFOLIO, AiCapabilityRegistry.CTX_GOVERNANCE,
+                AiCapabilityRegistry.CTX_MESSAGES,
                 AiCapabilityRegistry.CTX_GLOBAL));
         Set<String> used = new HashSet<String>();
         for (AiCapability c : AiCapabilityRegistry.all()) {

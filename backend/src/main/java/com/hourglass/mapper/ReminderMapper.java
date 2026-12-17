@@ -76,6 +76,11 @@ public interface ReminderMapper {
     int countPendingObject(@Param("workspaceId") String workspaceId,
                            @Param("objectType") String objectType, @Param("objectId") String objectId);
 
+    /** 同一对象、同一锚点上的待提醒数：用于同一位置软上限（MAX_PER_ANCHOR）。 */
+    int countPendingAnchor(@Param("workspaceId") String workspaceId,
+                           @Param("objectType") String objectType, @Param("objectId") String objectId,
+                           @Param("anchorKind") String anchorKind, @Param("anchorRef") String anchorRef);
+
     /** 当前用户在该对象上已有未触发的提醒（自己设置或被列为收件人）。用于临期建议去重。 */
     int countPendingMine(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
                          @Param("objectType") String objectType, @Param("objectId") String objectId);

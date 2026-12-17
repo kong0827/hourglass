@@ -470,6 +470,24 @@ class ImportServiceTest {
         verify(similarItems, times(1)).openMatcher(WS, USER, "task");
     }
 
+    @Test
+    void previewFlagsDuplicateRowsWithinFileBySameProjectAndNormalizedTitle() {
+        String csv = String.join("\r\n",
+                Csv.row("标题", "项目"),
+                Csv.row("登录页改版", "示例项目"),
+                Csv.row("导出对账单", "示例项目"),
+                Csv.row("登录页 改版", "示例项目"),
+                Csv.row("登录页改版！", "示例项目"));
+
+        ImportPreview preview = service.preview(WS, USER, request("task", csv));
+
+        assertEquals(4, preview.getValid());
+        assertNull(preview.getRows().get(0).getDuplicateRow());
+        assertNull(preview.getRows().get(1).getDuplicateRow());
+        assertEquals(2, preview.getRows().get(2).getDuplicateRow(), "第 4 行与第 2 行同项目同标题（忽略空格）");
+        assertEquals(2, preview.getRows().get(3).getDuplicateRow(), "指向首次出现的第 2 行");
+    }
+
     private void projectVersion(String id) {
         ProjectVersion v = new ProjectVersion();
         v.setId(id);

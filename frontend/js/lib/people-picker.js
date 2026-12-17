@@ -114,7 +114,8 @@ function recSourceText(source){
           multi, selectedIds, onConfirm(ids[]),
           rec:{ params:{ role, title, projectId, categoryId, excludeId } } }
    multi=true 时行内显示复选框，点行只切换勾选，底部「确定」回传按候选顺序排列的 ids。
-   rec 给出时按后端 /api/people/suggestions 的推荐结果置顶分组并展示理由；失败静默退回普通列表。
+   rec 给出时按后端 /api/people/suggestions 的推荐结果置顶「AI 推荐」分组并展示理由（可多位，
+   其他成员仍在下方可选）；失败静默退回普通列表。role 见接口契约：owner/reviewer/executor/watcher。
    返回 { el, refresh(partial), close }；refresh 用于花名册异步就绪后原地刷新。 */
 export function openPeoplePicker(cfg){
   if(activeEl && UI.popOpen(activeEl)){ UI.closeAllPops(); return null; }
@@ -186,7 +187,8 @@ export function openPeoplePicker(cfg){
     var why = "";
     if(o.rec){
       var reason = o.rec.reason || recSourceText(o.rec.source);
-      why = '<span class="pp-why' + (o.rec.lowConfidence ? " weak" : "") + '">' +
+      why = '<span class="pp-why' + (o.rec.lowConfidence ? " weak" : "") + '"' +
+        (reason ? ' title="' + esc(reason) + '"' : '') + '>' +
         (o.rec.lowConfidence ? '<em class="sp-weak">建议核对</em>' : '') +
         (reason ? '<span>' + esc(reason) + '</span>' : '') + '</span>';
     }
@@ -242,11 +244,12 @@ export function openPeoplePicker(cfg){
         (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
     }
     if(!searching && rec.loading && !recShown.length){
-      html += '<div class="pp-rec-loading"><span class="spin"></span><span>正在按历史与负载生成推荐…</span></div>';
+      html += '<div class="pp-rec-loading"><span class="spin"></span><span>正在按关联性与负载生成推荐…</span></div>';
     }
     if(recShown.length){
-      html += '<div class="pp-group pp-group-rec" role="presentation"><i></i>推荐' +
-        '<span class="n">' + recShown.length + ' 人</span></div>';
+      html += '<div class="pp-group pp-group-rec" role="presentation"><i></i>AI 推荐' +
+        '<span class="n">' + recShown.length + ' 人</span></div>' +
+        '<div class="pp-rec-note">按关联性与当前负载推荐，仅供参考；其他成员仍可在下方选择</div>';
       recShown.forEach(function(o){ html += optionHTML(o, true); });
     }
     if(groupMode === "flat"){
@@ -349,7 +352,9 @@ export function openPeoplePicker(cfg){
     var w = el.offsetWidth, h = el.offsetHeight;
     var left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
     var top = r.bottom + 6;
-    if(top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 6);
+    if(top + h > window.innerHeight - 12) top = r.top - h - 6;
+    /* 锚点在滚动过的弹窗里可能落在视口外：上下都夹回可视区，避免浮层被放到屏幕外看不见 */
+    top = Math.max(12, Math.min(top, window.innerHeight - h - 12));
     el.style.left = left + "px"; el.style.top = top + "px"; el.style.right = "auto"; el.style.bottom = "auto";
   }
   function optionButtons(){ return Array.prototype.slice.call(results.querySelectorAll(".pp-opt:not([disabled]),.pp-clear")); }

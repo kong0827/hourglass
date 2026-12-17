@@ -492,7 +492,7 @@ function mountMineBrief(opts){
 
 /* ==================== 2. 需求提交前 AI 预审 ==================== */
 
-var aqState = { host: null, payload: null, data: null, opts: null, seq: 0, busy: false };
+var aqState = { host: null, payload: null, data: null, opts: null, seq: 0, busy: false, dismissed: {}, simIgnored: {} };
 
 function aqVerdictMeta(v){
   if(v === "clean") return { cls: "good", text: "没有发现明显问题" };
@@ -546,7 +546,7 @@ function aqSimHTML(s){
   var onlyNew = (diff.onlyInNew || []).join("、") || "—";
   var onlyOld = (diff.onlyInExisting || []).join("、") || "—";
   var acts = (s.actions && s.actions.length ? s.actions : [{ key: "view", label: "查看已有需求" }]).map(function(a){
-    var primary = a.key === "view" || a.key === "link" ? " primary" : "";
+    var primary = (a.key || "view") === "view" || a.key === "link" ? " primary" : "";
     return '<button class="ai-mini-btn' + primary + '" type="button" data-aq-simact="' + esc(a.key || "view")
       + '" data-aq-simid="' + esc(s.id) + '"'
       + (a.hint ? ' title="' + esc(a.hint) + '"' : '') + '>' + esc(a.label || a.key) + '</button>';
@@ -582,8 +582,12 @@ function aqRenderData(){
   }
   var vm = aqVerdictMeta(d.verdict);
   var suggestions = Array.isArray(d.suggestions) ? d.suggestions : [];
-  var fieldSugs = suggestions.filter(function(s){ return s && s.field !== "similar"; });
-  var similar = Array.isArray(d.similar) ? d.similar : [];
+  var fieldSugs = suggestions.filter(function(s, idx){
+    return s && s.field !== "similar" && !aqState.dismissed[idx];
+  });
+  var similar = (Array.isArray(d.similar) ? d.similar : []).filter(function(s){
+    return s && !aqState.simIgnored[str(s.id)];
+  });
   var head = '<div class="ai-review-head">' + icon("ai", 14) + ' AI 提交前预审 '
     + '<span class="ai-pill ' + vm.cls + '">' + esc(vm.text) + '</span>'
     + '<span class="sp"></span><span class="pc-hint">只给建议，不拦截提交</span></div>';
@@ -601,7 +605,7 @@ function aqRenderData(){
   if(similar.length){
     body += '<div class="ai-sim-card" style="margin:0" data-aq-simwrap><div class="ai-sim-head" style="margin-bottom:6px">'
       + '<span class="ai-pill">相似需求差异</span><b>发现 ' + similar.length + ' 条可能重叠的需求</b></div>'
-      + '<div class="ai-sim-body" style="margin-top:0">可以先看差异点，再决定关联已有需求、合并，或继续提交新需求。不会阻止提交。</div>'
+      + '<div class="ai-sim-body" style="margin-top:0">可以先看差异点，再决定是否继续提交新需求；如果确认重复，可取消本次新建并到已有需求里补充。不会阻止提交。</div>'
       + '</div>';
     body += similar.map(aqSimHTML).join("");
   }
@@ -617,6 +621,8 @@ function aqFetch(){
   var seq = ++aqState.seq;
   aqState.busy = true;
   aqState.data = null;
+  aqState.dismissed = {};
+  aqState.simIgnored = {};
   aqRenderLoading();
   return API.post("/api/ai/demand-precheck", aqState.payload).then(function(d){
     if(seq !== aqState.seq) return d;
@@ -668,33 +674,39 @@ function onAqClick(e){
   }
   if((btn = e.target.closest("[data-aq-dismiss]"))){
     var di = Number(btn.getAttribute("data-aq-dismiss"));
-    var ditem = host.querySelector('[data-aq-item="' + di + '"]');
-    if(ditem && ditem.parentNode) ditem.parentNode.removeChild(ditem);
+    if(!aqState.dismissed[di]){
+      aqState.dismissed[di] = true;
+      aqRenderData();
+      UI.toastAction("已忽略这条预审建议", "撤销", function(){
+        delete aqState.dismissed[di];
+        aqRenderData();
+      }, "fs");
+    }
     return;
   }
   if((btn = e.target.closest("[data-aq-simact]"))){
     var act = btn.getAttribute("data-aq-simact");
     var sid = btn.getAttribute("data-aq-simid");
     if(act === "ignore"){
-      var card = host.querySelector('[data-aq-simcard="' + (window.CSS && CSS.escape ? CSS.escape(sid) : sid) + '"]');
-      if(card && card.parentNode) card.parentNode.removeChild(card);
-      toast("已忽略这条相似提示", "fs");
-      if(homeCardEmpty()){ /* 忽略到最后一张时保留面板，不拦截提交 */ }
+      var skey = str(sid);
+      if(!aqState.simIgnored[skey]){
+        aqState.simIgnored[skey] = true;
+        aqRenderData();
+        UI.toastAction("已忽略这条相似提示", "撤销", function(){
+          delete aqState.simIgnored[skey];
+          aqRenderData();
+        }, "fs");
+      }
       return;
     }
-    if(act === "link" || act === "merge"){
-      toast(act === "merge" ? "合并需要你在已有需求里确认范围，先打开已有需求查看" : "关联需要你在已有需求里确认，先打开已有需求查看", "fs");
-    }
-    if(aqState.opts && typeof aqState.opts.onViewSimilar === "function"){
-      aqState.opts.onViewSimilar(sid);
-    } else {
-      navHref("#/demands?demand=" + encodeURIComponent(sid));
+    if(act === "view" || act === "link" || act === "merge"){
+      if(aqState.opts && typeof aqState.opts.onViewSimilar === "function"){
+        aqState.opts.onViewSimilar(sid);
+      } else {
+        navHref("#/demands?demand=" + encodeURIComponent(sid));
+      }
     }
   }
-}
-
-function homeCardEmpty(){
-  return false;
 }
 
 function mountDemandPrecheck(opts){
@@ -1310,7 +1322,17 @@ function onDigestClick(e){
     API.post("/api/ai/message-digest/snooze", {}).then(function(){
       if(digestState.host) digestState.host.innerHTML = "";
       digestState.data = null;
-      toast("今天不再显示未读摘要，消息列表不受影响", "fs");
+      UI.toastAction("今天不再显示未读摘要，消息列表不受影响", "撤销", function(){
+        API.post("/api/ai/message-digest/snooze", { action: "clear" }).then(function(){
+          var dhost = digestState.host && digestState.host.isConnected ? digestState.host : digestHost();
+          if(dhost){
+            digestState.host = dhost;
+            loadDigest(dhost);
+          }
+        }).catch(function(ex){
+          toast((ex && ex.message) || "撤销失败，请稍后重试", "warn");
+        });
+      }, "fs");
     }).catch(function(err){
       btn2.disabled = false;
       toast(err && err.message || "操作失败，请稍后重试", "warn");

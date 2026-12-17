@@ -4,6 +4,7 @@ import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentWorkspace;
 import com.hourglass.config.WorkspaceCtx;
 import com.hourglass.dto.PageResult;
+import com.hourglass.dto.ReminderAnchorView;
 import com.hourglass.dto.ReminderCandidateView;
 import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderOptionView;
@@ -94,6 +95,12 @@ public class ReminderController {
     public ApiResult<ReminderView> update(@PathVariable String id, @Valid @RequestBody ReminderUpdateRequest request,
                                          @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(reminderService.update(ctx.getUserId(), ctx.getWsId(), id, request));
+    }
+
+    /** 深链解析：按提醒 ID 取对象与锚点（设置人 / 在册收件人，且对象仍可见）。 */
+    @GetMapping("/api/reminders/{id}/anchor")
+    public ApiResult<ReminderAnchorView> anchor(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(reminderService.anchorDetail(ctx.getUserId(), ctx.getWsId(), id));
     }
 
     /** 设置人取消整条；收件人调用时只把自己从提醒里移除。 */

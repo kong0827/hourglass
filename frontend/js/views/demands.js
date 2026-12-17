@@ -38,6 +38,7 @@ import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCa
 import { canEditReq, canManageCase, canTestProject, catNameById, catTag, memberNameById, projectGroups, projectOptionsHTML, reqNameById, reqSetId, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast, toastAction, copyToClipboard } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
+import { selectionInside } from "../core/selection-remind.js";
 import { PRIORITIES, isHtml, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText, versionStatusName, versionStatusTagHTML } from "../lib/format.js";
 import { GS } from "../lib/gantt-shared.js";
 import { STAGE_META } from "../lib/stage-hours.js";
@@ -5712,6 +5713,7 @@ function openDemandWatchPicker(anchor){
   }
   picker = openPeoplePicker({
     anchor:anchor, title:"添加提醒人", options:[], loading:true, allowClear:false,
+    rec:{ params:{ role:"watcher", title:dTitle.value || "", projectId:projectId, categoryId:dCategory.value || "" } },
     foot:"提醒人只接收这条需求的站内与邮件通知；提交人默认接收，无需重复添加。",
     onRetry:load,
     onPick:function(o){
@@ -6290,7 +6292,7 @@ function openDemandCheck(res, body){
       +   (s.versionName ? '<span>' + esc(s.versionName) + '</span>' : '')
       + '</div>'
       + '<div class="dq-sim-why">标题关键词重合 ' + (Number(s.score) || 0)
-      +   '%；如果范围一致，可以补到这条需求下，避免重复排期。</div>'
+      +   '%；如果确认是同一件事，建议取消本次新建，到已有需求里补充，避免重复排期。</div>'
       + '</div><button class="dq-go" type="button" data-dq-view="' + esc(s.id) + '">查看</button></div>';
   }).join("");
   $("dqSkip").checked = false;
@@ -8092,7 +8094,7 @@ function demandCommentItemHTML(c, isReply, compact, ai){
   /* compact：概览里的评论只读展示，操作统一去「评论」页签做，避免两个入口各有一半按钮 */
   if(!compact){
     actions = '<div class="reqdoc-comment-actions-r">';
-    if(demandCommentCtx) actions += '<button class="btn sm soft" type="button" data-dem-comment-remind="' + esc(demandCommentCtx.id) + '" title="到点提醒你看这条评论">提醒我</button>';
+    if(demandCommentCtx) actions += '<button class="btn sm soft" type="button" data-dem-comment-remind="' + esc(c.id) + '" title="到点提醒你看这条评论">提醒我</button>';
     if(c.deletable){
       if(!isReply) actions += '<button class="btn sm soft" type="button" data-dem-comment-reply="' + esc(c.id) + '" data-dem-comment-user="' + esc(c.userName || "") + '">回复</button>';
       if(!isReply) actions += '<button class="btn sm soft" type="button" data-dem-comment-resolve="' + esc(c.id) + '" data-dem-comment-resolved="' + (c.resolved ? "1" : "0") + '">' + (c.resolved ? "重新打开" : "解决") + '</button>';
@@ -8101,13 +8103,18 @@ function demandCommentItemHTML(c, isReply, compact, ai){
     }
     actions += '</div>';
   }
+  var commentScope = demandCommentCtx
+    ? ' data-remind-scope data-obj-type="demand" data-obj-id="' + esc(demandCommentCtx.id)
+      + '" data-obj-title="' + esc(demandCommentCtx.title || "需求")
+      + '" data-scope-label="评论" data-anchor-kind="comment" data-anchor-ref="' + esc(c.id) + '"'
+    : '';
   return '<div class="reqdoc-comment-item' + (isReply ? ' is-reply' : '') + (c.resolved ? ' is-resolved' : '') + '" data-dem-comment-id="' + esc(c.id) + '">'
     + '<div class="reqdoc-comment-head">'
     +   '<span class="reqdoc-comment-user">' + esc(c.userName || "—") + '</span>'
     +   resolvedBadge + taskLink
     +   '<span class="reqdoc-comment-time">' + esc(fmtTs(c.createdAt) || "—") + '</span>'
     + '</div>'
-    + '<div class="reqdoc-comment-body">' + esc(c.content) + '</div>'
+    + '<div class="reqdoc-comment-body"' + commentScope + '>' + esc(c.content) + '</div>'
     + demandCommentAttFilesHTML(c.attachments)
     + (ai && !compact ? ai.suggestionHtml(c) : "")
     + actions
@@ -8302,7 +8309,10 @@ function loadDemandOverviewComments(layer, id){
       return;
     }
     registerDemandCommentAtts(layer, rows);
+    var ovTitleEl = layer.querySelector("#demandDetailTitle");
+    demandCommentCtx = { id: id, title: (ovTitleEl && ovTitleEl.textContent) || "需求" };
     box.innerHTML = rows.map(function(c){ return demandCommentThreadHTML(c, true); }).join("");
+    demandCommentCtx = null;
   }).catch(function(){
     if(layer.isConnected) box.innerHTML = '<div class="read-empty">评论加载失败</div>';
   });
@@ -8325,7 +8335,11 @@ function demandCommentToTask(layer, id, commentId){
       .then(function(task){
         loadDemandComments(layer, id);
         loadDemandOverviewComments(layer, id);
-        toast("已创建工作项「" + (task.title || "") + "」", "fs");
+        if(task && task.id){
+          toastAction("已创建工作项「" + (task.title || "") + "」", "查看任务", function(){ openTaskById(task.id); }, "fs", 10000);
+        }else{
+          toast("已创建工作项「" + ((task && task.title) || "") + "」", "fs");
+        }
       }).catch(function(ex){ toast(ex.message || "转工作项失败", "bad"); });
   });
 }
@@ -9620,7 +9634,7 @@ function demReviewerMenu(anchor, d, apply){
         recHTML += '<button class="menu-item dem-rev-rec" type="button" data-dem-fact-rev="' + esc(c.userId) + '">' +
           '<span class="dem-rev-main"><b>' + esc(names[c.userId]) + '</b>' +
           '<small>' + (c.lowConfidence ? '<span class="sp-weak">建议核对</span>' : '') +
-          (reason ? '<span>' + esc(reason) + '</span>' : '') + '</small></span>' +
+          (reason ? '<span title="' + esc(reason) + '">' + esc(reason) + '</span>' : '') + '</small></span>' +
           (c.userId === cur ? '<span class="k">当前</span>' : '') + '</button>';
       });
       var normal = opts.filter(function(m){ return !recIds[m.userId]; });
@@ -9822,11 +9836,11 @@ function toggleDemandWatch(id, btn){
     .catch(function(ex){ if(btn) btn.disabled = false; toast(ex.message || "操作失败", "bad"); });
 }
 /* 详情页头直切：提交人默认接收通知，点击只打开名单；其他人一键关注/取消 */
-function toggleDemandWatchFromHeader(btn, layer, id){
+function toggleDemandWatchFromHeader(btn, layer, id, demand){
   var res = layer.__demWatch;
   function run(state){
     var isCreator = !!(rt.currentUser && state && state.creatorId && rt.currentUser.id === state.creatorId);
-    if(isCreator){ openDemandWatchPop(btn, layer, id); return; }
+    if(isCreator){ openDemandWatchPop(btn, layer, id, demand); return; }
     var on = !!state.watching;
     btn.disabled = true;
     (on ? API.del("/api/demands/" + encodeURIComponent(id) + "/watch")
@@ -9869,7 +9883,7 @@ function loadDemandWatch(layer, id){
     updateDemandWatchButton(layer, res);
   }).catch(function(){ /* 名单加载失败不影响详情主体 */ });
 }
-function openDemandWatchPop(anchor, layer, id){
+function openDemandWatchPop(anchor, layer, id, demand){
   function show(res){
     var menu = document.createElement("div");
     menu.className = "menu dem-watch-pop";
@@ -9925,6 +9939,7 @@ function openDemandWatchPop(anchor, layer, id){
         var opts = (members || []).filter(function(m){ return m.userId && !taken[m.userId]; }).map(memberToOption);
         openPeoplePicker({
           anchor:anchor, title:"添加提醒人", options:opts,
+          rec:{ params:{ role:"watcher", title:(demand && demand.title) || "", projectId:(demand && demand.reqId) || "", categoryId:(demand && demand.categoryId) || "" } },
           emptyText:"没有可添加的成员",
           foot:"<b>岗位</b> = 空间默认岗位；选中后立即加入提醒名单。",
           onPick:function(o){
@@ -9932,7 +9947,7 @@ function openDemandWatchPop(anchor, layer, id){
             API.post("/api/demands/" + encodeURIComponent(id) + "/watchers", { userId:o.id }).then(function(next){
               toast("已添加提醒人", "fs");
               apply(next);
-              if(layer.isConnected) openDemandWatchPop(anchor, layer, id);
+              if(layer.isConnected) openDemandWatchPop(anchor, layer, id, demand);
             }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
           }
         });
@@ -10483,7 +10498,7 @@ function renderDemandDetail(d, opts){
     +     '<div class="head-sub">' + esc(meta) + '</div>'
     +   '</div>'
     +   '<div class="head-tools">'
-    +     '<button class="btn sm ghost" type="button" data-dem-remind title="在这个需求上设个定时提醒">' + icon("bell", 14) + ' 提醒</button>'
+    +     '<button class="btn sm ghost" type="button" data-dem-remind title="到点提醒你看整个需求">' + icon("bell", 14) + ' 提醒</button>'
     +     '<button class="btn sm ghost dem-watch-btn" type="button" data-dem-watch-toggle aria-pressed="false" title="关注后需求状态流转、内容编辑与新评论都会通知你">'
     +       icon("eye", 14) + ' <span data-dem-watch-label>关注</span></button>'
     +     '<button class="btn sm ghost dem-watch-btn dem-watch-caret" type="button" data-dem-watch-btn aria-haspopup="menu" aria-expanded="false" title="查看提醒人名单">'
@@ -10517,12 +10532,14 @@ function renderDemandDetail(d, opts){
     +             ' 插入图片</button></span>' : '')
     +       '</div>'
     +       '<div class="read-desc demand-copy' + (canEditText ? ' is-editable' : '') + '" id="demandDescView"'
+    +         ' data-remind-scope data-obj-type="demand" data-obj-id="' + esc(d.id) + '" data-obj-title="' + esc(d.title || "需求") + '" data-scope-label="需求描述"'
     +         (canEditText ? ' data-dem-text="desc" tabindex="0" role="button" aria-label="需求描述，点击编辑" title="点击编辑；可直接粘贴或拖入图片；失焦或 ⌘/Ctrl+Enter 保存，Esc 取消"' : '')
     +       '>' + demandDetailHTML(d.description) + '</div>'
     +     '</section>'
     +     '<section class="read-card">'
     +       '<div class="read-card-head"><h3>验收标准</h3></div>'
     +       '<div class="read-desc demand-copy' + (canEditText ? ' is-editable' : '') + '" id="demandAcceptView"'
+    +         ' data-remind-scope data-obj-type="demand" data-obj-id="' + esc(d.id) + '" data-obj-title="' + esc(d.title || "需求") + '" data-scope-label="需求描述"'
     +         (canEditText ? ' data-dem-text="accept" tabindex="0" role="button" aria-label="验收标准，点击编辑" title="点击编辑；失焦或 ⌘/Ctrl+Enter 保存，Esc 取消"' : '')
     +       '>' + demandDetailPlain(d.acceptText) + '</div>'
     +       '<div id="demWsjfFact">' + demandWsjfFactHTML() + '</div>'
@@ -10860,8 +10877,12 @@ function renderDemandDetail(d, opts){
     if(cReply){ setDemandCommentReply(layer, cReply.dataset.demCommentReply, cReply.dataset.demCommentUser); return; }
     var cRemind = e.target.closest("[data-dem-comment-remind]");
     if(cRemind){
-      openReminderModal({ objectType: "demand", objectId: cRemind.dataset.demCommentRemind,
-        objectTitle: d.title || "需求", dueDate: d.plannedEnd || null, expectDate: d.expectDate || null });
+      var remItem = cRemind.closest(".reqdoc-comment-item");
+      var remBody = remItem && remItem.querySelector(".reqdoc-comment-body");
+      var remQuote = remBody ? String(remBody.textContent || "").replace(/[\s\u00a0\u3000]+/g, " ").trim().slice(0, 500) : "";
+      openReminderModal({ objectType: "demand", objectId: d.id,
+        objectTitle: d.title || "需求", dueDate: d.plannedEnd || null, expectDate: d.expectDate || null,
+        anchor: { kind: "comment", ref: cRemind.dataset.demCommentRemind, label: "评论", quote: remQuote } });
       return;
     }
     var cResolve = e.target.closest("[data-dem-comment-resolve]");
@@ -10916,15 +10937,17 @@ function renderDemandDetail(d, opts){
     if(statusPill){ openDemandStatusMenu(statusPill, d); return; }
     var textEl = e.target.closest("[data-dem-text]");
     if(textEl && !textEl.isContentEditable){
+      /* 拖选描述文字时不要顺带进入编辑态 */
+      if(selectionInside(textEl)) return;
       demandStartTextEdit(textEl, detailCtx, textEl.dataset.demText);
       return;
     }
     var factEl = e.target.closest("[data-dem-fact]");
     if(factEl){ openDemandFactEditor(factEl.dataset.demFact, factEl, detailCtx); return; }
     var watchBtn = e.target.closest("[data-dem-watch-btn]");
-    if(watchBtn){ openDemandWatchPop(watchBtn, layer, id); return; }
+    if(watchBtn){ openDemandWatchPop(watchBtn, layer, id, d); return; }
     var watchToggle = e.target.closest("[data-dem-watch-toggle]");
-    if(watchToggle){ toggleDemandWatchFromHeader(watchToggle, layer, id); return; }
+    if(watchToggle){ toggleDemandWatchFromHeader(watchToggle, layer, id, d); return; }
     var remindBtn = e.target.closest("[data-dem-remind]");
     if(remindBtn){
       openReminderModal({ objectType: "demand", objectId: d.id, objectTitle: d.title,
@@ -11934,9 +11957,16 @@ function openDemandCommentSummary(id){
   });
 }
 
-/* 只读详情入口：供用例覆盖矩阵等外部视图跳转，查看者 / 无写权限也能打开 */
-function openDemandDetailById(id){
-  return showDemandDetail(id);
+/* 只读详情入口：供用例覆盖矩阵等外部视图与提醒深链跳转，查看者 / 无写权限也能打开 */
+function openDemandDetailById(id, anchor){
+  var hasAnchor = !!(anchor && anchor.kind);
+  var opts = hasAnchor ? { tab: anchor.kind === "comment" ? "comments" : "overview" } : undefined;
+  return showDemandDetail(id, opts).then(function(ok){
+    if(!ok || !hasAnchor) return ok;
+    return import("../core/anchor-locate.js").then(function(m){
+      return m.locateAnchor("demand", anchor).then(function(){ return ok; });
+    }).catch(function(){ return ok; });
+  });
 }
 
 /* ---------------------------------------------------------------------------

@@ -52,4 +52,17 @@ class SimilarityTextTest {
         String s = SimilarityText.plainSnippet("一二三四五六七八九十", 4);
         assertEquals("一二三四…", s);
     }
+
+    @Test
+    void preparedTextMatchesRawScoreAndDice() {
+        SimilarityText.Prepared a = SimilarityText.prepare("登录白屏");
+        SimilarityText.Prepared b = SimilarityText.prepare("登录白屏问题");
+        assertEquals(SimilarityText.titleScore("登录白屏", "登录白屏问题"), a.titleScore(b), 0.0001);
+        assertEquals(SimilarityText.titleScore("导出对账单", "导出对账单"), SimilarityText.prepare("导出对账单")
+                .titleScore(SimilarityText.prepare("导出 对账单！")), 0.0001);
+        assertEquals(SimilarityText.dice("导出对账单", "登录后白屏"),
+                SimilarityText.prepare("导出对账单").dice(SimilarityText.prepare("登录后白屏")), 0.0001);
+        assertEquals(0.0, SimilarityText.prepare("").titleScore(SimilarityText.prepare("")), 0.0001);
+        assertEquals(0.0, SimilarityText.dice("", ""), 0.0001);
+    }
 }

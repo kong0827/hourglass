@@ -27,5 +27,7 @@ public class RelevanceSuggestResponse {
         private String reason;
         /** 低于 0.6：展示时标注需人工判断 */
         private boolean lowConfidence;
+        /** 工作项已关联的文档 ID；文档侧推荐用它区分「可直接关联」与「已关联其他文档」 */
+        private String reqDocId;
     }
 }

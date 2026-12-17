@@ -1077,6 +1077,68 @@ class AiAssistantInsightServiceTest {
         assertTrue(list.get(0).getReason().contains("当前负载 80%"));
     }
 
+    @Test
+    void suggestPeopleExecutorUsesTestAccessInsteadOfWrite() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                member("U1", "张三"), member("U2", "李四"), member("U3", "王五")));
+        when(projectAccess.canTest(WS, "U1", "P1")).thenReturn(false);
+        when(projectAccess.canTest(WS, "U2", "P1")).thenReturn(true);
+        when(projectAccess.canTest(WS, "U3", "P1")).thenReturn(true);
+        when(projectAccess.canWrite(WS, "U3", "P1")).thenReturn(false);
+        Map<String, Object> workload = new HashMap<String, Object>();
+        List<Map<String, Object>> wm = new ArrayList<Map<String, Object>>();
+        wm.add(workloadRow("U1", 10));
+        wm.add(workloadRow("U2", 20));
+        wm.add(workloadRow("U3", 30));
+        workload.put("members", wm);
+        when(managerService.workload(WS, USER)).thenReturn(workload);
+        when(metaCache.columns(WS)).thenReturn(Arrays.asList(
+                column("C1", "待处理", "backlog"), column("C9", "已完成", "ended")));
+        when(taskMapper.selectAllVisible(WS, USER)).thenReturn(Arrays.asList(
+                historyTask("T1", "P1", "CAT1", "C9", "U2"),
+                historyTask("T2", "P1", "CAT1", "C9", "U3")));
+        when(demandMapper.selectByWorkspace(WS)).thenReturn(new ArrayList<Demand>());
+
+        List<AiAssistantDemandAssignCandidate> list = service.suggestPeople(
+                WS, USER, "executor", "回归测试执行", "P1", null, null);
+
+        assertNotNull(list);
+        assertFalse(list.stream().anyMatch(c -> "U1".equals(c.getUserId())), "不可测试成员不推荐为执行人");
+        assertTrue(list.stream().anyMatch(c -> "U2".equals(c.getUserId())));
+        assertTrue(list.stream().anyMatch(c -> "U3".equals(c.getUserId())), "可测试但不可写成员仍可推荐为执行人");
+    }
+
+    @Test
+    void suggestPeopleWatcherAllowsViewOnlyMembers() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                member("U1", "张三"), member("U2", "李四"), member("U3", "王五")));
+        when(projectAccess.canView(WS, "U1", "P1")).thenReturn(true);
+        when(projectAccess.canView(WS, "U2", "P1")).thenReturn(false);
+        when(projectAccess.canView(WS, "U3", "P1")).thenReturn(true);
+        Map<String, Object> workload = new HashMap<String, Object>();
+        List<Map<String, Object>> wm = new ArrayList<Map<String, Object>>();
+        wm.add(workloadRow("U1", 20));
+        wm.add(workloadRow("U2", 10));
+        wm.add(workloadRow("U3", 60));
+        workload.put("members", wm);
+        when(managerService.workload(WS, USER)).thenReturn(workload);
+        when(metaCache.columns(WS)).thenReturn(new ArrayList<BoardColumn>());
+        when(taskMapper.selectAllVisible(WS, USER)).thenReturn(new ArrayList<Task>());
+        when(demandMapper.selectByWorkspace(WS)).thenReturn(new ArrayList<Demand>());
+
+        List<AiAssistantDemandAssignCandidate> list = service.suggestPeople(
+                WS, USER, "watcher", "", "P1", null, null);
+
+        assertEquals(1, list.size(), "只推荐对项目可见的成员");
+        assertEquals("U1", list.get(0).getUserId());
+        assertEquals("workload", list.get(0).getSource());
+        assertTrue(list.get(0).getReason().contains("当前负载 20%"));
+    }
+
     private static Map<String, Object> workloadRow(String userId, int pct) {
         Map<String, Object> row = new HashMap<String, Object>();
         row.put("userId", userId);

@@ -34,6 +34,7 @@ import com.hourglass.service.HtmlDocxService;
 import com.hourglass.service.HtmlPdfService;
 import com.hourglass.service.RequirementDocService;
 import com.hourglass.service.RequirementDocTrashService;
+import com.hourglass.service.TaskCommandService;
 import com.hourglass.service.WorkspaceService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ContentDisposition;
@@ -95,13 +96,15 @@ public class RequirementDocController {
     private final AttachmentService attachmentService;
     private final DocStalenessService stalenessService;
     private final DocEditLeaseService editLeaseService;
+    private final TaskCommandService taskCommandService;
 
     public RequirementDocController(RequirementDocService docService, RequirementDocTrashService trashService,
                                     WorkspaceService workspaceService,
                                     HtmlDocxService htmlDocxService, HtmlPdfService htmlPdfService,
                                     AttachmentService attachmentService,
                                     DocStalenessService stalenessService,
-                                    DocEditLeaseService editLeaseService) {
+                                    DocEditLeaseService editLeaseService,
+                                    TaskCommandService taskCommandService) {
         this.docService = docService;
         this.trashService = trashService;
         this.workspaceService = workspaceService;
@@ -110,6 +113,7 @@ public class RequirementDocController {
         this.attachmentService = attachmentService;
         this.stalenessService = stalenessService;
         this.editLeaseService = editLeaseService;
+        this.taskCommandService = taskCommandService;
     }
 
     /** 需求列表（含所属项目名、关联任务数、正文摘要），不含完整正文；keyword 按标题/正文模糊搜索 */
@@ -168,6 +172,18 @@ public class RequirementDocController {
         docService.getVisible(ws.getId(), userId, id);
         return ApiResult.ok(docService.taskPage(ws.getId(), userId, id,
                 offset == null ? 0 : offset, limit == null ? 100 : limit));
+    }
+
+    /** 阅读页「推荐关联」：把工作项关联到当前文档（只改 task.req_doc_id，不覆盖其它字段） */
+    @PostMapping("/api/req-docs/{id}/tasks")
+    public ApiResult<Void> linkTask(@PathVariable String id,
+                                    @RequestParam(required = false) String workspace,
+                                    @RequestBody Map<String, String> body) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        docService.getVisible(ws.getId(), userId, id);
+        taskCommandService.bindReqDoc(userId, ws.getId(), id, body == null ? null : body.get("taskId"));
+        return ApiResult.ok(null);
     }
 
     /** 本文引用的文档列表（阅读页「引用」）：不可见目标只返回计数 */

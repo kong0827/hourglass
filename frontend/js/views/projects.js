@@ -336,11 +336,13 @@ function syncProjectSetOwnerField(){ syncPeopleOwnerField(psOwner, "psOwnerBtn")
 function openMemberOwnerPicker(sel, btnId, title){
   if(!sel) return;
   var btn = $(btnId), opt = sel.value ? wsMemberOption(sel.value) : null;
+  var nmEl = sel === rOwner ? rName : psName;
   openPeoplePicker({
     anchor:btn, title:title,
     options:(rt.wsMembersCache || []).map(memberToOption).filter(function(o){ return !!o.id; }),
     currentId:sel.value || "", currentName:opt ? opt.name : "",
     allowClear:true, clearLabel:"未指定", emptyText:"空间里暂无可指派成员",
+    rec:{ params:{ role:"owner", title:(nmEl && nmEl.value) || "" } },
     foot:"负责人只影响默认维护入口，不改变空间角色与项目权限。",
     onPick:function(o){
       sel.value = o ? o.id : "";

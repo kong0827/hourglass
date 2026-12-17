@@ -56,6 +56,8 @@ public class AiCapabilityRegistry {
     public static final String CTX_REPORT_PORTFOLIO = "report.portfolio";
     /** 治理面板：归因等治理建议只在治理入口出现，不混进全局，避免「全局」一名两用 */
     public static final String CTX_GOVERNANCE = "governance";
+    /** 通知中心：消息页与顶栏通知面板共用未读/到期事实 */
+    public static final String CTX_MESSAGES = "messages";
     public static final String CTX_GLOBAL = "global";
 
     private static final List<AiCapability> SPECS = buildSpecs();
@@ -513,6 +515,13 @@ public class AiCapabilityRegistry {
                         AiCapabilityParam.of("reqId", false, "只看某个项目"))));
 
         /* 周期回顾对话：整体 / 按人总结风险、测试、发布与成员状态，可继续追问调整写法 */
+        /* 通知中心 AI 解读：未读消息与到期工作项只读总结，支持继续追问调整；不改已读状态 */
+        list.add(spec("message.digest_chat", "消息解读", "解读通知中心的未读消息与到期工作项，给出优先处理建议，可继续追问调整",
+                "report", Arrays.asList(CTX_MESSAGES), "markdown",
+                "/api/ai/message-digest/chat", null,
+                AiIntents.MESSAGE_DIGEST_CHAT, false, false, false, 40,
+                params(AiCapabilityParam.of("message", false, "本轮问题或调整要求；留空按默认结构总结"))));
+
         list.add(spec("report.review_chat", "复盘对话", "按所选周期的事实总结整体与成员情况，可继续追问调整详略与视角",
                 "report", Arrays.asList(CTX_REPORT_WEEKLY), "markdown",
                 "/api/ai/review/chat", null,

@@ -242,9 +242,24 @@ function deliverNote(r) {
   return "";
 }
 
+function anchorLineHTML(r) {
+  var a = r.anchor;
+  if (!a || !a.kind) return "";
+  var kindIcon = a.kind === "comment" ? "comment" : a.kind === "cell" ? "table" : "note";
+  var label = a.label || (a.kind === "comment" ? "评论" : a.kind === "cell" ? "表格单元格" : "文字选区");
+  var quote = String(a.quote || "");
+  return '<div class="rm-anchor' + (a.stale ? " is-stale" : "") + '">' +
+      '<span class="pin" aria-hidden="true">' + icon(kindIcon, 12) + '</span>' +
+      '<span class="lab">' + esc(label) + '</span>' +
+      (a.stale ? '<span class="rm-anchor-stale">原评论已删除</span>' : "") +
+      (quote ? '<span class="q" title="' + esc(quote) + '">“' + esc(quote) + '”</span>' : "") +
+    '</div>';
+}
+
 function rowHTML(r) {
   var href = r.href || objectHref(r);
   var isCreator = !!r.creator;
+  var anchored = !!(r.anchor && r.anchor.kind);
   var acts = "";
   if (r.status === "scheduled") {
     if (r.canEdit) acts += '<button type="button" class="btn ghost sm" data-rm-act="edit">编辑</button>';
@@ -252,6 +267,10 @@ function rowHTML(r) {
     if (!isCreator && r.canRemoveSelf) acts += '<button type="button" class="btn ghost sm" data-rm-act="remove">不再提醒我</button>';
   } else if (r.status === "sent") {
     acts += '<button type="button" class="btn ghost sm" data-rm-act="again">再提醒</button>';
+  }
+  /* 锚定提醒的主操作：直接走服务端 href（已带 r=），打开后定位到原处 */
+  if (anchored && href && r.objectType !== PERSONAL) {
+    acts += '<a class="btn sm primary rm-open-locate" href="' + esc(href) + '" title="打开并定位到提醒的位置">打开定位</a>';
   }
   var sub = r.note ? '<div class="rm-note">' + esc(r.note) + '</div>' : "";
   var atts = r.attachments || [];
@@ -274,7 +293,7 @@ function rowHTML(r) {
     : '<span class="rm-title is-plain">' + inner + '</span>';
   return '<article class="rm-row" data-rm-id="' + esc(r.id) + '" data-rm-status="' + esc(r.status) + '">' +
       '<div class="rm-when"><b>' + esc(when) + '</b><small>' + esc(people) + '</small></div>' +
-      '<div class="rm-main">' + main + sub +
+      '<div class="rm-main">' + main + anchorLineHTML(r) + sub +
         (deliverNote(r) ? '<div class="rm-warn">' + esc(deliverNote(r)) + '</div>' : "") +
       '</div>' +
       '<div class="rm-acts">' + acts + '</div>' +
@@ -333,6 +352,8 @@ function render(list) {
             objectId: item.objectId,
             objectTitle: item.objectTitle,
             reqId: item.reqId,
+            /* 原评论已删的锚点无法再次落库：退回对象级提醒，位置由用户重新选择 */
+            anchor: item.anchor && item.anchor.kind && !item.anchor.stale ? item.anchor : null,
             onSaved: function () { loadReminders(); }
           });
         }
@@ -352,10 +373,19 @@ function render(list) {
           }).catch(function (ex) { toast(ex.message || "取消失败", "warn"); });
         });
       } else if (act === "remove") {
-        API.del("/api/reminders/" + encodeURIComponent(item.id)).then(function () {
-          toast("已不再提醒你", "fs");
-          loadReminders();
-        }).catch(function (ex) { toast(ex.message || "操作失败", "warn"); });
+        UI.showConfirm({
+          title: "不再提醒你？",
+          msg: "移除后这条提醒不会再提醒你，其他收件人不受影响；如需恢复，可由设置人重新添加你。",
+          okText: "不再提醒我",
+          cancelText: "继续提醒",
+          danger: true
+        }).then(function (yes) {
+          if (!yes) return;
+          API.del("/api/reminders/" + encodeURIComponent(item.id)).then(function () {
+            toast("已不再提醒你", "fs");
+            loadReminders();
+          }).catch(function (ex) { toast(ex.message || "操作失败", "warn"); });
+        });
       }
     });
   });

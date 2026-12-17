@@ -2163,13 +2163,16 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 /* 人员选择器推荐分组：原因置顶展示，弱匹配带「建议核对」标签 */
 .pp-group-rec{color:var(--primary-fg);}
 .pp-group-rec i{background:var(--primary);}
+.pp-rec-note{padding:0 10px 5px 23px;font-size:11px;line-height:15px;color:var(--text-3);}
 .pp-why{display:flex;align-items:flex-start;gap:4px;flex-wrap:wrap;margin-top:2px;font-size:11px;line-height:16px;color:var(--text-3);}
 .pp-why .sp-weak{font-style:normal;flex:none;}
+.pp-why > span:not(.sp-weak){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0;max-width:100%;}
 .pp-rec-loading{display:flex;align-items:center;gap:6px;padding:6px 10px;font-size:11px;line-height:16px;color:var(--text-3);}
 .dem-rev-main{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;}
 .dem-rev-main b{font-weight:600;}
 .dem-rev-main small{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11px;line-height:15px;font-weight:400;color:var(--text-3);}
 .dem-rev-main small .sp-weak{font-style:normal;flex:none;}
+.dem-rev-main small > span:not(.sp-weak){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0;max-width:100%;}
 .dem-rev-sub{font-size:11px;color:var(--text-3);padding-top:4px;}
 .pp-check{flex:0 0 auto;display:inline-flex;align-items:center;gap:3px;color:var(--primary-fg);font-size:11px;font-weight:650;}
 /* 多选：行尾复选框；点行只切换勾选，底部「确定」提交 */

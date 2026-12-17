@@ -44,6 +44,7 @@ class RequirementDocControllerRoutingTest {
     private WorkspaceService workspaceService;
     private HtmlDocxService htmlDocxService;
     private com.hourglass.service.HtmlPdfService htmlPdfService;
+    private com.hourglass.service.TaskCommandService taskCommandService;
     private MockMvc mvc;
 
     @BeforeEach
@@ -52,6 +53,7 @@ class RequirementDocControllerRoutingTest {
         workspaceService = mock(WorkspaceService.class);
         htmlDocxService = mock(HtmlDocxService.class);
         htmlPdfService = mock(com.hourglass.service.HtmlPdfService.class);
+        taskCommandService = mock(com.hourglass.service.TaskCommandService.class);
         Workspace ws = new Workspace();
         ws.setId("W1");
         when(workspaceService.resolve(eq("U1"), any())).thenReturn(ws);
@@ -61,7 +63,8 @@ class RequirementDocControllerRoutingTest {
                         htmlDocxService, htmlPdfService,
                         mock(AttachmentService.class),
                         mock(com.hourglass.service.DocStalenessService.class),
-                        mock(com.hourglass.service.DocEditLeaseService.class)))
+                        mock(com.hourglass.service.DocEditLeaseService.class),
+                        taskCommandService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         LoginUser user = new LoginUser("U1", "u1", "x", "我", "user");
@@ -151,6 +154,18 @@ class RequirementDocControllerRoutingTest {
             n++;
         }
         return n;
+    }
+
+    @Test
+    void linkSuggestedTaskChecksDocVisibilityAndDelegates() throws Exception {
+        mvc.perform(post("/api/req-docs/D1/tasks").param("workspace", "W1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"taskId\":\"T1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0));
+
+        verify(docService).getVisible("W1", "U1", "D1");
+        verify(taskCommandService).bindReqDoc("U1", "W1", "D1", "T1");
     }
 
     @Test

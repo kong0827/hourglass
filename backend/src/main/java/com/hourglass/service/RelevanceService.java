@@ -279,6 +279,7 @@ public class RelevanceService {
             item.setConfidence(round2(h.score));
             item.setReason("标题与摘要字面重合 " + pct(h.score) + "%");
             item.setLowConfidence(h.score < LOW_CONFIDENCE);
+            item.setReqDocId(row.getReqDocId());
             res.getTasks().add(item);
         }
         return res;
@@ -614,8 +615,8 @@ public class RelevanceService {
         if (pid != null) {
             projectAccess.assertView(workspaceId, userId, pid);
         }
-        List<SimilarSourceRow> rows = demandMapper.selectSimilarSources(
-                workspaceId, userId, null, MERGE_SCAN_LIMIT);
+        List<SimilarSourceRow> rows = demandMapper.selectMergeCandidates(
+                workspaceId, userId, pid, MERGE_SCAN_LIMIT);
         List<DemandRow> pool = new ArrayList<DemandRow>();
         Set<String> seenIds = new HashSet<String>();
         for (SimilarSourceRow row : rows == null ? Collections.<SimilarSourceRow>emptyList() : rows) {
@@ -627,12 +628,12 @@ public class RelevanceService {
             if (rowPid == null || (pid != null && !pid.equals(rowPid))) {
                 continue;
             }
-            String normTitle = SimilarityText.normalize(row.getTitle());
-            if (normTitle.length() < MIN_TITLE_CHARS) {
+            SimilarityText.Prepared title = SimilarityText.prepare(row.getTitle());
+            if (title.norm().length() < MIN_TITLE_CHARS) {
                 continue;
             }
-            pool.add(new DemandRow(row, rowPid, normTitle,
-                    SimilarityText.normalize(SimilarityText.plainSnippet(row.getDescription(), DESC_MAX))));
+            pool.add(new DemandRow(row, rowPid, title,
+                    SimilarityText.prepare(SimilarityText.plainSnippet(row.getDescription(), DESC_MAX))));
         }
         List<MergeHit> hits = new ArrayList<MergeHit>();
         for (int i = 0; i < pool.size(); i++) {
@@ -642,7 +643,7 @@ public class RelevanceService {
                 if (!a.reqId.equals(b.reqId)) {
                     continue;
                 }
-                double score = SimilarItemService.score(a.normTitle, a.normDesc, b.row.getTitle(), b.normDesc);
+                double score = SimilarItemService.scorePrepared(a.title, a.desc, b.title, b.desc);
                 if (score >= MERGE_MIN_SCORE) {
                     hits.add(new MergeHit(a, b, score));
                 }
@@ -654,9 +655,12 @@ public class RelevanceService {
                 return Double.compare(y.score, x.score);
             }
         });
+        int total = hits.size();
         if (hits.size() > MERGE_MAX_PAIRS) {
             hits = new ArrayList<MergeHit>(hits.subList(0, MERGE_MAX_PAIRS));
         }
+        res.setTotal(total);
+        res.setTruncated(total > hits.size());
         for (MergeHit h : hits) {
             DemandRow first = h.a;
             DemandRow second = h.b;
@@ -670,7 +674,7 @@ public class RelevanceService {
             pair.setA(toMergeRef(first.row));
             pair.setB(toMergeRef(second.row));
             pair.setConfidence(round2(h.score));
-            pair.setReason(h.a.normTitle.equals(h.b.normTitle)
+            pair.setReason(h.a.title.norm().equals(h.b.title.norm())
                     ? "标题完全一致（同项目）"
                     : "标题与描述字面重合 " + pct(h.score) + "%");
             pair.setLowConfidence(h.score < MERGE_LOW_CONFIDENCE);
@@ -800,6 +804,7 @@ public class RelevanceService {
         s.setProjectName(row.getProjectName());
         s.setStatus(row.getStatus());
         s.setStatusName(row.getStatusName());
+        s.setReqDocId(row.getReqDocId());
         return s;
     }
 
@@ -881,14 +886,14 @@ public class RelevanceService {
     private static class DemandRow {
         final SimilarSourceRow row;
         final String reqId;
-        final String normTitle;
-        final String normDesc;
+        final SimilarityText.Prepared title;
+        final SimilarityText.Prepared desc;
 
-        DemandRow(SimilarSourceRow row, String reqId, String normTitle, String normDesc) {
+        DemandRow(SimilarSourceRow row, String reqId, SimilarityText.Prepared title, SimilarityText.Prepared desc) {
             this.row = row;
             this.reqId = reqId;
-            this.normTitle = normTitle;
-            this.normDesc = normDesc;
+            this.title = title;
+            this.desc = desc;
         }
     }
 

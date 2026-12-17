@@ -332,9 +332,11 @@ public class NotificationEventService {
      * 定时提醒投递：站内必投（个人偏好与空间开关都不能关），邮件由调用方按提醒口径决定。
      * 对象可见性由 {@code ReminderService} 在投递前逐人复核，这里只校验空间成员：
      * 公共区文档的 reqId 可能是接收人不可直看的容器项目，不能再用项目可见性拦一次。
+     * refSubId 为提醒 ID（仅锚点提醒传入）：站内通知的 ref_sub_id 写它，深链追加 &r=，
+     * 前端据此解析并定位到对象内锚点；对象级提醒仍传 null，行为不变。
      */
     public boolean notifyReminder(String recipientUserId, String workspaceId, String title, String body,
-                                  String refKind, String refId, String targetReqId,
+                                  String refKind, String refId, String targetReqId, String refSubId,
                                   boolean allowMail, boolean allowWecom) {
         if (recipientUserId == null || workspaceId == null) {
             return false;
@@ -362,15 +364,18 @@ public class NotificationEventService {
         try {
             AppNotificationService.PushResult result = inAppService.pushImmediate(recipientUserId,
                     workspaceId, UserNotificationPreferenceService.SCHEDULED_REMINDER,
-                    title, body, null, refKind, refId, storageReqId);
+                    title, body, null, refKind, refId, storageReqId, refSubId);
             delivered = result == AppNotificationService.PushResult.INSERTED;
         } catch (Exception e) {
             log.warn("定时提醒站内通知写入失败：user={} ref={}/{}", recipientUserId, refKind, refId, e);
         }
+        String anchorSuffix = Texts.trimToNull(refSubId) == null ? null
+                : linkSuffix(workspaceId, refKind, refId, UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                        null, refSubId);
         if (allowMail && enqueueMail(recipientUserId, workspaceId,
                 UserNotificationPreferenceService.SCHEDULED_REMINDER,
                 UserNotificationPreferenceService.SCHEDULED_REMINDER,
-                title, body, null, refKind, refId, null, null, null)) {
+                title, body, null, refKind, refId, anchorSuffix, null, null)) {
             delivered = true;
         }
         if (allowWecom && WeComNotifyService.pushable(UserNotificationPreferenceService.SCHEDULED_REMINDER)) {
@@ -381,7 +386,7 @@ public class NotificationEventService {
                         && wecomNotify.enqueueForUser(workspaceId, recipientUserId,
                         UserNotificationPreferenceService.SCHEDULED_REMINDER, title, body,
                         wecomPath(workspaceId, null, refKind, refId,
-                                UserNotificationPreferenceService.SCHEDULED_REMINDER, null)) > 0) {
+                                UserNotificationPreferenceService.SCHEDULED_REMINDER, null, refSubId)) > 0) {
                     delivered = true;
                 }
             } catch (Exception e) {
@@ -545,9 +550,15 @@ public class NotificationEventService {
     /** 企微消息的跳转路径：与邮件 linkSuffix 使用同一套 #/go 入口（任务优先，其次 refKind/refId）。 */
     private String wecomPath(String workspaceId, String refTaskId, String refKind, String refId,
                              String notificationType, String refSubId) {
+        return wecomPath(workspaceId, refTaskId, refKind, refId, notificationType, refSubId, null);
+    }
+
+    /** remind 非空时追加 &r={提醒ID}（锚点提醒用），其余参数口径同上。 */
+    private String wecomPath(String workspaceId, String refTaskId, String refKind, String refId,
+                             String notificationType, String refSubId, String remind) {
         String kind = Texts.trimToNull(refTaskId) != null ? "task" : Texts.trimToNull(refKind);
         String id = Texts.trimToNull(refTaskId) != null ? refTaskId : refId;
-        return goPath(workspaceId, kind, id, notificationType, refSubId);
+        return goPath(workspaceId, kind, id, notificationType, refSubId, remind);
     }
 
     /**
@@ -670,8 +681,13 @@ public class NotificationEventService {
 
     /** @param sub 子对象 ID（如文档评论 ID），带在链接上供前端精确定位；无则不追加。 */
     public String linkSuffix(String workspaceId, String kind, String id, String type, String sub) {
+        return linkSuffix(workspaceId, kind, id, type, sub, null);
+    }
+
+    /** @param remind 跳过锚点解析用的提醒 ID，追加为 &r=；无则不追加。 */
+    public String linkSuffix(String workspaceId, String kind, String id, String type, String sub, String remind) {
         String base = Texts.trimToNull(mailBaseUrl);
-        String path = goPath(workspaceId, kind, id, type, sub);
+        String path = goPath(workspaceId, kind, id, type, sub, remind);
         if (base == null || path == null) {
             return "";
         }
@@ -687,6 +703,10 @@ public class NotificationEventService {
      * 开通免登的企业会包成 /wecom/entry 入口，其余直接拼站点根地址。
      */
     public String goPath(String workspaceId, String kind, String id, String type, String sub) {
+        return goPath(workspaceId, kind, id, type, sub, null);
+    }
+
+    private String goPath(String workspaceId, String kind, String id, String type, String sub, String remind) {
         String safeKind = Texts.trimToNull(kind);
         String safeId = Texts.trimToNull(id);
         if (safeKind == null || (!"mywork".equals(safeKind) && safeId == null)) {
@@ -708,6 +728,10 @@ public class NotificationEventService {
         String safeSub = Texts.trimToNull(sub);
         if (safeSub != null) {
             path.append("&sub=").append(UriUtils.encodeQueryParam(safeSub, StandardCharsets.UTF_8));
+        }
+        String safeRemind = Texts.trimToNull(remind);
+        if (safeRemind != null) {
+            path.append("&r=").append(UriUtils.encodeQueryParam(safeRemind, StandardCharsets.UTF_8));
         }
         return path.toString();
     }

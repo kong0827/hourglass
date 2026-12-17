@@ -35,6 +35,8 @@ public class ReminderView {
     /** 我是收件人且不是设置人：可以把自己移出 */
     private boolean canRemoveSelf;
     private java.util.List<ReminderRecipientView> recipients = new java.util.ArrayList<ReminderRecipientView>();
+    /** 对象内锚点（评论 / 选中文字 / 表格单元格）；对象级提醒为 null */
+    private ReminderAnchor anchor;
     /** 提醒附件：设置人与收件人可看，设置人可增删 */
     private java.util.List<com.hourglass.entity.Attachment> attachments =
             new java.util.ArrayList<com.hourglass.entity.Attachment>();

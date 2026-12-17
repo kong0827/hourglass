@@ -1,6 +1,7 @@
 package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
+import com.hourglass.common.AppException;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.AiApplyRequest;
 import com.hourglass.dto.AiApplyResult;
@@ -9,6 +10,8 @@ import com.hourglass.dto.AiCaseApplyRequest;
 import com.hourglass.dto.AiCaseAuditResponse;
 import com.hourglass.dto.AiDefectAssignRequest;
 import com.hourglass.dto.AiDefectAssignResponse;
+import com.hourglass.dto.AiDefectOwnerSuggestRequest;
+import com.hourglass.dto.AiDefectOwnerSuggestResponse;
 import com.hourglass.dto.AiPlanAuditResponse;
 import com.hourglass.dto.CaseQuery;
 import com.hourglass.dto.AiCommentConclusionApplyRequest;
@@ -28,6 +31,8 @@ import com.hourglass.dto.AiDocSummaryRequest;
 import com.hourglass.dto.AiDocSummaryResponse;
 import com.hourglass.dto.AiInvestmentSummaryRequest;
 import com.hourglass.dto.AiInvestmentSummaryResponse;
+import com.hourglass.dto.AiMessageDigestChatRequest;
+import com.hourglass.dto.AiMessageDigestChatResponse;
 import com.hourglass.dto.AiPortfolioSummaryRequest;
 import com.hourglass.dto.AiPortfolioSummaryResponse;
 import com.hourglass.dto.AiReviewChatRequest;
@@ -54,6 +59,7 @@ import com.hourglass.service.AiDocConclusionService;
 import com.hourglass.service.AiDraftAdjustService;
 import com.hourglass.service.AiDocInsightService;
 import com.hourglass.service.AiInvestmentService;
+import com.hourglass.service.AiMessageDigestChatService;
 import com.hourglass.service.AiPortfolioService;
 import com.hourglass.service.AiReqDocService;
 import com.hourglass.service.AiReviewService;
@@ -104,6 +110,7 @@ public class AiController {
     private final WorkspaceService workspaceService;
     private final AiUsageService usageService;
     private final AiCapabilityGuard capabilityGuard;
+    private final AiMessageDigestChatService messageDigestChatService;
 
     public AiController(AiConfigService configService, AiReqDocService reqDocService,
                         AiDemandSplitService demandSplitService, AiDraftAdjustService draftAdjustService,
@@ -115,7 +122,8 @@ public class AiController {
                         AiCommentInsightService commentInsightService,
                         AiDocConclusionService conclusionService,
                         WorkspaceService workspaceService, AiUsageService usageService,
-                        AiCapabilityGuard capabilityGuard) {
+                        AiCapabilityGuard capabilityGuard,
+                        AiMessageDigestChatService messageDigestChatService) {
         this.configService = configService;
         this.reqDocService = reqDocService;
         this.demandSplitService = demandSplitService;
@@ -134,6 +142,7 @@ public class AiController {
         this.workspaceService = workspaceService;
         this.usageService = usageService;
         this.capabilityGuard = capabilityGuard;
+        this.messageDigestChatService = messageDigestChatService;
     }
 
     /** 我的 AI 配置（key 只回掩码；带 workspace 用于解析团队 / 空间共享来源） */
@@ -411,6 +420,35 @@ public class AiController {
     }
 
     /**
+     * 单缺陷负责人建议（转缺陷弹窗 caseId / 待领取缺陷详情 taskId）：规则信号出候选，
+     * 模型只复核候选内的人；只读不落库，采纳仍走创建缺陷或工作项保存接口。
+     * 能力域关闭或额度用尽时不阻断业务，回落规则结果并标记 degraded。
+     */
+    @GetMapping("/api/ai/defects/owner-suggest")
+    public ApiResult<AiDefectOwnerSuggestResponse> defectOwnerSuggest(@RequestParam(required = false) String caseId,
+                                                                      @RequestParam(required = false) String taskId,
+                                                                      @RequestParam(required = false) String title,
+                                                                      @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        AiDefectOwnerSuggestRequest body = new AiDefectOwnerSuggestRequest();
+        body.setCaseId(caseId);
+        body.setTaskId(taskId);
+        body.setTitle(title);
+        try {
+            return ApiResult.ok(run(ws.getId(), "defect.assign",
+                    () -> defectAssignService.suggestOwner(userId, ws.getId(), body),
+                    AiDefectOwnerSuggestResponse::getUsage));
+        } catch (AppException e) {
+            if (e.getCode() == 403 || e.getCode() == 429) {
+                return ApiResult.ok(defectAssignService.suggestOwnerRuleOnly(
+                        userId, ws.getId(), body, e.getMessage()));
+            }
+            throw e;
+        }
+    }
+
+    /**
      * 把某一周的回顾数据润色成一份可以直接发出去的周报。
      *
      * <p>不改任何数据、不落库：输出只回给当前这个页面，用户复制走就结束。
@@ -482,6 +520,22 @@ public class AiController {
         AiReviewChatRequest body = req == null ? new AiReviewChatRequest() : req;
         return ApiResult.ok(run(ws.getId(), "report.review_chat",
                 () -> reviewService.chat(userId, ws.getId(), body), AiReviewChatResponse::getUsage));
+    }
+
+    /**
+     * 通知中心页面内 AI 解读：未读消息与到期工作项由服务端实时重算事实，只读生成总结并支持追问调整。
+     * 不改变消息已读状态，也不写入通知。
+     */
+    @PostMapping("/api/ai/message-digest/chat")
+    public ApiResult<AiMessageDigestChatResponse> messageDigestChat(
+            @RequestBody(required = false) AiMessageDigestChatRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        AiMessageDigestChatRequest body = req == null ? new AiMessageDigestChatRequest() : req;
+        return ApiResult.ok(run(ws.getId(), "message.digest_chat",
+                () -> messageDigestChatService.chat(userId, ws.getId(), body),
+                AiMessageDigestChatResponse::getUsage));
     }
 
     /** 统一校验额度、计时并写入用量：失败也记一条，管理员能看到哪类能力出错 */

@@ -33,6 +33,8 @@ public final class AiIntents {
     public static final String TEAM_WEEKLY = "feature:team_weekly";
     /** 周期回顾 AI 对话：整体 / 按人总结、风险与推进分析，可继续追问调整 */
     public static final String REVIEW_CHAT = "feature:review_chat";
+    /** 通知中心 AI 解读：未读消息与到期工作项的只读总结，可继续追问调整 */
+    public static final String MESSAGE_DIGEST_CHAT = "feature:message_digest_chat";
     public static final String INVESTMENT = "feature:investment";
     public static final String PORTFOLIO = "feature:portfolio";
     public static final String RELEASE_SUMMARY = "feature:release_summary";

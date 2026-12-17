@@ -41,4 +41,10 @@ public class ReminderCreateRequest {
      */
     @Size(max = 40, message = "提醒规则不合法")
     private String repeatRule;
+
+    /**
+     * 可选锚点（对象内位置）：{kind, ref, quote}。
+     * 不传或 kind 为空 = 对象级提醒；label 与评论引用由服务端重算，不信任客户端。
+     */
+    private ReminderAnchor anchor;
 }

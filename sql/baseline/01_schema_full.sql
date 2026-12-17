@@ -2885,6 +2885,10 @@ CREATE TABLE `reminder` (
   `note` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '提醒备注（只出现在提醒文案里）',
   `repeat_rule` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '相对规则：weekly:1@09:00 / due:1@09:00 / expect:3@09:00',
   `rule_base` date DEFAULT NULL COMMENT '相对规则的基准日快照（截止/期望交付日期）',
+  `anchor_kind` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '锚点类型：空=对象级；comment|text|cell|field',
+  `anchor_ref` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '锚点定位值：评论ID / t:哈希 / 表序号!A1 / 字段名',
+  `anchor_quote` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '引用快照（评论正文/选中文字/单元格摘要）',
+  `anchor_label` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '锚点展示文案快照',
   `fire_at` datetime NOT NULL COMMENT '触发时间（Asia/Shanghai）',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'scheduled' COMMENT 'scheduled|sending|sent|canceled',
   `attempts` int NOT NULL DEFAULT 0 COMMENT '已扫描次数；超过上限停止重试',
@@ -2896,7 +2900,8 @@ CREATE TABLE `reminder` (
   PRIMARY KEY (`id`),
   KEY `idx_reminder_due` (`status`,`fire_at`,`claim_until`),
   KEY `idx_reminder_creator` (`workspace_id`,`creator_id`,`status`,`fire_at`),
-  KEY `idx_reminder_object` (`workspace_id`,`object_type`,`object_id`,`status`)
+  KEY `idx_reminder_object` (`workspace_id`,`object_type`,`object_id`,`status`),
+  KEY `idx_reminder_anchor` (`workspace_id`,`object_type`,`object_id`,`anchor_kind`,`anchor_ref`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='对象级定时提醒计划';
 /*!40101 SET character_set_client = @saved_cs_client */;
 CREATE TABLE `reminder_recipient` (

@@ -4130,6 +4130,8 @@ export function mountReleaseWorkspace(pageHost, opts){
       options:members.map(memberToOption), currentId:m ? m.id : "", currentName:chosen,
       unavailable:(isPlan && chosen && !m) ? { id:chosen, name:chosen } : null,
       allowClear:isPlan, clearLabel:"未指派",
+      rec:{ params:{ role:isPlan ? "owner" : "executor", title:(v && v.name) || "",
+        projectId:reqId || "", categoryId:"" } },
       foot:isPlan ? "<b>岗位</b> = 空间默认岗位（项目内另有覆盖）；计划负责人可与实际执行人不同。仅展示，不改变权限。"
                   : "<b>岗位</b> = 空间默认岗位；实际执行人独立于记录人，须为当前空间成员。仅展示，不改变权限。",
       onPick:function(o){

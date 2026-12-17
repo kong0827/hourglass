@@ -1524,8 +1524,10 @@ public class AiAssistantInsightService {
     }
 
     /**
-     * 选择器推荐：按待填标题/项目/分类推荐工作项负责人（role=owner）或需求评审人（role=reviewer）。
-     * 复用需求候选的同一套打分（历史工作项、相似需求、负载），排除不可写成员；评审人排除当前操作者。
+     * 选择器推荐：按待填标题/项目/分类推荐成员，只提示不自动指派。
+     * role：owner（默认，要求可写）/ reviewer（要求可写且排除当前操作者）/
+     * executor、tester（要求可测）/ watcher（可见即可）。
+     * 复用需求候选的同一套打分（历史工作项、相似需求、负载）。
      */
     public List<AiAssistantDemandAssignCandidate> suggestPeople(String workspaceId, String userId, String role,
                                                                 String title, String projectId, String categoryId,
@@ -1536,7 +1538,11 @@ public class AiAssistantInsightService {
             projectAccess.assertView(workspaceId, userId, reqId);
         }
         try {
-            boolean reviewer = "reviewer".equalsIgnoreCase(Texts.trimToNull(role));
+            String roleNorm = Texts.trimToNull(role);
+            boolean reviewer = "reviewer".equalsIgnoreCase(roleNorm);
+            boolean watcher = "watcher".equalsIgnoreCase(roleNorm);
+            boolean executor = "executor".equalsIgnoreCase(roleNorm) || "tester".equalsIgnoreCase(roleNorm);
+            String accessMode = watcher ? "view" : (executor ? "test" : "write");
             String excluded = Texts.trimToNull(excludeId);
             if (reviewer) {
                 excluded = userId;
@@ -1545,7 +1551,7 @@ public class AiAssistantInsightService {
             Recommender rec = new Recommender(workspaceId, userId, projects);
             RecTarget target = new RecTarget(null, Texts.trimToNull(title), reqId,
                     Texts.trimToNull(categoryId), null, null, excluded);
-            List<AiAssistantDemandAssignCandidate> list = rec.candidatesFor(target, true);
+            List<AiAssistantDemandAssignCandidate> list = rec.candidatesFor(target, accessMode);
             if (list != null) {
                 out.addAll(list);
             }
@@ -1618,6 +1624,7 @@ public class AiAssistantInsightService {
         final Set<String> visibleProjects = new HashSet<String>();
         final Map<String, Boolean> viewCache = new HashMap<String, Boolean>();
         final Map<String, Boolean> writeCache = new HashMap<String, Boolean>();
+        final Map<String, Boolean> testCache = new HashMap<String, Boolean>();
 
         Recommender(String workspaceId, String userId, List<Project> projects) {
             this.workspaceId = workspaceId;
@@ -1783,6 +1790,36 @@ public class AiAssistantInsightService {
             return Boolean.TRUE.equals(cached);
         }
 
+        private boolean canTest(String memberId, String projectId) {
+            if (projectId == null) {
+                return true;
+            }
+            String key = memberId + "|" + projectId;
+            Boolean cached = testCache.get(key);
+            if (cached == null) {
+                try {
+                    cached = projectAccess.canTest(workspaceId, memberId, projectId);
+                } catch (RuntimeException e) {
+                    cached = Boolean.FALSE;
+                }
+                testCache.put(key, cached);
+            }
+            return Boolean.TRUE.equals(cached);
+        }
+
+        private boolean allowedFor(String memberId, String projectId, String accessMode) {
+            if (projectId == null) {
+                return true;
+            }
+            if ("test".equals(accessMode)) {
+                return canTest(memberId, projectId);
+            }
+            if ("view".equals(accessMode)) {
+                return canView(memberId, projectId);
+            }
+            return canWrite(memberId, projectId);
+        }
+
         private String memberName(AppUser u) {
             String display = Texts.trimToNull(u.getDisplayName());
             if (display != null) {
@@ -1798,6 +1835,10 @@ public class AiAssistantInsightService {
         }
 
         private List<AiAssistantDemandAssignCandidate> candidatesFor(RecTarget target, boolean requireWrite) {
+            return candidatesFor(target, requireWrite ? "write" : "view");
+        }
+
+        private List<AiAssistantDemandAssignCandidate> candidatesFor(RecTarget target, String accessMode) {
             List<AiAssistantDemandAssignCandidate> out = new ArrayList<AiAssistantDemandAssignCandidate>();
             if (target == null) {
                 return out;
@@ -1812,11 +1853,8 @@ public class AiAssistantInsightService {
                 if (excludeUserId != null && excludeUserId.equals(m.getId())) {
                     continue;
                 }
-                if (reqId != null) {
-                    boolean allowed = requireWrite ? canWrite(m.getId(), reqId) : canView(m.getId(), reqId);
-                    if (!allowed) {
-                        continue;
-                    }
+                if (reqId != null && !allowedFor(m.getId(), reqId, accessMode)) {
+                    continue;
                 }
                 eligible.add(m);
             }

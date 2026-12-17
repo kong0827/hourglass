@@ -42,7 +42,9 @@ var gov = {
   scan: null,
   scanBusy: false,
   mergeItems: [],
-  mergeLoaded: false
+  mergeLoaded: false,
+  mergeTotal: null,
+  mergeTruncated: false
 };
 var projectsPending = false;
 
@@ -64,7 +66,7 @@ function isMergeKind(){
 }
 function tabCount(key){
   if(key === "demand_mergeable"){
-    if(gov.mergeLoaded) return String(gov.mergeItems.length);
+    if(gov.mergeLoaded) return String(gov.mergeTotal != null ? gov.mergeTotal : gov.mergeItems.length);
     return isMergeKind() ? "…" : "";
   }
   return String(countOf(key));
@@ -361,8 +363,10 @@ function renderMergeRows(list){
       '<p>只比对同一项目内未完成的活跃需求；换个项目或稍后刷新看看。</p></div></div>';
     return;
   }
+  var total = gov.mergeTotal != null ? gov.mergeTotal : gov.mergeItems.length;
+  var capNote = gov.mergeTruncated ? '（当前只展示相似度最高的前 ' + gov.mergeItems.length + ' 对；可按项目收窄查看）' : '';
   list.innerHTML = '<div class="gov-merge-head">' + icon("mergeCell", 14) +
-    '<span>发现 <b>' + gov.mergeItems.length + '</b> 对标题或描述高度相近的需求；点标题可打开详情，合并前请人工核对。</span></div>' +
+    '<span>发现 <b>' + total + '</b> 对标题或描述高度相近的需求' + capNote + '；点标题可打开详情，合并前请人工核对。</span></div>' +
     gov.mergeItems.map(mergeCardHTML).join("");
 }
 
@@ -431,6 +435,8 @@ function loadMergeSuggestions(){
   gov.loading = true;
   gov.mergeItems = [];
   gov.mergeLoaded = false;
+  gov.mergeTotal = null;
+  gov.mergeTruncated = false;
   renderRows();
   var params = {};
   if(gov.projectId) params.projectId = gov.projectId;
@@ -438,6 +444,8 @@ function loadMergeSuggestions(){
     if(seq !== gov.seq) return;
     gov.loading = false;
     gov.mergeItems = (data && data.items) || [];
+    gov.mergeTotal = data && data.total != null ? Number(data.total) || 0 : gov.mergeItems.length;
+    gov.mergeTruncated = !!(data && data.truncated);
     gov.mergeLoaded = true;
     render();
   }).catch(function(ex){
@@ -454,6 +462,8 @@ function onGovChange(e){
     gov.ownerId = "";
     gov.mergeItems = [];
     gov.mergeLoaded = false;
+    gov.mergeTotal = null;
+    gov.mergeTruncated = false;
     resetSelection();
     gov.page = 1;
     render();
@@ -503,6 +513,8 @@ function onGovClick(e){
       gov.ownerId = "";
       gov.mergeItems = [];
       gov.mergeLoaded = false;
+      gov.mergeTotal = null;
+      gov.mergeTruncated = false;
       resetSelection();
       gov.page = 1;
       render();

@@ -111,3 +111,55 @@
   .remind-suggest{padding:9px 14px}
   .remind-suggest .rsg-text{flex-basis:100%}
 }
+
+/* ===== 任意选中提醒：选区浮条 / 锚点卡 / 提醒卡片锚点行 / 定位高亮 ===== */
+.sel-remind-pill{
+  position:fixed;left:0;top:0;z-index:210;transform:translateX(-50%);
+  display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
+  box-shadow:var(--shadow-md);
+}
+.sel-remind-pill[hidden]{display:none}
+.sel-remind-pill svg{flex:none}
+
+/* 表格单元格入口：沿用 .btn.xs.soft 的尺寸与主色，只补浮层定位 */
+.cell-remind-fab{position:fixed;z-index:210;box-shadow:var(--shadow-md);white-space:nowrap}
+.cell-remind-fab[hidden]{display:none}
+
+/* 阅读正文里的表格单元格选中态（仅阅读模式） */
+table td.hg-cell-sel,table th.hg-cell-sel{
+  background:var(--primary-soft)!important;color:var(--primary-fg)!important;font-weight:600;
+  box-shadow:inset 0 0 0 2px var(--primary);
+}
+
+/* 弹层顶部锚点卡 */
+.anchor-card{border:1px solid var(--primary-border);background:#F8FAFF;border-radius:var(--r-md);padding:10px 11px}
+.anchor-card.plain{border-color:var(--border);background:var(--surface-sunken)}
+.ac-top{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-3);min-height:20px}
+.ac-pin{width:20px;height:20px;border-radius:var(--r-xs);background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center;flex:none}
+.anchor-card.plain .ac-pin{background:var(--surface);color:var(--text-3);border:1px solid var(--border)}
+.ac-label{font-weight:600;color:var(--primary-fg);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.anchor-card.plain .ac-label{color:var(--text-2)}
+.ac-where{margin-left:auto;font-size:10.5px;color:var(--text-4);white-space:nowrap;flex:none}
+.ac-quote{margin-top:7px;font-size:12.5px;line-height:1.65;color:var(--text);background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--primary-border);border-radius:var(--r-xs);padding:7px 9px;word-break:break-word;max-height:120px;overflow:auto}
+.ac-quote mark{background:var(--primary-soft);color:var(--primary-fg);border-radius:3px;padding:0 2px;font-weight:600}
+.anchor-card.plain .ac-quote{border-color:var(--border);border-left-color:var(--border-strong);color:var(--text-3);font-size:11.5px;background:var(--surface)}
+.ac-note{margin-top:7px;font-size:10.5px;color:var(--text-4);line-height:1.55}
+.ac-stale{margin-top:7px;font-size:11px;color:var(--warning-fg);line-height:1.5}
+
+/* 提醒中心卡片：位置 chip + 引用摘要 */
+.rm-anchor{display:flex;align-items:flex-start;gap:6px;margin-top:2px;font-size:11.5px;line-height:1.55;min-width:0}
+.rm-anchor .pin{color:var(--primary-fg);flex:none;margin-top:2px;display:inline-flex}
+.rm-anchor .lab{font-weight:600;color:var(--primary-fg);white-space:nowrap}
+.rm-anchor .q{color:var(--text-2);background:#F8FAFF;border:1px solid var(--border);border-radius:var(--r-xs);padding:2px 7px;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;word-break:break-word}
+.rm-anchor.is-stale .lab{color:var(--text-3)}
+.rm-anchor-stale{font-size:10.5px;color:var(--warning-fg);white-space:nowrap}
+.rm-open-locate{text-decoration:none}
+
+/* 打开即定位：临时高亮（不写库、不改正文，下一次定位前清除） */
+.hg-anchor-flash{outline:2px solid var(--primary);outline-offset:1px;border-radius:var(--r-sm);animation:hgAnchorPulse .65s ease-in-out 3}
+.hg-anchor-flash.hg-anchor-cell{outline-offset:-2px;border-radius:0;background:var(--primary-soft)!important;animation:hgCellPulse .65s ease-in-out 3}
+@keyframes hgAnchorPulse{0%,100%{outline-color:var(--primary)}50%{outline-color:transparent}}
+@keyframes hgCellPulse{0%,100%{outline-color:var(--primary)}50%{outline-color:var(--primary-border)}}
+.hg-anchor-overlay{position:fixed;inset:0;z-index:205;pointer-events:none}
+.hg-anchor-mark{position:fixed;background:rgba(37,99,235,.18);box-shadow:inset 0 0 0 1px var(--primary-border);border-radius:2px;animation:hgMarkPulse 1s ease-in-out 2}
+@keyframes hgMarkPulse{0%,100%{background:rgba(37,99,235,.18)}50%{background:rgba(37,99,235,.3)}}

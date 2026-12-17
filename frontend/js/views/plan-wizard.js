@@ -827,6 +827,7 @@ function openWizardOwnerPicker(anchor){
     anchor:anchor, title:"执行人", options:list,
     currentId:cur ? cur.id : "", currentName:cur ? cur.name : W.owner,
     unavailable:(W.owner && !cur) ? { id:W.owner, name:W.owner } : null,
+    rec:{ params:{ role:"executor", title:W.name || "", projectId:W.reqId || "" } },
     foot:"<b>岗位</b> = 空间默认岗位；执行人负责窗口内执行并回来记录发布。",
     onPick:function(o){
       if(!o) return;

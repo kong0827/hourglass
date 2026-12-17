@@ -2218,6 +2218,21 @@ public class TestCaseService {
         if (projectAccess.canWrite(workspaceId, userId, c.getReqId())) {
             tReq.setTestOwnerUserId(userId);
         }
+        /* 开发负责人：空=保持待领取（默认）；指定时按负责人口径校验成员、非查看者且可见项目 */
+        String ownerUserId = Texts.trimToNull(req.getOwnerUserId());
+        if (ownerUserId != null) {
+            WorkspaceMember ownerMember = memberMapper.selectMember(workspaceId, ownerUserId);
+            if (ownerMember == null) {
+                throw AppException.badRequest("负责人不是该空间成员：" + ownerUserId);
+            }
+            if (ProjectAccessService.isViewer(ownerMember.getRole())) {
+                throw AppException.badRequest("空间查看者不能成为任务负责人");
+            }
+            if (c.getReqId() != null && !projectAccess.canView(workspaceId, ownerUserId, c.getReqId())) {
+                throw AppException.badRequest("负责人当前看不到目标项目");
+            }
+            tReq.setOwnerUserId(ownerUserId);
+        }
         Task task = taskCommandService.create(userId, workspaceId, tReq);
         caseMapper.updateLatestBug(workspaceId, id, task.getId());
         runMapper.updateBugTask(run.getId(), task.getId());

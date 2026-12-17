@@ -1560,6 +1560,15 @@ function initAiProactive() {
   window.addEventListener("ds:demand-saved", doOnDemandSaved);
   window.addEventListener("ds:ai-next-act", onAiNextAct);
   window.addEventListener("ds:view-ready", scheduleSync);
+  /* 抽屉里一键领取/他人改派后负责人已是他人：推荐条失效，本任务本次打开内不再提示 */
+  window.addEventListener("ds:refresh-mine", function () {
+    var st = state.ownerBar;
+    if (!st || !st.tid) return;
+    var rf = document.getElementById("rfOwner");
+    if (!rf || !rf.querySelector(".rf-owner-name")) return;
+    st.empty = true;
+    if (st.host) { try { st.host.remove(); } catch (e) { /* noop */ } }
+  });
   scheduleSync();
 }
 

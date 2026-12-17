@@ -141,11 +141,48 @@ function candidateRow(c) {
     + '</label>';
 }
 
+function anchorKindTag(kind) {
+  if (kind === "comment") return "评论";
+  if (kind === "cell") return "表格单元格";
+  if (kind === "text") return "文字选区";
+  if (kind === "field") return "字段";
+  return "位置";
+}
+
+function anchorCardHTML(anchor, personal, isEdit, objectType) {
+  if (personal) return "";
+  if (!anchor || !anchor.kind) {
+    var who = typeName(objectType) || "对象";
+    return '<div class="anchor-card plain" data-rm-anchor-plain>' +
+      '<div class="ac-top"><span class="ac-pin">' + icon("bell", 12) + '</span>' +
+      '<span class="ac-label">整个' + esc(who) + ' · 未指定具体位置</span></div>' +
+      '<div class="ac-quote">在评论或正文里拖选文字、或点评论下的「提醒」，可以精确到某一段内容。</div>' +
+    '</div>';
+  }
+  var kind = anchor.kind;
+  var kindIcon = kind === "comment" ? "comment" : kind === "cell" ? "table" : "note";
+  var label = anchor.label || anchorKindTag(kind);
+  var quote = String(anchor.quote || "");
+  if (quote.length > 500) quote = quote.slice(0, 500);
+  var stale = anchor.stale ? '<div class="ac-stale">原评论已删除，到点通知与打开定位会回退到对象顶部</div>' : "";
+  var note = isEdit
+    ? '<div class="ac-note">位置与引用在创建后不可修改；到点通知会带上对象、位置与引用，点开直接定位到原处。</div>'
+    : '<div class="ac-note">到点通知会带上对象、位置与引用，点开直接定位到原处。</div>';
+  return '<div class="anchor-card" data-rm-anchor-card data-rm-anchor-kind="' + esc(kind) + '">' +
+    '<div class="ac-top"><span class="ac-pin">' + icon(kindIcon, 12) + '</span>' +
+    '<span class="ac-label">' + esc(label) + '</span>' +
+    '<span class="ac-where">' + esc(anchorKindTag(kind)) + ' · 打开时定位到这里</span></div>' +
+    (quote ? '<div class="ac-quote"><mark>' + esc(quote) + '</mark></div>' : "") +
+    stale + note +
+  '</div>';
+}
+
 /**
  * 打开提醒弹窗。
- * opts: { objectType, objectId, objectTitle, reminder?, onSaved? } 对象提醒；
+ * opts: { objectType, objectId, objectTitle, anchor?, reminder?, onSaved? } 对象提醒；
+ *       anchor: { kind: comment|text|cell, ref?, quote?, label? }，评论/正文选中或表格单元格时带上；
  *       { personal: true, title?, onSaved? } 个人提醒（不关联对象，只提醒自己）。
- * reminder 存在时是编辑：可改时间、备注与收件人（目标不可改）。
+ * reminder 存在时是编辑：可改时间、备注与收件人（目标与锚点不可改）。
  */
 function openReminderModal(opts) {
   opts = opts || {};
@@ -154,6 +191,9 @@ function openReminderModal(opts) {
   var objectType = edit ? edit.objectType : (personal ? PERSONAL : opts.objectType);
   var objectId = edit ? edit.objectId : opts.objectId;
   var objectTitle = edit ? edit.objectTitle : (opts.title || opts.objectTitle);
+  /* 编辑时锚点只读（取自已保存的提醒）；新建时取调用方传入的锚点 */
+  var anchor = personal ? null : (edit ? (edit.anchor || null) : (opts.anchor || null));
+  if (anchor && !anchor.kind) anchor = null;
   if (!personal && (!objectType || !objectId)) {
     toast("缺少提醒对象", "warn");
     return;
@@ -199,6 +239,7 @@ function openReminderModal(opts) {
           : esc(typeName(objectType)) + '：' + esc(objectTitle || objectId)) + '</div>' +
       '</div><button class="icon-btn sm" type="button" data-rm-x aria-label="关闭">' + icon("close", 15) + '</button></div>' +
       '<div class="sheet-body"><div class="reminder-form">' +
+        anchorCardHTML(anchor, personal, !!edit, objectType) +
         (edit || personal ? '' : '<div class="reminder-existing" data-rm-existing hidden></div>') +
         (personal && !edit ? '<div class="field"><label>提醒什么</label>' +
           '<input type="text" data-rm-title maxlength="120" value="' + esc(opts.title || "") + '" placeholder="例如：给客户回电话" required />' +
@@ -534,6 +575,11 @@ function openReminderModal(opts) {
         recipientIds: collectRecipientIds(),
         note: note
       };
+      if (anchor) {
+        obody.anchor = anchor.kind === "comment"
+          ? { kind: "comment", ref: anchor.ref }
+          : { kind: anchor.kind, ref: anchor.ref, quote: anchor.quote };
+      }
       if (repeatRule) obody.repeatRule = repeatRule;
       else obody.fireAt = fireAt;
       req = API.post("/api/reminders", obody);

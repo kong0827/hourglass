@@ -187,6 +187,17 @@ public class SimilarItemService {
         return titleScore * (1 - DESC_WEIGHT) + descScore * DESC_WEIGHT;
     }
 
+    /** 与 {@link #score} 同口径，复用已预计算的归一化文本与 bigram，供批量两两比较 */
+    static double scorePrepared(SimilarityText.Prepared title, SimilarityText.Prepared desc,
+                                SimilarityText.Prepared otherTitle, SimilarityText.Prepared otherDesc) {
+        double titleScore = title.titleScore(otherTitle);
+        if (desc.norm().length() < 8 || otherDesc.norm().length() < 8) {
+            return titleScore;
+        }
+        double descScore = desc.dice(otherDesc);
+        return titleScore * (1 - DESC_WEIGHT) + descScore * DESC_WEIGHT;
+    }
+
     private static boolean isCanceled(String status) {
         return "canceled".equals(status) || "cancelled".equals(status);
     }

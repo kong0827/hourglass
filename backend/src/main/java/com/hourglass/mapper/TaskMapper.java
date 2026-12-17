@@ -278,6 +278,17 @@ public interface TaskMapper {
                    @Param("demandId") String demandId);
 
     /**
+     * 文档阅读页「推荐关联」：只改关联文档，不覆盖其它字段；调用方须已锁任务并校验权限。
+     * 仅当工作项尚未关联其它文档时生效，避免并发把原有关联悄悄改掉。
+     */
+    @Update("UPDATE task SET req_doc_id = #{reqDocId}, "
+            + "updated_at = GREATEST(NOW(), DATE_ADD(updated_at, INTERVAL 1 SECOND)) "
+            + "WHERE workspace_id = #{workspaceId} AND id = #{taskId} AND deleted_at IS NULL "
+            + "AND (req_doc_id IS NULL OR req_doc_id = '' OR req_doc_id = #{reqDocId})")
+    int bindReqDoc(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId,
+                   @Param("reqDocId") String reqDocId);
+
+    /**
      * 关联治理撤销：把需求与负责人恢复到写入前的值（两者都可为空）。
      * 只改这两组字段，不覆盖标题、状态等其它字段；调用方须已锁任务并校验权限。
      */

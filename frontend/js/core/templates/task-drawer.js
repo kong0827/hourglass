@@ -34,7 +34,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
           <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 3.6l3.6 3.6M4 16l1-4 9.4-9.4a1.6 1.6 0 0 1 2.3 0l1.7 1.7a1.6 1.6 0 0 1 0 2.3L9 16.2z"/></svg>
           编辑
         </button>
-        <button class="btn sm" type="button" id="btnTaskRemind" hidden title="在这个工作项上设个定时提醒">
+        <button class="btn sm" type="button" id="btnTaskRemind" hidden title="到点提醒你看整个工作项">
           <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6a5.2 5.2 0 0 0-5.2 5.2c0 3.6-1.4 4.8-1.4 4.8h13.2s-1.4-1.2-1.4-4.8A5.2 5.2 0 0 0 10 2.6Z"/><path d="M8.2 15.4a1.9 1.9 0 0 0 3.6 0"/></svg>
           提醒
         </button>

@@ -5,7 +5,7 @@
 
 import { API } from "./api.js";
 import { icon } from "./icons.js";
-import { esc, toast } from "./ui.js";
+import { esc, toast, toastAction } from "./ui.js";
 
 var PAGE_SIZE = 10;
 var INBOX_STORE_KEY = "hg.aiInboxCollapsed.v1";
@@ -39,6 +39,7 @@ var inp = {
   prefsDraft: null,
   convertKey: "",
   convertDraft: null,
+  receipts: {},
   lastAction: null,
   lastConverted: null,
   collapsed: safeGet(INBOX_STORE_KEY) !== "0",
@@ -97,6 +98,15 @@ function navHref(href){
     }
     r.showView(view);
   }).catch(function(){ /* 路由不可用时保持当前页 */ });
+}
+
+function openTaskDetail(taskId, href){
+  var fallback = function(){ navHref(href || (taskId ? "#/board?task=" + encodeURIComponent(taskId) : "")); };
+  if(!taskId){ fallback(); return; }
+  import("./task-actions.js").then(function(a){
+    if(a && a.openTaskById) a.openTaskById(taskId);
+    else fallback();
+  }).catch(fallback);
 }
 
 /* ==================== 宿主挂载 ==================== */
@@ -168,7 +178,7 @@ function convertPanelHTML(it){
         + '<input type="date" data-inbox-cv="dueDate" value="' + esc(d.dueDate || sug.dueDate || "") + '" /></label>'
     + '</div>'
     + '<div class="ai-inbox-foot-row">'
-      + '<span class="muted">创建前不会写入；创建后会记入 AI 台账，可在任务里继续编辑或取消</span>'
+      + '<span class="muted">创建前不会写入；创建后会记入 AI 台账，并在本页直接查看任务详情</span>'
       + '<span class="sp"></span>'
       + '<button class="ai-mini-btn" type="button" data-inbox-cv-cancel>取消</button>'
       + '<button class="ai-mini-btn primary" type="button" data-inbox-cv-confirm' + (busy ? " disabled" : "") + '>'
@@ -177,8 +187,35 @@ function convertPanelHTML(it){
     + '</div>';
 }
 
+function receiptHTML(it, rc){
+  var key = str(it.key);
+  var kAttr = esc(key);
+  var meta = [];
+  if(rc.projectName) meta.push("创建到「" + rc.projectName + "」待办列");
+  if(rc.priority) meta.push("优先级 " + rc.priority);
+  if(rc.dueDate) meta.push("截止 " + rc.dueDate);
+  return '<article class="ai-inbox-item is-done" data-inbox-item="' + kAttr + '" data-inbox-receipt="' + kAttr + '">'
+    + '<div class="ai-inbox-top">'
+      + '<span class="ai-pill">' + esc(it.kindName || KIND_LABEL[it.kind] || "主动发现") + '</span>'
+      + '<span class="ai-pill good">' + icon("checkCircle", 12) + ' 已转为任务</span>'
+      + (it.projectName ? '<span class="ai-inbox-proj">' + esc(it.projectName) + '</span>' : '')
+    + '</div>'
+    + '<div class="ai-inbox-receipt">'
+      + '<div class="ai-inbox-receipt-title">已创建任务：<b>' + esc(rc.taskTitle || "未命名任务") + '</b></div>'
+      + (meta.length ? '<div class="ai-inbox-receipt-meta">' + esc(meta.join(" · ")) + '</div>' : '')
+      + '<div class="ai-inbox-receipt-actions">'
+        + '<button class="ai-mini-btn primary" type="button" data-inbox-open-task="' + esc(rc.taskId || "") + '" data-inbox-open-href="' + esc(rc.href || "") + '">查看任务详情</button>'
+        + '<button class="ai-mini-btn" type="button" data-inbox-receipt-close="' + kAttr + '">关闭回执</button>'
+      + '</div>'
+    + '</div>'
+    + '<div class="ai-inbox-receipt-src">来源洞察：' + esc(it.title || "洞察")
+      + (it.summary ? ' · ' + esc(it.summary) : '') + '</div>'
+    + '</article>';
+}
+
 function itemHTML(it){
   var key = str(it.key);
+  if(inp.receipts[key]) return receiptHTML(it, inp.receipts[key]);
   var kAttr = esc(key);
   var impactCls = it.impact === "high" ? "warn" : (it.impact === "medium" ? "info" : "");
   var confPct = clamp(Math.round(num(it.confidence) * 100), 0, 100);
@@ -243,7 +280,12 @@ function hiddenLineHTML(){
   if(num(h.lowConfidence)) bits.push("低置信度 " + num(h.lowConfidence));
   if(num(h.ignored)) bits.push("已忽略 " + num(h.ignored));
   if(num(h.snoozed)) bits.push("稍后提醒 " + num(h.snoozed));
-  if(num(h.converted)) bits.push("已转任务 " + num(h.converted));
+  var shownReceipts = 0;
+  for(var rk in inp.receipts){
+    if(Object.prototype.hasOwnProperty.call(inp.receipts, rk)) shownReceipts++;
+  }
+  var hiddenConverted = Math.max(0, num(h.converted) - shownReceipts);
+  if(hiddenConverted) bits.push("已转任务 " + hiddenConverted);
   if(!bits.length) return "";
   return '<div class="ai-inbox-hidden">已隐藏：' + esc(bits.join(" · ")) + '</div>';
 }
@@ -253,10 +295,12 @@ function bodyHTML(d){
   var items = inp.items || [];
   var out = "";
   if(inp.prefsOpen) out += prefsBlock();
-  if(inp.lastConverted){
+  if(inp.lastConverted && !inp.receipts[str(inp.lastConverted.key)]){
+    var lc = inp.lastConverted;
     out += '<div class="ai-inbox-banner good"><span>' + icon("checkCircle", 13) + ' 已创建任务：<b>'
-      + esc(inp.lastConverted.taskTitle || "未命名任务") + '</b></span><span class="sp"></span>'
-      + '<button class="ai-link-btn" type="button" data-inbox-open-task="' + esc(inp.lastConverted.href || "") + '">查看任务</button>'
+      + esc(lc.taskTitle || "未命名任务") + '</b>'
+      + (lc.projectName ? ' · 已放入「' + esc(lc.projectName) + '」待办列' : '') + '</span><span class="sp"></span>'
+      + '<button class="ai-link-btn" type="button" data-inbox-open-task="' + esc(lc.taskId || "") + '" data-inbox-open-href="' + esc(lc.href || "") + '">查看任务</button>'
       + '<button class="ai-link-btn" type="button" data-inbox-dismiss-done>关闭</button></div>';
   }
   if(inp.lastAction){
@@ -283,7 +327,7 @@ function bodyHTML(d){
   } else {
     out += '<div class="ai-inbox-list">' + items.map(itemHTML).join("") + '</div>';
     if(inp.hasMore){
-      out += '<div class="ai-inbox-more"><span class="muted">已显示 ' + items.length + ' / 共 ' + num(inp.total) + ' 条</span>'
+      out += '<div class="ai-inbox-more"><span class="muted">已显示 ' + activeLoadedCount() + ' / 共 ' + num(inp.total) + ' 条</span>'
         + '<button class="ai-mini-btn" type="button" data-inbox-more' + (inp.loadingMore ? " disabled" : "") + '>'
         + (inp.loadingMore ? "加载中…" : "加载更多") + '</button></div>';
     } else if(items.length > PAGE_SIZE){
@@ -356,7 +400,7 @@ function fetchInsights(reset, more){
     renderInbox();
     return Promise.resolve(inp.data);
   }
-  var offset = more ? inp.items.length : 0;
+  var offset = more ? activeLoadedCount() : 0;
   inp.loading = !more;
   inp.loadingMore = !!more;
   inp.error = "";
@@ -375,6 +419,10 @@ function fetchInsights(reset, more){
       page.forEach(function(x){ if(!seen[str(x.key)]) inp.items.push(x); });
     } else {
       inp.items = page.slice();
+      /* 已转任务的服务端不再返回，清掉对应原地回执，由上方的回执横幅继续提供入口 */
+      var present = {};
+      page.forEach(function(x){ present[str(x.key)] = 1; });
+      Object.keys(inp.receipts).forEach(function(rk){ if(!present[rk]) delete inp.receipts[rk]; });
     }
     if(d){
       inp.data = d;
@@ -406,6 +454,14 @@ function findItem(key){
   return null;
 }
 
+function activeLoadedCount(){
+  var n = 0;
+  for(var i = 0; i < inp.items.length; i++){
+    if(!inp.receipts[str(inp.items[i].key)]) n++;
+  }
+  return n;
+}
+
 function syncItemRemoved(it){
   var key = str(it.key);
   inp.items = inp.items.filter(function(x){ return str(x.key) !== key; });
@@ -435,10 +491,11 @@ function handleIgnore(it){
     syncItemRemoved(it);
     inp.hidden = inp.hidden || {};
     inp.hidden.ignored = num(inp.hidden.ignored) + 1;
-    inp.lastAction = { key: it.key, action: "ignore", label: label };
+    var act = { key: it.key, action: "ignore", label: label };
+    inp.lastAction = act;
     if(inp.convertKey === it.key){ inp.convertKey = ""; inp.convertDraft = null; }
     renderInbox();
-    toast("已忽略，可撤销", "fs");
+    toastAction("已忽略：" + (it.title || "这条洞察"), "撤销", function(){ handleUndo(act); }, "fs", 10000);
     fetchInsights(true);
   });
 }
@@ -450,10 +507,11 @@ function handleSnooze(it){
     syncItemRemoved(it);
     inp.hidden = inp.hidden || {};
     inp.hidden.snoozed = num(inp.hidden.snoozed) + 1;
-    inp.lastAction = { key: it.key, action: "snooze", label: label + (res.snoozeUntil ? "（" + res.snoozeUntil + " 后再提醒）" : "") };
+    var act = { key: it.key, action: "snooze", label: label + (res.snoozeUntil ? "（" + res.snoozeUntil + " 后再提醒）" : "") };
+    inp.lastAction = act;
     if(inp.convertKey === it.key){ inp.convertKey = ""; inp.convertDraft = null; }
     renderInbox();
-    toast("已稍后 " + days + " 天" + (res.snoozeUntil ? "，" + res.snoozeUntil + " 后再提醒" : ""), "fs");
+    toastAction("已稍后 " + days + " 天" + (res.snoozeUntil ? "，" + res.snoozeUntil + " 后再提醒" : ""), "撤销", function(){ handleUndo(act); }, "fs", 10000);
     fetchInsights(true);
   });
 }
@@ -473,27 +531,43 @@ function handleConvertConfirm(it){
   }
   if(d.dueDate) body.task.dueDate = d.dueDate;
   postAction("convert", body, function(res){
-    syncItemRemoved(it);
+    var key = str(it.key);
+    var rc = {
+      key: key,
+      taskId: res.taskId || "",
+      taskTitle: res.taskTitle || body.task.title,
+      href: res.href || "",
+      projectName: it.projectName || "",
+      priority: body.task.priority,
+      dueDate: body.task.dueDate || ""
+    };
+    inp.receipts[key] = rc;
+    inp.total = Math.max(0, num(inp.total) - 1);
+    inp.counts = inp.counts || {};
+    if(inp.counts[it.kind] != null) inp.counts[it.kind] = Math.max(0, num(inp.counts[it.kind]) - 1);
     inp.hidden = inp.hidden || {};
     inp.hidden.converted = num(inp.hidden.converted) + 1;
     inp.convertKey = "";
     inp.convertDraft = null;
-    inp.lastAction = null;
-    inp.lastConverted = { taskId: res.taskId, taskTitle: res.taskTitle, href: res.href || "" };
+    inp.lastConverted = rc;
     renderInbox();
-    toast("已创建任务：" + (res.taskTitle || ""), "fs");
+    toastAction("已创建任务：" + (rc.taskTitle || "未命名任务"), "查看任务", function(){
+      openTaskDetail(rc.taskId, rc.href);
+    }, "fs", 12000);
+  });
+}
+
+function restoreInsight(act){
+  if(!act) return;
+  postAction("restore", { insightKey: act.key }, function(){
+    if(inp.lastAction && inp.lastAction.key === act.key) inp.lastAction = null;
+    toast("已恢复这条洞察", "fs");
     fetchInsights(true);
   });
 }
 
-function handleUndo(){
-  var act = inp.lastAction;
-  if(!act) return;
-  inp.lastAction = null;
-  postAction("restore", { insightKey: act.key }, function(){
-    toast("已恢复这条洞察", "fs");
-    fetchInsights(true);
-  });
+function handleUndo(act){
+  restoreInsight(act || inp.lastAction);
 }
 
 function savePrefs(){
@@ -685,7 +759,15 @@ function onClick(e){
     return;
   }
   if((btn = e.target.closest("[data-inbox-open-task]"))){
-    navHref(btn.getAttribute("data-inbox-open-task"));
+    openTaskDetail(btn.getAttribute("data-inbox-open-task"), btn.getAttribute("data-inbox-open-href") || "");
+    return;
+  }
+  if((btn = e.target.closest("[data-inbox-receipt-close]"))){
+    var rk = btn.getAttribute("data-inbox-receipt-close");
+    delete inp.receipts[rk];
+    inp.items = inp.items.filter(function(x){ return str(x.key) !== rk; });
+    if(inp.lastConverted && str(inp.lastConverted.key) === rk) inp.lastConverted = null;
+    renderInbox();
     return;
   }
   if((btn = e.target.closest("[data-inbox-href]"))){

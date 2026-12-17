@@ -35,4 +35,8 @@ public class CaseDefectRequest {
 
     /** 是否把最近一轮失败证据复制到缺陷附件；空视为 true */
     private Boolean carryEvidence;
+
+    /** 负责人账号ID：空=保持待领取（不指定）；必须可见该项目且非空间查看者 */
+    @Size(max = 64, message = "负责人不合法")
+    private String ownerUserId;
 }

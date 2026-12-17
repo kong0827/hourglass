@@ -8,7 +8,7 @@ import { readAiPref, openAssistantLazy } from "../core/ai-entry.js";
 import { copyDeepLink, deepLink, deepLinkHash } from "../core/deep-link.js";
 import { scopeBarHTML, scopeChipHTML } from "../core/scope-chip-bar.js";
 import { rt } from "../core/state.js";
-import { UI, esc, toast } from "../core/ui.js";
+import { UI, esc, toast, toastAction } from "../core/ui.js";
 import { avatarHTML } from "../lib/format.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
@@ -317,17 +317,26 @@ function ignoreAiRisk(key){
   var it = aiRiskByKey(key);
   if(!it) return;
   var idx = aiRiskState.items.indexOf(it), scope = aiRiskState.scope;
+  var restoreLocal = function(){
+    if(aiRiskState.scope !== scope || aiRiskByKey(key)) return;
+    aiRiskState.items.splice(Math.min(idx, aiRiskState.items.length), 0, it);
+    aiRiskState.total += 1;
+    paintRiskAiCard();
+  };
   aiRiskState.items = aiRiskState.items.filter(function(x){ return x.key !== key; });
   aiRiskState.total = Math.max(0, aiRiskState.total - 1);
   paintRiskAiCard();
   API.post("/api/ai/insights/action/ignore", { insightKey: key }).then(function(){
-    toast("已忽略这条建议", "fs");
+    toastAction("已忽略这条建议", "撤销", function(){
+      API.post("/api/ai/insights/action/restore", { insightKey: key }).then(function(){
+        restoreLocal();
+        toast("已恢复这条建议", "fs");
+      }).catch(function(ex){
+        toast(ex && ex.message || "撤销失败，请稍后重试", "warn");
+      });
+    }, "fs", 10000);
   }).catch(function(ex){
-    if(aiRiskState.scope === scope && !aiRiskByKey(key)){
-      aiRiskState.items.splice(Math.min(idx, aiRiskState.items.length), 0, it);
-      aiRiskState.total += 1;
-      paintRiskAiCard();
-    }
+    restoreLocal();
     toast(ex && ex.message ? ex.message + "；已恢复该条建议" : "忽略失败，已恢复该条建议", "warn");
   });
 }
@@ -566,6 +575,9 @@ function openRiskForm(risk){
       options:memberList.map(memberToOption), currentId:m ? m.id : "", currentName:m ? m.name : chosen,
       unavailable:(chosen && !m) ? { id:chosen, name:chosen } : null,
       allowClear:true, clearLabel:"未指派",
+      rec:{ params:{ role:"owner",
+        title:(layer.querySelector('[data-rk-f="title"]') || {}).value || "",
+        projectId:formReq.value || "", categoryId:"" } },
       foot:"<b>岗位</b> = 空间默认岗位；负责人仅用于跟进与展示，不改变项目权限。",
       onPick:function(o){
         hidden.value = o ? o.id : "";
@@ -634,7 +646,7 @@ function saveRiskForm(layer, current, isEdit){
   var pending = isEdit
     ? API.put("/api/project-risks/" + encodeURIComponent(current.id), body)
     : API.post("/api/project-risks", body);
-  pending.then(function(){
+  pending.then(function(created){
     UI.closeModal(layer);
     optionsCache[body.reqId] = optionsCache[body.reqId] || null;
     /* 新建后把页签切到新条目所在状态并清掉搜索，避免「登记成功却看不到」 */
@@ -642,7 +654,15 @@ function saveRiskForm(layer, current, isEdit){
       filter.status = body.status === "closed" ? "closed" : "active";
       filter.q = "";
     }
-    toast(isEdit ? "风险已更新" : "风险已登记", "ok");
+    if(!isEdit && created && created.id){
+      toastAction("风险已登记", "查看风险", function(){
+        activeRiskId = created.id;
+        syncRiskHash();
+        openRiskForm(created);
+      }, "ok", 10000);
+    } else {
+      toast(isEdit ? "风险已更新" : "风险已登记", "ok");
+    }
     syncRiskHash();
     loadRiskRegister({ silent: true, refreshAi: true });
   }).catch(function(ex){
@@ -721,8 +741,13 @@ function exportRisks(){
 }
 function onClick(e){
   if(e.target.closest("[data-rk-ai-dismiss]")){
-    aiRiskDismissed[aiRiskScopeKey()] = true;
+    var dismissedScope = aiRiskScopeKey();
+    aiRiskDismissed[dismissedScope] = true;
     paintRiskAiCard();
+    toastAction("已收起本次风险建议", "撤销", function(){
+      delete aiRiskDismissed[dismissedScope];
+      paintRiskAiCard();
+    }, "fs", 10000);
     return;
   }
   var rkAiRegister = e.target.closest("[data-rk-ai-register]");

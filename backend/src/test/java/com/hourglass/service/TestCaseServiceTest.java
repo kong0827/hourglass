@@ -745,6 +745,86 @@ class TestCaseServiceTest {
         verify(runs).updateBugTask("R1", "T1");
     }
 
+    private static com.hourglass.entity.WorkspaceMember member(String id, String role) {
+        com.hourglass.entity.WorkspaceMember m = new com.hourglass.entity.WorkspaceMember();
+        m.setWorkspaceId(WS);
+        m.setUserId(id);
+        m.setRole(role);
+        return m;
+    }
+
+    private void stubFailedRun() {
+        TestCase c = existing("C1", "failed");
+        when(cases.selectById("C1")).thenReturn(c);
+        TestCaseRun run = new TestCaseRun();
+        run.setId("R1");
+        run.setCaseId("C1");
+        run.setWorkspaceId(WS);
+        run.setStatus("failed");
+        when(runs.selectByIdForUpdate("R1")).thenReturn(run);
+        Task task = new Task();
+        task.setId("T1");
+        when(taskCommand.create(eq(USER), eq(WS), any())).thenReturn(task);
+    }
+
+    @Test
+    void fileDefectWritesChosenOwnerWhenApprovable() {
+        stubFailedRun();
+        when(members.selectMember(WS, "U2")).thenReturn(member("U2", "member"));
+        when(access.canView(WS, "U2", REQ)).thenReturn(true);
+        CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
+        req.setSeverity("major");
+        req.setOwnerUserId(" U2 ");
+
+        service.fileDefect(USER, WS, "C1", req);
+
+        ArgumentCaptor<com.hourglass.dto.TaskSaveRequest> captor =
+                ArgumentCaptor.forClass(com.hourglass.dto.TaskSaveRequest.class);
+        verify(taskCommand).create(eq(USER), eq(WS), captor.capture());
+        assertEquals("U2", captor.getValue().getOwnerUserId());
+    }
+
+    @Test
+    void fileDefectLeavesOwnerEmptyByDefault() {
+        stubFailedRun();
+        CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
+        req.setSeverity("major");
+
+        service.fileDefect(USER, WS, "C1", req);
+
+        ArgumentCaptor<com.hourglass.dto.TaskSaveRequest> captor =
+                ArgumentCaptor.forClass(com.hourglass.dto.TaskSaveRequest.class);
+        verify(taskCommand).create(eq(USER), eq(WS), captor.capture());
+        assertNull(captor.getValue().getOwnerUserId());
+    }
+
+    @Test
+    void fileDefectRejectsInvalidOwner() {
+        stubFailedRun();
+        CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
+        req.setSeverity("major");
+        req.setOwnerUserId("U404");
+        when(members.selectMember(WS, "U404")).thenReturn(null);
+        AppException missing = assertThrows(AppException.class, () -> service.fileDefect(USER, WS, "C1", req));
+        assertEquals(400, missing.getCode());
+        assertTrue(missing.getMessage().contains("不是该空间成员"));
+
+        req.setOwnerUserId("V1");
+        when(members.selectMember(WS, "V1")).thenReturn(member("V1", "viewer"));
+        AppException viewer = assertThrows(AppException.class, () -> service.fileDefect(USER, WS, "C1", req));
+        assertTrue(viewer.getMessage().contains("查看者"));
+
+        req.setOwnerUserId("U2");
+        when(members.selectMember(WS, "U2")).thenReturn(member("U2", "member"));
+        when(access.canView(WS, "U2", REQ)).thenReturn(false);
+        AppException hidden = assertThrows(AppException.class, () -> service.fileDefect(USER, WS, "C1", req));
+        assertTrue(hidden.getMessage().contains("看不到目标项目"));
+        verify(taskCommand, never()).create(anyString(), anyString(), any());
+    }
+
     @Test
     void fileDefectUsesSelectedHistoricalRunEvenWhenLatestPassed() {
         TestCase c = existing("C1", "passed");

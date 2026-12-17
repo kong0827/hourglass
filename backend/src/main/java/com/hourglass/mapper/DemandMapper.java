@@ -21,6 +21,12 @@ public interface DemandMapper {
                                                                   @Param("excludeId") String excludeId,
                                                                   @Param("limit") int limit);
 
+    /** 可合并需求候选：只取可见项目、未归属为空、活跃状态与同项目，可按项目收窄，描述截 400 字 */
+    List<com.hourglass.dto.SimilarSourceRow> selectMergeCandidates(@Param("workspaceId") String workspaceId,
+                                                                   @Param("viewerId") String viewerId,
+                                                                   @Param("projectId") String projectId,
+                                                                   @Param("limit") int limit);
+
     /** 分页：筛选/排序/LIMIT 全在 SQL 完成 */
     List<Demand> selectPage(@Param("q") DemandQuery query);
 

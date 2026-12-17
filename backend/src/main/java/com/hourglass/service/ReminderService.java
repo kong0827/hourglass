@@ -6,6 +6,8 @@ import com.hourglass.common.Texts;
 import com.hourglass.dto.NotificationPreferenceItem;
 import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReminderCandidateView;
+import com.hourglass.dto.ReminderAnchor;
+import com.hourglass.dto.ReminderAnchorView;
 import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderOptionView;
 import com.hourglass.dto.ReminderPage;
@@ -85,7 +87,12 @@ public class ReminderService {
     /** 单个提醒最多扫描次数：持续写库失败时停止重试并如实标记失败 */
     private static final int MAX_ATTEMPTS = 5;
     private static final int MAX_PER_USER = 100;
+    /** 同一对象上的待提醒上限：只统计对象级（anchor_kind=''） */
     private static final int MAX_PER_OBJECT = 20;
+    /** 同一对象、同一锚点上的待提醒上限 */
+    private static final int MAX_PER_ANCHOR = 5;
+    /** 投递正文里锚点引用的摘要长度 */
+    private static final int ANCHOR_BODY_QUOTE = 60;
     private static final int MAX_LIST = 100;
     private static final int PAGE_SIZE = 20;
     private static final int LEASE_MINUTES = 3;
@@ -159,7 +166,12 @@ public class ReminderService {
         List<String> recipientIds;
         ReminderTargetProvider provider = TYPE_PERSONAL.equals(type) ? null : providers.get(type);
         Target target = null;
+        ReminderAnchor anchor = null;
         if (TYPE_PERSONAL.equals(type)) {
+            if (ReminderAnchors.kindOf(req.getAnchor()) != null) {
+                throw AppException.badRequest("这类对象不支持按选中内容提醒");
+            }
+            reminder.setAnchorKind("");
             if (rule != null && rule.anchor != null) {
                 throw AppException.badRequest("个人提醒没有截止日期，不能按截止日提前提醒");
             }
@@ -179,6 +191,20 @@ public class ReminderService {
             reminder.setObjectTitle(Texts.cut(nz(target.title), 255));
             reminder.setReqId(target.reqId);
             recipientIds = normalizeRecipients(provider, workspaceId, userId, target, req.getRecipientIds());
+            String anchorKind = ReminderAnchors.kindOf(req.getAnchor());
+            if (anchorKind != null) {
+                anchor = provider.normalizeAnchor(workspaceId, userId, target.id, req.getAnchor());
+                if (anchor == null || ReminderAnchors.kindOf(anchor) == null
+                        || Texts.trimToNull(anchor.getRef()) == null) {
+                    throw AppException.badRequest("这类对象不支持按选中内容提醒");
+                }
+                reminder.setAnchorKind(anchor.getKind());
+                reminder.setAnchorRef(anchor.getRef());
+                reminder.setAnchorQuote(anchor.getQuote());
+                reminder.setAnchorLabel(anchor.getLabel());
+            } else {
+                reminder.setAnchorKind("");
+            }
         }
         RuleFire fire = rule == null
                 ? new RuleFire(parseFireAt(req.getFireAt(), now), null)
@@ -189,9 +215,15 @@ public class ReminderService {
         if (mapper.countPendingCreated(workspaceId, userId) >= MAX_PER_USER) {
             throw AppException.badRequest("待提醒已有 " + MAX_PER_USER + " 条，请先取消一些再设置");
         }
-        if (reminder.getObjectId() != null
-                && mapper.countPendingObject(workspaceId, type, reminder.getObjectId()) >= MAX_PER_OBJECT) {
-            throw AppException.badRequest("这条对象上的待提醒已有 " + MAX_PER_OBJECT + " 条");
+        if (reminder.getObjectId() != null) {
+            if (anchor != null) {
+                if (mapper.countPendingAnchor(workspaceId, type, reminder.getObjectId(),
+                        anchor.getKind(), anchor.getRef()) >= MAX_PER_ANCHOR) {
+                    throw AppException.badRequest("这个位置上的待提醒已有 " + MAX_PER_ANCHOR + " 条");
+                }
+            } else if (mapper.countPendingObject(workspaceId, type, reminder.getObjectId()) >= MAX_PER_OBJECT) {
+                throw AppException.badRequest("这条对象上的待提醒已有 " + MAX_PER_OBJECT + " 条");
+            }
         }
         mapper.insert(reminder);
 
@@ -397,6 +429,43 @@ public class ReminderService {
         mapper.removeRecipient(id, userId);
         Reminder latest = mapper.selectById(id);
         return toView(userId, latest == null ? reminder : latest, mapper.selectRecipients(id));
+    }
+
+    /**
+     * 深链解析：按提醒 ID 取对象与锚点。只允许设置人或仍在册的收件人读取，
+     * 且仍要通过对象的 canView；不存在 / 非参与者 404，失权 403。只服务深链，不返回列表。
+     */
+    public ReminderAnchorView anchorDetail(String userId, String workspaceId, String id) {
+        Reminder reminder = mapper.selectById(id);
+        if (reminder == null || !workspaceId.equals(reminder.getWorkspaceId())) {
+            throw AppException.notFound("提醒不存在：" + id);
+        }
+        boolean participant = userId.equals(reminder.getCreatorId()) || mapper.countRecipient(id, userId) > 0;
+        if (!participant) {
+            throw AppException.notFound("提醒不存在：" + id);
+        }
+        String type = reminder.getObjectType();
+        if (!TYPE_PERSONAL.equals(type)) {
+            ReminderTargetProvider provider = providers.get(type);
+            if (provider == null) {
+                throw AppException.notFound("对象不存在");
+            }
+            Target target = provider.resolve(workspaceId, Texts.trimToNull(reminder.getObjectId()));
+            if (target == null) {
+                throw AppException.notFound("对象不存在");
+            }
+            if (!provider.canView(workspaceId, userId, target)) {
+                throw AppException.forbidden("你没有该对象的查看权限");
+            }
+        }
+        ReminderAnchorView view = new ReminderAnchorView();
+        view.setId(reminder.getId());
+        view.setObjectType(reminder.getObjectType());
+        view.setObjectId(reminder.getObjectId());
+        view.setObjectTitle(reminder.getObjectTitle());
+        view.setHref(href(reminder));
+        view.setAnchor(anchorOf(reminder, null));
+        return view;
     }
 
     /** 可选收件人：同空间成员一人一行，不可选的带上原因；个人提醒或未注册类型只有自己。 */
@@ -641,6 +710,15 @@ public class ReminderService {
         }
         List<ReminderRecipient> recipients = mapper.selectRecipients(id);
         int delivered = 0;
+        ReminderAnchor anchor = storedAnchor(reminder);
+        boolean anchorStale = false;
+        if (anchor != null && provider != null && target != null) {
+            try {
+                anchorStale = !provider.anchorAlive(reminder.getWorkspaceId(), reminder.getObjectId(), anchor);
+            } catch (RuntimeException e) {
+                log.warn("定时提醒锚点校验异常，按仍有效继续投递：reminder={}", id, e);
+            }
+        }
         for (ReminderRecipient recipient : recipients) {
             if (!DELIVER_WAITING.equals(recipient.getDeliverStatus())
                     && !DELIVER_FAILED.equals(recipient.getDeliverStatus())) {
@@ -656,10 +734,10 @@ public class ReminderService {
             boolean mail = Boolean.TRUE.equals(recipient.getMailEnabled()) && mailAllowed(userId, self);
             boolean wecom = wecomAllowed(userId, self);
             String title = "定时提醒：" + Texts.cut(nz(reminder.getObjectTitle()), 80);
-            String body = reminderBody(reminder, self);
+            String body = reminderBody(reminder, self, anchorStale);
             boolean ok = notifications.notifyReminder(userId, reminder.getWorkspaceId(), title, body,
                     personal ? null : type, personal ? null : reminder.getObjectId(), reminder.getReqId(),
-                    mail, wecom);
+                    anchor == null ? null : reminder.getId(), mail, wecom);
             if (ok) {
                 mapper.updateRecipient(id, userId, DELIVER_SENT, null, now);
                 delivered++;
@@ -765,6 +843,10 @@ public class ReminderService {
             copy.setNote(current.getNote());
             copy.setRepeatRule(current.getRepeatRule());
             copy.setRuleBase(null);
+            copy.setAnchorKind(current.getAnchorKind());
+            copy.setAnchorRef(current.getAnchorRef());
+            copy.setAnchorQuote(current.getAnchorQuote());
+            copy.setAnchorLabel(current.getAnchorLabel());
             copy.setFireAt(next);
             mapper.insert(copy);
             for (ReminderRecipient recipient : recipients) {
@@ -822,19 +904,44 @@ public class ReminderService {
         }
     }
 
-    private String reminderBody(Reminder reminder, boolean self) {
+    private String reminderBody(Reminder reminder, boolean self, boolean anchorStale) {
         String note = Texts.trimToNull(reminder.getNote());
+        String base;
         if (self) {
             if (note != null) {
-                return note;
+                base = note;
+            } else {
+                base = TYPE_PERSONAL.equals(reminder.getObjectType())
+                        ? "你设置的提醒到点了"
+                        : "你设置的提醒到点了，记得查看这条" + objectTypeName(reminder.getObjectType());
             }
-            return TYPE_PERSONAL.equals(reminder.getObjectType())
-                    ? "你设置的提醒到点了"
-                    : "你设置的提醒到点了，记得查看这条" + objectTypeName(reminder.getObjectType());
+        } else {
+            String creator = displayName(reminder.getCreatorId());
+            base = "由" + (creator == null ? "同事" : creator) + "设置"
+                    + (note == null ? "" : "：" + note);
         }
-        String creator = displayName(reminder.getCreatorId());
-        return "由" + (creator == null ? "同事" : creator) + "设置"
-                + (note == null ? "" : "：" + note);
+        String prefix = anchorPrefix(reminder);
+        String body = prefix == null ? base : prefix + " " + base;
+        if (prefix != null && anchorStale) {
+            body = body + "（原评论已删除，打开对象查看）";
+        }
+        return body;
+    }
+
+    /** 锚点提醒的正文前缀：「关于{位置}：{引用摘要 ≤60 字}」；对象级提醒返回 null。 */
+    private static String anchorPrefix(Reminder reminder) {
+        String kind = Texts.trimToNull(reminder.getAnchorKind());
+        if (kind == null) {
+            return null;
+        }
+        String label = Texts.trimToNull(reminder.getAnchorLabel());
+        String quote = Texts.trimToNull(reminder.getAnchorQuote());
+        StringBuilder sb = new StringBuilder("关于").append(label == null ? "选中位置" : label).append("：");
+        if (quote != null) {
+            sb.append(quote.length() <= ANCHOR_BODY_QUOTE ? quote
+                    : quote.substring(0, ANCHOR_BODY_QUOTE) + "…");
+        }
+        return sb.toString();
     }
 
     private void notifyRemoved(Reminder reminder) {
@@ -879,10 +986,12 @@ public class ReminderService {
             list.add(attachment);
         }
         List<ReminderView> out = new ArrayList<ReminderView>();
+        Map<String, Boolean> aliveCache = new HashMap<String, Boolean>();
         for (Reminder row : rows) {
             List<ReminderRecipient> recipients = grouped.get(row.getId());
             out.add(toView(viewerId, row, recipients == null
-                    ? Collections.<ReminderRecipient>emptyList() : recipients, attachments.get(row.getId())));
+                    ? Collections.<ReminderRecipient>emptyList() : recipients, attachments.get(row.getId()),
+                    aliveCache));
         }
         return out;
     }
@@ -890,11 +999,11 @@ public class ReminderService {
     private ReminderView toView(String viewerId, Reminder reminder, List<ReminderRecipient> recipients) {
         return toView(viewerId, reminder, recipients,
                 attachmentService.attachmentsOf(reminder.getWorkspaceId(), reminder.getId(),
-                        AttachmentService.KIND_REMINDER));
+                        AttachmentService.KIND_REMINDER), null);
     }
 
     private ReminderView toView(String viewerId, Reminder reminder, List<ReminderRecipient> recipients,
-                                List<Attachment> attachments) {
+                                List<Attachment> attachments, Map<String, Boolean> aliveCache) {
         boolean creator = viewerId.equals(reminder.getCreatorId());
         boolean isRecipient = false;
         for (ReminderRecipient recipient : recipients) {
@@ -920,6 +1029,7 @@ public class ReminderService {
         view.setSentAt(reminder.getSentAt());
         view.setCreatedAt(reminder.getCreatedAt());
         view.setHref(href(reminder));
+        view.setAnchor(anchorOf(reminder, aliveCache));
         view.setCreator(creator);
         view.setCanEdit(creator && STATUS_SCHEDULED.equals(reminder.getStatus()));
         view.setCanCancel(creator && STATUS_SCHEDULED.equals(reminder.getStatus()));
@@ -955,7 +1065,52 @@ public class ReminderService {
         if ("version".equals(type)) {
             sb.append("&type=version_remind");
         }
+        /* 有锚点时只追加提醒 ID：前端凭 r 解析锚点，不把引用文字塞进 URL（邮件链接不过长） */
+        if (Texts.trimToNull(reminder.getAnchorKind()) != null) {
+            sb.append("&r=").append(reminder.getId());
+        }
         return sb.toString();
+    }
+
+    /** 库里存的锚点（不判有效）；对象级提醒返回 null。 */
+    private static ReminderAnchor storedAnchor(Reminder reminder) {
+        String kind = Texts.trimToNull(reminder.getAnchorKind());
+        if (kind == null) {
+            return null;
+        }
+        return new ReminderAnchor(kind, reminder.getAnchorRef(), reminder.getAnchorQuote(),
+                reminder.getAnchorLabel(), false);
+    }
+
+    /** 视图里的锚点：附上 stale（评论已删 / 对象类型不再支持时为 true）。 */
+    private ReminderAnchor anchorOf(Reminder reminder, Map<String, Boolean> aliveCache) {
+        ReminderAnchor stored = storedAnchor(reminder);
+        if (stored == null) {
+            return null;
+        }
+        boolean stale = false;
+        String type = reminder.getObjectType();
+        ReminderTargetProvider provider = providers.get(type);
+        String objectId = Texts.trimToNull(reminder.getObjectId());
+        if (provider == null || objectId == null) {
+            stale = true;
+        } else {
+            String key = type + "|" + objectId + "|" + stored.getKind() + "|" + nz(stored.getRef());
+            Boolean alive = aliveCache == null ? null : aliveCache.get(key);
+            if (alive == null) {
+                try {
+                    alive = provider.anchorAlive(reminder.getWorkspaceId(), objectId, stored);
+                } catch (RuntimeException e) {
+                    alive = Boolean.TRUE;
+                }
+                if (aliveCache != null) {
+                    aliveCache.put(key, alive);
+                }
+            }
+            stale = !Boolean.TRUE.equals(alive);
+        }
+        stored.setStale(stale);
+        return stored;
     }
 
     // ==================== 目标与权限 ====================

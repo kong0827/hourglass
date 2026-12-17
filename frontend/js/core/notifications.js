@@ -518,33 +518,42 @@ function refreshMsgBrief(){
   var html = msgBriefHTML();
   if(!html){
     if(el) el.remove();
+    var orphan = box.querySelector("#msgAiPanel");
+    if(orphan) orphan.remove();
+    syncMessageAiPanel();
     return;
   }
   if(el){
     el.outerHTML = html;
+    if(!box.querySelector("#msgAiPanel")){
+      var cur = box.querySelector(".msg-brief");
+      if(cur) cur.insertAdjacentHTML("afterend", '<div id="msgAiPanel" class="msg-ai-host"></div>');
+    }
+    syncMessageAiPanel();
     return;
   }
   var layout = box.querySelector(".msg-layout");
-  if(layout) layout.insertAdjacentHTML("beforebegin", html);
+  if(layout){
+    layout.insertAdjacentHTML("beforebegin", html + '<div id="msgAiPanel" class="msg-ai-host"></div>');
+    syncMessageAiPanel();
+  }
+}
+var msgAiMod = null;
+function ensureMessageAi(){
+  ensureCss(["css/message-ai.css"]);
+  if(msgAiMod) return Promise.resolve(msgAiMod);
+  return import("./message-ai.js").then(function(m){ msgAiMod = m; return m; });
+}
+function syncMessageAiPanel(){
+  if(!msgAiMod) return;
+  msgAiMod.syncMessageAiPanel($("msgAiPanel"));
 }
 function openMsgBriefAI(){
-  import("./assistant.js").then(function(m){
-    if(!m.isAssistantEnabled()){
-      toast("还没有可用的 AI：先在「个人设置 → AI 设置」里配置", "warn");
-      return;
-    }
-    var s = msgBriefStats();
-    var parts = ["未读 " + s.unread + " 条"];
-    if(s.mentions) parts.push("其中 @ 提及 " + s.mentions + " 条");
-    if(s.submissions) parts.push("提测待接收 " + s.submissions + " 份");
-    if(s.reviews) parts.push("用例待评审 " + s.reviews + " 个");
-    if(s.over || s.today) parts.push("逾期 " + s.over + " 项、今天到期 " + s.today + " 项");
-    var prompt = "我在通知中心看到：" + parts.join("；")
-      + "。请帮我判断今天最需要回应的 3 件事，按先后顺序说明理由和建议动作；"
-      + "只看你能看到的我的数据，不要编造具体的消息标题或数量。";
-    m.openAssistantWith(prompt, { send: true });
+  ensureMessageAi().then(function(m){
+    m.openMessageAi();
+    syncMessageAiPanel();
   }).catch(function(){
-    toast("问沙漏暂时不可用，请稍后重试", "bad");
+    toast("AI 解读暂时不可用，请稍后重试", "bad");
   });
 }
 function renderMessagesPage(){
@@ -593,8 +602,10 @@ function renderMessagesPage(){
         + (notifyState.hasMore ? '<button class="btn sm" type="button" data-ap-more>加载更多</button>' : '') + '</div>');
   /* 摘要只在「全部 / 未读」总览里出现：类型、提及或我发出的提及下用户已经收窄，
      再摆一份以当前列表回算的摘要会给出错误的全量感 */
+  var brief = (isDue || sentMode || msgType || rt.noticeFilter === "mention") ? "" : msgBriefHTML();
   box.innerHTML = head
-    + (isDue || sentMode || msgType || rt.noticeFilter === "mention" ? "" : msgBriefHTML())
+    + brief
+    + (brief ? '<div id="msgAiPanel" class="msg-ai-host"></div>' : "")
     + '<div class="msg-layout"><aside class="msg-rail">'
     + '<div class="msg-rail-card"><div class="msg-rail-title">通知</div>'
       + msgRailItem('data-msg-filter', "all", "全部", total, !isDue && !sentMode && rt.noticeFilter === "all")
@@ -607,6 +618,7 @@ function renderMessagesPage(){
     + '<div class="msg-rail-note">提及是未读的子集，读过之后两边同时减少。</div>'
     + '<div class="msg-rail-note">「我发出的提及」按我发表的时间倒序，保留最近 ' + sentState.retainDays + ' 天；被 @ 人的未读 / 已读取自对方站内通知。</div>'
     + '</aside><section class="msg-pane">' + mainHead + '<div class="msg-list">' + body + '</div>' + foot + '</section></div>';
+  syncMessageAiPanel();
   if(!(isDue || sentMode || msgType || rt.noticeFilter === "mention")) refreshStage1Digest();
   if(view) view.scrollTop = view.scrollTop || 0;
 }
@@ -1580,9 +1592,29 @@ function openAlertCenterFromBubble(){
   loadUnread();
   UI.openPop(panel, bell, {align:"left"});
 }
-/* 非任务通知深链：kind 决定目标页面，模块按需加载，避免通知中心与各视图循环依赖 */
-function routeNotificationLink(kind, refId, type, sub){
+/* 锚点提醒深链的公共增强：按提醒 ID 解析位置、打开对象后定位。
+   定位模块按需加载，解析或定位失败只影响「精确落点」，不阻断打开对象本身 */
+function resolveReminderAnchor(remindId){
+  var id = String(remindId || "").trim();
+  if(!id) return Promise.resolve(null);
+  return import("./anchor-locate.js").then(function(m){
+    return m.resolveAnchor(id);
+  }).then(function(view){
+    var anchor = view && view.anchor;
+    return anchor && anchor.kind ? anchor : null;
+  }).catch(function(){ return null; });
+}
+function locateReminderAnchor(type, anchor, opts){
+  if(!anchor || !anchor.kind) return Promise.resolve(false);
+  return import("./anchor-locate.js").then(function(m){
+    return m.locateAnchor(type, anchor, opts);
+  }).catch(function(){ return false; });
+}
+/* 非任务通知深链：kind 决定目标页面，模块按需加载，避免通知中心与各视图循环依赖。
+   anchor 为可选的对象内锚点（评论/正文选中文字/表格单元格），仅锚定提醒会带 */
+function routeNotificationLink(kind, refId, type, sub, anchor){
   if(!kind || (kind !== "mywork" && !refId)) return false;
+  if(!(anchor && anchor.kind)) anchor = null;
   /* 部分类型要先读详情再落页面：序号变了说明已有更新的跳转，旧回调不再抢导航 */
   var seq = goLinkSeq;
   function stale(){ return seq !== goLinkSeq; }
@@ -1600,8 +1632,20 @@ function routeNotificationLink(kind, refId, type, sub){
       toast("无法打开通知关联内容，请手动前往对应页面", "warn");
     });
   }
-  if(kind === "task"){ go("board", function(){ openTaskById(refId); }); return true; }
-  if(kind === "demand"){ go("demands", function(m){ m.openDemandDetailById(refId); }); return true; }
+  if(kind === "task"){
+    go("board", function(){
+      /* 锚定提醒先取最新工作项再定位，避免本地看板缓存里的旧描述/旧评论让引用命中错位 */
+      var opened = openTaskById(refId, anchor ? { refresh: true } : undefined);
+      if(anchor && opened && opened.then){
+        opened.then(function(ok){ if(ok && !stale()) locateReminderAnchor("task", anchor); });
+      }
+    });
+    return true;
+  }
+  if(kind === "demand"){
+    go("demands", function(m){ m.openDemandDetailById(refId, anchor || undefined); });
+    return true;
+  }
   if(kind === "case"){
     /* 通知只带用例 ID：先读用例换出所属项目，再落到用例抽屉的「评论」页签 */
     API.get("/api/test-cases/" + encodeURIComponent(refId)).then(function(c){
@@ -1612,9 +1656,38 @@ function routeNotificationLink(kind, refId, type, sub){
     return true;
   }
   if(kind === "doc"){
+    /* 锚定提醒（type=scheduled_reminder）的 sub/refSubId 是提醒 ID，不能当评论 ID 用：
+       评论锚点复用评论侧栏高亮；正文/表格锚点打开阅读模式后定位；评论已删除时停在文档顶部并提示 */
+    if(anchor && anchor.kind === "comment" && !anchor.stale && anchor.ref){
+      go("requirements", function(m){
+        var opened = m.openReqDocComments ? m.openReqDocComments(refId, anchor.ref)
+          : (m.openReqDocAndJump ? m.openReqDocAndJump(refId) : null);
+        /* 评论侧栏加载是异步的：统一走锚点定位轮询，命中后与其它锚点一致用 .hg-anchor-flash 高亮 */
+        Promise.resolve(opened).then(function(){
+          if(!stale()) locateReminderAnchor("doc", anchor, { timeout: 8000 });
+        });
+      });
+      return true;
+    }
+    if(anchor && anchor.kind === "comment"){
+      go("requirements", function(m){
+        var opened = m.openReqDocAndJump ? m.openReqDocAndJump(refId) : null;
+        Promise.resolve(opened).then(function(){
+          if(!stale()) locateReminderAnchor("doc", anchor, { topSelector: "#reqDocReaderBody" });
+        });
+      });
+      return true;
+    }
+    if(anchor){
+      go("requirements", function(m){
+        if(m.openReqDocAnchor) return m.openReqDocAnchor(refId, anchor);
+        if(m.openReqDocAndJump) m.openReqDocAndJump(refId);
+      });
+      return true;
+    }
     /* 文档评论（@我/有新评论/回复我）都落在阅读模式评论侧栏，并高亮被通知的那条；
        文档更新/发布等仍打开编辑页。旧的站内通知/邮件没有评论 ID 时只打开评论区、不精确高亮。 */
-    var isDocComment = !!sub || type === "task_comment" || type === "task_mention";
+    var isDocComment = type !== "scheduled_reminder" && (!!sub || type === "task_comment" || type === "task_mention");
     if(isDocComment){
       go("requirements", function(m){
         if(m.openReqDocComments) m.openReqDocComments(refId, sub || "");
@@ -1637,6 +1710,13 @@ function routeNotificationLink(kind, refId, type, sub){
     return true;
   }
   if(kind === "version"){
+    /* 带锚点的定时提醒：打在版本评论或对象本身，视图加载后定位并高亮 */
+    if(anchor){
+      import("../views/version.js").then(function(m){
+        if(!stale()) m.openVersionDetail("", refId, anchor.kind === "comment" ? "comments" : "home", { anchor: anchor });
+      }).catch(function(){ toast("无法打开版本详情，请稍后重试", "warn"); });
+      return true;
+    }
     /* 版本评论（新评论/@我/回复我）落在版本详情「评论」页签 */
     if(type === "task_comment" || type === "task_mention"){
       import("../views/version.js").then(function(m){
@@ -1728,9 +1808,17 @@ function routeNotificationLink(kind, refId, type, sub){
 }
 
 var goLinkSeq = 0;
+var lastGoLinkKey = "";
+var lastGoLinkAt = 0;
 function handleGoLink(){
   var hash = String(window.location.hash || "");
   if(hash.indexOf("#/go?") !== 0) return false;
+  /* 同一次 hash 跳转在部分浏览器会同时触发 popstate 与 hashchange，
+     两个监听都调到这里：短时间内同一条链接只处理一次，避免跨空间确认框被第二次调用顶掉 */
+  var now = Date.now();
+  if(hash === lastGoLinkKey && now - lastGoLinkAt < 120) return true;
+  lastGoLinkKey = hash;
+  lastGoLinkAt = now;
   var seq = ++goLinkSeq;
   var params = null;
   try{ params = new URLSearchParams(hash.substring(hash.indexOf("?") + 1)); }
@@ -1740,6 +1828,7 @@ function handleGoLink(){
   var wsId = params ? params.get("ws") || "" : "";
   var type = params ? params.get("type") || "" : "";
   var sub = params ? params.get("sub") || "" : "";
+  var remindId = params ? params.get("r") || "" : "";
   var known = ["task", "demand", "doc", "branch", "case", "test_plan", "version",
     "version_report", "version_test_submission", "release_plan", "project", "milestone", "workspace", "member", "mywork"];
   function fallback(message){
@@ -1761,12 +1850,22 @@ function handleGoLink(){
     return askSwitchWorkspace(wsId, target.name, {
       title: "打开其他空间的通知",
       okText: "切换并打开",
-      linkTitle: "邮件中的关联内容"
+      linkTitle: "邮件中的关联内容",
+      /* 切换空间会整页 reload：把目标链接（含锚点提醒 ID）交给 main.js 接力 */
+      openLink: { kind: kind, id: id, type: type, sub: sub, remindId: remindId || undefined }
     }).then(function(ok){ return ok ? true : fallback("已取消打开"); });
   }
   try{ history.replaceState(null, "", "#/mine"); }catch(e){ /* 受限环境忽略 */ }
-  if(!routeNotificationLink(kind, id, type, sub)) return fallback("暂时无法识别这条链接");
-  return Promise.resolve(true);
+  if(!remindId){
+    if(!routeNotificationLink(kind, id, type, sub)) return fallback("暂时无法识别这条链接");
+    return Promise.resolve(true);
+  }
+  /* 锚定提醒：先解析位置再路由；解析失败照常打开对象本身 */
+  return resolveReminderAnchor(remindId).then(function(anchor){
+    if(seq !== goLinkSeq) return false;
+    if(!routeNotificationLink(kind, id, type, sub, anchor)) return fallback("暂时无法识别这条链接");
+    return true;
+  });
 }
 /* 稍后 1 天：逐条写入 snooze_until；成功后就地收起这几条并重拉角标，
    不标已读——到点后服务端列表自动放回，等于「明天再提醒我一次」。 */
@@ -1856,6 +1955,9 @@ function openFromNotification(ds){
     toast(item && item.body ? item.body : (item ? item.title : "已读"));
     return;
   }
+  var itemType = item ? item.type : "";
+  /* 锚定定时提醒的 refSubId 是提醒 ID：跨空间时一并接力；同空间先解析位置再路由 */
+  var anchorRemindId = itemType === "scheduled_reminder" && refSub ? refSub : "";
   if(wsId && rt.currentWs && wsId !== rt.currentWs.id){
     /* 跨空间通知：先二次确认（切空间会 reload，别让人点一下就被带走） */
     askSwitchWorkspace(wsId, (item && item.workspaceName) || wsNameById(wsId), taskId ? {
@@ -1867,7 +1969,7 @@ function openFromNotification(ds){
       title: "打开其他空间的通知",
       okText: "切换并打开",
       linkTitle: item ? item.title : "",
-      openLink: { kind: refKind, id: refId, type: item ? item.type : "", sub: refSub }
+      openLink: { kind: refKind, id: refId, type: itemType, sub: refSub, remindId: anchorRemindId || undefined }
     });
     return;
   }
@@ -1875,7 +1977,20 @@ function openFromNotification(ds){
     openTaskById(taskId);
     return;
   }
-  routeNotificationLink(refKind, refId, item ? item.type : "", refSub);
+  if(anchorRemindId){
+    resolveReminderAnchor(anchorRemindId).then(function(anchor){
+      routeNotificationLink(refKind, refId, itemType, "", anchor);
+    });
+    return;
+  }
+  routeNotificationLink(refKind, refId, itemType, refSub);
+}
+/* 跨空间接力后的统一入口：带提醒 ID 时先解析锚点再路由 */
+function openNotificationLink(kind, refId, type, sub, remindId){
+  if(!remindId) return Promise.resolve(routeNotificationLink(kind, refId, type, sub));
+  return resolveReminderAnchor(remindId).then(function(anchor){
+    return routeNotificationLink(kind, refId, type, sub, anchor);
+  });
 }
 
 (function(){
@@ -1888,4 +2003,4 @@ function openFromNotification(ds){
   $("unreadBubbleX").addEventListener("click", hideUnreadBubble);
 })();
 
-export { enterMessagesView, handleGoLink, handleNoticeChange, handleNoticeClick, handleNoticeKeydown, invalidateNotifications, loadAlertPanel, loadUnread, notifyState, openFromNotification, renderAlertBar, renderAlertPanel, renderBellBadge, renderMessagesPage, routeNotificationLink, setNoticeFilter, syncDocTitle, updateBellTitle };
+export { enterMessagesView, handleGoLink, handleNoticeChange, handleNoticeClick, handleNoticeKeydown, invalidateNotifications, loadAlertPanel, loadUnread, notifyState, openFromNotification, openNotificationLink, renderAlertBar, renderAlertPanel, renderBellBadge, renderMessagesPage, routeNotificationLink, setNoticeFilter, syncDocTitle, updateBellTitle };

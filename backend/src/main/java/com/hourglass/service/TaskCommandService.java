@@ -599,6 +599,52 @@ public class TaskCommandService {
     }
 
     /**
+     * 文档阅读页「推荐关联」：把工作项关联到当前文档，只改 req_doc_id，不覆盖其它字段。
+     * 文档须在本项目或同一项目集内；已挂到其它文档的工作项拒绝，避免悄悄改掉原关联。
+     */
+    @Transactional
+    public Task bindReqDoc(String userId, String workspaceId, String docId, String taskId) {
+        String did = Texts.trimToNull(docId);
+        String tid = Texts.trimToNull(taskId);
+        if (did == null || tid == null) {
+            throw AppException.badRequest("缺少要关联的工作项");
+        }
+        RequirementDoc doc = requirementDocMapper.selectById(did);
+        if (doc == null || !workspaceId.equals(doc.getWorkspaceId()) || doc.getDeletedAt() != null) {
+            throw AppException.notFound("文档不存在：" + did);
+        }
+        Task old = scopeLock.lockTask(workspaceId, tid);
+        if (old == null || old.getDeletedAt() != null) {
+            throw AppException.notFound("任务不存在");
+        }
+        projectAccess.assertViewTask(workspaceId, userId, old);
+        projectAccess.assertWriteForUpdate(workspaceId, userId, old.getReqId());
+        if (did.equals(Texts.trimToNull(old.getReqDocId()))) {
+            return savedTaskResponse(userId, workspaceId, tid);
+        }
+        if (Texts.trimToNull(old.getReqId()) == null) {
+            throw AppException.badRequest("工作项还没有所属项目，无法关联文档");
+        }
+        Requirement taskProject = reqMapper.selectById(old.getReqId());
+        Requirement docProject = doc.getReqId() == null ? null : reqMapper.selectById(doc.getReqId());
+        if (!projectAccess.canReferenceDoc(workspaceId, userId, taskProject, docProject)) {
+            throw AppException.badRequest("所选文档不在本项目集内，或你无权访问");
+        }
+        if (Texts.trimToNull(old.getReqDocId()) != null) {
+            throw AppException.conflict("该工作项已关联其他文档，请在工作项详情中调整关联文档");
+        }
+        if (taskMapper.bindReqDoc(workspaceId, tid, did) != 1) {
+            throw new AppException(409, "任务已被其他人修改，请刷新后重试");
+        }
+        audit.log(userId, workspaceId, tid, "update",
+                "更新任务「" + old.getTitle() + "」：关联文档「" + doc.getTitle() + "」");
+        if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "task.changed", old.getReqId()));
+        }
+        return savedTaskResponse(userId, workspaceId, tid);
+    }
+
+    /**
      * 需求详情「关联已有工作项」：把所选同项目工作项批量改绑到当前需求。
      * 已关联本需求的跳过；原关联其他需求的会改绑并同时重算新旧需求的完成状态。
      */

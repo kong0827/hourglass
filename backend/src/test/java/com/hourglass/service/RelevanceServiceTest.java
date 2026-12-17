@@ -283,8 +283,10 @@ class RelevanceServiceTest {
         linked.put("id", "DM1");
         when(docs.selectDemandsByDoc(eq(WS), eq("D1"), eq(0), anyInt()))
                 .thenReturn(Collections.singletonList(linked));
+        RelevanceTaskRow free = taskRow("T1", "导出对账单", P1, null, null);
+        free.setReqDocId("D3");
         when(tasks.selectRelevanceCandidates(eq(WS), isNull(), eq(P1), isNull(), anyInt())).thenReturn(Arrays.asList(
-                taskRow("T1", "导出对账单", P1, null, null),
+                free,
                 taskRow("T2", "导出对账单分页", P1, null, null)
         ));
         when(tasks.selectIdsByReqDoc(WS, "D1")).thenReturn(Collections.singletonList("T2"));
@@ -297,6 +299,7 @@ class RelevanceServiceTest {
         assertTrue(res.getDemands().get(0).getReason().contains("标题与摘要字面重合"));
         assertEquals(1, res.getTasks().size());
         assertEquals("T1", res.getTasks().get(0).getId());
+        assertEquals("D3", res.getTasks().get(0).getReqDocId(), "已挂到其他文档的工作项也要把原文档带出，前端才能提示");
     }
 
     /* ---------- 依赖 / 关联选择器 ---------- */
@@ -473,12 +476,14 @@ class RelevanceServiceTest {
         SimilarSourceRow done = sourceRow("D3", "导出对账单", "done", null, P1, "项目甲", null);
         SimilarSourceRow otherProject = sourceRow("D4", "导出对账单", "plan", null, "P2", "项目乙", null);
         SimilarSourceRow noProject = sourceRow("D5", "导出对账单", "plan", null, null, null, null);
-        when(demands.selectSimilarSources(eq(WS), eq(USER), isNull(), anyInt()))
+        when(demands.selectMergeCandidates(eq(WS), eq(USER), isNull(), anyInt()))
                 .thenReturn(Arrays.asList(d1, d2, done, otherProject, noProject));
 
         DemandMergeSuggestResponse res = service.suggestMergeableDemands(WS, USER, null);
 
         assertEquals(1, res.getItems().size());
+        assertEquals(1, res.getTotal());
+        assertFalse(res.isTruncated());
         DemandMergeSuggestResponse.Pair pair = res.getItems().get(0);
         assertEquals("D1_D2", pair.getKey());
         assertEquals("D1", pair.getA().getId());
@@ -500,12 +505,13 @@ class RelevanceServiceTest {
         SimilarSourceRow a2 = sourceRow("A2", "登录埋点改造", "plan", null, P1, "项目甲", null);
         SimilarSourceRow b1 = sourceRow("B1", "登录埋点改造", "plan", null, "P2", "项目乙", null);
         SimilarSourceRow b2 = sourceRow("B2", "登录 埋点改造", "review", null, "P2", "项目乙", null);
-        when(demands.selectSimilarSources(eq(WS), eq(USER), isNull(), anyInt()))
+        when(demands.selectMergeCandidates(eq(WS), eq(USER), eq("P2"), anyInt()))
                 .thenReturn(Arrays.asList(a1, a2, b1, b2));
 
         DemandMergeSuggestResponse res = service.suggestMergeableDemands(WS, USER, "P2");
 
         verify(access).assertView(WS, USER, "P2");
+        verify(demands).selectMergeCandidates(eq(WS), eq(USER), eq("P2"), anyInt());
         assertEquals(1, res.getItems().size());
         assertEquals("B1_B2", res.getItems().get(0).getKey());
 
@@ -521,7 +527,7 @@ class RelevanceServiceTest {
                 "<p class=\"x\">支持按项目与日期筛选后导出对账明细文件</p>");
         SimilarSourceRow b = sourceRow("H2", "导出对账明细", "plan", null, P1, "项目甲",
                 "<div><strong>支持按项目与日期筛选后导出对账明细文件</strong></div>");
-        when(demands.selectSimilarSources(eq(WS), eq(USER), isNull(), anyInt()))
+        when(demands.selectMergeCandidates(eq(WS), eq(USER), isNull(), anyInt()))
                 .thenReturn(Arrays.asList(a, b));
 
         DemandMergeSuggestResponse res = service.suggestMergeableDemands(WS, USER, null);
@@ -537,7 +543,7 @@ class RelevanceServiceTest {
     void mergeSuggestionsFlagWeakPairsAndCapAtTwenty() {
         SimilarSourceRow c1 = sourceRow("C1", "导出对账单", "plan", null, P1, "项目甲", null);
         SimilarSourceRow c2 = sourceRow("C2", "导出对账明细", "plan", null, P1, "项目甲", null);
-        when(demands.selectSimilarSources(eq(WS), eq(USER), isNull(), anyInt()))
+        when(demands.selectMergeCandidates(eq(WS), eq(USER), isNull(), anyInt()))
                 .thenReturn(Arrays.asList(c1, c2));
 
         DemandMergeSuggestResponse res = service.suggestMergeableDemands(WS, USER, null);
@@ -553,8 +559,10 @@ class RelevanceServiceTest {
         for (int i = 1; i <= 8; i++) {
             many.add(sourceRow("M" + i, "月度对账单导出", "plan", null, P1, "项目甲", null));
         }
-        when(demands.selectSimilarSources(eq(WS), eq(USER), isNull(), anyInt())).thenReturn(many);
+        when(demands.selectMergeCandidates(eq(WS), eq(USER), isNull(), anyInt())).thenReturn(many);
         DemandMergeSuggestResponse capped = service.suggestMergeableDemands(WS, USER, null);
         assertEquals(20, capped.getItems().size(), "最多返回 20 对");
+        assertEquals(28, capped.getTotal(), "截断前应返回匹配总数");
+        assertTrue(capped.isTruncated());
     }
 }

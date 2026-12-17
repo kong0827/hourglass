@@ -96,7 +96,8 @@
     SELECT t.id, t.item_no AS itemNo, t.title, LEFT(t.description, 400) AS description,
            t.req_id AS projectId, r.name AS projectName,
            t.board_column AS status, COALESCE(bc.name, t.board_column) AS statusName,
-           t.item_type AS itemType, t.demand_id AS demandId, t.due_date AS dueDate
+           t.item_type AS itemType, t.demand_id AS demandId, t.due_date AS dueDate,
+           t.req_doc_id AS reqDocId
     FROM task t
     LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
     LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column

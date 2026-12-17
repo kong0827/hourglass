@@ -1458,6 +1458,8 @@ function buildBranchOwnerCfg(anchor){
     currentId:m ? m.id : "", currentName:curName,
     unavailable:(curId && !m) ? { id:curId, name:curName } : null,
     allowClear:true, clearLabel:"未指派",
+    rec:{ params:{ role:"owner", title:(($("brName") && $("brName").value) || ""),
+      projectId:currentProjectId(), categoryId:rt.formCat || "" } },
     loading:st.pending, error:st.error ? (st.error.message || "网络异常") : "",
     onRetry:function(){ ensureProjectRoles(currentProjectId(), true); hookBranchOwnerRoster(); },
     onPick:function(o){ setBranchOwnerField(o ? o.id : "", o ? o.name : ""); }

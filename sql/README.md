@@ -278,3 +278,5 @@ python3 tools/check_baseline_drift.py
 `219_req_doc_edit_editors.sql` 给 `requirement_doc` 增 `edit_member_ids`（逗号分隔的成员账号 ID，默认空串）：配合 `edit_mode='partial'` 支持「部分成员可编辑」，仅名单内成员可编辑正文，其他可见成员保持可读可评论；负责人与空间管理员始终豁免，名单 1–50 人且须在项目可见范围内，可见范围为指定成员档时还须在可见名单内。只增列、不回填、存在性守卫可重复执行，不改表数（仍 159 张表）；先执行 218 再执行本脚本，再启动新 jar。
 
 `220_mention_record.sql` 新增「我发出的提及」两表：`mention_record`（我发出的 @ 提及记录：按 `workspace_id + ref_kind + ref_id + ref_sub_id` 唯一保存一次评论或一篇文档正文的快照，编辑后更新正文与收件人、不重复记一条，评论删除只标记 `comment_deleted` 保留记录；`kind` 区分工作项 / 文档 / 文档表格 / 需求 / 用例 / 版本）与 `mention_record_recipient`（被 @ 人及其显示名快照，未读 / 已读在查询时按 `app_notification` 实时派生）。只建表、不回填历史提及、可重复执行，表数由 159 增至 161；已有库先执行 219 → 220，再启动新 jar。
+
+`221_reminder_anchor.sql` 给 `reminder` 增 `anchor_kind` / `anchor_ref` / `anchor_quote` / `anchor_label` 四列与索引 `idx_reminder_anchor`（`workspace_id, object_type, object_id, anchor_kind, anchor_ref, status`）：定时提醒除对象级外支持对象内锚点——`comment`（评论 ID，统一按字符串存）、`text`（选中文字，`ref` 为 `t:` + 12 位哈希）、`cell`（文档表格 `{表序号}!{A1}`），`field` 预留；引用与展示文案为服务端落库的短快照。只增列与索引、不回填存量（`anchor_kind=''` 即对象级，行为不变），存在性守卫可重复执行，表数不变（仍 161 张表）；同一对象上限 20 条只统计对象级，同一锚点另设 5 条上限。已有库先执行 221，再启动新 jar。
