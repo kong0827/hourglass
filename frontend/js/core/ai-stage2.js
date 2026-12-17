@@ -8,6 +8,7 @@ import { icon } from "./icons.js";
 import { esc, toast } from "./ui.js";
 
 var PAGE_SIZE = 10;
+var INBOX_STORE_KEY = "hg.aiInboxCollapsed.v1";
 var KIND_ORDER = ["version_readiness", "duplicate_defects", "risk_suggestion", "review_stale"];
 var KIND_LABEL = {
   version_readiness: "版本就绪",
@@ -39,12 +40,20 @@ var inp = {
   convertKey: "",
   convertDraft: null,
   lastAction: null,
-  lastConverted: null
+  lastConverted: null,
+  collapsed: safeGet(INBOX_STORE_KEY) !== "0",
+  expanded: {}
 };
 
 function str(v){ return v == null ? "" : String(v); }
 function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
 function clamp(n, lo, hi){ return Math.max(lo, Math.min(hi, n)); }
+function safeGet(key){
+  try{ return localStorage.getItem(key); }catch(e){ return null; }
+}
+function safeSet(key, val){
+  try{ localStorage.setItem(key, val); }catch(e){ /* 受限环境忽略 */ }
+}
 
 function setHash(h){
   try{ history.replaceState(null, "", window.location.pathname + window.location.search + h); }
@@ -175,7 +184,8 @@ function itemHTML(it){
   var confPct = clamp(Math.round(num(it.confidence) * 100), 0, 100);
   var ev = Array.isArray(it.evidence) ? it.evidence : [];
   var busy = inp.busyKey === key;
-  var html = '<article class="ai-inbox-item" data-inbox-item="' + kAttr + '">'
+  var expanded = !!inp.expanded[key];
+  var html = '<article class="ai-inbox-item' + (expanded ? '' : ' is-collapsed') + '" data-inbox-item="' + kAttr + '">'
     + '<div class="ai-inbox-top">'
       + '<span class="ai-pill">' + esc(it.kindName || KIND_LABEL[it.kind] || "主动发现") + '</span>'
       + '<span class="ai-pill ' + impactCls + '">' + esc(it.impactLabel || "影响待评估") + '</span>'
@@ -183,23 +193,30 @@ function itemHTML(it){
         + '<span class="ai-inbox-track"><span class="ai-inbox-fill" style="width:' + confPct + '%"></span></span>'
         + '置信度 ' + confPct + '%</span>'
       + (it.projectName ? '<span class="ai-inbox-proj">' + esc(it.projectName) + '</span>' : '')
+      + '<button class="ai-inbox-fold" type="button" data-inbox-fold="' + kAttr + '"'
+        + ' aria-expanded="' + (expanded ? "true" : "false") + '"'
+        + ' aria-label="' + (expanded ? "收起详情" : "展开详情") + '"'
+        + ' title="' + (expanded ? "收起" : "展开") + '">'
+        + icon(expanded ? "chevronDown" : "chevronRight", 14) + '</button>'
     + '</div>'
     + '<button class="ai-inbox-title" type="button" data-inbox-href="' + esc(it.href || "") + '">' + esc(it.title || "洞察") + '</button>'
     + (it.summary ? '<p class="ai-inbox-summary">' + esc(it.summary) + '</p>' : '')
-    + (ev.length ? '<div class="ai-inbox-ev"><span class="ai-inbox-ev-label">依据</span><ul>'
-        + ev.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join("")
-        + '</ul></div>' : '')
-    + (it.nudgeScript ? '<div class="ai-inbox-script">'
-        + '<div class="ai-inbox-script-head"><span>催办话术</span>'
-          + '<button class="ai-link-btn" type="button" data-inbox-copy="' + kAttr + '">复制话术</button></div>'
-        + '<p>' + esc(it.nudgeScript) + '</p></div>' : '')
-    + '<div class="ai-inbox-actions">'
-      + '<button class="ai-mini-btn primary" type="button" data-inbox-convert="' + kAttr + '"' + (busy ? " disabled" : "") + '>转为任务</button>'
-      + '<button class="ai-mini-btn" type="button" data-inbox-snooze="' + kAttr + '"' + (busy ? " disabled" : "") + '>稍后 ' + num(inp.prefs.snoozeDays || 3) + ' 天</button>'
-      + '<button class="ai-mini-btn" type="button" data-inbox-ignore="' + kAttr + '"' + (busy ? " disabled" : "") + '>忽略</button>'
-    + '</div>';
-  if(inp.convertKey === key) html += convertPanelHTML(it);
-  html += '</article>';
+    + '<div class="ai-inbox-detail"' + (expanded ? '' : ' hidden') + '>'
+      + (ev.length ? '<div class="ai-inbox-ev"><span class="ai-inbox-ev-label">依据</span><ul>'
+          + ev.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join("")
+          + '</ul></div>' : '')
+      + (it.nudgeScript ? '<div class="ai-inbox-script">'
+          + '<div class="ai-inbox-script-head"><span>催办话术</span>'
+            + '<button class="ai-link-btn" type="button" data-inbox-copy="' + kAttr + '">复制话术</button></div>'
+          + '<p>' + esc(it.nudgeScript) + '</p></div>' : '')
+      + '<div class="ai-inbox-actions">'
+        + '<button class="ai-mini-btn primary" type="button" data-inbox-convert="' + kAttr + '"' + (busy ? " disabled" : "") + '>转为任务</button>'
+        + '<button class="ai-mini-btn" type="button" data-inbox-snooze="' + kAttr + '"' + (busy ? " disabled" : "") + '>稍后 ' + num(inp.prefs.snoozeDays || 3) + ' 天</button>'
+        + '<button class="ai-mini-btn" type="button" data-inbox-ignore="' + kAttr + '"' + (busy ? " disabled" : "") + '>忽略</button>'
+      + '</div>'
+      + (inp.convertKey === key ? convertPanelHTML(it) : '')
+    + '</div>'
+    + '</article>';
   return html;
 }
 
@@ -301,6 +318,7 @@ function renderInbox(){
   }
   var d = inp.data;
   var paused = d.paused || inp.prefs.enabled === false;
+  var collapsed = !!inp.collapsed;
   var title = '洞察收件箱 <span class="ai-pill">规则发现</span>'
     + (paused ? ' <span class="ai-pill warn">已暂停</span>' : '');
   if(!paused && num(inp.total) > 0) title += ' <span class="ai-pill info">共 ' + num(inp.total) + ' 条</span>';
@@ -316,12 +334,15 @@ function renderInbox(){
         + '<div class="ai-brief-sub">' + esc(subBits.join(" · ")) + '</div>'
       + '</div>'
       + '<div class="ai-brief-actions">'
+        + '<button class="ai-mini-btn" type="button" data-inbox-toggle>' + (collapsed ? "展开" : "收起") + '</button>'
         + (paused ? '<button class="ai-mini-btn primary" type="button" data-inbox-enable>开启收件箱</button>' : '')
         + '<button class="ai-mini-btn" type="button" data-inbox-refresh>刷新</button>'
         + '<button class="ai-mini-btn" type="button" data-inbox-prefs-toggle>设置</button>'
       + '</div>'
     + '</div>'
-    + bodyHTML(d)
+    + '<div class="ai-inbox-collapsible"' + (collapsed ? ' hidden' : '') + '>'
+      + bodyHTML(d)
+    + '</div>'
     + '</div>';
 }
 
@@ -565,12 +586,28 @@ function onClick(e){
     fetchInsights(true);
     return;
   }
+  if(e.target.closest("[data-inbox-toggle]")){
+    inp.collapsed = !inp.collapsed;
+    safeSet(INBOX_STORE_KEY, inp.collapsed ? "1" : "0");
+    renderInbox();
+    return;
+  }
+  if((btn = e.target.closest("[data-inbox-fold]"))){
+    var fk = btn.getAttribute("data-inbox-fold");
+    inp.expanded[fk] = !inp.expanded[fk];
+    renderInbox();
+    return;
+  }
   if(e.target.closest("[data-inbox-refresh]")){
     fetchInsights(true);
     return;
   }
   if(e.target.closest("[data-inbox-prefs-toggle]")){
     inp.prefsOpen = !inp.prefsOpen;
+    if(inp.prefsOpen && inp.collapsed){
+      inp.collapsed = false;
+      safeSet(INBOX_STORE_KEY, "0");
+    }
     inp.prefsDraft = inp.prefsOpen ? prefsToDraft(inp.prefs) : null;
     renderInbox();
     return;
