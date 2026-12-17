@@ -6816,6 +6816,246 @@ function openDemandVersionBackfill(demandId, versionId, label, opts){
   }
 }
 
+/* ---------- 添加工作项：新建 / 关联已有 合并为一个下拉入口 ---------- */
+function canSplitDemand(d){
+  return !!d && canWriteDemand(d) && !isClosedDemand(d) && !d.held && d.status !== "done";
+}
+function openDemandNewTask(d, layer, id){
+  if(!canSplitDemand(d)){ toast("已关闭或已完成的需求不能新拆工作项", "warn"); return; }
+  /* 标题与描述先按需求预填（描述取纯文本 + 验收标准），用户可照常改写 */
+  var prefillDesc = demandDescText(d.description || "");
+  var acceptText = String(d.acceptText || "").trim();
+  if(acceptText) prefillDesc += (prefillDesc ? "\n\n" : "") + "验收标准：\n" + acceptText;
+  /* 抽屉叠在需求详情之上；关闭抽屉回到详情，关联列表随之刷新 */
+  openTaskDrawer("backlog", null, {
+    reqId: d.reqId, demandId: d.id, versionIds: d.status === "plan" && d.versionId ? [d.versionId] : [],
+    startDate: d.plannedStart, dueDate: d.plannedEnd || d.expectDate,
+    categoryId: d.categoryId || null,
+    title: d.title || "", description: prefillDesc,
+    onClose: function(){ refreshDemandWork(layer, id, d.versionId); }
+  });
+}
+function openDemandAddTaskMenu(anchor, d, layer, id){
+  if(!anchor || !d) return;
+  if(!canSplitDemand(d)){ toast("已关闭或已完成的需求不能新拆工作项", "warn"); return; }
+  var menu = document.createElement("div");
+  menu.className = "menu";
+  menu.style.minWidth = "200px";
+  menu.innerHTML = '<button class="menu-item" type="button" data-dem-addtask-act="new">' + icon("plus", 14) + '<span>新建工作项</span></button>'
+    + '<button class="menu-item" type="button" data-dem-addtask-act="link">' + icon("link", 14) + '<span>关联已有工作项</span></button>'
+    + '<div class="menu-note">关联时按标题与描述的字面相似度优先推荐，仅供参考</div>';
+  UI.openPop(menu, anchor, { align: "right", width: 220, onClose: function(){ menu.remove(); } });
+  menu.addEventListener("click", function(e){
+    var b = e.target.closest("[data-dem-addtask-act]");
+    if(!b) return;
+    UI.closeAllPops();
+    if(b.dataset.demAddtaskAct === "new") openDemandNewTask(d, layer, id);
+    else openDemandExistingTaskPicker(d, layer, id);
+  });
+  var first = menu.querySelector(".menu-item");
+  if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
+}
+/* 关联已有工作项：同项目候选按字面相似度优先推荐，多选后批量绑定当前需求。
+   推荐只排序提示、不自动勾选；改绑到其他需求的工作项需二次确认。 */
+function openDemandExistingTaskPicker(d, layer, id){
+  if(!d || !id) return;
+  if(!canSplitDemand(d)){ toast("已关闭或已完成的需求不能新建关联任务", "warn"); return; }
+  var items = [], selected = {}, busy = false, query = "", reqSeq = 0, searchTimer = null;
+  var projectLabel = reqNameById(d.reqId) || "当前项目";
+  var modal = document.createElement("div");
+  modal.className = "modal-layer";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.__uiOnClose = function(){ setTimeout(function(){ modal.remove(); }, 0); };
+  UI.setModalCloseGuard(modal, function(){ if(!busy) UI.closeModal(modal); });
+  modal.innerHTML = '<div class="sheet version-task-sheet"><div class="sheet-head"><div style="flex:1;min-width:0">'
+    + '<h2>关联已有工作项</h2>'
+    + '<div class="desc">从「' + esc(projectLabel) + '」选择已有工作项关联到本需求。按需求与工作项标题、描述的字面相似度优先推荐，仅供参考，不会自动勾选。</div></div>'
+    + '<button class="icon-btn sm" type="button" data-linktask-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body"><div class="version-task-tools">'
+    + '<input type="search" placeholder="搜索工作项标题或负责人…" aria-label="搜索候选工作项" data-linktask-search autocomplete="off" />'
+    + '<label class="phase-filter"><span>状态</span><select class="mini-select" data-linktask-state aria-label="按状态筛选">'
+    + '<option value="open">未完成</option><option value="">全部状态</option></select></label>'
+    + '<span class="version-task-count" role="status"></span></div>'
+    + '<div class="version-task-list" data-linktask-list><div class="attach-empty">加载候选工作项…</div></div>'
+    + '<p class="hint" data-linktask-empty hidden>没有匹配的工作项</p>'
+    + '<p class="foot-note" data-linktask-more hidden>最多显示 100 项，可用搜索缩小范围。</p></div>'
+    + '<div class="sheet-foot"><button class="btn" type="button" data-linktask-new>' + icon("plus", 13) + ' 新建工作项</button>'
+    + '<span style="flex:1"></span><button class="btn" type="button" data-linktask-cancel>取消</button>'
+    + '<button class="btn primary" type="button" data-linktask-save></button></div></div>';
+  document.body.appendChild(modal);
+  UI.openModal(modal, "select");
+  var list = modal.querySelector("[data-linktask-list]");
+  var countEl = modal.querySelector(".version-task-count");
+  var emptyEl = modal.querySelector("[data-linktask-empty]");
+  var moreEl = modal.querySelector("[data-linktask-more]");
+  var stateSel = modal.querySelector("[data-linktask-state]");
+  var saveBtn = modal.querySelector("[data-linktask-save]");
+
+  function visibleIdSet(){
+    var vis = {};
+    list.querySelectorAll("[data-linktask-row]").forEach(function(row){
+      if(row.hidden) return;
+      var cb = row.querySelector("[data-linktask-check]");
+      if(cb) vis[cb.getAttribute("data-linktask-check")] = true;
+    });
+    return vis;
+  }
+  function hiddenSelectedCount(){
+    var vis = visibleIdSet();
+    return Object.keys(selected).filter(function(tid){ return !vis[tid]; }).length;
+  }
+  function syncCount(){
+    var n = Object.keys(selected).length, hidden = hiddenSelectedCount();
+    countEl.textContent = "已选 " + n + " 项" + (hidden ? "（筛选外 " + hidden + " 项也会关联）" : "");
+    saveBtn.disabled = n === 0 || busy;
+    saveBtn.textContent = n ? "关联选中（" + n + "）" : "关联选中";
+  }
+  function rowHTML(t){
+    var recTag = t.recommended ? '<span class="ver-rec-tag">推荐 · ' + Math.round(Number(t.score) * 100) + '%</span>' : '';
+    var meta = [];
+    if(t.itemNo) meta.push(esc(t.itemNo));
+    var tb = typeBadgeHTML(t.itemType);
+    if(tb) meta.push(tb);
+    meta.push(esc(t.owner || "未指派"));
+    meta.push(t.status === "done"
+      ? '<span class="tag tag-success">' + esc(t.statusName || "已完成") + '</span>'
+      : '<span class="tag tag-info">' + esc(t.statusName || t.status || "") + '</span>');
+    if(t.dueDate) meta.push("截止 " + esc(String(t.dueDate).slice(0, 10)));
+    if(t.demandId && t.demandId !== id){
+      meta.push('<span class="tag tag-warning" title="当前关联其他需求，确认后会改绑到本需求">现关联：' + esc(t.demandTitle || "其他需求") + '</span>');
+    }
+    var why = t.recommended
+      ? '<small class="version-task-rec-why"><span class="sp-why">' + esc(t.reason || "") + '</span>'
+        + (t.lowConfidence ? '<span class="sp-weak">建议核对</span>' : '') + '</small>'
+      : (t.snippet ? '<small>' + esc(t.snippet) + '</small>' : "");
+    return '<label class="version-task-row' + (t.recommended ? ' is-rec' : '') + '" data-linktask-row data-task-col="' + esc(t.status || "") + '">'
+      + '<input type="checkbox" data-linktask-check="' + esc(t.id) + '"' + (selected[t.id] ? " checked" : "") + ' />'
+      + '<span class="version-task-main"><span class="version-task-title"><b>' + esc(t.title) + '</b>' + recTag + '</span>'
+      + '<small>' + meta.join(" · ") + '</small>' + why + '</span></label>';
+  }
+  function applyFilters(){
+    var state = stateSel.value, shown = 0;
+    list.querySelectorAll("[data-linktask-row]").forEach(function(row){
+      var col = row.getAttribute("data-task-col") || "";
+      var match = !state || (state === "open" ? col !== "done" : true);
+      row.hidden = !match;
+      if(match) shown++;
+    });
+    if(!items.length){
+      emptyEl.textContent = query ? "没有匹配的工作项" : "暂无可关联的工作项（同项目工作项可能都已关联或不在可见范围）";
+      emptyEl.hidden = false;
+    } else {
+      emptyEl.textContent = "没有匹配的工作项";
+      emptyEl.hidden = shown !== 0;
+    }
+    syncCount();
+  }
+  function render(){
+    list.innerHTML = items.length ? items.map(rowHTML).join("") : "";
+    moreEl.hidden = items.length < 100;
+    applyFilters();
+  }
+  function load(q){
+    var seq = ++reqSeq;
+    if(!items.length) list.innerHTML = '<div class="attach-empty">加载候选工作项…</div>';
+    API.get("/api/demands/" + encodeURIComponent(id) + "/task-candidates", { q: q || undefined }).then(function(res){
+      if(seq !== reqSeq || !modal.isConnected) return;
+      items = ((res && res.items) || []).filter(function(it){ return it && it.id; });
+      render();
+    }).catch(function(ex){
+      if(seq !== reqSeq || !modal.isConnected) return;
+      if(!items.length) list.innerHTML = '<div class="attach-empty">' + esc(ex.message || "候选工作项加载失败") + '</div>';
+      emptyEl.hidden = true;
+      toast(ex.message || "候选工作项加载失败", "bad");
+    });
+  }
+  function submit(){
+    var ids = Object.keys(selected);
+    if(!ids.length || busy) return;
+    busy = true;
+    syncCount();
+    var refreshHost = function(){
+      refreshDemandWork(layer, id, d.versionId);
+      refreshDemandsInline();
+    };
+    API.post("/api/demands/" + encodeURIComponent(id) + "/tasks/bind", { taskIds: ids }).then(function(res){
+      UI.closeModal(modal);
+      var added = Number(res && res.added) || 0, skipped = Number(res && res.skipped) || 0;
+      toast(added
+        ? "已关联 " + added + " 项工作项" + (skipped ? "，" + skipped + " 项原本已关联" : "")
+        : "所选工作项均已关联本需求", "fs");
+      refreshHost();
+    }).catch(function(ex){
+      busy = false;
+      syncCount();
+      toast(ex.message || "关联工作项失败", "bad");
+      if(ex.code === 400 || ex.code === 404 || ex.code === 409){
+        UI.closeModal(modal);
+        refreshHost();
+      }
+    });
+  }
+  modal.addEventListener("input", function(e){
+    if(!e.target.closest("[data-linktask-search]")) return;
+    query = String(e.target.value || "").trim();
+    if(searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(function(){
+      searchTimer = null;
+      if(!modal.isConnected) return;
+      load(query);
+    }, 250);
+  });
+  modal.addEventListener("change", function(e){
+    if(busy) return;
+    var check = e.target.closest("[data-linktask-check]");
+    if(check){
+      var tid = check.getAttribute("data-linktask-check");
+      if(check.checked){
+        var item = items.filter(function(it){ return it.id === tid; })[0];
+        if(item) selected[tid] = item;
+      } else {
+        delete selected[tid];
+      }
+      syncCount();
+      return;
+    }
+    if(e.target.closest("[data-linktask-state]")) applyFilters();
+  });
+  modal.addEventListener("click", function(e){
+    if(e.target.closest("[data-linktask-x], [data-linktask-cancel]")){
+      if(busy) return;
+      UI.closeModal(modal);
+      return;
+    }
+    if(e.target.closest("[data-linktask-new]")){
+      if(busy) return;
+      UI.closeModal(modal);
+      setTimeout(function(){ openDemandNewTask(d, layer, id); }, 0);
+      return;
+    }
+    var save = e.target.closest("[data-linktask-save]");
+    if(!save || save.disabled || busy) return;
+    var ids = Object.keys(selected);
+    if(!ids.length) return;
+    var rebind = ids.map(function(tid){ return selected[tid]; })
+      .filter(function(it){ return it && it.demandId && it.demandId !== id; });
+    if(rebind.length){
+      UI.showConfirm({
+        title: "改绑所选工作项？",
+        msg: "有 " + rebind.length + " 个工作项目前关联了其他需求，确认后会改绑到「" + esc(d.title || "当前需求")
+          + "」，原需求的完成状态会重新计算。",
+        okText: "确认改绑",
+        cancelText: "再看看",
+        danger: false
+      }).then(function(ok){ if(ok) submit(); });
+      return;
+    }
+    submit();
+  });
+  load("");
+}
+
 /* ---------- 详情（动态弹窗） ---------- */
 
 function attUrl(id){
@@ -6877,9 +7117,9 @@ function loadDemandTasks(layer, id, targetVersionId){
     if(!tasks.length){
       if(count) count.textContent = "0/0";
       if(progress) progress.textContent = "0 / 0 完成";
-      if(overview) overview.innerHTML = '<li class="read-empty">尚未拆分工作项</li>';
-      if(relBox) relBox.innerHTML = '<li class="read-empty">尚未拆分工作项；先在概览里用「AI 拆工作项」或手动新建。</li>';
-      if(box) box.innerHTML = '<div class="attach-empty">还没有关联工作项；通过「拆分为工作项」把需求拆开执行。</div>';
+      if(overview) overview.innerHTML = '<li class="read-empty">尚未添加工作项；点上方「添加工作项」新建或关联已有工作项</li>';
+      if(relBox) relBox.innerHTML = '<li class="read-empty">尚未添加工作项；在概览点「添加工作项」可新建或关联已有工作项。</li>';
+      if(box) box.innerHTML = '<div class="attach-empty">还没有关联工作项；在概览点「添加工作项」新建，或关联已有工作项。</div>';
       return;
     }
     var published = tasks.filter(function(t){ return t.publicationState === "effective"; }).length;
@@ -9714,7 +9954,7 @@ function renderDemandDetail(d, opts){
     +         '<span class="read-cnt" id="demandProgressCount">' + done + ' / ' + total + ' 完成</span>'
     +         '<span class="dem-split-actions">'
     +           (canSplit ? '<button class="btn sm soft ai-action" type="button" data-dem-ai-split title="用 AI 读需求描述和验收标准，拆成工作项草稿；勾选确认后才会创建">' + icon("ai", 13) + ' AI 拆工作项</button>' : '')
-    +           (canSplit ? '<button class="btn sm soft" type="button" data-dem-addtask title="手动新建一条关联到本需求的工作项">' + icon("plus", 13) + ' 新建工作项</button>' : '')
+    +           (canSplit ? '<button class="btn sm soft" type="button" data-dem-addtask-menu aria-haspopup="menu" aria-expanded="false" title="新建工作项，或关联已有工作项">' + icon("plus", 13) + ' 添加工作项' + icon("caretDown", 11) + '</button>' : '')
     +           (canWriteCases ? '<button class="btn sm soft" type="button" data-dem-writecase title="新建一条测试用例，自动关联到本需求">' + icon("checklist", 13) + ' 写用例</button>' : '')
     +         '</span>'
     +         '<button class="link-btn" type="button" data-demand-goto="delivery">查看交付证据</button></div>'
@@ -10133,23 +10373,8 @@ function renderDemandDetail(d, opts){
     var judgeRevoke = e.target.closest("[data-dem-judge-revoke]"); if(judgeRevoke){ revokeJudgement(id); return; }
     var aiSplit = e.target.closest("[data-dem-ai-split]");
     if(aiSplit){ runDemandAiSplit(d, layer); return; }
-    var at = e.target.closest("[data-dem-addtask]");
-    if(at){
-      if(!canSplit){ toast("已关闭或已完成的需求不能新拆工作项", "warn"); return; }
-      /* 标题与描述先按需求预填（描述取纯文本 + 验收标准），用户可照常改写 */
-      var prefillDesc = demandDescText(d.description || "");
-      var acceptText = String(d.acceptText || "").trim();
-      if(acceptText) prefillDesc += (prefillDesc ? "\n\n" : "") + "验收标准：\n" + acceptText;
-      /* 抽屉叠在需求详情之上；关闭抽屉回到详情，关联列表随之刷新 */
-      openTaskDrawer("backlog", null, {
-        reqId: d.reqId, demandId: d.id, versionIds: d.status === "plan" && d.versionId ? [d.versionId] : [],
-        startDate: d.plannedStart, dueDate: d.plannedEnd || d.expectDate,
-        categoryId: d.categoryId || null,
-        title: d.title || "", description: prefillDesc,
-        onClose: function(){ refreshDemandWork(layer, id, d.versionId); }
-      });
-      return;
-    }
+    var addMenuBtn = e.target.closest("[data-dem-addtask-menu]");
+    if(addMenuBtn){ openDemandAddTaskMenu(addMenuBtn, d, layer, id); return; }
     var wc = e.target.closest("[data-dem-writecase]");
     if(wc){
       if(!canWriteCases){ toast("当前项目不可写用例", "warn"); return; }

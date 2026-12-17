@@ -17,6 +17,8 @@ import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.DemandReorderRequest;
 import com.hourglass.dto.DemandSaveRequest;
+import com.hourglass.dto.DemandTaskBindRequest;
+import com.hourglass.dto.DemandTaskLinkCandidates;
 import com.hourglass.dto.DemandTimeline;
 import com.hourglass.dto.DemandVersionTaskRequest;
 import com.hourglass.dto.DemandWatcherRequest;
@@ -33,6 +35,7 @@ import com.hourglass.service.DemandQualityService;
 import com.hourglass.service.DemandService;
 import com.hourglass.service.DemandWatchService;
 import com.hourglass.service.RequirementDocService;
+import com.hourglass.service.TaskCommandService;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
@@ -68,13 +71,15 @@ public class DemandController {
     private final DemandQualityService qualityService;
     private final DemandExportService exportService;
     private final DemandLinkService linkService;
+    private final TaskCommandService taskCommandService;
 
     public DemandController(DemandService demandService, RequirementDocService docService,
                             DemandDeliveryJudgementService judgementService,
                             DemandWatchService watchService,
                             DemandQualityService qualityService,
                             DemandExportService exportService,
-                            DemandLinkService linkService) {
+                            DemandLinkService linkService,
+                            TaskCommandService taskCommandService) {
         this.demandService = demandService;
         this.docService = docService;
         this.judgementService = judgementService;
@@ -82,6 +87,7 @@ public class DemandController {
         this.qualityService = qualityService;
         this.exportService = exportService;
         this.linkService = linkService;
+        this.taskCommandService = taskCommandService;
     }
 
     /** 需求池看板首屏：每个状态一列，只下发前 limit 条；搜索/优先级/类型/模块与列表同一口径 */
@@ -395,6 +401,22 @@ public class DemandController {
                                                                @RequestParam(required = false) Integer limit) {
         return ApiResult.ok(demandService.tasks(ctx.getWsId(), ctx.getUserId(), id,
                 offset == null ? 0 : offset, limit == null ? 100 : limit));
+    }
+
+    /** 关联已有工作项候选：同项目工作项按字面相似度优先推荐，只读不写库 */
+    @GetMapping("/api/demands/{id}/task-candidates")
+    public ApiResult<DemandTaskLinkCandidates> taskCandidates(@PathVariable String id,
+                                                              @RequestParam(required = false) String q,
+                                                              @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.linkTaskCandidates(ctx.getWsId(), ctx.getUserId(), id, q));
+    }
+
+    /** 关联已有工作项：批量为所选同项目工作项绑定当前需求，已关联本需求的跳过 */
+    @PostMapping("/api/demands/{id}/tasks/bind")
+    public ApiResult<Map<String, Object>> bindTasks(@PathVariable String id,
+                                                    @Valid @RequestBody DemandTaskBindRequest body,
+                                                    @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(taskCommandService.bindDemandTasks(ctx.getUserId(), ctx.getWsId(), id, body));
     }
 
     /** 需求详情「工时」：按产品 / 设计、开发、测试三段的预估与实际（只读）。 */

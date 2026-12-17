@@ -42,6 +42,12 @@ public interface TaskMapper {
                                                                        @Param("excludeId") String excludeId,
                                                                        @Param("limit") int limit);
 
+    /** 需求详情「关联已有工作项」候选：同项目未取消、未关联本需求的工作项，标题/描述截断用于字面比对 */
+    List<com.hourglass.dto.DemandTaskLinkCandidateRow> selectLinkTaskCandidates(
+            @Param("workspaceId") String workspaceId, @Param("viewerId") String viewerId,
+            @Param("projectId") String projectId, @Param("demandId") String demandId,
+            @Param("q") String q, @Param("limit") int limit);
+
     /** 文档当前关联的工作项 ID：文档侧推荐时排除已关联项 */
     List<String> selectIdsByReqDoc(@Param("workspaceId") String workspaceId,
                                    @Param("reqDocId") String reqDocId);

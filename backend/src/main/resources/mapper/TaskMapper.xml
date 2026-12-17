@@ -109,6 +109,29 @@
     LIMIT #{limit}
   </select>
 
+  <select id="selectLinkTaskCandidates" resultType="com.hourglass.dto.DemandTaskLinkCandidateRow">
+    SELECT t.id, t.item_no AS itemNo, t.title, LEFT(t.description, 400) AS description,
+           t.req_id AS projectId, r.name AS projectName,
+           t.board_column AS status, COALESCE(bc.name, t.board_column) AS statusName,
+           t.item_type AS itemType, t.owner, t.owner_user_id AS ownerUserId,
+           t.demand_id AS demandId, d.title AS demandTitle, t.due_date AS dueDate, t.updated_at AS updatedAt
+    FROM task t
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
+    LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column
+    LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.req_id = #{projectId}
+      AND t.board_column &lt;&gt; 'canceled'
+      AND (t.demand_id IS NULL OR t.demand_id &lt;&gt; #{demandId})
+      AND t.title IS NOT NULL AND t.title != ''
+    <include refid="visibleProject"/>
+    <if test="q != null and q != ''">
+      AND (t.title LIKE CONCAT('%', #{q}, '%') OR t.owner LIKE CONCAT('%', #{q}, '%'))
+    </if>
+    ORDER BY t.updated_at DESC, t.id
+    LIMIT #{limit}
+  </select>
+
   <select id="selectIdsByReqDoc" resultType="java.lang.String">
     SELECT t.id FROM task t
     WHERE t.workspace_id = #{workspaceId} AND t.req_doc_id = #{reqDocId}

@@ -7,6 +7,7 @@ import com.hourglass.common.HtmlSanitizer;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Nos;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.DemandTaskBindRequest;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Category;
@@ -51,6 +52,7 @@ public class TaskCommandService {
 
     /** 列内排序的稀疏步长（与 {@link TaskWorkflowService} 同一口径） */
     private static final int SORT_STEP = 1024;
+    private static final int MAX_LINK_TASKS = 100;
 
     private final TaskMapper taskMapper;
     private final RequirementMapper reqMapper;
@@ -573,10 +575,10 @@ public class TaskCommandService {
         if (!old.getReqId().equals(demand.getReqId())) {
             throw AppException.badRequest("所选需求不属于该项目");
         }
-        if ("closed".equals(demand.getStatus()) || "done".equals(demand.getStatus())
-                || "canceled".equals(demand.getStatus()) || "rej".equals(demand.getStatus())) {
+        if (demandLinkBlocked(demand)) {
             throw AppException.badRequest("已关闭或已完成的需求不能新建关联任务");
         }
+        String beforeDemandId = old.getDemandId();
         if (taskMapper.bindDemand(workspaceId, tid, demand.getId()) != 1) {
             throw new AppException(409, "任务已被其他人修改，请刷新后重试");
         }
@@ -587,10 +589,104 @@ public class TaskCommandService {
         audit.log(userId, workspaceId, tid, "update",
                 "更新任务「" + old.getTitle() + "」：关联需求「" + demand.getTitle() + "」");
         demandCompletion.refreshCompletion(workspaceId, demand.getId());
+        if (beforeDemandId != null && !beforeDemandId.equals(demand.getId())) {
+            demandCompletion.refreshCompletion(workspaceId, beforeDemandId);
+        }
         if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
             eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "task.changed", old.getReqId()));
         }
         return savedTaskResponse(userId, workspaceId, tid);
+    }
+
+    /**
+     * 需求详情「关联已有工作项」：把所选同项目工作项批量改绑到当前需求。
+     * 已关联本需求的跳过；原关联其他需求的会改绑并同时重算新旧需求的完成状态。
+     */
+    @Transactional
+    public java.util.Map<String, Object> bindDemandTasks(String userId, String workspaceId,
+                                                         String demandIdRaw, DemandTaskBindRequest body) {
+        String did = Texts.trimToNull(demandIdRaw);
+        Demand demand = did == null ? null : demandMapper.selectById(did);
+        if (demand == null || !workspaceId.equals(demand.getWorkspaceId())
+                || (demand.getReqId() != null && !projectAccess.canView(workspaceId, userId, demand.getReqId()))) {
+            throw AppException.notFound("需求不存在或你没有访问权限");
+        }
+        java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<String>();
+        if (body != null && body.getTaskIds() != null) {
+            for (String raw : body.getTaskIds()) {
+                String tid = Texts.trimToNull(raw);
+                if (tid != null) {
+                    selected.add(tid);
+                }
+            }
+        }
+        if (selected.isEmpty()) {
+            throw AppException.badRequest("请选择要关联的工作项");
+        }
+        if (selected.size() > MAX_LINK_TASKS) {
+            throw AppException.badRequest("单次最多关联 " + MAX_LINK_TASKS + " 个工作项");
+        }
+        String demandProject = Texts.trimToNull(demand.getReqId());
+        if (demandProject == null) {
+            throw AppException.badRequest("需求还没有所属项目，无法关联工作项");
+        }
+        if (demandLinkBlocked(demand)) {
+            throw AppException.badRequest("已关闭或已完成的需求不能新建关联任务");
+        }
+        java.util.Set<String> oldDemandIds = new java.util.LinkedHashSet<String>();
+        int added = 0;
+        int skipped = 0;
+        for (String tid : selected) {
+            Task old = scopeLock.lockTask(workspaceId, tid);
+            if (old == null || old.getDeletedAt() != null) {
+                throw AppException.badRequest("所选工作项不存在或已删除，请刷新后重试");
+            }
+            projectAccess.assertViewTask(workspaceId, userId, old);
+            projectAccess.assertWriteForUpdate(workspaceId, userId, old.getReqId());
+            if (demand.getId().equals(old.getDemandId())) {
+                skipped++;
+                continue;
+            }
+            if (Texts.trimToNull(old.getReqId()) == null) {
+                throw AppException.badRequest("工作项「" + old.getTitle() + "」还没有所属项目，无法关联需求");
+            }
+            if (!old.getReqId().equals(demandProject)) {
+                throw AppException.badRequest("工作项「" + old.getTitle() + "」不属于需求所在项目");
+            }
+            if (taskMapper.bindDemand(workspaceId, tid, demand.getId()) != 1) {
+                throw new AppException(409, "工作项「" + old.getTitle() + "」已被其他人修改，请刷新后重试");
+            }
+            Task after = new Task();
+            after.setId(tid);
+            after.setDemandId(demand.getId());
+            logDemandChange(userId, workspaceId, old, after);
+            audit.log(userId, workspaceId, tid, "update",
+                    "更新任务「" + old.getTitle() + "」：关联需求「" + demand.getTitle() + "」");
+            if (Texts.trimToNull(old.getDemandId()) != null) {
+                oldDemandIds.add(old.getDemandId());
+            }
+            added++;
+        }
+        if (added > 0) {
+            demandCompletion.refreshCompletion(workspaceId, demand.getId());
+            for (String oldId : oldDemandIds) {
+                if (!oldId.equals(demand.getId())) {
+                    demandCompletion.refreshCompletion(workspaceId, oldId);
+                }
+            }
+            if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+                eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "task.changed", demandProject));
+            }
+        }
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
+        out.put("added", added);
+        out.put("skipped", skipped);
+        return out;
+    }
+
+    private static boolean demandLinkBlocked(Demand demand) {
+        return demand != null && ("closed".equals(demand.getStatus()) || "done".equals(demand.getStatus())
+                || "canceled".equals(demand.getStatus()) || "rej".equals(demand.getStatus()));
     }
 
     /**
@@ -1208,9 +1304,7 @@ public class TaskCommandService {
             return;
         }
         Demand demand = taskMapper.selectDemandForScope(workspaceId, task.getDemandId());
-        if (demand != null && ("closed".equals(demand.getStatus())
-                || "done".equals(demand.getStatus())
-                || "canceled".equals(demand.getStatus()) || "rej".equals(demand.getStatus()))) {
+        if (demandLinkBlocked(demand)) {
             throw AppException.badRequest("已关闭或已完成的需求不能新建关联任务");
         }
     }

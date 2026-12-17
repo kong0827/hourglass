@@ -3,11 +3,14 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Nos;
+import com.hourglass.common.SimilarityText;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.DemandGanttItem;
 import com.hourglass.dto.DemandMovePreview;
 import com.hourglass.dto.DemandGanttPage;
 import com.hourglass.dto.DemandStage;
+import com.hourglass.dto.DemandTaskLinkCandidateRow;
+import com.hourglass.dto.DemandTaskLinkCandidates;
 import com.hourglass.dto.DemandTimeline;
 import com.hourglass.dto.DemandActionRequest;
 import com.hourglass.dto.DemandBoardResponse;
@@ -54,6 +57,12 @@ public class DemandService {
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(DemandService.class);
     private static final int MAX_PAGE_SIZE = 100;
+    /** 关联已有工作项：单次候选最多 100 条；标题归一后少于 3 字不做推荐 */
+    private static final int LINK_CANDIDATE_LIMIT = 100;
+    private static final int LINK_MIN_TITLE_CHARS = 3;
+    private static final double LINK_MIN_SCORE = 0.3;
+    private static final double LINK_LOW_CONFIDENCE = 0.6;
+    private static final int LINK_SEARCH_MAX = 50;
 
     private final DemandMapper demandMapper;
     private final RequirementMapper reqMapper;
@@ -1239,6 +1248,80 @@ public class DemandService {
         versionTaskMapper.enrichTasks(workspaceId, items);
         publications.enrichTasks(workspaceId, items);
         return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
+    }
+
+    /**
+     * 关联已有工作项候选：同项目、未删除、未取消且尚未关联本需求的工作项；
+     * 按需求标题/描述/验收标准与工作项标题/描述的字面相似度优先推荐，只读不写库。
+     */
+    public DemandTaskLinkCandidates linkTaskCandidates(String workspaceId, String userId,
+                                                       String id, String q) {
+        Demand d = requireDemand(workspaceId, id);
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        DemandTaskLinkCandidates res = new DemandTaskLinkCandidates();
+        String projectId = Texts.trimToNull(d.getReqId());
+        if (projectId == null) {
+            return res;
+        }
+        String keyword = Texts.trimToNull(q);
+        if (keyword != null && keyword.length() > LINK_SEARCH_MAX) {
+            keyword = keyword.substring(0, LINK_SEARCH_MAX);
+        }
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        List<DemandTaskLinkCandidateRow> rows = taskMapper.selectLinkTaskCandidates(
+                workspaceId, viewerId, projectId, id, keyword, LINK_CANDIDATE_LIMIT);
+        if (rows == null || rows.isEmpty()) {
+            return res;
+        }
+        String demandText = (d.getDescription() == null ? "" : d.getDescription())
+                + "\n" + (d.getAcceptText() == null ? "" : d.getAcceptText());
+        boolean titleUsable = SimilarityText.normalize(d.getTitle()).length() >= LINK_MIN_TITLE_CHARS;
+        List<DemandTaskLinkCandidates.Item> items = new ArrayList<DemandTaskLinkCandidates.Item>();
+        for (DemandTaskLinkCandidateRow row : rows) {
+            if (row == null || row.getId() == null || Texts.trimToNull(row.getTitle()) == null) {
+                continue;
+            }
+            DemandTaskLinkCandidates.Item item = new DemandTaskLinkCandidates.Item();
+            item.setId(row.getId());
+            item.setItemNo(Nos.workItem(row.getItemNo()));
+            item.setTitle(row.getTitle());
+            item.setStatus(row.getStatus());
+            item.setStatusName(Texts.trimToNull(row.getStatusName()) == null
+                    ? row.getStatus() : row.getStatusName());
+            item.setItemType(row.getItemType());
+            item.setOwner(row.getOwner());
+            item.setOwnerUserId(row.getOwnerUserId());
+            item.setDemandId(row.getDemandId());
+            item.setDemandTitle(row.getDemandTitle());
+            item.setDueDate(row.getDueDate());
+            item.setUpdatedAt(row.getUpdatedAt());
+            item.setSnippet(SimilarityText.plainSnippet(row.getDescription(), 80));
+            double score = titleUsable
+                    ? DemandLinkScorer.pairScore(d.getTitle(), demandText, row.getTitle(), row.getDescription())
+                    : 0;
+            boolean recommended = score >= LINK_MIN_SCORE;
+            item.setScore(score);
+            item.setRecommended(recommended);
+            item.setLowConfidence(recommended && score < LINK_LOW_CONFIDENCE);
+            item.setReason(recommended
+                    ? "标题与描述字面相似 " + Math.round(score * 100) + "%" : "");
+            items.add(item);
+        }
+        /* 推荐项在前按分数倒序；非推荐保持 SQL 的最近更新顺序（稳定排序） */
+        java.util.Collections.sort(items, new java.util.Comparator<DemandTaskLinkCandidates.Item>() {
+            @Override
+            public int compare(DemandTaskLinkCandidates.Item a, DemandTaskLinkCandidates.Item b) {
+                if (a.isRecommended() != b.isRecommended()) {
+                    return a.isRecommended() ? -1 : 1;
+                }
+                if (a.isRecommended()) {
+                    return Double.compare(b.getScore(), a.getScore());
+                }
+                return 0;
+            }
+        });
+        res.setItems(items);
+        return res;
     }
 
     /**
