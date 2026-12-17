@@ -2213,6 +2213,11 @@ public class TestCaseService {
                 Texts.trimToNull(req.getNote())), 2000));
         /* 复现步骤是缺陷的结构化字段：与描述同口径截断到 2000（与任务抽屉输入上限一致） */
         tReq.setReproduceSteps(Texts.cut(buildDefectSteps(c), 2000));
+        /* 与手动新建缺陷同口径：转出人（通常是执行测试的人）默认就是验证人；
+           没有项目编辑权时不预填，避免超出售后校验导致整单失败，保持待领取 */
+        if (projectAccess.canWrite(workspaceId, userId, c.getReqId())) {
+            tReq.setTestOwnerUserId(userId);
+        }
         Task task = taskCommandService.create(userId, workspaceId, tReq);
         caseMapper.updateLatestBug(workspaceId, id, task.getId());
         runMapper.updateBugTask(run.getId(), task.getId());

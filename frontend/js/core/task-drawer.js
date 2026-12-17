@@ -499,9 +499,12 @@ function selText(id){
   if(!el || !el.value || el.selectedIndex < 0) return "";
   return (el.options[el.selectedIndex].textContent || "").trim();
 }
-/* 负责人下拉的选项带「姓名 · 角色 · 公司」，只读区只展示姓名 */
+/* 负责人下拉的选项带「姓名 · 角色 · 公司」，只读区只展示姓名；占位项（未分配）不算负责人 */
 function ownerNameNow(){
-  var name = selText("iOwner");
+  if(!iOwner || iOwner.selectedIndex < 0) return "";
+  var opt = iOwner.options[iOwner.selectedIndex];
+  if(!opt || opt.value === "__none__") return "";
+  var name = (opt.textContent || "").trim();
   if(!name) return "";
   return name.split(" · ")[0].trim();
 }
@@ -1933,6 +1936,15 @@ var TYPE_ICONS = {
 function syncDefectFields(){
   var isBug = !!(iItemType && iItemType.value === "bug");
   if(fDefect) fDefect.hidden = !isBug;
+  /* 缺陷时内容卡吸收缺陷字段：标题、红边与描述文案都跟着切，避免与独立「缺陷信息」并列 */
+  var contentCard = $("fContentCard"), contentTitle = $("fContentTitle");
+  var descLabel = $("fDescLabel"), descHint = $("fDescHint");
+  if(contentCard) contentCard.classList.toggle("drawer-card-defect", isBug);
+  if(contentTitle) contentTitle.textContent = isBug ? "缺陷信息" : "内容";
+  if(descLabel) descLabel.textContent = isBug ? "补充说明" : "描述";
+  if(descHint) descHint.hidden = !isBug;
+  /* 负责人空态文案随类型变化（缺陷新建=待领取，其余=由我负责） */
+  syncOwnerField();
   var fs = $("fSeverity");
   if(fs && (!isBug || (iSeverity && iSeverity.value))) fs.classList.remove("invalid");
   syncSeverityButtons();
@@ -2017,13 +2029,13 @@ function syncDrawerHead(){
       if(ownName) parts.push(ownName);
       sub.textContent = parts.join(" · ");
     }else{
-      /* 新建态先给底线与去向：编号在保存后生成，字段只有标题必填 */
+      /* 新建态先给底线与去向：编号在保存后生成；缺陷的严重度也是必填 */
       sub.textContent = "";
       if(reqName) sub.appendChild(document.createTextNode(reqName + " · "));
       sub.appendChild(document.createTextNode("保存后自动编号 · "));
       var onlyPill = document.createElement("span");
       onlyPill.className = "sub-only";
-      onlyPill.textContent = "只有标题必填";
+      onlyPill.textContent = (iItemType && iItemType.value === "bug") ? "标题和严重度必填" : "只有标题必填";
       sub.appendChild(onlyPill);
     }
   }
@@ -2189,10 +2201,14 @@ function syncDrawerFacts(){
   }
   if($("rfOwner")){
     var ownerName = ownerNameNow();
+    /* 缺陷未分配时给一键领取入口：待领取的缺陷不在任何人的「我的工作」里，需要一步归位 */
+    var ownerClaimable = !ownerName && typeNow === "bug" && !rt.drawerReadOnly && !!rt.editingId
+      && canEditReq((iReq && iReq.value) || "");
     $("rfOwner").innerHTML = ownerName
       ? avatarHTML(ownerName, "sm") + '<span class="rf-owner-name">' + esc(ownerName) + '</span>'
-      : '<span class="rf-empty">未分配</span>';
-    $("rfOwner").title = ownerName || "点击分配负责人";
+      : '<span class="rf-empty">未分配</span>' + (ownerClaimable
+        ? '<button class="link-btn rf-claim" type="button" data-claim-owner="1">领取</button>' : "");
+    $("rfOwner").title = ownerName ? "" : (ownerClaimable ? "领取后负责人改为你" : "点击分配负责人");
     var ownerSub = $("rfOwnerSub");
     if(ownerSub){
       var ownerLabel = ownerName ? taskMemberLabel(readTask()) : "";
@@ -3242,8 +3258,9 @@ function syncOwnerField(){
   var btn = $("iOwnerBtn");
   if(!btn || !iOwner) return;
   var opt = ownerFieldOption(iOwner), emptySub = ownerFieldEmptySub();
-  /* 新建时留空代表「由创建人负责」；编辑时留空才是真正的未分配 */
-  var emptyLabel = rt.editingId ? "未分配" : "由我负责";
+  /* 新建时留空：普通类型代表「由创建人负责」，缺陷代表「待领取」——提单人通常是测试，不是开发负责人 */
+  var creatingBug = !rt.editingId && iItemType && iItemType.value === "bug";
+  var emptyLabel = rt.editingId ? "未分配" : (creatingBug ? "待领取（不指定）" : "由我负责");
   btn.innerHTML = peopleFieldHTML(opt, emptyLabel, emptySub);
   btn.classList.toggle("is-empty", !opt);
   btn.disabled = !!iOwner.disabled;
@@ -3350,6 +3367,21 @@ function testOwnerPick(){
   var sel = $("iTestOwner");
   if(!sel) return null;
   return sel.value || "";
+}
+/* 新建缺陷的默认责任分工：提单人通常是测试 → 测试负责人默认自己，负责人留给开发认领。
+   只回收「用户没手动选过」的字段；切换类型 / 项目时重算。 */
+function applyCreateOwnerDefaults(){
+  if(rt.editingId) return;
+  var isBug = ((iItemType && iItemType.value) || "task") === "bug";
+  var me = rt.currentUser || {};
+  if(!rt.formOwnerManual){
+    populateOwnerSelect(isBug ? "" : (me.displayName || ""), isBug ? "" : (me.id || ""));
+  }
+  if(!rt.formTestManual){
+    /* 测试负责人须对项目有编辑权（后端 applyTestOwner 同口径）；只有提交缺陷权限时保持待领取 */
+    var selfTest = isBug && !!me.id && canEditReq(iReq ? (iReq.value || "") : "");
+    populateTestOwnerSelect(selfTest ? (me.displayName || me.username || "") : "", selfTest ? me.id : "");
+  }
 }
 function syncFormSegs(){
   segPri.querySelectorAll("[data-fpri]").forEach(function(b){
@@ -3854,8 +3886,10 @@ function openTaskDrawer(colId, task, defaults){
     if(iBlockedReason){ iBlockedReason.disabled = true; iBlockedReason.value = ""; }
     rt.tagsCache = [];
     renderTagChips();
-    populateOwnerSelect(rt.currentUser ? (rt.currentUser.displayName || "") : "", rt.currentUser ? rt.currentUser.id : "");
-    populateTestOwnerSelect("", "");
+    /* 默认负责人/测试负责人按类型给：缺陷=待领取 + 我自己，其余=由我负责 + 待领取 */
+    rt.formOwnerManual = false;
+    rt.formTestManual = false;
+    applyCreateOwnerDefaults();
     fWork.hidden = true; fAttach.hidden = false; fSubtasks.hidden = true; fTimeline.hidden = true;
     if(fComments) fComments.hidden = true;
     if($("fProgress")) $("fProgress").hidden = true;
@@ -5016,6 +5050,8 @@ if(iReq) iReq.addEventListener("change", function(){
   refreshOwnerSelect();
   refreshTestOwnerSelect();
   refreshDepCreateOwners();
+  /* 新建缺陷换项目后要重算默认：新项目没有写权限时测试负责人回落到待领取 */
+  if(!rt.editingId) applyCreateOwnerDefaults();
   /* 新建态换项目会改变权限判定：从不可提缺陷的项目切到可提缺陷的项目要立即解除只读 */
   if(!rt.editingId){
     var wantReadOnly = (iItemType && iItemType.value === "bug")
@@ -5094,6 +5130,8 @@ if(iItemType) iItemType.addEventListener("change", function(){
   syncDefectFields();
   syncTypeButtons();
   syncDrawerHead();
+  /* 新建时缺陷与其它类型的默认负责人不同：手动选过的不动，没动过的跟着类型切换 */
+  if(!rt.editingId) applyCreateOwnerDefaults();
   if(iItemType.value === "bug" && iSeverity && !iSeverity.value){
     var firstSev = document.querySelector("#sevGrid [data-sev]");
     try{ (firstSev || iSeverity).focus(); }catch(e){ /* noop */ }
@@ -5869,6 +5907,7 @@ if(watchListEl){
     if(!taskId || !uid) return;
     b.disabled = true;
     API.del("/api/tasks/" + encodeURIComponent(taskId) + "/watchers/" + encodeURIComponent(uid)).then(function(res){
+      try{ window.dispatchEvent(new CustomEvent("ds:refresh-mine")); }catch(e){ /* noop */ }
       if(watchTaskId !== taskId) return;
       renderWatchStatus(res);
       toast(uid === watchSelfId() ? "已取消关注" : "已移除关注人");
@@ -5896,6 +5935,7 @@ function toggleTaskWatch(btn){
     if(btn) btn.disabled = false;
     if(btnTaskWatch) btnTaskWatch.disabled = false;
     if(btnFootWatch) btnFootWatch.disabled = false;
+    try{ window.dispatchEvent(new CustomEvent("ds:refresh-mine")); }catch(e){ /* noop */ }
     if(watchTaskId !== taskId) return;
     renderWatchStatus(res);
     toast(watching ? "已取消关注" : "已关注：该工作项的评论、状态流转与回收站操作会通知你");
@@ -6886,6 +6926,7 @@ function deleteTask(id){
       refreshChainIfOpen();
       refreshGanttIfOpen();
       refreshAssociationViews();
+      window.dispatchEvent(new CustomEvent("ds:task-saved", { detail: { id: id, created: false } }));
       toastAction("已移入回收站「" + t.title + "」", "撤销", function(){
         API.post("/api/tasks/" + encodeURIComponent(id) + "/restore", {}).then(function(){
           delete t.deletedAt;
@@ -6896,6 +6937,7 @@ function deleteTask(id){
           refreshListIfOpen();
           refreshGanttIfOpen();
           refreshAssociationViews();
+          window.dispatchEvent(new CustomEvent("ds:task-saved", { detail: { id: id, created: false } }));
         }).catch(function(ex){ toast("恢复失败：" + (ex.message || "网络异常"), "bad"); });
       }, "", 8000);
     }).catch(function(ex){
@@ -7742,6 +7784,41 @@ function claimDrawerTest(){
     toast("认领失败：" + (ex.message || "网络异常"), "bad");
   });
 }
+/* 未分配的缺陷一键领取：负责人改成当前账号，随后进入「我的工作」 */
+var claimOwnerBusy = false;
+function claimDrawerOwner(){
+  var id = rt.editingId;
+  if(!id || claimOwnerBusy) return;
+  if(rt.drawerReadOnly){ toast(drawerWriteDeniedMsg(), "warn"); return; }
+  claimOwnerBusy = true;
+  var claimBtn = document.querySelector("[data-claim-owner]");
+  if(claimBtn) claimBtn.disabled = true;
+  function releaseClaim(){
+    claimOwnerBusy = false;
+    var b = document.querySelector("[data-claim-owner]");
+    if(b) b.disabled = false;
+  }
+  API.post("/api/tasks/" + encodeURIComponent(id) + "/claim", {}).then(function(res){
+    var nt = res && res.task;
+    if(nt && taskCacheExtra[id]) Object.assign(taskCacheExtra[id], nt);
+    if(nt) populateOwnerSelect(nt.owner || "", nt.ownerUserId || "");
+    renderReadView();
+    toast("已领取缺陷，负责人改为你", "fs");
+    loadBoard({animate:true, movedId:id});
+    refreshListIfOpen();
+    refreshGanttIfOpen();
+    refreshCalendarIfOpen();
+    refreshTreeIfOpen();
+    refreshChainIfOpen();
+    refreshAssociationViews();
+    window.dispatchEvent(new CustomEvent("ds:refresh-mine"));
+    releaseClaim();
+  }).catch(function(ex){
+    releaseClaim();
+    toast("领取失败：" + (ex.message || "网络异常"), "bad");
+    renderReadView();
+  });
+}
 /* 测试退回：必填原因，写进移动日志并通知开发负责人 */
 function rejectDrawerTest(){
   if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
@@ -7976,12 +8053,14 @@ function openTestOwnerPicker(anchor){
 /* 编辑 / 新建表单：选完只改隐藏 select 与脏标记，真正落库仍走「保存」 */
 var formOwnerPickerRef = null, formTestPickerRef = null;
 function applyFormOwner(o){
+  if(!rt.editingId) rt.formOwnerManual = true;
   populateOwnerSelect(o ? o.name : "", o ? o.id : "");
   rt.formDirty = true;
   syncDrawerDirty();
   syncDrawerFacts();
 }
 function applyFormTestOwner(o){
+  if(!rt.editingId) rt.formTestManual = true;
   populateTestOwnerSelect(o ? o.name : "", o ? o.id : "");
   rt.formDirty = true;
   syncDrawerDirty();
@@ -7993,7 +8072,9 @@ function buildFormOwnerPickerCfg(anchor){
     anchor:anchor, title:"负责人",
     options:st.pending || st.error ? [] : ownerPickerOptions(true),
     currentId:cur.id, currentName:cur.name, unavailable:cur.unavailable,
-    allowClear:true, clearLabel:rt.editingId ? "未分配" : "由我负责（默认）",
+    allowClear:true,
+    clearLabel:rt.editingId ? "未分配"
+      : ((iItemType && iItemType.value === "bug") ? "待领取（不指定）" : "由我负责（默认）"),
     rec:{ params:{ role:"owner", title:(iTitle && iTitle.value) || "",
       projectId:currentProjectId(), categoryId:rt.formCat || "" } },
     foot:"负责人只有一个：按谁推进到完成来选，不按岗位选；产品、运维同样可以做负责人。负载按本项目待完成预估 ÷ 可用工作日估算。",
@@ -9475,6 +9556,8 @@ if(readBlockedClearBtn){
 var readFactsBox = $("readFacts");
 if(readFactsBox){
   readFactsBox.addEventListener("click", function(e){
+    var claimEl = e.target.closest("[data-claim-owner]");
+    if(claimEl){ claimDrawerOwner(); return; }
     var goto = e.target.closest("[data-fact-goto]");
     if(goto && rt.editingId){
       if(goto.dataset.factGoto === "checklist"){
@@ -9530,6 +9613,8 @@ if(readFactsBox){
   });
   readFactsBox.addEventListener("keydown", function(e){
     if(e.key !== "Enter" && e.key !== " ") return;
+    /* 领取是原生按钮：回车/空格交给浏览器合成 click，不再按「就地编辑」处理 */
+    if(e.target.closest("[data-claim-owner]")) return;
     var goto = e.target.closest("[data-fact-goto]");
     if(goto){ e.preventDefault(); goto.click(); return; }
     var jump = e.target.closest("[data-fact-jump]");

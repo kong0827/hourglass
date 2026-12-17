@@ -2305,6 +2305,10 @@ function openRowMenu(anchor, id){
       '<button class="menu-item" type="button" data-row-act="done">' + icon(isDone ? "undo" : "check", 14) +
         (isDone ? "取消完成" : "标记完成") + '</button>' +
       '<button class="menu-item" type="button" data-row-act="due">' + icon("calSmall", 14) + '改期</button>';
+    /* 待领取的缺陷不在任何人的「我的工作」里：列表行内给一键归位入口 */
+    if(t.itemType === "bug" && !t.owner && !t.ownerUserId){
+      html += '<button class="menu-item" type="button" data-row-act="claim">' + icon("checkCircle", 14) + '领取缺陷（负责人改为我）</button>';
+    }
   }
   if(editable || running){
     /* 停止自己已开始的计时不受只读限制（与后端口径一致） */
@@ -2356,6 +2360,16 @@ function openRowMenu(anchor, id){
         toggleTaskDone(t.id);
       }
       else if(k === "timer") toggleTaskTimer(t.id);
+      else if(k === "claim"){
+        API.post("/api/tasks/" + encodeURIComponent(t.id) + "/claim", {}).then(function(){
+          toast("已领取缺陷，负责人改为你", "fs");
+          loadList(); loadBoard({animate:false});
+          window.dispatchEvent(new CustomEvent("ds:refresh-mine"));
+        }).catch(function(ex){
+          toast("领取失败：" + (ex.message || "网络异常"), "bad");
+          loadList();
+        });
+      }
       else if(k === "link") copyToClipboard(taskLink(t.id), "工作项链接已复制（可直接定位到该工作项）");
       else if(k === "copy") copyToClipboard(t.title, "标题已复制到剪贴板");
       else if(k === "del") deleteTask(t.id);

@@ -433,6 +433,53 @@ public class TaskWorkflowService {
         return res;
     }
 
+    /** 领取缺陷：把开发负责人认领给操作者；仅未分配的缺陷可领，已有负责人返回 409。 */
+    @Transactional
+    public Map<String, Object> claimOwner(String userId, String workspaceId, String id) {
+        Task task = lockActiveTask(workspaceId, id);
+        projectAccess.assertViewTask(workspaceId, userId, task);
+        /* 负责人必须是非查看者成员：按项目写权限判定，与编辑负责人同一口径 */
+        projectAccess.assertCapabilityForUpdate(workspaceId, userId, task.getReqId(),
+                AccessPolicyService.CAP_EDIT_WORKITEM);
+        if (!"bug".equals(task.getItemType())) {
+            throw AppException.badRequest("只有缺陷可以领取");
+        }
+        if (Texts.trimToNull(task.getOwnerUserId()) != null || Texts.trimToNull(task.getOwner()) != null) {
+            throw new AppException(409, "该缺陷已有负责人，请刷新后重试");
+        }
+        WorkspaceMember member = memberMapper.selectMember(workspaceId, userId);
+        String name = member == null ? null : Texts.trimToNull(member.getDisplayName());
+        if (name == null && member != null) {
+            name = Texts.trimToNull(member.getUsername());
+        }
+        task.setOwnerUserId(userId);
+        task.setOwner(name == null ? null : Texts.cut(name, 32));
+        if (task.getUpdatedAt() != null) {
+            task.setVersionCheck(Boolean.TRUE);
+        }
+        int updatedRows = taskMapper.update(task);
+        if (Boolean.TRUE.equals(task.getVersionCheck()) && updatedRows == 0) {
+            throw new AppException(409, "任务已被其他人修改，请刷新后重试");
+        }
+        audit.log(userId, workspaceId, id, "update", "领取缺陷，负责人改为自己");
+        log.info("工作项领取缺陷：id={}（操作人 {}）", id, userId);
+        String creator = Texts.trimToNull(task.getCreatedByUserId());
+        if (creator != null && !creator.equals(userId)) {
+            String actor = name == null ? "同事" : name;
+            notificationEvents.notifyActor(userId, creator, workspaceId,
+                    UserNotificationPreferenceService.TASK_UPDATED,
+                    "缺陷已被领取：" + task.getTitle(),
+                    actor + " 领取了缺陷「" + task.getTitle() + "」，开始跟进修复", id, task.getReqId());
+        }
+        Task result = taskMapper.selectById(id);
+        List<Task> batch = Collections.singletonList(result);
+        versionTaskMapper.enrichTasks(workspaceId, batch);
+        publications.enrichTasks(workspaceId, batch);
+        Map<String, Object> res = new LinkedHashMap<String, Object>();
+        res.put("task", result);
+        return res;
+    }
+
     /**
      * 批量改列：逐个走 move 语义（移动日志、完成归档、循环派生都一致）。
      * 批量操作不自动开始计时、不接力计时；任一项失败整批回滚，避免“一半成功”的中间态。

@@ -24,6 +24,7 @@ public final class ApiTokenWritePolicy {
             "POST /api/tasks/*/uncancel",
             "POST /api/tasks/*/reopen",
             "POST /api/tasks/*/test-claim",
+            "POST /api/tasks/*/claim",
             "POST /api/tasks/*/comments",
             "PUT /api/comments/*",
             "POST /api/tasks/*/subtasks",

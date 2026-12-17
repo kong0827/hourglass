@@ -762,15 +762,22 @@ public class TaskCommandService {
         } else {
             t.setOwnerUserId(null);
         }
-        /* 新建时未指定负责人默认由创建人负责；
+        /* 新建时未指定负责人默认由创建人负责；缺陷例外——提单人通常是测试，
+           开发负责人留空等待认领，否则会把测试人员写成开发负责人。
            编辑时明确清空（owner/ownerUserId 都为空）则保持「未分配」，不能再回落创建人，
            否则用户点「未分配」会被悄悄改成操作者本人。oldColumn 为 null 仅新建路径会出现。 */
         boolean creating = oldColumn == null;
+        boolean creatingBug = creating && "bug".equals(Texts.trimToNull(req.getItemType()));
         if (owner == null || owner.isEmpty()) {
-            t.setOwner(creating ? defaultOwner(userId) : "");
-            if (creating) {
-                // 「由我负责」要和新项目一样真正绑定到创建人账号，而不只是一段显示名文本
-                t.setOwnerUserId(userId);
+            if (creatingBug) {
+                t.setOwner("");
+                t.setOwnerUserId(null);
+            } else {
+                t.setOwner(creating ? defaultOwner(userId) : "");
+                if (creating) {
+                    // 「由我负责」要和新项目一样真正绑定到创建人账号，而不只是一段显示名文本
+                    t.setOwnerUserId(userId);
+                }
             }
         } else {
             t.setOwner(Texts.cut(owner, 32));

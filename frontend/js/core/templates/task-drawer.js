@@ -412,11 +412,57 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
       <!-- 主体：内容 / 计划 / 缺陷 / 更多 + 关联 -->
       <div class="task-detail-layout">
         <div class="task-detail-main stack">
-          <section class="drawer-card">
-            <div class="drawer-card-head"><h3>内容</h3></div>
-            <div class="field">
-              <label class="field-label">描述</label>
+          <!-- 内容 / 缺陷信息合并卡：普通工作项=描述+标签；缺陷时同一张卡按「严重度 → 版本/环境 → 复现步骤 → 补充说明」填写 -->
+          <section class="drawer-card" id="fContentCard">
+            <div class="drawer-card-head"><h3 id="fContentTitle">内容</h3></div>
+            <!-- 缺陷字段：仅类型=缺陷时显示，与补充说明同卡，不再被计划/依赖隔开 -->
+            <div id="fDefect" hidden style="margin-bottom:11px">
+              <div class="field" id="fSeverity">
+                <div class="field-label">严重度 <span class="req">*</span></div>
+                <div class="sev-grid" id="sevGrid" role="group" aria-label="严重度" tabindex="-1">
+                  <button class="sev" type="button" data-sev="blocker"><i></i>致命</button>
+                  <button class="sev" type="button" data-sev="critical"><i></i>严重</button>
+                  <button class="sev" type="button" data-sev="major"><i></i>一般</button>
+                  <button class="sev" type="button" data-sev="minor"><i></i>轻微</button>
+                </div>
+                <select id="iSeverity" hidden>
+                  <option value="">请选择</option>
+                  <option value="blocker">致命</option>
+                  <option value="critical">严重</option>
+                  <option value="major">一般</option>
+                  <option value="minor">轻微</option>
+                </select>
+                <span class="err">缺陷必须选择严重度</span>
+              </div>
+              <div class="form-grid" style="margin-top:11px">
+                <div class="field">
+                  <label class="field-label" for="iFoundVersion">发现版本</label>
+                  <select id="iFoundVersion"></select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="iEnvironment">发现环境</label>
+                  <input id="iEnvironment" type="text" maxlength="120" placeholder="浏览器 / 系统 / 环境" autocomplete="off" />
+                </div>
+              </div>
+              <div class="field" style="margin-top:11px">
+                <label class="field-label" for="iReproSteps">复现步骤</label>
+                <textarea id="iReproSteps" maxlength="2000" placeholder="1. 进入…&#10;2. 点击…&#10;3. 期望…实际…" style="min-height:76px"></textarea>
+              </div>
+              <div class="field" id="fRegression" hidden style="margin-top:11px">
+                <label class="field-label" for="iRegression">回归状态</label>
+                <select id="iRegression">
+                  <option value="">未开始</option>
+                  <option value="pending">待回归</option>
+                  <option value="passed">回归通过</option>
+                  <option value="failed">回归失败</option>
+                </select>
+                <span class="hint">随状态流转自动更新回归结果</span>
+              </div>
+            </div>
+            <div class="field" id="fDescField">
+              <label class="field-label" id="fDescLabel">描述</label>
               <div id="iDesc" style="min-height:120px"></div>
+              <span class="hint" id="fDescHint" hidden>补充背景、期望结果与影响范围；复现步骤已在上方单独记录</span>
             </div>
             <div class="field" style="margin-top:11px">
               <div class="field-label"><label for="iTags">标签</label></div>
@@ -638,52 +684,6 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
               </div>
 
               <div class="dep-foot" id="depFoot"></div>
-            </div>
-          </section>
-
-          <!-- 缺陷信息：仅工作项类型为缺陷时显示 -->
-          <section class="drawer-card drawer-card-defect" id="fDefect" hidden>
-            <div class="drawer-card-head"><h3>缺陷信息</h3></div>
-            <div class="field" id="fSeverity">
-              <div class="field-label">严重度 <span class="req">*</span></div>
-              <div class="sev-grid" id="sevGrid" role="group" aria-label="严重度" tabindex="-1">
-                <button class="sev" type="button" data-sev="blocker"><i></i>致命</button>
-                <button class="sev" type="button" data-sev="critical"><i></i>严重</button>
-                <button class="sev" type="button" data-sev="major"><i></i>一般</button>
-                <button class="sev" type="button" data-sev="minor"><i></i>轻微</button>
-              </div>
-              <select id="iSeverity" hidden>
-                <option value="">请选择</option>
-                <option value="blocker">致命</option>
-                <option value="critical">严重</option>
-                <option value="major">一般</option>
-                <option value="minor">轻微</option>
-              </select>
-              <span class="err">缺陷必须选择严重度</span>
-            </div>
-            <div class="form-grid" style="margin-top:11px">
-              <div class="field">
-                <label class="field-label" for="iFoundVersion">发现版本</label>
-                <select id="iFoundVersion"></select>
-              </div>
-              <div class="field">
-                <label class="field-label" for="iEnvironment">发现环境</label>
-                <input id="iEnvironment" type="text" maxlength="120" placeholder="浏览器 / 系统 / 环境" autocomplete="off" />
-              </div>
-            </div>
-            <div class="field" style="margin-top:11px">
-              <label class="field-label" for="iReproSteps">复现步骤</label>
-              <textarea id="iReproSteps" maxlength="2000" placeholder="1. 进入…&#10;2. 点击…&#10;3. 期望…实际…" style="min-height:76px"></textarea>
-            </div>
-            <div class="field" id="fRegression" hidden style="margin-top:11px">
-              <label class="field-label" for="iRegression">回归状态</label>
-              <select id="iRegression">
-                <option value="">未开始</option>
-                <option value="pending">待回归</option>
-                <option value="passed">回归通过</option>
-                <option value="failed">回归失败</option>
-              </select>
-              <span class="hint">随状态流转自动更新回归结果</span>
             </div>
           </section>
 

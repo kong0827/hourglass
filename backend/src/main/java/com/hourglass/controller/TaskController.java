@@ -262,6 +262,12 @@ public class TaskController {
         return ApiResult.ok(workflowService.claimTest(ctx.getUserId(), ctx.getWsId(), id));
     }
 
+    /** 领取缺陷：未分配开发负责人的缺陷一键认领给当前操作者 */
+    @PostMapping("/api/tasks/{id}/claim")
+    public ApiResult<Map<String, Object>> claimOwner(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(workflowService.claimOwner(ctx.getUserId(), ctx.getWsId(), id));
+    }
+
     /** 列表页批量改列：统一走 move 语义 */
     @PostMapping("/api/tasks/bulk-move")
     public ApiResult<Map<String, Object>> bulkMove(@Valid @RequestBody TaskBulkMoveRequest req,
