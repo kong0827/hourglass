@@ -4263,7 +4263,7 @@
                 <span class="spacer"></span>
                 <button class="btn sm" type="button" id="btnCopyInviteLink">添加成员</button>
               </div>
-              <p class="set-hint" id="wsMemberHint" hidden>请生成邀请链接发给同事，对方登录并确认后加入。生成链接时可一次设置项目权限；未分配的项目不可见。</p>
+              <p class="set-hint" id="wsMemberHint" hidden>请生成邀请链接发给同事，无账号可打开链接自助注册，已有账号登录并确认后加入。生成链接时可一次设置项目权限；未分配的项目不可见。</p>
               <div class="cfg-add" id="wsMemberAdd" hidden>
                 <div class="member-search-box">
                   <input type="text" id="wsMemberName" name="member-search" maxlength="32" autocomplete="off"
@@ -4279,9 +4279,9 @@
                   <h3 style="font-size:14px">邀请链接</h3>
                   <span class="meta-right">添加成员后 7 天有效</span>
                 </div>
-                <p class="set-hint" id="inviteHint">把链接发给同事，对方登录后打开链接即可加入。生成时可一次分配项目权限；未分配的项目加入后不可见，之后可随时调整。</p>
+                <p class="set-hint" id="inviteHint">把链接发给同事，无账号可直接打开链接自助注册，已有账号登录后即可加入。生成时可一次分配项目权限；未分配的项目加入后不可见，之后可随时调整。</p>
                 <p class="set-hint" id="inviteNoAccountHint">
-                  <span id="inviteNoAccountText">对方还没有账号？请联系平台管理员先新建账号。</span>
+                  <span id="inviteNoAccountText">对方还没有账号？打开邀请链接即可自助注册，也可由平台管理员先新建账号。</span>
                   <button class="link-btn" type="button" id="btnInviteCreateAccount" hidden>去新建账号</button>
                 </p>
                 <button class="btn sm" type="button" id="btnInviteGen">添加成员</button>
@@ -4857,7 +4857,7 @@
                         <div class="panel" data-set-pane="platform" data-platform-pane="account" id="set-account" hidden>
                           <div class="notice">
                             <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="7.6"/><path d="M10 13.6V9.4"/><path d="M10 6.6h.01"/></svg>
-                            <span>账号由平台管理员创建下发（不开放注册）；共享空间的成员只能通过邀请链接加入——链接发给对方，对方打开并确认后才会成为成员，不会有人被悄悄拉进来。各账号数据完全隔离；删除账号前需先清空其个人空间数据，且至少保留一名平台管理员。</span>
+                            <span>平台不开放公共注册：账号可由平台管理员创建下发，新成员也可凭有效邀请链接自助注册。共享空间的成员只能通过邀请链接加入——链接发给对方，对方打开并确认后才会成为成员，不会有人被悄悄拉进来。各账号数据完全隔离；删除账号前需先清空其个人空间数据，且至少保留一名平台管理员。</span>
                           </div>
                           <p class="set-hint" style="margin:10px 0 0">账号属于平台，空间角色属于某个空间：账号创建后不会自动加入共享空间，需要在「成员与角色」中分配角色。<button class="link-btn" type="button" id="btnAccountGotoMembers">去分配空间角色</button></p>
                           <div class="panel-head" style="margin-top:16px"><h3 style="font-size:14px">新建账号</h3></div>
