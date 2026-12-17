@@ -761,7 +761,12 @@ function loadAllDemands(silent){
 }
 /* 行内编辑与行内动作（评审、排期、关闭等）成功后的刷新：不闪骨架、不回到顶部，
    并还原滚动位置。服务端单页上限 100，加载超过一页时要继续取，否则改一个字段就把列表塌回第一页。 */
+function notifyMineHome(){
+  try{ window.dispatchEvent(new CustomEvent("ds:refresh-mine")); }catch(e){ /* noop */ }
+}
 function refreshDemandsInline(){
+  /* 需求状态变更也影响「我的工作」首页（待我评审 / 我发起的 / 我关注的），显式通知它重取 */
+  notifyMineHome();
   if(demWork.active || listPrefs.viewMode("demand-pool") !== "table"){ loadDemands({ silent:true }); return; }
   var depth = Math.max(DEMAND_TABLE_PAGE, demands.length);
   var view = demandBody.closest(".view");
@@ -8980,12 +8985,14 @@ function toggleDemandWatch(id, btn){
       var next = !!(res && res.watching);
       if(btn) btn.disabled = false;
       demApplyWatchState(id, next);
+      notifyMineHome();
       /* 「我关注的」筛选下取消关注要立刻让卡片消失，撤销时再回来 */
       if(demSmart.watching && !next) loadDemands();
       if(on){
         toastAction("已取消关注", "撤销", function(){
           API.post("/api/demands/" + encodeURIComponent(id) + "/watch", {}).then(function(n){
             demApplyWatchState(id, !!(n && n.watching));
+            notifyMineHome();
             if(demSmart.watching) loadDemands();
             toast("已恢复关注", "fs");
           }).catch(function(ex){ toast(ex.message || "恢复失败", "bad"); });
@@ -9011,12 +9018,14 @@ function toggleDemandWatchFromHeader(btn, layer, id){
         layer.__demWatch = next;
         updateDemandWatchButton(layer, next);
         demApplyWatchState(id, !!(next && next.watching));
+        notifyMineHome();
         if(on){
           toastAction("已取消关注", "撤销", function(){
             API.post("/api/demands/" + encodeURIComponent(id) + "/watch", {}).then(function(n){
               layer.__demWatch = n;
               if(layer.isConnected) updateDemandWatchButton(layer, n);
               demApplyWatchState(id, !!(n && n.watching));
+              notifyMineHome();
               toast("已恢复关注", "fs");
             }).catch(function(ex){ toast(ex.message || "恢复失败", "bad"); });
           }, "fs", 8000);
@@ -9117,6 +9126,7 @@ function openDemandWatchPop(anchor, layer, id){
       layer.__demWatch = next;
       updateDemandWatchButton(layer, next);
       render();
+      notifyMineHome();
     }
     menu.addEventListener("click", function(e){
       var toggle = e.target.closest("[data-dem-watch-toggle]");
