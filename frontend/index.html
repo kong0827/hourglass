@@ -18,6 +18,135 @@
   if(!cfg.showFooter) document.documentElement.classList.add("no-app-foot");
 })();
 </script>
+<script>
+/* 诊断模式（排障临时用）：URL 带 ?diag=1 或桌面端企微内置浏览器（wxwork UA）时，
+   左上角浮层显示内核能力、脚本报错、全屏覆盖元素与每次点击实际命中的元素，截图即可回传取证。
+   面板 pointer-events:none 不改变命中，事件全部用捕获阶段观察；不带条件时不执行任何逻辑。 */
+(function(){
+  var ua = navigator.userAgent || "";
+  var R = /[?&]diag=1(?:&|$)/;
+  var byParam = R.test(location.search) || R.test(location.hash);
+  var byWxwork = /wxwork/i.test(ua) && /Windows|Macintosh/i.test(ua);
+  if(!byParam && !byWxwork) return;
+
+  var t0 = Date.now(), log = [], errs = [], count = 0, panel = null, dot = null, dotTimer = null;
+
+  function desc(el){
+    if(!el) return "(null)";
+    if(el === window) return "window";
+    if(el === document) return "document";
+    var s = el.tagName ? el.tagName.toLowerCase() : String(el.nodeName || "text");
+    if(el.id) s += "#" + el.id;
+    if(el.className && typeof el.className === "string"){
+      var cs = el.className.replace(/\s+/g, " ").replace(/^ | $/g, "").split(" ");
+      if(cs.length && cs[0]) s += "." + cs.slice(0, 3).join(".");
+    }
+    return s;
+  }
+  function esc(s){
+    return String(s).replace(/[&<>]/g, function(c){
+      return c === "&" ? "&amp;" : (c === "<" ? "&lt;" : "&gt;");
+    });
+  }
+  function feat(fn){ try{ return fn() ? "Y" : "N"; }catch(e){ return "err"; } }
+  function paint(){
+    if(!panel || !document.body) return;
+    var vv = window.visualViewport;
+    var feats = [
+      "inert=" + feat(function(){ return ("inert" in HTMLElement.prototype); }),
+      "inset=" + feat(function(){ return window.CSS && CSS.supports && CSS.supports("inset", "0"); }),
+      "has=" + feat(function(){ return window.CSS && CSS.supports && CSS.supports("selector(:has(*))"); }),
+      "sClone=" + typeof structuredClone,
+      "PE=" + typeof PointerEvent
+    ].join(" ");
+    var cover = [], all = document.querySelectorAll("body *");
+    var w = window.innerWidth, h = window.innerHeight;
+    for(var i = 0; i < all.length && i < 5000; i++){
+      var el = all[i];
+      if(el === panel || el === dot) continue;
+      var cs;
+      try{ cs = getComputedStyle(el); }catch(e){ continue; }
+      if(cs.position !== "fixed" && cs.position !== "absolute") continue;
+      if(cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
+      if(cs.pointerEvents === "none") continue;
+      var r = el.getBoundingClientRect();
+      if(r.width >= w * 0.9 && r.height >= h * 0.9){
+        cover.push(desc(el) + "(z=" + (cs.zIndex || "auto") + ")");
+        if(cover.length >= 4) break;
+      }
+    }
+    panel.innerHTML = "<b>诊断模式</b> " + (byParam ? "?diag=1" : "桌面企微自动") + "\n"
+      + "UA " + esc(ua) + "\n"
+      + "视口 " + w + "x" + h + " dpr=" + (window.devicePixelRatio || 1)
+      + (vv ? " vv=" + Math.round(vv.width) + "x" + Math.round(vv.height) + " scale=" + vv.scale : "")
+      + " layout=" + ((document.documentElement.dataset && document.documentElement.dataset.layout) || "?") + "\n"
+      + "特性 " + feats + "\n"
+      + "覆盖层 " + (cover.length ? cover.join(" ") : "无") + "\n"
+      + "报错 " + (errs.length ? errs.join(" | ") : "无") + "\n"
+      + "事件(" + count + "):\n" + (log.length ? log.join("\n") : "（尚未收到任何鼠标/键盘事件）");
+  }
+  function add(line){
+    log.unshift("+" + (Date.now() - t0) + "ms " + line);
+    if(log.length > 8) log.length = 8;
+    paint();
+  }
+  window.addEventListener("error", function(e){
+    errs.unshift((e.message || "error") + " @" + String(e.filename || "").split("/").pop() + ":" + e.lineno);
+    if(errs.length > 3) errs.length = 3;
+    paint();
+  }, true);
+  window.addEventListener("unhandledrejection", function(e){
+    var r = e.reason;
+    errs.unshift("reject " + (r && r.message ? r.message : String(r)));
+    if(errs.length > 3) errs.length = 3;
+    paint();
+  });
+  function mark(x, y){
+    if(!dot){
+      dot = document.createElement("div");
+      dot.style.cssText = "position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid #ff1744;border-radius:50%;background:rgba(255,23,68,.25);z-index:2147483647;pointer-events:none;box-sizing:border-box;";
+      (document.body || document.documentElement).appendChild(dot);
+    }
+    dot.style.left = x + "px";
+    dot.style.top = y + "px";
+    if(dotTimer) clearTimeout(dotTimer);
+    dotTimer = setTimeout(function(){
+      if(dot && dot.parentNode) dot.parentNode.removeChild(dot);
+      dot = null;
+    }, 1600);
+  }
+  ["pointerdown", "mousedown", "mouseup", "click", "touchstart", "keydown"].forEach(function(type){
+    window.addEventListener(type, function(e){
+      count++;
+      var x = (typeof e.clientX === "number") ? e.clientX : -1;
+      var y = (typeof e.clientY === "number") ? e.clientY : -1;
+      var line = type;
+      if(type === "keydown") line += " " + (e.key || "");
+      else line += " (" + Math.round(x) + "," + Math.round(y) + ")";
+      line += " target=" + desc(e.target);
+      if(type === "click" || type === "pointerdown" || type === "mousedown"){
+        var hit = null;
+        try{ if(x >= 0 && document.elementFromPoint) hit = document.elementFromPoint(x, y); }catch(_){}
+        line += " hit=" + desc(hit);
+        if(hit && e.target && hit !== e.target
+          && !(e.target.contains && e.target.contains(hit))
+          && !(hit.contains && hit.contains(e.target))) line += " ⚠不一致";
+        if(x >= 0) mark(x, y);
+      }
+      add(line);
+    }, true);
+  });
+  function mount(){
+    panel = document.createElement("div");
+    panel.id = "hgDiag";
+    panel.style.cssText = "position:fixed;left:8px;top:8px;z-index:2147483646;width:460px;max-width:92vw;max-height:62vh;overflow:hidden;background:rgba(17,19,24,.92);color:#e6edf3;font:11px/1.45 Consolas,Menlo,monospace;padding:8px 10px;border-radius:8px;white-space:pre-wrap;word-break:break-all;pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.35);text-align:left;";
+    (document.body || document.documentElement).appendChild(panel);
+    paint();
+  }
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
+  else mount();
+})();
+</script>
 <!-- 首屏只阻塞加载外壳/看板/列表/抽屉/助手共用的样式；其余视图样式由 core/view-css.js 随视图懒加载，
      登录/注册页样式由 login.html/join.html 自行引用。 -->
 <link rel="stylesheet" href="css/tokens.css" />
