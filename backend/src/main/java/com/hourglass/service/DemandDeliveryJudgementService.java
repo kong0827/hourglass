@@ -24,6 +24,7 @@ import java.util.Objects;
  * <p>真实发布证据始终优先；没有真实发布时才采用人工“已交付”的生效日期。
  * 修改判定采用“撤销旧记录 + 新增记录”，保留完整历史；撤销后恢复自动派生结果。
  * 判定绑定当时的目标版本，需求换版本后旧判定不再参与派生。
+ * 已完成需求可选待发布 / 已交付；已通过未排期需求只能补录为已交付，且不改变主状态。
  */
 @Service
 public class DemandDeliveryJudgementService {
@@ -70,8 +71,12 @@ public class DemandDeliveryJudgementService {
         }
         String reason = requireReason(body.getNote());
         Demand demand = lockManageableDemand(userId, workspaceId, id, body.getRevision());
-        if (!"done".equals(demand.getStatus())) {
-            throw AppException.badRequest("只有已完成需求可以维护人工交付判定");
+        String status = demand.getStatus();
+        if (!"done".equals(status) && !"pass".equals(status)) {
+            throw AppException.badRequest("只有已通过或已完成需求可以维护人工交付判定");
+        }
+        if ("pass".equals(status) && !"delivered".equals(stage)) {
+            throw AppException.badRequest("已通过未排期需求只能判定为已交付");
         }
 
         DemandDeliveryJudgement active = judgementMapper.selectActive(workspaceId, id);

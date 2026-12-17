@@ -64,6 +64,8 @@ var transcript = [];
 var draft = null;
 var requestId = "";
 var missing = [];
+/* 需求判已交付后的「补录工作项发布」确认卡：与服务器草稿分开，不占 requestId */
+var pubFollow = null;
 /* 多步计划卡：与单步草稿共用 #aiDraftSlot，同一会话只保留一张 */
 var planState = null;
 var planRequestId = "";
@@ -325,6 +327,7 @@ function resetChat(){
   history = [];
   transcript = [];
   clearDraft();
+  clearPubFollow();
   closeCaseDraftDialog();
   partialEl = null;
   lastBotActionsEl = null;
@@ -386,6 +389,7 @@ function openSession(sid){
   /* 先把当前这段收起来，再换成选中的会话 */
   persistSession();
   clearDraft();
+  clearPubFollow();
   closeCaseDraftDialog();
   partialEl = null;
   sessionId = target.id;
@@ -428,6 +432,7 @@ function clearLocalHistory(){
   history = [];
   transcript = [];
   clearDraft();
+  clearPubFollow();
   partialEl = null;
   lastBotActionsEl = null;
   clearAttachments();
@@ -494,6 +499,7 @@ function buildDom(){
       '</div>' +
       '<div class="ai-msgs" id="aiMsgs"></div>' +
     '</div>' +
+    '<div class="ai-pub-follow" id="aiPubFollowSlot" hidden></div>' +
     '<div class="ai-draft-slot" id="aiDraftSlot" hidden></div>' +
     '<form class="ai-compose" id="aiForm">' +
       '<div class="ai-attach-list" id="aiAttachList" hidden></div>' +
@@ -520,6 +526,7 @@ function buildDom(){
     welcomeSub: panel.querySelector("#aiWelcomeSub"),
     suggest: panel.querySelector("#aiSuggest"),
     draftSlot: panel.querySelector("#aiDraftSlot"),
+    pubFollowSlot: panel.querySelector("#aiPubFollowSlot"),
     form: panel.querySelector("#aiForm"),
     input: panel.querySelector("#aiInput"),
     send: panel.querySelector("#aiSend"),
@@ -592,6 +599,15 @@ function bind(){
     var planRebindEl = e.target.closest("[data-ai-plan-rebind]");
     if(planRebindEl){ planRebindByEl(planRebindEl); return; }
     if(e.target.closest("[data-ai-discard]")){ clearDraft(); return; }
+    if(e.target.closest("[data-ai-pf-close]")){ closePubFollow(); return; }
+    if(e.target.closest("[data-ai-pf-dismiss]")){ dismissPubFollow(); return; }
+    if(e.target.closest("[data-ai-pf-to-confirm]")){ pubFollowGoConfirm(); return; }
+    var pfSubmit = e.target.closest("[data-ai-pf-submit]");
+    if(pfSubmit){ submitPubFollow(pfSubmit); return; }
+    if(e.target.closest("[data-ai-pf-preview]")){ previewPubFollow(); return; }
+    if(e.target.closest("[data-ai-pf-undo]")){ undoPubFollow(); return; }
+    if(e.target.closest("[data-ai-pf-open-board]")){ goHref("#/board"); return; }
+    if(e.target.closest("[data-ai-pf-go-release]")){ gotoPubRelease(); return; }
     var attachDel = e.target.closest("[data-ai-attach-remove]");
     if(attachDel){
       pendingImages.splice(Number(attachDel.getAttribute("data-ai-attach-remove")), 1);
@@ -647,6 +663,28 @@ function bind(){
       }
       syncGapPicker(wrap2);
     }
+  });
+  els.pubFollowSlot.addEventListener("input", function(e){
+    if(!pubFollow) return;
+    if(e.target.id === "aiPfNote"){
+      pubFollow.note = e.target.value;
+      if(pubFollow.errorNote && e.target.value.trim()){
+        pubFollow.errorNote = false;
+        e.target.classList.remove("ai-pub-err");
+      }
+    } else if(e.target.id === "aiPfDate"){
+      pubFollow.effectiveOn = e.target.value;
+    }
+  });
+  els.pubFollowSlot.addEventListener("change", function(e){
+    if(!pubFollow) return;
+    if(e.target.id === "aiPfDate"){ pubFollow.effectiveOn = e.target.value; return; }
+    var pick = e.target.closest("[data-ai-pf-pick]");
+    if(!pick) return;
+    pubFollow.selected[pick.getAttribute("data-ai-pf-pick")] = pick.checked;
+    var row = pick.closest(".ai-pub-row");
+    if(row) row.classList.toggle("is-off", !pick.checked);
+    refreshPubConfirmState();
   });
   els.draftSlot.addEventListener("input", function(e){
     if(planState) onPlanEdit(e);
@@ -6361,7 +6399,7 @@ function releasePlanActionBody(){
   return html;
 }
 
-/* demand_delivery_judge：已完成需求的人工交付判定补录 / 撤销 */
+/* demand_delivery_judge：已通过未排期 / 已完成需求的人工交付判定补录 / 撤销 */
 function demandDeliveryBody(){
   var html = "";
   if(!draft.demandId && (draft.demandCandidates || []).length){
@@ -6370,7 +6408,7 @@ function demandDeliveryBody(){
   }
   if(draft.demandId){
     html += '<div class="ai-target"><div class="ai-target-meta">' +
-      (draft.projectName ? esc(draft.projectName) + " · " : "") + '已完成需求</div>' +
+      (draft.projectName ? esc(draft.projectName) + " · " : "") + esc(draft.demandStatusName || "已完成") + '需求</div>' +
       '<div class="ai-target-title">' + esc(draft.demandTitle || "") + '</div></div>';
   } else {
     html += tpWarn("还没有唯一匹配到需求，请换更精确的标题关键词。");
@@ -6378,8 +6416,11 @@ function demandDeliveryBody(){
   html += '<label class="ai-field"><span>动作</span><select data-ai-dd-action>' +
     optionsHTML(DELIVERY_ACTION_OPTIONS, draft.deliveryAction || "judge", "请选择").html + '</select></label>';
   if(draft.deliveryAction !== "revoke"){
+    var stageOptions = draft.demandStatus === "pass"
+      ? DELIVERY_STAGE_OPTIONS.filter(function(o){ return o.value === "delivered"; })
+      : DELIVERY_STAGE_OPTIONS;
     html += '<label class="ai-field"><span>判定阶段 <em class="req">必填</em></span><select data-ai-dd-stage>' +
-      optionsHTML(DELIVERY_STAGE_OPTIONS, draft.deliveryStage || "", "请选择").html + '</select></label>';
+      optionsHTML(stageOptions, draft.deliveryStage || "", "请选择").html + '</select></label>';
   }
   html += '<label class="ai-field"><span>生效日期</span><input type="date" data-ai-dd-date max="' +
     publicationToday() + '" value="' + esc(draft.deliveryEffectiveOn || publicationToday()) + '" /></label>';
@@ -15264,6 +15305,367 @@ function hashParams(){
   return out;
 }
 
+/* ==================== 需求判已交付 · 补录工作项发布 ====================
+   需求人工判定为「已交付」保存成功后，由需求页调起这里：
+   先在面板给出提示，用户点「去确认」才出现勾选+原因表单，确认后才批量调
+   /api/tasks/publication-judgement/batch。只补人工标记（徽标与发布态筛选），
+   不写正式发布记录、不改需求交付派生；真实发布来源只引导去补录发布记录。 */
+
+var PUB_FOLLOW_STATE_TEXT = {
+  effective: { text:"生产生效", cls:"tag-success", title:"来自正式生产发布记录" },
+  partial: { text:"生产部分生效", cls:"tag-neutral", title:"来自正式生产发布记录" },
+  rolled_back: { text:"生产已回滚", cls:"tag-neutral", title:"来自正式生产发布记录" },
+  unknown: { text:"生产覆盖未知", cls:"tag-neutral", title:"来自正式生产发布记录" }
+};
+
+function pubBadgeHTML(task){
+  if(task && task.manualPublished === true){
+    return '<span class="tag tag-neutral" title="人工补录的历史发布事实，不代表当前生产生效">已发布（人工）</span>';
+  }
+  var meta = PUB_FOLLOW_STATE_TEXT[task && task.publicationState]
+    || { text:"未发布", cls:"ghost", title:"尚无正式发布记录，也未人工标记" };
+  return '<span class="tag ' + esc(meta.cls) + '" title="' + esc(meta.title) + '">' + esc(meta.text) + '</span>';
+}
+
+function pubHeadHTML(mark, title){
+  return '<div class="ai-draft-head"><span class="ai-pub-ico" aria-hidden="true">' + esc(mark) + '</span>'
+    + '<span>' + esc(title) + '</span>'
+    + '<button class="ai-icon-btn" type="button" data-ai-pf-close aria-label="关闭">' + icon("close", 14) + '</button></div>';
+}
+
+function normalizePubFollow(data){
+  var tasks = Array.isArray(data && data.tasks) ? data.tasks : [];
+  var doneTasks = tasks.filter(function(t){
+    return t && !t.deletedAt && t.boardColumn === "done";
+  });
+  var source = data && data.source === "release" ? "release" : "manual";
+  var st = {
+    demandId: (data && data.demandId) || "",
+    demandTitle: (data && data.demandTitle) || "",
+    reqId: (data && data.reqId) || "",
+    versionId: (data && data.versionId) || "",
+    source: source,
+    totalCount: tasks.length,
+    doneCount: doneTasks.length,
+    view: "prompt",
+    rawCount: 0,
+    skippedNoPerm: 0,
+    formalOkCount: 0,
+    cand: [],
+    releaseMissing: [],
+    selected: {},
+    effectiveOn: publicationToday(),
+    note: "",
+    markedIds: [],
+    markedTitles: [],
+    markedCount: 0,
+    busy: false,
+    errorNote: false
+  };
+  function lackFormal(t){
+    return t.publicationState !== "effective" && t.publicationState !== "partial";
+  }
+  if(source === "release"){
+    st.releaseMissing = doneTasks.filter(lackFormal);
+    if(!st.releaseMissing.length) return null;
+    st.formalOkCount = doneTasks.length - st.releaseMissing.length;
+    st.view = "release";
+    return st;
+  }
+  var needMark = doneTasks.filter(function(t){
+    return lackFormal(t) && t.manualPublished !== true;
+  });
+  st.rawCount = needMark.length;
+  if(!st.rawCount) return null;
+  var judgeable = needMark.filter(function(t){ return t.canJudgePublication === true; });
+  if(!judgeable.length){ st.view = "noperm"; return st; }
+  st.skippedNoPerm = st.rawCount - judgeable.length;
+  if(judgeable.length > 100){ st.view = "toolarge"; return st; }
+  st.cand = judgeable;
+  judgeable.forEach(function(t){ st.selected[t.id] = true; });
+  return st;
+}
+
+function openPublicationFollowUp(data){
+  if(!enabled) return;
+  if(!els) initAssistant();
+  if(!els) return;
+  var st = normalizePubFollow(data);
+  if(!st) return;
+  pubFollow = st;
+  openPanel();
+  renderPubFollow();
+}
+
+function clearPubFollow(){
+  pubFollow = null;
+  if(!els) return;
+  els.pubFollowSlot.hidden = true;
+  els.pubFollowSlot.innerHTML = "";
+}
+
+function renderPubFollow(){
+  if(!pubFollow){ clearPubFollow(); return; }
+  var slot = els.pubFollowSlot;
+  slot.hidden = false;
+  slot.innerHTML = pubFollowHTML(pubFollow);
+  slot.scrollTop = 0;
+}
+
+function pubFollowSelected(){
+  if(!pubFollow) return [];
+  return pubFollow.cand.filter(function(t){ return pubFollow.selected[t.id] !== false; });
+}
+
+function pubFollowHTML(st){
+  var html = '<div class="ai-draft-card ai-pub-card" data-pf-view="' + esc(st.view) + '">';
+  if(st.view === "prompt"){
+    var cand = st.cand;
+    return html
+      + pubHeadHTML("!", "是否同步补录工作项发布？")
+      + '<div class="ai-target">'
+        + '<div class="ai-target-title">' + esc(st.demandTitle || "本需求") + '</div>'
+        + '<div class="ai-target-meta">关联 ' + st.totalCount + ' 个工作项 · 已完成 ' + st.doneCount + ' 项 · '
+          + '<b>待补录 ' + cand.length + ' 项</b>（未发布 / 已回滚 / 覆盖未知，且尚未人工标记）</div>'
+      + '</div>'
+      + '<div class="ai-pub-list">'
+        + cand.map(function(t){
+            return '<div class="ai-pub-row"><input type="checkbox" disabled aria-hidden="true">'
+              + '<span class="nm" title="' + esc(t.title) + '">' + esc(t.title) + '</span>' + pubBadgeHTML(t) + '</div>';
+          }).join("")
+      + '</div>'
+      + (st.skippedNoPerm > 0
+        ? '<div class="ai-draft-note">另有 ' + st.skippedNoPerm + ' 项你无「人工标记工作项发布」权限，不会纳入本次标记。</div>'
+        : '')
+      + '<div class="ai-draft-note">将标记为「已发布（人工）」：只影响徽标与发布态筛选，不写正式发布记录，也不改变需求交付派生结果。</div>'
+      + '<div class="ai-draft-foot">'
+        + '<button class="btn sm" type="button" data-ai-pf-dismiss>暂不处理</button>'
+        + '<button class="btn sm primary" type="button" data-ai-pf-to-confirm>去确认（' + cand.length + ' 项）</button>'
+      + '</div></div>';
+  }
+  if(st.view === "confirm"){
+    var picked = pubFollowSelected().length;
+    return html
+      + pubHeadHTML("✓", "批量标记工作项发布")
+      + '<div class="ai-target">'
+        + '<div class="ai-target-title">' + esc(st.demandTitle || "本需求") + '</div>'
+        + '<div class="ai-target-meta">来自人工交付判定 · 待补录 ' + st.cand.length + ' 项 · 已选 '
+          + '<b id="aiPfSelCount">' + picked + '</b> / ' + st.cand.length + ' 项</div>'
+      + '</div>'
+      + '<div class="ai-field"><span>待标记工作项（可取消勾选）</span>'
+        + '<div class="ai-pub-list is-checkable">'
+        + st.cand.map(function(t){
+            var on = st.selected[t.id] !== false;
+            return '<label class="ai-pub-row' + (on ? '' : ' is-off') + '"><input type="checkbox" data-ai-pf-pick="'
+              + esc(t.id) + '"' + (on ? ' checked' : '') + '><span class="nm" title="' + esc(t.title) + '">'
+              + esc(t.title) + '</span>' + pubBadgeHTML(t) + '</label>';
+          }).join("")
+        + '</div></div>'
+      + '<label class="ai-field"><span>生效日期</span><input type="date" id="aiPfDate" value="'
+        + esc(st.effectiveOn) + '" max="' + esc(publicationToday()) + '"></label>'
+      + '<label class="ai-field"><span>标记原因 <em class="req">必填</em></span>'
+        + '<textarea id="aiPfNote" maxlength="500"' + (st.errorNote ? ' class="ai-pub-err"' : '')
+        + ' placeholder="例如：需求人工判定已交付，补录历史工作项发布事实">' + esc(st.note) + '</textarea></label>'
+      + '<div class="ai-draft-note">动作：标记为「已发布（人工）」。只补徽标与发布态筛选，不写正式发布记录；之后可逐条撤销。</div>'
+      + '<div class="ai-draft-foot">'
+        + '<button class="btn sm" type="button" data-ai-pf-preview>预览变更</button>'
+        + '<button class="btn sm" type="button" data-ai-pf-dismiss>放弃</button>'
+        + '<button class="btn sm primary" id="aiPfConfirm" type="button" data-ai-pf-submit'
+          + (picked && !st.busy ? '' : ' disabled') + '>'
+          + esc(st.busy ? "标记中…" : (picked ? "确认标记（" + picked + " 项）" : "确认标记")) + '</button>'
+      + '</div></div>';
+  }
+  if(st.view === "done"){
+    return html
+      + pubHeadHTML("✓", "执行成功")
+      + '<div class="ai-target">'
+        + '<div class="ai-target-title">已把 ' + st.markedCount + ' 个工作项标记为「已发布（人工）」</div>'
+        + '<div class="ai-target-meta">' + esc(st.demandTitle || "") + '</div>'
+      + '</div>'
+      + '<ul class="ai-pub-done">' + st.markedTitles.map(function(title){
+          return '<li>' + esc(title) + '</li>';
+        }).join("") + '</ul>'
+      + '<div class="ai-draft-note">只影响徽标与「发布态」筛选，未写正式发布记录，未改变需求交付派生结果；台账已记录，可随时撤销。</div>'
+      + '<div class="ai-draft-foot">'
+        + '<button class="btn sm" type="button" data-ai-pf-open-board>打开看板</button>'
+        + '<button class="btn sm" type="button" data-ai-pf-undo' + (st.busy ? ' disabled' : '') + '>'
+          + esc(st.busy ? "撤销中…" : "撤销本次标记") + '</button>'
+      + '</div></div>';
+  }
+  if(st.view === "release"){
+    return html
+      + pubHeadHTML("i", "不建议人工标记")
+      + '<div class="ai-target">'
+        + '<div class="ai-target-title">' + esc(st.demandTitle || "本需求") + '</div>'
+        + '<div class="ai-target-meta">需求已由正式生产发布交付：关联 ' + st.totalCount + ' 个工作项中 '
+          + st.formalOkCount + ' 项已由正式发布记录派生为生效。</div>'
+      + '</div>'
+      + '<div class="ai-pub-list">'
+        + st.releaseMissing.map(function(t){
+            return '<div class="ai-pub-row"><input type="checkbox" disabled aria-hidden="true">'
+              + '<span class="nm" title="' + esc(t.title) + '">' + esc(t.title) + '</span>' + pubBadgeHTML(t) + '</div>';
+          }).join("")
+      + '</div>'
+      + '<div class="ai-draft-note">来源为正式生产发布：应补齐发布记录而不是打人工徽标，否则会出现「需求已交付但工作项无发布证据」的假一致。</div>'
+      + '<div class="ai-pub-warn">这 ' + st.releaseMissing.length + ' 项缺有效正式发布记录，是否去版本发布页补录本次发布？</div>'
+      + '<div class="ai-draft-foot">'
+        + '<button class="btn sm" type="button" data-ai-pf-dismiss>暂不处理</button>'
+        + '<button class="btn sm primary" type="button" data-ai-pf-go-release>去补录发布记录（' + st.releaseMissing.length + ' 项）</button>'
+      + '</div></div>';
+  }
+  if(st.view === "noperm"){
+    return html
+      + pubHeadHTML("!", "暂不能一键补录")
+      + '<div class="ai-pub-plain">本需求还有 <b>' + st.rawCount + ' 个</b>关联工作项未发布，但当前空间未开放「人工标记工作项发布」，或你没有该权限。<br>'
+        + '未生成一键标记卡；可联系空间管理员在「设置 → 工作流 → 发布权限」开启，或直接在交付页签查看缺证据清单。</div>'
+      + '<div class="ai-draft-foot"><button class="btn sm" type="button" data-ai-pf-dismiss>知道了</button></div>'
+      + '</div>';
+  }
+  return html
+    + pubHeadHTML("!", "待补录工作项过多")
+    + '<div class="ai-pub-plain">待补录共 <b>' + st.rawCount + ' 项</b>，超过单次 100 条上限；未生成一键确认卡，请先在需求的交付页签收窄范围或分批处理。</div>'
+    + '<div class="ai-draft-foot"><button class="btn sm" type="button" data-ai-pf-dismiss>知道了</button></div>'
+    + '</div>';
+}
+
+function refreshPubConfirmState(){
+  if(!pubFollow || !els) return;
+  var n = pubFollowSelected().length;
+  var cnt = els.pubFollowSlot.querySelector("#aiPfSelCount");
+  if(cnt) cnt.textContent = String(n);
+  var btn = els.pubFollowSlot.querySelector("[data-ai-pf-submit]");
+  if(btn){
+    btn.disabled = !n || pubFollow.busy;
+    btn.textContent = pubFollow.busy ? "标记中…" : (n ? "确认标记（" + n + " 项）" : "确认标记");
+  }
+}
+
+function pubFollowGoConfirm(){
+  if(!pubFollow || pubFollow.view !== "prompt" || pubFollow.busy) return;
+  pubFollow.view = "confirm";
+  pubFollow.effectiveOn = pubFollow.effectiveOn || publicationToday();
+  renderPubFollow();
+}
+
+function previewPubFollow(){
+  if(!pubFollow) return;
+  var picked = pubFollowSelected();
+  if(!picked.length){ toast("还没有勾选任何工作项", "warn"); return; }
+  toast("将标记 " + picked.length + " 项：" + picked.map(function(t){ return t.title; }).join("、"), "fs");
+}
+
+function submitPubFollow(btn){
+  if(!pubFollow || pubFollow.busy || pubFollow.view !== "confirm") return;
+  var dateEl = els.pubFollowSlot.querySelector("#aiPfDate");
+  var noteEl = els.pubFollowSlot.querySelector("#aiPfNote");
+  var date = String(pubFollow.effectiveOn || (dateEl ? dateEl.value : "") || "").trim();
+  var note = String(pubFollow.note || (noteEl ? noteEl.value : "") || "").trim();
+  pubFollow.effectiveOn = date;
+  pubFollow.note = note;
+  if(!date){ toast("请选择标记生效日期", "warn"); if(dateEl) dateEl.focus(); return; }
+  if(date > publicationToday()){ toast("生效日期不能晚于今天", "warn"); if(dateEl) dateEl.focus(); return; }
+  if(!note){
+    pubFollow.errorNote = true;
+    renderPubFollow();
+    var nextNote = els.pubFollowSlot.querySelector("#aiPfNote");
+    if(nextNote) nextNote.focus();
+    toast("请填写标记原因", "warn");
+    return;
+  }
+  var picked = pubFollowSelected();
+  if(!picked.length){ toast("至少选择 1 个待标记工作项", "warn"); return; }
+  var st = pubFollow;
+  var ids = picked.map(function(t){ return t.id; });
+  st.busy = true;
+  if(btn){ btn.disabled = true; btn.textContent = "标记中…"; }
+  API.post("/api/tasks/publication-judgement/batch", { taskIds: ids, effectiveOn: date, note: note })
+    .then(function(res){
+      if(pubFollow !== st) return;
+      st.busy = false;
+      st.markedIds = ids.slice();
+      st.markedTitles = picked.map(function(t){ return t.title; });
+      st.markedCount = (res && typeof res.marked === "number") ? res.marked : ids.length;
+      st.view = "done";
+      renderPubFollow();
+      toast("已标记 " + st.markedCount + " 个工作项为「已发布（人工）」", "fs");
+      refreshDemandAfterPubFollow(st.demandId);
+    }).catch(function(ex){
+      if(pubFollow !== st) return;
+      st.busy = false;
+      refreshPubConfirmState();
+      toast(ex.message || "批量标记失败", "bad");
+    });
+}
+
+function undoPubFollow(){
+  if(!pubFollow || pubFollow.busy || pubFollow.view !== "done") return;
+  var st = pubFollow;
+  if(!st.markedIds || !st.markedIds.length) return;
+  UI.showPrompt({ title:"撤销本次标记", desc:"撤销后这些工作项恢复为原发布状态；正式发布记录不受影响，历史记录保留。",
+    label:"撤销原因（必填）", required:true, maxLength:500, okText:"撤销标记" }).then(function(note){
+    if(note === null) return;
+    if(!note.trim()){ toast("请填写撤销原因", "warn"); return; }
+    if(pubFollow !== st || st.busy) return;
+    st.busy = true;
+    renderPubFollow();
+    API.post("/api/tasks/publication-judgement/batch/revoke", { taskIds: st.markedIds, note: note.trim() })
+      .then(function(res){
+        if(pubFollow !== st) return;
+        st.busy = false;
+        var n = (res && typeof res.revoked === "number") ? res.revoked : st.markedIds.length;
+        clearPubFollow();
+        toast("已撤销 " + n + " 项人工标记", "fs");
+        refreshDemandAfterPubFollow(st.demandId);
+      }).catch(function(ex){
+        if(pubFollow !== st) return;
+        st.busy = false;
+        renderPubFollow();
+        toast(ex.message || "撤销标记失败", "bad");
+      });
+  });
+}
+
+function closePubFollow(){
+  if(!pubFollow){ clearPubFollow(); return; }
+  if(pubFollow.view === "prompt" || pubFollow.view === "confirm" || pubFollow.view === "release"){
+    dismissPubFollow();
+    return;
+  }
+  clearPubFollow();
+}
+
+function dismissPubFollow(){
+  if(!pubFollow) return;
+  var view = pubFollow.view;
+  clearPubFollow();
+  if(view === "prompt" || view === "confirm"){
+    appendNote("已选择暂不处理，不会写入任何工作项。之后可在需求交付页签或直接对我说“把本需求未发布的工作项标为已发布”。");
+  } else if(view === "release"){
+    appendNote("已选择暂不处理。之后可在版本发布页补录正式发布记录。");
+  }
+}
+
+function refreshDemandAfterPubFollow(demandId){
+  loadView("demands").then(function(m){
+    if(!m || !demandId) return;
+    if(typeof m.refreshDemandDetailIfOpen === "function") m.refreshDemandDetailIfOpen(demandId);
+  }).catch(function(){ /* 刷新失败不影响已完成的标记结果 */ });
+}
+
+function gotoPubRelease(){
+  if(!pubFollow) return;
+  var reqId = pubFollow.reqId;
+  var versionId = pubFollow.versionId;
+  if(!reqId || !versionId){
+    toast("该需求未关联目标版本，请先在需求详情绑定版本后再补录发布记录", "warn");
+    return;
+  }
+  closePanel();
+  showView("version").then(function(){ return loadView("version"); }).then(function(m){
+    if(m && typeof m.openVersionDetail === "function") m.openVersionDetail(reqId, versionId, "releases");
+  }).catch(function(){ /* 版本页加载失败时停留在当前页 */ });
+}
+
 /* ==================== 站内跳转 ==================== */
 
 function goHref(href){
@@ -15369,7 +15771,7 @@ function focusAssistantInput(){
 function isAssistantBusy(){ return busy; }
 
 export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith, closeAssistant,
-  dockAssistant, undockAssistant, isAssistantDocked, focusAssistantInput, isAssistantBusy };
+  openPublicationFollowUp, dockAssistant, undockAssistant, isAssistantDocked, focusAssistantInput, isAssistantBusy };
 
 /* 模块求值即初始化：各调用方（静态视图 / 动态 import）都假定拿到导出时面板已就绪。
    预览稿把模块全部打进单文件，由 main 显式初始化，这里不重复执行。 */

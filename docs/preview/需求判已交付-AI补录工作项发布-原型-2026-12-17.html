@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>需求判已交付 → AI 提示补录工作项发布 · 原型 · 2026-12-17</title>
+<style>
+  :root{
+    --surface:#FFFFFF; --surface-2:#F9FAFB; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#3370FF; --primary-fg:#2B5FD9; --primary-soft:#EFF4FF; --primary-border:#B7CDF7;
+    --success-fg:#389E0D; --success-soft:#F0F9EB; --success-border:#C2E7B0;
+    --warn-fg:#D48806; --warn-soft:#FFF7E6; --warn-border:#FFE58F;
+    --danger-fg:#CF1322; --danger-soft:#FFF1F0; --danger-border:#FFA39E;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+    --shadow-sm:0 1px 2px rgba(16,24,40,.06);
+    --shadow-md:0 4px 16px rgba(16,24,40,.12),0 1px 2px rgba(16,24,40,.06);
+    --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  html[data-theme="dark"]{
+    --surface:#161A22; --surface-2:#1C212B; --surface-sunken:#222834; --surface-hover:#242B38;
+    --border:#2C3442; --border-strong:#3A4456;
+    --text:#E7EAF0; --text-2:#B5BDCB; --text-3:#8C95A6; --text-4:#6B7485;
+    --primary:#5B8CFF; --primary-fg:#8AAEFF; --primary-soft:#1E2A45; --primary-border:#31456F;
+    --success-fg:#73C24D; --success-soft:#1B2A18; --success-border:#2E4527;
+    --warn-fg:#E6A23C; --warn-soft:#2E2616; --warn-border:#4A3C1E;
+    --danger-fg:#F26A6A; --danger-soft:#2E1A1A; --danger-border:#4C2A2A;
+    --shadow-sm:0 1px 2px rgba(0,0,0,.3);
+    --shadow-md:0 4px 16px rgba(0,0,0,.4),0 1px 2px rgba(0,0,0,.3);
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{margin:0;font-family:var(--font);color:var(--text);background:var(--surface);font-size:13px;-webkit-font-smoothing:antialiased;}
+
+  /* 原型条 */
+  .strip{height:38px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#101828;color:#fff;font-size:12px;}
+  .strip b{font-weight:600;white-space:nowrap;}
+  .strip .sp{flex:1;}
+  .strip .tip{color:rgba(255,255,255,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .pbtn{border:1px solid rgba(255,255,255,.16);background:transparent;color:rgba(255,255,255,.82);font:inherit;font-size:12px;padding:4px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;}
+  .pbtn.on{background:#fff;color:#101828;border-color:#fff;font-weight:600;}
+  .pbtn:hover:not(.on){background:rgba(255,255,255,.1);}
+
+  .app{display:grid;grid-template-columns:208px 1fr;height:calc(100vh - 38px);overflow:hidden;}
+
+  /* 侧栏 */
+  .side{border-right:1px solid var(--border);padding:12px 10px;display:flex;flex-direction:column;gap:2px;background:var(--surface-2);overflow:hidden;}
+  .ws{display:flex;align-items:center;gap:9px;padding:4px 8px 12px;}
+  .ws .av{width:28px;height:28px;border-radius:8px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center;font-weight:700;font-size:12px;}
+  .ws .t{font-size:12.5px;font-weight:600;line-height:1.3;}
+  .ws .s{font-size:11px;color:var(--text-4);}
+  .grp{margin:10px 8px 4px;font-size:11px;color:var(--text-4);letter-spacing:.4px;}
+  .nav a{display:flex;align-items:center;gap:8px;height:31px;padding:0 8px;border-radius:7px;color:var(--text-2);text-decoration:none;font-size:12.5px;}
+  .nav a.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .nav a .dot{width:6px;height:6px;border-radius:50%;background:var(--border-strong);}
+  .nav a.on .dot{background:var(--primary);}
+
+  /* 主区 */
+  .main{min-width:0;display:flex;flex-direction:column;overflow:hidden;background:var(--surface);}
+  .topbar{flex:none;height:46px;display:flex;align-items:center;gap:8px;padding:0 18px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--text-3);}
+  .topbar .sp{flex:1;}
+  .topbar b{color:var(--text);font-weight:600;}
+  .content{flex:1;overflow:auto;padding:18px 22px 28px;}
+  .dem-head{display:flex;align-items:flex-start;gap:10px;}
+  .dem-title{margin:0;font-size:17px;font-weight:700;letter-spacing:-.1px;line-height:1.35;}
+  .dem-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:12px;color:var(--text-3);}
+  .tag{display:inline-flex;align-items:center;height:21px;padding:0 8px;border-radius:var(--r-pill);font-size:11.5px;background:var(--surface-sunken);color:var(--text-2);white-space:nowrap;}
+  .tag.success{background:var(--success-soft);color:var(--success-fg);}
+  .tag.warn{background:var(--warn-soft);color:var(--warn-fg);}
+  .tag.primary{background:var(--primary-soft);color:var(--primary-fg);}
+  .tag.ghost{background:transparent;border:1px solid var(--border);color:var(--text-3);}
+  .tabs{display:flex;gap:16px;border-bottom:1px solid var(--border);margin:14px 0 14px;}
+  .tabs .tab{padding:8px 0;font-size:13px;color:var(--text-3);border-bottom:2px solid transparent;cursor:pointer;margin-bottom:-1px;background:none;border-top:0;border-left:0;border-right:0;font-family:inherit;}
+  .tabs .tab.on{color:var(--primary-fg);border-bottom-color:var(--primary);font-weight:600;}
+  .card{border:1px solid var(--border);border-radius:var(--r-md);padding:13px 15px;margin-bottom:12px;background:var(--surface);}
+  .card h4{margin:0 0 10px;font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:8px;}
+  .foot-note{font-size:11.5px;color:var(--text-3);line-height:1.6;margin:0;}
+  .kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 18px;}
+  .kv .k{font-size:11.5px;color:var(--text-4);margin-bottom:3px;}
+  .kv .v{font-size:12.5px;color:var(--text);}
+  table{width:100%;border-collapse:collapse;font-size:12px;}
+  th{text-align:left;font-weight:500;color:var(--text-3);font-size:11.5px;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  td{padding:8px;border-bottom:1px solid var(--border);color:var(--text-2);vertical-align:middle;}
+  tr:last-child td{border-bottom:0;}
+  td .tt{color:var(--text);font-weight:500;}
+  .judge-cur{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
+  .muted{color:var(--text-4);}
+
+  /* 弹窗 */
+  .mask{position:absolute;inset:0;background:rgba(16,24,40,.42);display:flex;align-items:flex-start;justify-content:center;padding:64px 20px;overflow:auto;z-index:20;}
+  .sheet{width:460px;max-width:100%;background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--shadow-md);border:1px solid var(--border);}
+  .sheet-h{display:flex;align-items:center;padding:14px 16px 4px;}
+  .sheet-h h3{margin:0;font-size:14px;font-weight:600;flex:1;}
+  .sheet-b{padding:8px 16px 16px;display:flex;flex-direction:column;gap:11px;}
+  .xbtn{border:0;background:transparent;color:var(--text-3);cursor:pointer;font-size:16px;line-height:1;padding:2px 4px;border-radius:6px;}
+  .field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--text-2);}
+  .field > span{font-weight:500;}
+  .req{color:var(--danger-fg);font-style:normal;font-size:11px;margin-left:3px;}
+  .input{border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;padding:7px 9px;width:100%;}
+  .input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft);}
+  .input.err{border-color:var(--danger-fg);box-shadow:0 0 0 3px var(--danger-soft);}
+  textarea.input{resize:vertical;min-height:72px;line-height:1.55;}
+  .row{display:flex;align-items:center;gap:8px;}
+  .btn{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text-2);font:inherit;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:500;}
+  .btn.primary:hover{filter:brightness(.95);}
+  .btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+  .btn.link{border-color:transparent;background:transparent;color:var(--primary-fg);padding:0 4px;height:auto;}
+  .btn.sm{height:27px;font-size:12px;padding:0 10px;}
+  .btn[disabled]{opacity:.5;cursor:not-allowed;}
+
+  /* 右侧 AI 面板 */
+  .layout{display:flex;min-width:0;height:100%;}
+  .main-wrap{flex:1;min-width:0;display:flex;flex-direction:column;}
+  .ai-col{width:392px;flex:none;border-left:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;overflow:hidden;}
+  .ai-head{flex:none;height:46px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--border);font-size:13px;font-weight:600;background:var(--surface);}
+  .ai-head .ai-dot{width:20px;height:20px;border-radius:6px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:10.5px;font-weight:700;}
+  .ai-head .sp{flex:1;}
+  .ai-head .sub{font-size:11px;color:var(--text-4);font-weight:400;}
+  .ai-body{flex:1;overflow:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;}
+  .bubble{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.65;color:var(--text-2);box-shadow:var(--shadow-sm);}
+  .bubble b{color:var(--text);font-weight:600;}
+  .bubble.user{align-self:flex-end;background:var(--primary-soft);border-color:var(--primary-border);color:var(--text);max-width:85%;}
+  .ai-draft{background:var(--surface);border:1px solid var(--primary-border);border-radius:10px;box-shadow:var(--shadow-sm);overflow:hidden;}
+  .ai-draft-h{display:flex;align-items:center;gap:7px;padding:10px 12px;font-size:12.5px;font-weight:600;border-bottom:1px solid var(--border);}
+  .ai-draft-h .ico{width:18px;height:18px;border-radius:5px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center;font-size:11px;}
+  .ai-draft-h .sp{flex:1;}
+  .ai-draft-b{padding:11px 12px;display:flex;flex-direction:column;gap:9px;}
+  .ai-target{border:1px solid var(--border);border-radius:8px;background:var(--surface-2);padding:8px 10px;}
+  .ai-target .t{font-size:12.5px;font-weight:600;color:var(--text);}
+  .ai-target .m{font-size:11.5px;color:var(--text-3);margin-top:2px;line-height:1.55;}
+  .ai-field{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--text-3);}
+  .ai-field > span{font-weight:500;}
+  .ai-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+  .ai-list label{display:flex;align-items:center;gap:8px;padding:7px 9px;border-bottom:1px solid var(--border);font-size:12px;cursor:pointer;background:var(--surface);}
+  .ai-list label:last-child{border-bottom:0;}
+  .ai-list label:hover{background:var(--surface-hover);}
+  .ai-list input{accent-color:var(--primary);margin:0;}
+  .ai-list .nm{flex:1;min-width:0;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ai-draft-f{display:flex;align-items:center;gap:7px;padding:10px 12px;border-top:1px solid var(--border);background:var(--surface-2);}
+  .ai-draft-f .sp{flex:1;}
+  .ai-note{font-size:11px;color:var(--text-3);line-height:1.6;background:var(--surface-sunken);border-radius:7px;padding:7px 9px;}
+  .ai-note.warn{background:var(--warn-soft);color:var(--warn-fg);}
+  .ai-note.ok{background:var(--success-soft);color:var(--success-fg);}
+  .ai-suggest{display:flex;gap:7px;flex-wrap:wrap;margin-top:2px;}
+  .chip{border:1px solid var(--primary-border);background:var(--surface);color:var(--primary-fg);font:inherit;font-size:11.5px;padding:4px 10px;border-radius:var(--r-pill);cursor:pointer;}
+  .chip:hover{background:var(--primary-soft);}
+  .receipt{display:flex;flex-direction:column;gap:8px;}
+  .receipt .line{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text);}
+  .receipt .okdot{width:16px;height:16px;border-radius:50%;background:var(--success-soft);color:var(--success-fg);display:grid;place-items:center;font-size:10px;flex:none;}
+  .receipt ul{margin:0;padding-left:17px;color:var(--text-2);font-size:12px;line-height:1.75;}
+
+  .hidden{display:none !important;}
+  @media (max-width:1280px){ .ai-col{width:352px;} .kv{grid-template-columns:repeat(2,minmax(0,1fr));} }
+  @media (max-width:1060px){ .side{display:none;} .app{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<div class="strip">
+  <b>原型：需求判已交付 → AI 提示补录工作项发布</b>
+  <button class="pbtn" data-view="judge">1 判定弹窗</button>
+  <button class="pbtn" data-view="prompt">2 保存后提示</button>
+  <button class="pbtn" data-view="confirm">3 确认卡</button>
+  <button class="pbtn" data-view="done">4 执行回执</button>
+  <button class="pbtn" data-view="release">5 真实发布分支</button>
+  <button class="pbtn" data-view="noperm">6 无权限分支</button>
+  <span class="sp"></span>
+  <span class="tip" id="stripTip"></span>
+  <button class="pbtn" id="btnTheme">切换深色</button>
+</div>
+<div class="app">
+  <aside class="side">
+    <div class="ws"><div class="av">东</div><div><div class="t">东证研发空间</div><div class="s">需求与交付</div></div></div>
+    <div class="grp">工作</div>
+    <nav class="nav">
+      <a href="javascript:;"><span class="dot"></span>我的工作</a>
+      <a href="javascript:;"><span class="dot"></span>需求池</a>
+      <a href="javascript:;"><span class="dot"></span>看板</a>
+      <a href="javascript:;"><span class="dot"></span>版本与发布</a>
+    </nav>
+    <div class="grp">当前项目</div>
+    <nav class="nav">
+      <a href="javascript:;" class="on"><span class="dot"></span>订单中心</a>
+      <a href="javascript:;"><span class="dot"></span>测试管理</a>
+      <a href="javascript:;"><span class="dot"></span>文档</a>
+    </nav>
+  </aside>
+  <div class="layout">
+    <div class="main-wrap">
+      <header class="topbar">
+        <span>需求池</span><span>/</span><span>订单中心</span><span>/</span><b id="bcTitle">订单中心对接企业微信审批</b>
+        <span class="sp"></span>
+        <span class="sub" id="topHint"></span>
+      </header>
+      <div class="content" id="content"></div>
+      <div id="modalSlot"></div>
+    </div>
+    <aside class="ai-col" id="aiCol">
+      <div class="ai-head"><span class="ai-dot">AI</span>AI 助手 <span class="sp"></span><span class="sub" id="aiSub">上下文：当前需求</span></div>
+      <div class="ai-body" id="aiBody"></div>
+    </aside>
+  </div>
+</div>
+<div id="toast" class="hidden" style="position:fixed;left:50%;bottom:34px;transform:translateX(-50%);background:#101828;color:#fff;font-size:12.5px;padding:8px 14px;border-radius:8px;z-index:99;box-shadow:var(--shadow-md);"></div>
+
+<script>
+(function(){
+  /* ---------- 同源示例数据：计数、徽标、列表都由这一份派生 ---------- */
+  var DEMAND = {
+    id:"d-1024", title:"订单中心对接企业微信审批", status:"done",
+    deliveryStage:"delivered", stageSource:"manual",
+    manual:{stage:"delivered", effectiveOn:"2026-12-17", by:"孔祥劲", at:"2026-12-17 10:12", reason:"历史项目迁移补录：审批流已随 12 月旧系统下线一并交付"},
+    version:"V2.4 订单审批改造"
+  };
+  var TASKS = [
+    {id:"t1", title:"审批流对接-企微侧回调", col:"done", state:"unpublished", manual:false},
+    {id:"t2", title:"审批单同步接口联调", col:"done", state:"unpublished", manual:false},
+    {id:"t3", title:"历史审批单数据迁移脚本", col:"done", state:"rolled_back", manual:false},
+    {id:"t4", title:"审批结果消息推送", col:"done", state:"effective", manual:false},
+    {id:"t5", title:"审批异常重试与告警", col:"done", state:"unknown", manual:false},
+    {id:"t6", title:"旧审批人配置兼容", col:"canceled", state:"unpublished", manual:false}
+  ];
+  var STATE_TEXT = {
+    effective:["生产生效","success"], partial:["生产部分生效",""], rolled_back:["生产已回滚",""],
+    unknown:["生产覆盖未知",""], unpublished:["未发布",""]
+  };
+  var COL_TEXT = {done:"已完成", canceled:"已取消"};
+
+  function isPublished(t){ return t.manual || t.state === "effective" || t.state === "partial"; }
+  /* 候选集：已完成、未取消、未由正式记录发布、尚未人工标记 */
+  function candidates(){
+    return TASKS.filter(function(t){
+      return t.col === "done" && !t.manual && t.state !== "effective" && t.state !== "partial";
+    });
+  }
+
+  var state = {
+    view:"judge",
+    tab:"delivery",
+    selected:{},
+    reason:"",
+    date:"2026-12-17",
+    reasonErr:false,
+    dismissed:false,
+    executed:false
+  };
+
+  var VIEW_TIP = {
+    judge:"人工交付判定弹窗：保存后按来源判断是否提示补录（此处为人工判定 → 走候选提示）。",
+    prompt:"保存成功后 AI 面板给出「是否把关联工作项标记为已发布（人工）」确认提示，不自动执行。",
+    confirm:"确认卡：候选集由同一份工作项数据派生；原因必填，生效日期默认今天；不写正式发布记录。",
+    done:"执行回执：只写人工标记（徽标 + 发布态筛选），任务徽标同步更新，可撤销。",
+    release:"真实发布来源分支：需求已由正式生产发布交付，不提供人工标记，改为提示补录正式发布记录。",
+    noperm:"无「人工标记工作项发布」权限：不弹确认卡，只说明缺口，不出现不可点击的按钮。"
+  };
+  var TAB_LABELS = {overview:"概览", delivery:"交付", logs:"动态"};
+
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function pubBadge(t){
+    if(t.manual){
+      return '<span class="tag ghost" title="人工补录的历史发布事实，不代表当前生产生效">已发布（人工）</span>';
+    }
+    var meta = STATE_TEXT[t.state] || ["未发布",""];
+    return '<span class="tag ' + meta[1] + '">' + meta[0] + '</span>';
+  }
+  function stageTag(){
+    if(state.view === "release"){
+      return '<span class="tag success">已交付</span> <span class="muted">来源：正式生产发布</span>';
+    }
+    if(state.view === "judge" && !state.executed && !state.dismissed && state.manualSaved !== true){
+      return '<span class="tag warn">已完成 · 待发布</span>';
+    }
+    return '<span class="tag primary">已交付</span> <span class="muted">来源：人工判定</span>';
+  }
+
+  /* ---------- 主内容：需求详情 ---------- */
+  function renderContent(){
+    var cand = candidates();
+    var doneCount = TASKS.filter(function(t){ return t.col === "done"; }).length;
+    var deliveredRows = TASKS.map(function(t){
+      return '<tr><td><span class="tt">' + esc(t.title) + '</span></td>'
+        + '<td>' + COL_TEXT[t.col] + '</td>'
+        + '<td>' + pubBadge(t) + '</td>'
+        + '<td class="muted">' + (t.manual ? '人工标记' : (t.state === 'unpublished' ? '—' : '正式发布记录')) + '</td></tr>';
+    }).join("");
+    var html = '';
+    html += '<div class="dem-head"><div>'
+      + '<h1 class="dem-title">' + esc(DEMAND.title) + '</h1>'
+      + '<div class="dem-meta">'
+      + '<span class="tag success">已完成</span>'
+      + '<span>交付阶段：' + stageTag() + '</span>'
+      + '<span>目标版本：' + esc(DEMAND.version) + '</span>'
+      + '<span>负责人：李明</span>'
+      + '</div></div></div>';
+
+    html += '<div class="tabs">'
+      + Object.keys(TAB_LABELS).map(function(k){
+          var extra = k === "delivery" ? '（' + TASKS.length + '）' : '';
+          return '<button class="tab' + (state.tab === k ? ' on' : '') + '" data-tab="' + k + '">' + TAB_LABELS[k] + extra + '</button>';
+        }).join("")
+      + '</div>';
+
+    if(state.tab === "overview"){
+      html += '<div class="card"><h4>基本信息</h4><div class="kv">'
+        + '<div><div class="k">状态</div><div class="v">已完成</div></div>'
+        + '<div><div class="k">交付阶段</div><div class="v">' + (state.view === "judge" && state.manualSaved !== true ? "待判定" : "已交付") + '</div></div>'
+        + '<div><div class="k">目标版本</div><div class="v">' + esc(DEMAND.version) + '</div></div>'
+        + '<div><div class="k">相关负责人</div><div class="v">李明</div></div>'
+        + '</div></div>';
+    } else if(state.tab === "delivery"){
+      html += '<div class="card"><h4>人工交付判定</h4>';
+      if(state.view === "release"){
+        html += '<div class="judge-cur"><span class="tag success">已交付</span></div>'
+          + '<p class="foot-note">交付阶段由正式生产发布派生（真实发布证据优先），不存在人工判定记录。</p>';
+      } else if(state.view === "judge" && state.manualSaved !== true){
+        html += '<p class="foot-note">尚未判定。当前可判定为「已完成 · 待发布」或「已交付」。</p>'
+          + '<div style="margin-top:9px"><button class="btn sm soft" data-open-judge>人工判定</button></div>';
+      } else {
+        html += '<div class="judge-cur">' + stageTag() + '</div>'
+          + '<p class="foot-note">生效 2026-12-17 · 孔祥劲 · 2026-12-17 10:12</p>'
+          + '<p class="foot-note">原因：' + esc(DEMAND.manual.reason) + '</p>'
+          + '<p class="foot-note" style="margin-top:5px">真实生产发布记录始终优先；人工判定只用于补录缺失证据。</p>';
+      }
+      html += '</div>';
+      html += '<div class="card"><h4>关联工作项 <span class="tag ghost">已完成 ' + doneCount + ' / 共 ' + TASKS.length + ' 项</span>'
+        + (cand.length ? '<span class="tag warn" style="margin-left:auto">待补发布 ' + cand.length + ' 项</span>' : '')
+        + '</h4>'
+        + '<table><thead><tr><th>工作项</th><th>状态</th><th>生产发布</th><th>依据</th></tr></thead><tbody>'
+        + deliveredRows + '</tbody></table>'
+        + '<p class="foot-note" style="margin-top:8px">任务发布不等于需求业务验收；人工标记只补徽标与「发布态」筛选，不写正式发布记录。</p>'
+        + '</div>';
+    } else {
+      html += '<div class="card"><h4>动态</h4><ul class="foot-note" style="margin:0;padding-left:17px;line-height:2">'
+        + '<li>2026-12-17 10:12 · 孔祥劲 · 人工判定交付阶段：已交付</li>'
+        + '<li>2026-12-16 17:40 · 李明 · 审批结果消息推送 移入「已完成」</li>'
+        + '<li>2026-12-12 09:15 · 李明 · 排期到版本 V2.4 订单审批改造</li>'
+        + '</ul></div>';
+    }
+    document.getElementById("content").innerHTML = html;
+    document.getElementById("topHint").textContent = TAB_LABELS[state.tab];
+  }
+
+  /* ---------- 判定弹窗 ---------- */
+  function renderModal(){
+    var slot = document.getElementById("modalSlot");
+    if(state.view !== "judge"){ slot.innerHTML = ""; return; }
+    var stage = state.judgeStage || "delivered";
+    var reason = state.reason;
+    slot.innerHTML = '<div class="mask"><div class="sheet" role="dialog" aria-modal="true">'
+      + '<div class="sheet-h"><h3>人工交付判定</h3><button class="xbtn" data-close-judge aria-label="关闭">×</button></div>'
+      + '<div class="sheet-b">'
+      + '<p class="foot-note">人工判定只用于补录缺失证据；真实生产发布记录始终优先。判定绑定当前目标版本，换版本后旧判定不再生效。</p>'
+      + '<label class="field"><span>判定阶段</span><select class="input" id="jStage">'
+      + '<option value="donePending"' + (stage === "donePending" ? " selected" : "") + '>已完成 · 待发布</option>'
+      + '<option value="delivered"' + (stage === "delivered" ? " selected" : "") + '>已交付</option>'
+      + '</select></label>'
+      + '<label class="field"><span>生效日期</span><input class="input" type="date" id="jDate" value="' + esc(state.date) + '" max="2026-12-17"></label>'
+      + '<label class="field"><span>判定原因' + (state.reasonErr ? '<em class="req">必填</em>' : '') + '</span>'
+      + '<textarea class="input' + (state.reasonErr ? ' err' : '') + '" id="jNote" rows="4" maxlength="500" placeholder="例如：历史项目迁移补录，审批流已随旧系统下线一并交付">' + esc(reason) + '</textarea></label>'
+      + (stage === "delivered"
+          ? '<div class="ai-note">保存后，AI 会检查本需求关联的工作项：有未发布的已完成项时，给出「补录为已发布（人工）」确认提示，由你决定是否执行。</div>'
+          : '<div class="ai-note">判定为「待发布」时不会触发工作项补录提示。</div>')
+      + '<div class="row"><span style="flex:1"></span>'
+      + '<button class="btn" data-close-judge>取消</button>'
+      + '<button class="btn primary" id="jSave">保存判定</button></div>'
+      + '</div></div></div>';
+  }
+
+  /* ---------- 右栏 AI 助手 ---------- */
+  function renderAi(){
+    var cand = candidates();
+    var selectedIds = cand.filter(function(t){ return state.selected[t.id] !== false; }).map(function(t){ return t.id; });
+    var body = document.getElementById("aiBody");
+    var html = "";
+    if(state.view === "judge"){
+      html += '<div class="bubble">我可以查看当前需求、处理交付判定，也能批量标记工作项的发布状态。保存人工判定后，我会先问你确认，不会自动改任何工作项。</div>';
+      html += '<div class="ai-suggest"><button class="chip" data-tip="需求判为已交付后，怎么做工作项补录？">需求判已交付后呢？</button><button class="chip" data-tip="人工标记和正式发布记录什么区别？">人工标记与正式发布</button></div>';
+    } else if(state.view === "prompt" || (state.view === "confirm" && !state.executed)){
+      html += '<div class="bubble"><b>人工判定已保存。</b>真实发布证据仍然优先。</div>';
+      if(state.dismissed){
+        html += '<div class="bubble">已记录「暂不处理」，不会写入任何工作项。之后可在交付页签或直接对我说“把本需求未发布的工作项标为已发布”。</div>';
+      } else {
+        html += '<div class="ai-draft" data-draft="followup">'
+          + '<div class="ai-draft-h"><span class="ico">!</span>是否同步补录工作项发布？<span class="sp"></span></div>'
+          + '<div class="ai-draft-b">'
+          + '<div class="ai-target"><div class="t">' + esc(DEMAND.title) + '</div>'
+          + '<div class="m">关联 ' + TASKS.length + ' 个工作项 · 已完成 ' + TASKS.filter(function(t){return t.col==='done';}).length + ' 项 · '
+          + '<b>待补录 ' + cand.length + ' 项</b>（未发布 / 已回滚 / 覆盖未知，且尚未人工标记）</div></div>'
+          + '<div class="ai-list">'
+          + cand.map(function(t){
+              return '<label><input type="checkbox" disabled><span class="nm">' + esc(t.title) + '</span>' + pubBadge(t) + '</label>';
+            }).join("")
+          + '</div>'
+          + '<div class="ai-note">将标记为「已发布（人工）」：只影响徽标与发布态筛选，不写正式发布记录，也不改变需求交付派生结果。</div>'
+          + '<div class="ai-draft-f"><span class="sp"></span>'
+          + '<button class="btn sm" data-dismiss-follow>暂不处理</button>'
+          + '<button class="btn sm primary" data-go-confirm>去确认（' + cand.length + ' 项）</button></div>'
+          + '</div></div>';
+      }
+    } else if(state.view === "confirm" && !state.executed){
+      /* 由上面分支处理，不会到这里 */
+    }
+    if(state.view === "confirm" && !state.executed){
+      html = '<div class="bubble"><b>人工判定已保存。</b>真实发布证据仍然优先。</div>'
+        + '<div class="ai-draft" data-draft="confirm">'
+        + '<div class="ai-draft-h"><span class="ico">✓</span>批量标记工作项发布<span class="sp"></span><span class="muted" style="font-weight:400;font-size:11px">确认后一次提交</span></div>'
+        + '<div class="ai-draft-b">'
+        + '<div class="ai-target"><div class="t">' + esc(DEMAND.title) + '</div>'
+        + '<div class="m">来自人工交付判定 · 待补录 ' + cand.length + ' 项 · 已选 <b id="selCount">' + selectedIds.length + '</b> / ' + cand.length + ' 项</div></div>'
+        + '<div class="ai-field"><span>待标记工作项（可取消勾选）</span>'
+        + '<div class="ai-list" id="candList">'
+        + cand.map(function(t){
+            var on = state.selected[t.id] !== false;
+            return '<label><input type="checkbox" data-pick="' + t.id + '"' + (on ? ' checked' : '') + '><span class="nm">' + esc(t.title) + '</span>' + pubBadge(t) + '</label>';
+          }).join("")
+        + '</div></div>'
+        + '<div class="row" style="gap:8px">'
+        + '<label class="ai-field" style="flex:1"><span>生效日期</span><input class="input" type="date" id="pubDate" value="' + esc(state.date) + '" max="2026-12-17"></label>'
+        + '</div>'
+        + '<label class="ai-field"><span>标记原因 <em class="req">必填</em></span>'
+        + '<textarea class="input' + (state.reasonErr ? ' err' : '') + '" id="pubNote" maxlength="500" placeholder="例如：需求人工判定已交付，补录历史工作项发布事实">' + esc(state.reason) + '</textarea></label>'
+        + '<div class="ai-note">动作：标记为「已发布（人工）」。只补徽标与发布态筛选，不写正式发布记录；之后可逐条撤销。</div>'
+        + '<div class="ai-draft-f">'
+        + '<button class="btn sm" data-preview-diff>预览变更</button>'
+        + '<button class="btn sm" data-dismiss-follow>放弃</button>'
+        + '<span class="sp"></span>'
+        + '<button class="btn sm primary" id="pubConfirm"' + (selectedIds.length ? '' : ' disabled') + '>确认标记' + (selectedIds.length ? '（' + selectedIds.length + ' 项）' : '') + '</button>'
+        + '</div></div></div>';
+    }
+    if(state.view === "done"){
+      var doneMarked = TASKS.filter(function(t){ return t.manual; });
+      html += '<div class="bubble"><b>人工判定已保存。</b>真实发布证据仍然优先。</div>';
+      html += '<div class="ai-draft"><div class="ai-draft-h"><span class="ico">✓</span>执行成功<span class="sp"></span></div><div class="ai-draft-b"><div class="receipt">'
+        + '<div class="line"><span class="okdot">✓</span><span>已把 <b>' + doneMarked.length + '</b> 个工作项标记为「已发布（人工）」</span></div>'
+        + '<ul>' + doneMarked.map(function(t){ return '<li>' + esc(t.title) + '</li>'; }).join("") + '</ul>'
+        + '<div class="ai-note ok">只影响徽标与「发布态」筛选，未写正式发布记录，未改变需求交付派生结果。</div>'
+        + '</div></div><div class="ai-draft-f">'
+        + '<button class="btn sm" data-open-board>打开看板</button>'
+        + '<button class="btn sm" data-undo-mark>撤销本次标记</button>'
+        + '<span class="sp"></span><span class="muted" style="font-size:11px">台账已记录，可随时撤销</span>'
+        + '</div></div>';
+      html += '<div class="bubble">需要的话我还可以帮你：<div class="ai-suggest" style="margin-top:6px">'
+        + '<button class="chip" data-tip="已生成本需求补录台账摘要（原型示意）">查看补录台账</button>'
+        + '<button class="chip" data-tip="可继续检查本需求验证用例覆盖（原型示意）">检查用例覆盖</button></div></div>';
+    }
+    if(state.view === "release"){
+      var formalOk = TASKS.filter(function(t){ return t.state === "effective" || t.state === "partial"; }).length;
+      var missing = TASKS.filter(function(t){ return t.col === "done" && t.state !== "effective" && t.state !== "partial"; });
+      html += '<div class="bubble"><b>需求已由正式生产发布交付</b>（版本 ' + esc(DEMAND.version) + ' 发布成功）。关联 ' + TASKS.length + ' 个工作项中 ' + formalOk + ' 项已由正式发布记录派生为生效。</div>';
+      html += '<div class="ai-draft"><div class="ai-draft-h"><span class="ico">i</span>不建议人工标记<span class="sp"></span></div><div class="ai-draft-b">'
+        + '<div class="ai-target"><div class="t">' + esc(DEMAND.title) + '</div><div class="m">来源为正式生产发布：应补齐发布记录而不是打人工徽标，否则会出现「需求已交付但工作项无发布证据」的假一致。</div></div>'
+        + '<div class="ai-list">'
+        + missing.map(function(t){
+            return '<label><input type="checkbox" disabled><span class="nm">' + esc(t.title) + '</span>' + pubBadge(t) + '</label>';
+          }).join("")
+        + '</div>'
+        + '<div class="ai-note warn">这 ' + missing.length + ' 项缺有效正式发布记录，是否去版本发布页补录本次发布？</div>'
+        + '<div class="ai-draft-f"><span class="sp"></span><button class="btn sm" data-dismiss-follow>暂不处理</button>'
+        + '<button class="btn sm primary" data-go-release>去补录发布记录（' + missing.length + ' 项）</button></div>'
+        + '</div></div>';
+    }
+    if(state.view === "noperm"){
+      html += '<div class="bubble"><b>人工判定已保存。</b>真实发布证据仍然优先。</div>';
+      html += '<div class="bubble">本需求还有 <b>' + cand.length + ' 个</b>关联工作项未发布，但当前空间未开放「人工标记工作项发布」，或你没有该权限。<br>未生成一键标记卡；可联系空间管理员在「设置 → 能力与权限」开启，或直接在交付页签查看缺证据清单。</div>';
+    }
+    body.innerHTML = html;
+  }
+
+  function renderStrip(){
+    Array.prototype.forEach.call(document.querySelectorAll(".pbtn[data-view]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-view") === state.view);
+    });
+    document.getElementById("stripTip").textContent = VIEW_TIP[state.view] || "";
+    document.getElementById("btnTheme").textContent = document.documentElement.getAttribute("data-theme") === "dark" ? "切换浅色" : "切换深色";
+  }
+
+  var toastTimer = 0;
+  function toast(msg){
+    var el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.add("hidden"); }, 2200);
+  }
+
+  function render(){
+    renderContent();
+    renderModal();
+    renderAi();
+    renderStrip();
+  }
+
+  /* ---------- 视图切换 ---------- */
+  function setView(v){
+    state.view = v;
+    state.reasonErr = false;
+    state.dismissed = false;
+    state.executed = false;
+    state.manualSaved = (v !== "judge");
+    if(v === "judge"){
+      state.tab = "delivery";
+      state.reason = "";
+      state.date = "2026-12-17";
+      state.selected = {};
+      TASKS.forEach(function(t){ t.manual = false; });
+    }
+    if(v === "confirm" || v === "done"){
+      candidates().forEach(function(t){ if(state.selected[t.id] === undefined) state.selected[t.id] = true; });
+    }
+    if(v === "done"){
+      candidates().forEach(function(t){ if(state.selected[t.id] !== false) t.manual = true; });
+      state.executed = true;
+    }
+    if(v === "release" || v === "noperm" || v === "prompt"){
+      TASKS.forEach(function(t){ t.manual = false; });
+    }
+    if(v === "release"){
+      state.tab = "delivery";
+    }
+    location.hash = v;
+    render();
+  }
+
+  document.querySelector(".strip").addEventListener("click", function(e){
+    var b = e.target.closest(".pbtn[data-view]");
+    if(b){ setView(b.getAttribute("data-view")); }
+  });
+  document.getElementById("btnTheme").addEventListener("click", function(){
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+    renderStrip();
+  });
+
+  document.addEventListener("click", function(e){
+    if(e.target.closest("[data-tab]")){
+      state.tab = e.target.closest("[data-tab]").getAttribute("data-tab");
+      render(); return;
+    }
+    if(e.target.closest("[data-open-judge]")){ setView("judge"); return; }
+    if(e.target.closest("[data-close-judge]")){ setView("prompt"); return; }
+    if(e.target.id === "jSave"){
+      var note = document.getElementById("jNote").value.trim();
+      var stage = document.getElementById("jStage").value;
+      var date = document.getElementById("jDate").value;
+      state.date = date || state.date;
+      state.judgeStage = stage;
+      if(!date){ toast("请选择判定生效日期"); return; }
+      if(!note){
+        state.reason = "";
+        state.reasonErr = true;
+        render();
+        var n = document.getElementById("jNote"); if(n) n.focus();
+        toast("请填写判定原因");
+        return;
+      }
+      state.reason = note;
+      state.reasonErr = false;
+      state.executed = false;
+      if(stage === "donePending"){
+        state.view = "prompt";
+        state.manualSaved = true;
+        state.dismissed = true;
+        render(); renderStrip();
+        toast("判定已保存为「已完成 · 待发布」，不触发工作项补录提示");
+      } else {
+        setView("prompt");
+        state.reason = note;
+        state.manualSaved = true;
+        toast("人工判定已保存，真实发布证据仍然优先");
+        render();
+      }
+      return;
+    }
+    if(e.target.closest("[data-go-confirm]")){
+      if(!Object.keys(state.selected).length){
+        candidates().forEach(function(t){ state.selected[t.id] = true; });
+      }
+      setView("confirm"); return;
+    }
+    if(e.target.closest("[data-dismiss-follow]")){
+      state.dismissed = true;
+      render();
+      toast("已选择暂不处理，未写入任何工作项");
+      return;
+    }
+    if(e.target.closest("[data-preview-diff]")){
+      var ids = candidates().filter(function(t){ return state.selected[t.id] !== false; });
+      toast("将标记 " + ids.length + " 项：" + ids.map(function(t){ return t.title; }).join("、"));
+      return;
+    }
+    if(e.target.id === "pubConfirm"){
+      var note2 = document.getElementById("pubNote").value.trim();
+      var d2 = document.getElementById("pubDate").value;
+      state.reason = note2;
+      state.date = d2 || state.date;
+      if(!note2){
+        state.reasonErr = true;
+        render();
+        var pn = document.getElementById("pubNote"); if(pn) pn.focus();
+        toast("请填写标记原因");
+        return;
+      }
+      state.reasonErr = false;
+      var picked = 0;
+      candidates().forEach(function(t){
+        if(state.selected[t.id] !== false){ t.manual = true; picked++; }
+      });
+      if(!picked){ toast("至少选择 1 个待标记工作项"); return; }
+      state.executed = true;
+      state.view = "done";
+      location.hash = "done";
+      render();
+      toast("已标记 " + picked + " 个工作项为「已发布（人工）」");
+      return;
+    }
+    if(e.target.closest("[data-undo-mark]")){
+      TASKS.forEach(function(t){ t.manual = false; });
+      setView("confirm");
+      toast("已撤销本次人工标记（原型示意）");
+      return;
+    }
+    if(e.target.closest("[data-open-board]")){ toast("打开看板并定位到本需求关联工作项（原型示意）"); return; }
+    if(e.target.closest("[data-go-release]")){ toast("前往版本发布页补录正式发布记录（原型示意）"); return; }
+    var chip = e.target.closest(".chip[data-tip]");
+    if(chip){ toast(chip.getAttribute("data-tip")); return; }
+  });
+
+  document.addEventListener("input", function(e){
+    var t = e.target;
+    if(t.id === "jNote"){ state.reason = t.value; if(state.reasonErr && t.value.trim()){ state.reasonErr = false; t.classList.remove("err"); } }
+    if(t.id === "pubNote"){ state.reason = t.value; if(state.reasonErr && t.value.trim()){ state.reasonErr = false; t.classList.remove("err"); } }
+    if(t.id === "jDate"){ state.date = t.value; }
+    if(t.id === "pubDate"){ state.date = t.value; }
+  });
+
+  document.addEventListener("change", function(e){
+    var pick = e.target.closest("[data-pick]");
+    if(pick){
+      state.selected[pick.getAttribute("data-pick")] = pick.checked;
+      var sc = document.getElementById("selCount");
+      if(sc) sc.textContent = candidates().filter(function(t){ return state.selected[t.id] !== false; }).length;
+      var confirmBtn = document.getElementById("pubConfirm");
+      if(confirmBtn){
+        var n = candidates().filter(function(t){ return state.selected[t.id] !== false; }).length;
+        confirmBtn.textContent = n ? "确认标记（" + n + " 项）" : "确认标记";
+        confirmBtn.disabled = !n;
+      }
+      return;
+    }
+    if(e.target.id === "jStage"){
+      state.judgeStage = e.target.value;
+      renderModal();
+      return;
+    }
+  });
+
+  var params = new URLSearchParams(location.search);
+  if(params.get("theme") === "dark") document.documentElement.setAttribute("data-theme", "dark");
+  var initial = (location.hash || "").replace(/^#/, "");
+  var ok = ["judge","prompt","confirm","done","release","noperm"].indexOf(initial) >= 0;
+  setView(ok ? initial : (params.get("view") || "judge"));
+  if(params.get("tab") && TAB_LABELS[params.get("tab")]){
+    state.tab = params.get("tab");
+    render();
+  }
+})();
+</script>
+</body>
+</html>

@@ -40,7 +40,7 @@ class DemandDeliveryJudgementServiceTest {
         demand.setId("D1");
         demand.setWorkspaceId("W1");
         demand.setReqId("R1");
-        /* 人工交付判定只补充已完成需求 */
+        /* 已完成可选待发布 / 已交付；已通过未排期只能判定为已交付 */
         demand.setStatus("done");
         demand.setRevision(4L);
         demand.setVersionId("V1");
@@ -88,6 +88,24 @@ class DemandDeliveryJudgementServiceTest {
     }
 
     @Test
+    void judgeAllowsPassDemandAsDeliveredWithoutVersion() {
+        demand.setStatus("pass");
+        demand.setVersionId(null);
+        when(judgements.selectActive("W1", "D1")).thenReturn(null);
+
+        service.judge("U1", "W1", "D1", body("delivered", LocalDate.of(2026, 11, 1), "历史已交付", 4L));
+
+        ArgumentCaptor<DemandDeliveryJudgement> captor = ArgumentCaptor.forClass(DemandDeliveryJudgement.class);
+        verify(judgements).insert(captor.capture());
+        DemandDeliveryJudgement saved = captor.getValue();
+        assertNull(saved.getVersionId());
+        assertEquals("delivered", saved.getJudgedStage());
+        verify(demands).insertLog(eq("W1"), eq("D1"), eq("judge_delivery"),
+                contains("人工判定为已交付"), eq("U1"));
+        verify(completion).refreshCompletion("W1", "D1");
+    }
+
+    @Test
     void judgeRevokesExistingRecordBeforeAppending() {
         DemandDeliveryJudgement active = new DemandDeliveryJudgement();
         active.setId(9L);
@@ -115,7 +133,7 @@ class DemandDeliveryJudgementServiceTest {
 
         demand.setStatus("pass");
         assertEquals(400, assertThrows(AppException.class, () -> service.judge("U1", "W1", "D1",
-                body("delivered", LocalDate.of(2026, 11, 1), "原因", 4L))).getCode());
+                body("donePending", LocalDate.of(2026, 11, 1), "原因", 4L))).getCode());
 
         demand.setStatus("plan");
         assertEquals(400, assertThrows(AppException.class, () -> service.judge("U1", "W1", "D1",

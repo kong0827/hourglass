@@ -1264,7 +1264,7 @@ public class AiToolRegistry {
                 p("action", true, "complete|reopen|delete"),
                 p("note", true, "操作原因")));
         list.add(writeGuarded("demand_delivery_judge", "demand", "人工交付判定",
-                "对已完成需求补录或撤销人工交付判定；judge 时 stage 取 donePending|delivered，必须给生效日期与原因",
+                "对已通过或已完成需求补录或撤销人工交付判定；judge 时 stage 取 donePending|delivered（已通过未排期只能 delivered），必须给生效日期与原因",
                 "demand",
                 p("demandId", false, "需求 ID（卡片选择后回传）"),
                 p("demandQuery", false, "需求标题关键词"),

@@ -374,6 +374,42 @@
 .ai-draft-note{margin-top:9px;font-size:12.5px;line-height:18px;color:var(--text-3);}
 .ai-draft-foot{display:flex;justify-content:flex-end;gap:var(--space-2);margin-top:12px;}
 .ai-draft-foot .btn[disabled]{opacity:.55;cursor:not-allowed;}
+/* ---------- 需求判已交付 · 工作项发布补录卡 ---------- */
+.ai-pub-follow{
+  flex:0 0 auto;max-height:56%;overflow-y:auto;overscroll-behavior:contain;
+  padding:0 14px 14px;background:var(--surface);
+}
+.ai-pub-follow[hidden]{display:none;}
+.ai-pub-card .ai-target{margin-top:8px;}
+.ai-pub-ico{
+  display:grid;place-items:center;flex:0 0 auto;width:18px;height:18px;border-radius:5px;
+  background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:700;line-height:1;
+}
+.ai-pub-list{
+  display:flex;flex-direction:column;margin-top:8px;
+  border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;
+}
+.ai-pub-row{
+  display:flex;align-items:center;gap:8px;padding:6px 9px;
+  border-bottom:1px solid var(--border);background:var(--surface);
+  font-size:12.5px;line-height:18px;color:var(--text);
+}
+.ai-pub-row:last-child{border-bottom:0;}
+.ai-pub-list.is-checkable .ai-pub-row{cursor:pointer;}
+.ai-pub-list.is-checkable .ai-pub-row:hover{background:var(--surface-sunken);}
+.ai-pub-row input{flex:0 0 auto;margin:0;accent-color:var(--primary);}
+.ai-pub-row .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ai-pub-row.is-off .nm{color:var(--text-3);}
+.ai-pub-row .tag{flex:0 0 auto;}
+.ai-pub-warn{margin-top:8px;font-size:12.5px;line-height:18px;color:var(--warning-fg);}
+.ai-pub-plain{margin-top:8px;font-size:13px;line-height:20px;color:var(--text-2);}
+.ai-pub-done{
+  margin:8px 0 0;padding:7px 10px 7px 26px;border-radius:var(--r-sm);
+  background:var(--surface-sunken);font-size:12.5px;line-height:20px;color:var(--text-2);
+  max-height:150px;overflow:auto;
+}
+.ai-pub-card .ai-field > .ai-pub-list{margin-top:2px;}
+.ai-pub-card textarea.ai-pub-err{border-color:var(--danger-border);box-shadow:0 0 0 2px var(--danger-soft);}
 /* ---------- 执行前预检 ---------- */
 .ai-preview{margin-top:8px;padding:7px 9px;border-radius:var(--r-sm);background:var(--surface-sunken);font-size:12px;line-height:17px;}
 .ai-preview-head{font-weight:600;color:var(--text);}

@@ -61,7 +61,7 @@
     <include refid="deliveryStageSourceExpr"/> AS deliveryStageSource
   </sql>
 
-  <!-- 交付阶段是只读派生：plan 只看真实开工，done 只看发布/人工判定；完成与交付分开表达。 -->
+  <!-- 交付阶段是只读派生：plan 只看真实开工，done 只看发布/人工判定，pass 只在真实发布或人工判定为已交付时显示已交付；完成与交付分开表达。 -->
   <sql id="deliveryStageExpr">
     CASE
       WHEN d.status = 'done' THEN
@@ -72,6 +72,7 @@
         END
       WHEN d.status = 'plan' THEN
         CASE WHEN ev_start.devStart IS NOT NULL THEN 'active' ELSE 'waiting' END
+      WHEN d.status = 'pass' AND (ev_release.deliveredAt IS NOT NULL OR dj.judged_stage = 'delivered') THEN 'delivered'
       ELSE NULL
     END
   </sql>
@@ -85,6 +86,12 @@
           ELSE 'derived'
         END
       WHEN d.status = 'plan' THEN 'derived'
+      WHEN d.status = 'pass' THEN
+        CASE
+          WHEN ev_release.deliveredAt IS NOT NULL THEN 'release'
+          WHEN dj.judged_stage = 'delivered' THEN 'manual'
+          ELSE NULL
+        END
       ELSE NULL
     END
   </sql>

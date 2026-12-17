@@ -1052,6 +1052,8 @@ public class DemandService {
             all += countOf(counts, "waiting") + countOf(counts, "active");
         } else if ("done".equals(status)) {
             all += countOf(counts, "donePending") + countOf(counts, "delivered");
+        } else if ("pass".equals(status)) {
+            all += countOf(counts, "delivered");
         }
         counts.put("all", all);
         return counts;
@@ -1247,6 +1249,7 @@ public class DemandService {
                 : demandMapper.selectDemandTasks(workspaceId, id, safeOffset, safeLimit);
         versionTaskMapper.enrichTasks(workspaceId, items);
         publications.enrichTasks(workspaceId, items);
+        releasePermission.markJudgeable(userId, workspaceId, items);
         return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
     }
 

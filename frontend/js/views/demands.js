@@ -93,30 +93,30 @@ var DEMAND_FLOW_HELP = {
   title: "需求状态与流转",
   rows: [
     ["待评审", "新建需求默认进入。评审通过进入「已通过」；不通过会直接关闭并记录原因，之后只能重新打开回「待评审」。", "mute"],
-    ["已通过", "等待排期。可撤回评审回到待评审，也可以直接关闭。", "ok"],
+    ["已通过", "等待排期。可撤回评审回到待评审，也可以直接关闭；历史已交付的需求可直接做人工交付判定（仅可判已交付，不改主状态）。", "ok"],
     ["已排期", "已绑定目标版本与计划日期。调期仍停留在已排期；撤销排期回到已通过，并清空版本与计划日期。交付阶段在这里只读派生。", "ok"],
     ["已完成", "至少 1 个工作项全部完成，且关联用例最新执行全部通过（0 条用例视为通过）时自动进入；有成功生产发布或人工交付判定也直接完成。工作项重开、用例执行失败或发布回滚会自动退回「已排期」，版本与计划日期不变。完成 ≠ 交付。", "type-story"],
-    ["交付阶段", "只读派生：已排期上为待开工 → 推进中（工作项真实开工）；已完成上为待发布 → 已交付（成功生产发布或人工交付判定）。阶段不能手工改。", "mute"],
+    ["交付阶段", "只读派生：已排期上为待开工 → 推进中（工作项真实开工）；已完成上为待发布 → 已交付（成功生产发布或人工交付判定）；已通过未排期仅在人工判定或真实发布后显示已交付。阶段不能手工改。", "mute"],
     ["已关闭", "保留关闭原因与关闭前阶段。评审不通过的只能重新打开回「待评审」；其他关闭恢复后回到「已通过」，需要重新排期。已完成需求不能直接关闭；需先撤回完成证据（工作项重开、用例失败或发布回滚）让需求退回已排期。", "mute"],
-    ["约束", "排期不能选已发布、已关闭或已取消的版本；人工交付判定只能补充已完成需求，绑定当前目标版本，换版本即失效。", "warn"]
+    ["约束", "排期不能选已发布、已关闭或已取消的版本；人工交付判定可补录已通过（未排期）或已完成需求，绑定当前目标版本，换版本即失效。", "warn"]
   ],
   note: "每次流转都会写需求日志并通知相关人；关闭与撤销排期都不会修改关联工作项的日期或版本。",
   image: "diagrams/demand-main-state.png",
   imageAlt: "沙漏·需求主状态机：待评审 → 已通过 → 已排期 → 已完成 → 已关闭，关闭后可重新打开回到原流程",
   imageCaption: "需求主状态机（点击图放大）：实线是主链推进，虚线是关闭 / 重新打开。"
 };
-/* 交付阶段「?」：在已排期 / 已完成内出现，阶段由派生条件决定 */
+/* 交付阶段「?」：在已排期 / 已完成内出现，已通过未排期仅在人工判定或真实发布后显示已交付 */
 var DEMAND_STAGE_HELP = {
   title: "交付阶段怎么变",
   rows: [
     ["待开工", "排期完成后的默认阶段，还没有任何开工证据。", "mute"],
     ["推进中", "任一关联工作项移出「待处理」即触发：看板拖动、开始计时 / 补记工时，或创建时就不在「待处理」。开工是历史事实，之后拖回「待处理」也不会退回。", "type-story"],
     ["待发布", "需求进入「已完成」后，还没有成功生产发布或人工交付判定。", "warn"],
-    ["已交付", "发布记录里有该需求，且是成功的正式生产发布、未回滚；或人工判定为已交付。", "ok"],
+    ["已交付", "发布记录里有该需求，且是成功的正式生产发布、未回滚；或人工判定为已交付。已通过未排期需求也可直接人工判定为已交付。", "ok"],
     ["回退", "工作项重开或用例失败 → 需求退回「已排期」，阶段回到推进中 / 待开工；发布回滚 → 回到「待发布」。", "mute"],
-    ["人工判定", "只能补「待发布 / 已交付」，绑定当前目标版本；一旦检测到真实生产发布，或换了目标版本，人工判定不再生效。", "warn"]
+    ["人工判定", "只能补「待发布 / 已交付」；已通过未排期仅可判「已交付」且不改主状态。绑定当前目标版本，排期到版本、换版本或检测到真实生产发布后，人工判定不再生效。", "warn"]
   ],
-  note: "阶段实时计算、不落库，只在「已排期 / 已完成」上出现。优先级：真实发布 > 人工已交付 > 待发布；开工证据只决定已排期内的推进中。"
+  note: "阶段实时计算、不落库；已排期显示待开工 / 推进中，已完成显示待发布 / 已交付，已通过未排期仅在判为已交付或有真实生产发布时显示已交付。优先级：真实发布 > 人工已交付 > 待发布；开工证据只决定已排期内的推进中。"
 };
 /* 待确认「?」：被动队列的判定口径与边界 */
 var DEMAND_CONFIRM_HELP = {
@@ -1266,15 +1266,15 @@ function demandStateNote(d){
   return note + (reason === "rej" ? " · 可重新打开" : " · 恢复至" + restoreTargetName(d));
 }
 function demandEvidenceHTML(d){
-  if(!d || (d.status !== "plan" && d.status !== "done")) return "";
+  if(!d || (d.status !== "plan" && d.status !== "done" && !(d.status === "pass" && d.deliveryStage))) return "";
   var total = Number(d.taskCount) || 0, done = Number(d.taskDone) || 0;
   var cases = Number(d.caseCount) || 0, passed = Number(d.casePassed) || 0;
   var html = "";
   if(total){
     var pct = Math.max(0, Math.min(100, Math.round(done / total * 100)));
     html += '<div class="dem-evidence-row"><span>工作项 ' + done + '/' + total + '</span><span class="dem-progress' + (done === total ? " ok" : "") + '"><i style="width:' + pct + '%"></i></span></div>';
-  }else if(d.status === "done"){
-    html += '<div class="dem-evidence-meta">无关联工作项 · 完成与交付以发布或人工判定为准</div>';
+  }else if(d.status === "done" || d.deliveryStage === "delivered"){
+    html += '<div class="dem-evidence-meta">无关联工作项 · 交付以发布或人工判定为准</div>';
   }else{
     html += '<div class="bkl-tags"><span class="tag tag-warning">未拆工作项</span><span class="tag ghost">待补充交付证据</span></div>';
   }
@@ -1333,7 +1333,7 @@ function cardHTML(d, opts){
     + (d.held ? '<span class="tag dem-frozen-tag">' + icon("lock", 12) + '已冻结</span>' : "")
     + catTag(d.categoryId)
     + priTagHTML(d.priority || "P2")
-    + (d.status === "plan" || d.status === "done" ? deliveryStageTag(d.deliveryStage, d.deliveryStageSource) : '')
+    + (d.status === "plan" || d.status === "done" || (d.status === "pass" && d.deliveryStage) ? deliveryStageTag(d.deliveryStage, d.deliveryStageSource) : '')
     + (isClosedDemand(d) ? '<span class="tag ghost">' + esc(closeReasonName(reason)) + '</span>' : '') + demStarHTML(d) + '</div>'
     + '<button class="link-title" type="button" data-dem-detail="' + esc(d.id) + '" title="查看需求详情">' + demMarkHTML(d.title, demSmart.q) + '</button>'
     + (descText ? '<p class="bkl-desc">' + demMarkHTML(descText, demSmart.q) + '</p>' : '')
@@ -1766,7 +1766,7 @@ function demWorkTitle(){
 }
 function demWorkRule(){
   if(demWork.status === "review") return "只处理评审决策；通过后进入排期准备，不通过进入关闭归档并保留原因。";
-  if(demWork.status === "pass") return "这里只处理评审通过、尚未排期的需求；未产生交付证据，因此不展示交付阶段。";
+  if(demWork.status === "pass") return "这里处理评审通过、尚未排期的需求；历史已交付的可直接人工判定为已交付，判定不改主状态，也不会自动排期。";
   if(demWork.status === "closed") return "按关闭原因和关闭前阶段回看；恢复去向由关闭前阶段决定，交付证据与关闭原因继续保留。";
   if(demWork.status === "done") return "工作项全部完成且用例全部通过后自动进入；完成不等于交付，交付以成功生产发布或人工判定为准，版本与计划日期不再调整。";
   return "待开工、推进中、待发布与已交付均为派生只读；缺口应补工作项、用例或生产发布记录，不能手工改阶段。";
@@ -1957,7 +1957,7 @@ function demWorkCell(d, key){
   }
   if(key === "category") return catTag(d.categoryId) || none;
   if(key === "priority") return priTagHTML(d.priority || "P2");
-  if(key === "stage") return (d.status === "plan" || d.status === "done") ? (deliveryStageTag(d.deliveryStage, d.deliveryStageSource) || none) : none;
+  if(key === "stage") return (d.status === "plan" || d.status === "done" || d.status === "pass") ? (deliveryStageTag(d.deliveryStage, d.deliveryStageSource) || none) : none;
   if(key === "wsjf"){
     var score = d.wsjfScore === null || d.wsjfScore === undefined ? "" : String(Math.round(d.wsjfScore * 10) / 10);
     if(!demInlineWritable(d)) return score ? esc(score) : none;
@@ -2071,7 +2071,7 @@ function demandCell(d, key){
   if(key === "category") return demCategoryCell(d);
   if(key === "priority") return demPriorityCell(d);
   if(key === "status") return demStatusCell(d);
-  if(key === "stage") return (d.status === "plan" || d.status === "done") ? (deliveryStageTag(d.deliveryStage, d.deliveryStageSource) || demEmptyCell()) : demEmptyCell();
+  if(key === "stage") return (d.status === "plan" || d.status === "done" || d.status === "pass") ? (deliveryStageTag(d.deliveryStage, d.deliveryStageSource) || demEmptyCell()) : demEmptyCell();
   if(key === "project") return demProjectCell(d);
   if(key === "version") return demVersionCell(d);
   if(key === "expectDate") return demExpectCell(d);
@@ -2729,7 +2729,7 @@ function demBaseRows(){
   return demands.filter(function(d){
     if(statuses.length && statuses.indexOf(d.status) === -1) return false;
     if(demSmart.stage !== "all"){
-      var stage = (d.status === "plan" || d.status === "done") ? d.deliveryStage : "";
+      var stage = (d.status === "plan" || d.status === "done" || d.status === "pass") ? (d.deliveryStage || "") : "";
       if(stage !== demSmart.stage) return false;
     }
     if(demSmart.pris.length && demSmart.pris.indexOf(d.priority || "P2") === -1) return false;
@@ -7860,7 +7860,7 @@ function refreshDemandDetailIfOpen(id){
   return true;
 }
 function demandJudgementSectionHTML(d){
-  if(d.status !== "done") return "";
+  if(d.status !== "done" && d.status !== "pass") return "";
   var html = '<div class="detail-section dem-judgement"><span class="section-title">人工交付判定</span>';
   if(d.manualDeliveryStage){
     html += '<div class="dem-judgement-current">'
@@ -7912,8 +7912,16 @@ function openJudgementDialog(id){
   var d = findDemand(id);
   if(!d) return;
   if(!d.canJudgeDelivery){ toast("仅空间主、管理员或项目负责人可以维护人工判定", "warn"); return; }
-  var stage = d.manualDeliveryStage || (d.deliveryStage === "delivered" ? "delivered" : "donePending");
+  var passOnly = d.status === "pass";
+  var stage = d.manualDeliveryStage || (passOnly || d.deliveryStage === "delivered" ? "delivered" : "donePending");
   var effectiveOn = d.manualDeliveryEffectiveOn || iso(new Date());
+  var hint = passOnly
+    ? "已通过未排期需求只能判定为已交付，用于补录历史交付，不改变需求主状态；真实生产发布记录始终优先。判定绑定当前目标版本，排期到版本后旧判定不再生效，需重新判定。"
+    : "人工判定只用于补录缺失证据；真实生产发布记录始终优先。判定绑定当前目标版本，换版本后旧判定不再生效。";
+  var stageOptions = passOnly
+    ? '<option value="delivered" selected>已交付</option>'
+    : '<option value="donePending"' + (stage === "donePending" ? " selected" : "") + '>已完成 · 待发布</option>'
+      + '<option value="delivered"' + (stage === "delivered" ? " selected" : "") + '>已交付</option>';
   var layer = document.createElement("div");
   layer.className = "modal-layer";
   layer.setAttribute("role", "dialog");
@@ -7921,10 +7929,9 @@ function openJudgementDialog(id){
   layer.innerHTML = '<div class="sheet xs"><div class="sheet-body"><div class="panel"><div class="panel-head"><h3>'
     + (d.manualDeliveryStage ? "修改人工交付判定" : "人工交付判定") + '</h3>'
     + '<button class="icon-btn sm" type="button" data-dem-judge-x aria-label="关闭">' + icon("close", 14) + '</button></div>'
-    + '<div class="stack"><p class="foot-note">人工判定只用于补录缺失证据；真实生产发布记录始终优先。判定绑定当前目标版本，换版本后旧判定不再生效。</p>'
+    + '<div class="stack"><p class="foot-note">' + hint + '</p>'
     + '<label class="field"><span>判定阶段</span><select class="input" id="demJudgeStage">'
-    + '<option value="donePending"' + (stage === "donePending" ? " selected" : "") + '>已完成 · 待发布</option>'
-    + '<option value="delivered"' + (stage === "delivered" ? " selected" : "") + '>已交付</option></select></label>'
+    + stageOptions + '</select></label>'
     + '<label class="field"><span>生效日期</span><input class="input" type="date" id="demJudgeDate" value="' + esc(effectiveOn) + '" max="' + esc(iso(new Date())) + '"></label>'
     + '<label class="field"><span>判定原因（必填）</span><textarea class="input" id="demJudgeNote" rows="4" maxlength="500">' + esc(d.manualDeliveryReason || "") + '</textarea></label>'
     + '<div class="row row-gap"><button class="btn primary" type="button" data-dem-judge-ok>保存判定</button>'
@@ -7938,18 +7945,20 @@ function openJudgementDialog(id){
     if(!ok) return;
     var note = layer.querySelector("#demJudgeNote").value.trim();
     var date = layer.querySelector("#demJudgeDate").value;
+    var stageVal = layer.querySelector("#demJudgeStage").value;
     if(!date){ toast("请选择判定生效日期", "warn"); layer.querySelector("#demJudgeDate").focus(); return; }
     if(!note){ toast("请填写判定原因", "warn"); layer.querySelector("#demJudgeNote").focus(); return; }
     ok.disabled = true;
     API.post("/api/demands/" + encodeURIComponent(id) + "/delivery-judgement", {
-      stage:layer.querySelector("#demJudgeStage").value,
+      stage:stageVal,
       effectiveOn:date, note:note, revision:d.revision
-    }).then(function(){
+    }).then(function(saved){
       UI.closeModal(layer);
       refreshDemandDetailIfOpen(id);
       toast("人工判定已保存，真实发布证据仍然优先", "fs");
       drawerDemandOpts.reqId = null;
       refreshDemandsInline();
+      if(stageVal === "delivered") offerPublicationFollowUp(saved || d);
     }).catch(function(ex){
       ok.disabled = false;
       toast(ex.message || "保存判定失败", "bad");
@@ -7957,6 +7966,36 @@ function openJudgementDialog(id){
     });
   });
   UI.openModal(layer, "select");
+}
+/* 人工判定为「已交付」保存成功后，拉一次关联工作项交给 AI 助手给出「补录已发布（人工）」提示；
+   只读提示、不自动写库，拉取失败或没有可提示项时静默结束，不影响判定保存结果。 */
+function offerPublicationFollowUp(d){
+  if(!d || !d.id) return;
+  API.getAllPages("/api/demands/" + encodeURIComponent(d.id) + "/tasks").then(function(tasks){
+    var list = tasks || [];
+    if(!list.length) return;
+    return import("../core/assistant.js").then(function(a){
+      if(!a || typeof a.openPublicationFollowUp !== "function") return;
+      a.openPublicationFollowUp({
+        demandId: d.id,
+        demandTitle: d.title || "",
+        reqId: d.reqId || "",
+        versionId: d.versionId || "",
+        source: d.deliveryStageSource === "release" ? "release" : "manual",
+        tasks: list.map(function(t){
+          return {
+            id: t.id,
+            title: t.title || "",
+            boardColumn: t.boardColumn || "",
+            deletedAt: t.deletedAt || null,
+            publicationState: t.publicationState || "unpublished",
+            manualPublished: t.manualPublished === true,
+            canJudgePublication: t.canJudgePublication === true
+          };
+        })
+      });
+    });
+  }).catch(function(){ /* 补录提示失败不影响人工判定保存 */ });
 }
 function revokeJudgement(id){
   var d = findDemand(id);
@@ -9768,7 +9807,7 @@ function renderDemandDetail(d, opts){
   var stageLine = d.deliveryStage
     ? '<p class="dem-evidence-line">当前交付阶段 <span class="tag dem-stage-tag st-' + esc(d.deliveryStage)
       + (d.deliveryStageSource === "manual" ? " manual" : "") + '">' + esc(deliveryStageName(d.deliveryStage))
-      + '</span><span class="foot-note">' + (d.deliveryStageSource === "manual" ? "人工判定" : "由工作项、用例与发布记录派生")
+      + '</span><span class="foot-note">' + (d.deliveryStageSource === "manual" ? "人工判定" : d.deliveryStageSource === "release" ? "由真实生产发布记录派生" : "由工作项、用例与发布记录派生")
       + '</span>' + caliberMarkHTML("demands.stage", false, "查看交付阶段如何变化") + '</p>'
     : '';
   function demandFactsHTML(){
@@ -9998,7 +10037,7 @@ function renderDemandDetail(d, opts){
     +     '</section>'
     +   '</div>'
     +   '<div class="drawer-pane" data-dem-pane="delivery" hidden>'
-    +     (d.status === "done" ? '<section class="read-card">' + demandJudgementSectionHTML(d) + '</section>' : '')
+    +     (d.status === "done" || d.status === "pass" ? '<section class="read-card">' + demandJudgementSectionHTML(d) + '</section>' : '')
     +     '<section class="read-card">'
     +       '<div class="read-card-head"><h3>交付证据</h3></div>'
     +       (d.deliveryStage ? stageLine : '')
@@ -11491,4 +11530,4 @@ function openDemandSplitById(id){
   return showDemandDetail(id, { autoSplit:true });
 }
 
-export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, openNewDemand, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById, openDemandCommentSummary };
+export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, openNewDemand, refreshDemandDetailIfOpen, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById, openDemandCommentSummary };

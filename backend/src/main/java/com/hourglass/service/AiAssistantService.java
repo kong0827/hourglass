@@ -2278,7 +2278,7 @@ public class AiAssistantService {
             return "请说明对哪个发布计划做什么动作（收口/重开/删除）及原因；例如「把项目甲 1.2 版本的发布计划按事实收口，原因：发布已全部完成」。";
         }
         if ("demand_delivery_judge".equals(intent)) {
-            return "请说明对哪条已完成需求做人工交付判定、判定阶段与原因；例如「把需求登录页改版人工判定为已交付，生效日期今天，原因：线下已验收」。";
+            return "请说明对哪条已通过或已完成需求做人工交付判定、判定阶段与原因；例如「把需求登录页改版人工判定为已交付，生效日期今天，原因：线下已验收」。";
         }
         if ("task_lifecycle".equals(intent)) {
             return "请说明要取消/恢复/取消完成/删除/还原哪个工作项，以及原因；例如「取消工作项登录页改版，原因延期，说明：下一迭代再做」。";
@@ -12643,6 +12643,11 @@ public class AiAssistantService {
         if ("judge".equals(action) && stage == null) {
             out.setCanExecute(false);
             out.getWarnings().add("请选择人工判定阶段");
+        }
+        if ("judge".equals(action) && "pass".equals(draft.getDemandStatus())
+                && stage != null && !"delivered".equals(stage)) {
+            out.setCanExecute(false);
+            out.getWarnings().add("已通过未排期需求只能判定为已交付");
         }
         if (note == null) {
             out.setCanExecute(false);
@@ -25529,8 +25534,13 @@ public class AiAssistantService {
             }
             if ("judge".equals(d.getDeliveryAction()) && d.getDeliveryStage() == null) {
                 AiAssistantMissing m = missing("deliveryStage", "人工判定阶段");
-                m.getOptions().add(new AiAssistantOption("donePending", "已完成待发布"));
-                m.getOptions().add(new AiAssistantOption("delivered", "已交付"));
+                if ("pass".equals(d.getDemandStatus())) {
+                    m.getOptions().add(new AiAssistantOption("delivered", "已交付"));
+                    m.setHint("已通过未排期需求只能判定为已交付");
+                } else {
+                    m.getOptions().add(new AiAssistantOption("donePending", "已完成待发布"));
+                    m.getOptions().add(new AiAssistantOption("delivered", "已交付"));
+                }
                 list.add(m);
                 return list;
             }
