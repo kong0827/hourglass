@@ -196,7 +196,7 @@ app:
     # 发件人显示名（收件人看到的名称）；留空则只显示邮箱地址，MAIL FROM 地址始终取邮件配置里的发件人邮箱
     from-name: ${MAIL_FROM_NAME:沙漏}
     # 站点根地址，含 context-path（如 https://host/hourglass/）；用于通知邮件里的任务/登录链接，
-    # 也是企微消息卡片链接的根地址（与邮件同口径）；留空时不附链接
+    # 也是未开通免登企业的企微消息卡片链接根地址；留空时不附链接
     base-url: ${MAIL_BASE_URL:}
 
 # 对外只读 OpenAPI：全局只收白名单路径（默认文档端点 /v3/api-docs），Swagger UI 关闭；

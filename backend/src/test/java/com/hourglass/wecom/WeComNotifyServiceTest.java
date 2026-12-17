@@ -44,7 +44,7 @@ class WeComNotifyServiceTest {
         when(props.isEnabled()).thenReturn(true);
         when(props.getSendMaxAttempts()).thenReturn(1);
         when(props.getSendRetryBackoffSeconds()).thenReturn(60);
-        /* 邮件站点根地址；企微消息卡片链接与邮件保持同一口径，不使用企业回调根地址 */
+        /* 站点根地址：未开通免登企业的消息卡片回退用它拼接 */
         ReflectionTestUtils.setField(service, "mailBaseUrl", "https://pm.mail.com/hourglass/");
     }
 
@@ -76,10 +76,9 @@ class WeComNotifyServiceTest {
         assertEquals(Integer.valueOf(0), saved.getAttempts());
         assertEquals("zhangsan", saved.getTouserText());
         assertEquals("100001", saved.getAgentId());
-        /* 企微卡片链接与邮件同口径：站点根地址 + 站内路径，不包装免登入口（即便企业配了回调根地址） */
+        /* 企微卡片链接先走免登入口：回调根地址 + /wecom/entry?c=短键&target=站内路径（URL 编码） */
         assertTrue(saved.getPayloadJson().contains(
-                "\"url\":\"https://pm.mail.com/hourglass/#/board?task=T1\""));
-        assertFalse(saved.getPayloadJson().contains("/wecom/entry"));
+                "\"url\":\"https://pm.corp.com/hourglass/wecom/entry?c=key0123456789ab&target=%2F%23%2Fboard%3Ftask%3DT1\""));
         assertEquals(saved.getId(), row.getId());
     }
 
@@ -121,8 +120,9 @@ class WeComNotifyServiceTest {
     }
 
     @Test
-    void noMailBaseFallsBackToTextMessage() {
+    void noBaseFallsBackToTextMessage() {
         WeComCorp corp = corp();
+        corp.setCallbackBaseUrl(null);
         ReflectionTestUtils.setField(service, "mailBaseUrl", "");
 
         WeComMsgLog row = service.enqueue(corp, "W1", "zhangsan", "task_assigned",

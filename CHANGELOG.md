@@ -71,6 +71,12 @@
 - **说明**：首次部署在本地快照构建时再次遇到 Lombok `StackOverflowError`（服务器未受影响），加 `MAVEN_OPTS=-Xss8m` 重试即构建成功。
 - **回滚**：部署前完整 checkpoint `checkpoint-20261216T114304-1797421384820135000-d381d7ab5fbe9bb91c6f716de193be54`；软件回退可 `bash deploy/deploy.sh --rollback`，数据库新增列/索引保留结构，如需数据回退用上述整库备份。
 
+## 2026-12-17 · 企微消息卡片链接恢复走免登入口（后端，无 SQL，未提交未部署）
+
+- **链接生成**：公网网关转发到 52.12:39800 打通后，老消息卡片点击已可自动免登打开；`WeComNotifyService.absoluteUrl` 恢复对开通免登（配了回调根地址且有 `corp_key`）的企业把站内深链包装为 `<回调根地址>/wecom/entry?c=<短键>&target=<URL 编码后的站内路径>`，成员点开消息先静默授权再回跳原页面；仅消息推送企业（回调根地址为空）、无 `corp_key` 或目标路径不能作为回跳目标（如账号安全通知 `/login.html`、`/wecom/*`）时仍用 `MAIL_BASE_URL` 拼站内路径直链，`MAIL_BASE_URL` 也为空时降级为不含链接的 `text` 消息。
+- **路径校验**：`WeComSafePath` 恢复 `allows(String)` 供链接生成侧判断是否可包免登入口，`of` 复用同一套规则。
+- **测试与文档**：`WeComNotifyServiceTest` 更新链接期望为免登入口，保留无 `corp_key`、`/login.html`、仅消息推送回退 `MAIL_BASE_URL`、无根地址降级文本等场景；`WeComSafePathTest` 补 `allows` 断言；管理员指南、接口契约、用户使用手册、部署说明及前端副本同步新口径。
+
 ## 2026-12-16 · 企微消息卡片链接与邮件同口径（后端，无 SQL，未提交未部署）
 
 - **链接生成**：`WeComNotifyService.absoluteUrl` 不再包装免登入口，消息卡片链接与邮件链接保持同一口径：统一使用 `MAIL_BASE_URL`（`app.mail.base-url`）拼站内路径（与邮件同一套 `/#/go?kind=&id=&ws=&type=&sub=` 深链）；`MAIL_BASE_URL` 未配或站内路径为空时降级为不含链接的 `text` 消息。企业回调根地址只用于企微免登入口与管理界面展示，不再影响消息卡片链接；移除 `app.site.base-url` / `SITE_BASE_URL` 回退项。

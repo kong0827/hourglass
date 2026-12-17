@@ -3,6 +3,8 @@ package com.hourglass.wecom;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WeComSafePathTest {
 
@@ -28,6 +30,9 @@ class WeComSafePathTest {
     void refusesToLoopBackIntoLoginOrEntry() {
         assertEquals("/home", WeComSafePath.of("/login.html?next=/x", "/home"));
         assertEquals("/home", WeComSafePath.of("/wecom/entry?c=abcdef", "/home"));
+        assertFalse(WeComSafePath.allows("/login.html"));
+        assertFalse(WeComSafePath.allows("/wecom/entry?c=abcdef"));
+        assertTrue(WeComSafePath.allows("/#/go?kind=task&id=T1"));
     }
 
     @Test

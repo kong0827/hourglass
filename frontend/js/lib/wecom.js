@@ -382,7 +382,7 @@ function renderAdminBox() {
     + '<div class="frow"><div class="lb">企业名称</div><div class="field"><input id="wcCorpName" maxlength="64" autocomplete="off" /></div></div>'
     + '<div class="frow"><div class="lb">AgentId</div><div class="field"><input id="wcAgentId" maxlength="12" autocomplete="off" inputmode="numeric" /></div></div>'
     + '<div class="frow"><div class="lb">应用 Secret</div><div class="field"><input id="wcSecret" type="password" autocomplete="new-password" placeholder="修改时留空表示不改" /><span class="hint">密文保存；换 Deployment 的 AI_CRYPTO_KEY 后需重填。</span></div></div>'
-    + '<div class="frow"><div class="lb">回调根地址</div><div class="field"><input id="wcCallback" maxlength="255" autocomplete="off" placeholder="选填：https://pm.corp.com/hourglass" /><span class="hint">填该企业可信域名下指向本部署的地址（不要带 /wecom/callback）可开通企微免登与入口链接；留空则仅消息推送，消息卡片链接仍与邮件一致使用站点地址。</span></div></div>'
+    + '<div class="frow"><div class="lb">回调根地址</div><div class="field"><input id="wcCallback" maxlength="255" autocomplete="off" placeholder="选填：https://pm.corp.com/hourglass" /><span class="hint">填该企业可信域名下指向本部署的地址（不要带 /wecom/callback）可开通企微免登与入口链接；留空则仅消息推送，消息卡片链接不再包装免登入口，改用站点地址直链。</span></div></div>'
     + '<div class="frow"><div class="lb">备注</div><div class="field"><input id="wcRemark" maxlength="200" autocomplete="off" placeholder="如：甲方生产 / 供应商A测试" /></div></div>'
     + "</div>"
     + '<div class="set-actions"><button class="btn primary" type="button" id="btnWeComCorpSave">新增企业</button>'
