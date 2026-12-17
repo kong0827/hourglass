@@ -9167,12 +9167,25 @@ function rrdCtxCut(payload){
   }
   rrdInlineMarkDirty();
 }
-/* 粘贴：接管右键后浏览器原生菜单没了，这里自己读剪贴板写进正文 */
+/* 粘贴：接管右键后浏览器原生菜单没了，这里自己读剪贴板写进正文；
+   读不到剪贴板（非 HTTPS / 拒绝授权）时把焦点和光标放回正文，让用户直接 Ctrl/⌘+V 走原生粘贴 */
+function rrdCtxPasteFallback(payload, msg){
+  var view = payload && payload.view;
+  if(view){
+    try{
+      if(!payload.sel && payload.at && payload.at.start != null && typeof view.setCaretAt === "function"){
+        view.setCaretAt(payload.at.start);
+      }
+      if(typeof view.focus === "function") view.focus();
+    }catch(e){ /* 光标还原失败仍给出提示 */ }
+  }
+  toast(msg, "warn");
+}
 function rrdCtxPaste(payload, plain){
   var view = payload.view;
   if(!view || view.kind !== "vditor"){ toast("当前正文不支持粘贴", "warn"); return; }
   if(!navigator.clipboard || !navigator.clipboard.readText){
-    toast("当前浏览器不支持读取剪贴板，请按 Ctrl/⌘+V 粘贴", "warn");
+    rrdCtxPasteFallback(payload, "当前浏览器不支持读取剪贴板，请按 Ctrl/⌘+V 粘贴");
     return;
   }
   var sel = payload.sel;
@@ -9189,7 +9202,7 @@ function rrdCtxPaste(payload, plain){
     rrdInlineMarkDirty();
     toast("已粘贴", "fs");
   }, function(){
-    toast("浏览器拒绝了剪贴板读取，请按 Ctrl/⌘+V 粘贴", "warn");
+    rrdCtxPasteFallback(payload, "浏览器拒绝了剪贴板读取，请按 Ctrl/⌘+V 粘贴");
   });
 }
 /* 粘贴为纯文本：把 Markdown 记号转义掉，粘进来是什么字符就是什么字符 */

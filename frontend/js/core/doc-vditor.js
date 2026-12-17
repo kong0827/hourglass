@@ -2310,6 +2310,36 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   function normalizeClipText(text) {
     return String(text == null ? "" : text).replace(/\r\n?/g, "\n");
   }
+  /* 表格选区里没有原生文字光标：把折叠光标放进选区左上角格，
+     浏览器才会把 Ctrl/⌘+V 当作正文粘贴派发原生 paste 事件（非 HTTPS 环境没有 Clipboard API） */
+  function focusSelectionCaret() {
+    if(!selected || !selected.table || !selected.table.isConnected) return false;
+    const rows = vdTableRows(selected.table);
+    let cell = null;
+    for(let r = selected.r0; r <= selected.r1 && !cell; r++) {
+      if(!rows[r]) continue;
+      const cells = vdTableCells(rows[r]);
+      for(let c = selected.c0; c <= selected.c1; c++) {
+        const cur = cells[c];
+        if(cur && !cur.hasAttribute("data-hg-covered")) { cell = cur; break; }
+      }
+    }
+    if(!cell) return false;
+    const host = getEl();
+    try { if(host && typeof host.focus === "function") host.focus({ preventScroll: true }); }
+    catch (e) { /* 焦点失败仍尽量放光标 */ }
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      range.collapse(true);
+      const sel = window.getSelection();
+      if(sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      return true;
+    } catch (e) { return false; }
+  }
   function selectionArea() {
     return selected ? (selected.r1 - selected.r0 + 1) * (selected.c1 - selected.c0 + 1) : 0;
   }
@@ -2325,7 +2355,11 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   }
   function applyPastedText(text) {
     if(!selected) return false;
-    const grid = normalizeClipText(text).split("\n")
+    let clean = normalizeClipText(text);
+    /* Excel / WPS / 飞书复制单元格时最后一行也带换行符：去掉这个行结束符，
+       否则会多铺一行空单元格，甚至触发多插一行 */
+    if(clean.charAt(clean.length - 1) === "\n") clean = clean.slice(0, -1);
+    const grid = clean.split("\n")
       .map(function(line) { return line.split("\t"); });
     const needCols = grid.reduce(function(n, line) { return Math.max(n, line.length); }, 0);
     if(!needCols) return false;
@@ -2341,7 +2375,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       const cells = vdTableCells(rows[r0 + r]);
       for(let c = 0; c < grid[r].length; c++) {
         const cell = cells[c0 + c];
-        if(!cell) continue;
+        if(!cell || cell.hasAttribute("data-hg-covered")) continue;
         cell.innerHTML = escHtml(grid[r][c]);
       }
     }
@@ -2351,10 +2385,19 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
   }
   async function pasteCells() {
     if(!selected) return;
+    if(!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+      focusSelectionCaret();
+      UI.toast("当前浏览器不支持读取剪贴板，请直接按 Ctrl/⌘+V 粘贴到所选格", "warn");
+      return;
+    }
     let text = "";
     try { text = await navigator.clipboard.readText(); }
-    catch (e) { UI.toast("浏览器未授权读取剪贴板，请右键选择「粘贴到所选格」", "warn"); return; }
-    if(!text) { UI.toast("剪贴板里没有内容", "warn"); return; }
+    catch (e) {
+      focusSelectionCaret();
+      UI.toast("浏览器未允许读取剪贴板，请直接按 Ctrl/⌘+V 粘贴到所选格", "warn");
+      return;
+    }
+    if(!text) { UI.toast("剪贴板里没有可粘贴的文字", "warn"); return; }
     applyPastedText(text);
   }
   /* 剪贴板里的文字要不要按单元格网格铺开：
@@ -2408,13 +2451,11 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     const hasCaret = !!(sel && sel.rangeCount && sel.getRangeAt(0).commonAncestorContainer
       && host.contains(sel.getRangeAt(0).commonAncestorContainer));
     /* 有光标时浏览器会照常派发 paste 事件，交给 onTablePaste 从事件里同步读剪贴板判断；
-       只有拖选多格后原生选区被清空（没有光标）的情况才在这里接管 */
+       拖选多格 / 全选表格后没有原生光标，把光标收进选区左上角格并放行浏览器默认粘贴，
+       让原生 paste 事件带着 clipboardData 进来（不走 navigator.clipboard：
+       非 HTTPS 环境不可用，也读不到 Excel / WPS 同时挂上的表格截图） */
     if(hasCaret) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if(typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
-    if(ctx && !ctx.hidden) closeCtx();
-    pasteCells();
+    focusSelectionCaret();
   }
   function onTablePaste(e) {
     if(!enabled || !selected || !selected.table || !selected.table.isConnected) return;
@@ -2422,10 +2463,10 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     if(!host || !e.target || !(e.target === host || host.contains(e.target))) return;
     const dt = e.clipboardData;
     if(!dt) return;
-    const files = dt.files ? Array.prototype.slice.call(dt.files) : [];
-    if(files.length) return; /* 图片 / 附件粘贴仍走原有通道 */
     if(nativeTextSelected()) return;
     const text = dt.getData("text/plain");
+    /* 纯文本优先按单元格铺开：Excel / WPS / 飞书复制单元格时剪贴板里常同时挂一张预览截图，
+       先看 files 会把整张截图插进正文；纯图片 / 附件（没有可用文字）仍走原有通道 */
     if(!text || !wantCellPaste(text)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -2510,16 +2551,15 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     if(onChange) onChange();
   }
   /* 右键「全选表格」：选区铺满整张表，随后复制 / 粘贴都从左上角整表生效；
-     清掉原生选区，免得剪贴板快捷键仍落回旧的光标位置 */
+     光标收进左上角格，既不落回旧段落，Ctrl+V 也能照常派发原生 paste 事件 */
   function selectWholeTable() {
     if(!selected || !selected.table || !selected.table.isConnected) return;
     const table = selected.table;
     const rowCount = vdTableRows(table).length;
     const colCount = vdTableColumnCount(table);
     if(!rowCount || colCount < 1) return;
-    const sel = window.getSelection();
-    if(sel) sel.removeAllRanges();
     choose(table, { r: 0, c: 0 }, { r: rowCount - 1, c: colCount - 1 });
+    focusSelectionCaret();
   }
   function ctxRun(act) {
     if(act === "back") { ctxMode = ""; renderCtx(); return; }
@@ -3197,10 +3237,15 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     e.preventDefault();
     down.last = at;
     choose(table, down.at, at);
+    if(selecting && down.last && !down.caretSet) {
+      down.caretSet = true;
+      focusSelectionCaret();
+    }
   }
   function selectUp() {
     if (!down) return;
     const current = down;
+    const wasSelecting = selecting;
     down = null;
     removeSelectionListeners();
     root.classList.remove("is-table-selecting");
@@ -3209,6 +3254,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       selecting = false;
       suppressClick = true;
       choose(current.table, current.at, current.last || current.at);
+      if (wasSelecting && !current.caretSet) focusSelectionCaret();
     } else {
       choose(current.table, current.at, current.at);
     }

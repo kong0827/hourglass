@@ -4,9 +4,11 @@
      B 单格右键：删除本行 / 删除本列按当前格生效；
      C 多选右键：菜单显示「删除所选 N 行」，删除后整段行都没了；
      D 插入多行 / 多列：菜单里填数量，一次插 N 行 / N 列并落库；
-     E 清空内容 / 复制单元格 / 粘贴到所选格；
-     F 全选表格后整表粘贴：选区铺满整表且菜单保持打开，粘贴从左上角铺开；
-     G 删除整表。
+     E 删除多行 / 删除多列；
+     F 清空内容 / 复制单元格 / 粘贴到所选格；
+     G 全选表格后整表粘贴：选区铺满整表且菜单保持打开，粘贴从左上角铺开，
+       去尾随换行、剪贴板同时带图片时仍按单元格铺入、Ctrl+V 不拦原生 paste；
+     H 删除整表。
    数据：E2Ews01 + e2eowner，文档标题前缀 E2E表格右键，按前缀清理。
    运行前需 8081 预览 + 8080 后端在线（deploy/local/stack.sh）。 */
 import { spawn, spawnSync } from "node:child_process";
@@ -416,7 +418,8 @@ try{
 
   console.log("\n[G] 全选表格后整表粘贴");
   {
-    /* 右键第 2 行第 2 列再点「全选表格」：选区铺满 3×5 整表，菜单不关，可接着点粘贴 */
+    /* 右键第 2 行第 2 列再点「全选表格」：选区铺满整表，菜单不关，可接着点粘贴 */
+    const base = await tableSnapshot();
     await rightClickCell(1, 1);
     await clickCtx("select-all");
     const menu = await evaluate(`(() => {
@@ -428,12 +431,26 @@ try{
         disabled: !!(btn && btn.disabled) };
     })()`);
     assert(menu.open, "点「全选表格」后菜单保持打开");
-    assert(menu.selected === 15, "整表 3×5 共 15 格全部入选：" + menu.selected);
-    assert(/已选 15 格/.test(menu.head), "菜单头更新为整表选区：" + menu.head);
+    assert(menu.selected === base.rows * base.cols, "整表 " + base.rows + "×" + base.cols + " 共 " + (base.rows * base.cols) + " 格全部入选：" + menu.selected);
+    assert(new RegExp("已选 " + (base.rows * base.cols) + " 格").test(menu.head), "菜单头更新为整表选区：" + menu.head);
     assert(menu.disabled, "已全选时「全选表格」置灰");
+    /* 全选后焦点与折叠光标收进左上角格，Ctrl+V 不拦截，交给浏览器派发原生 paste 事件 */
+    const keyRes = await evaluate(`(() => {
+      const host = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+      const sel = window.getSelection();
+      const first = host.querySelector("table tr td, table tr th");
+      const ev = new KeyboardEvent("keydown", { key: "v", code: "KeyV", ctrlKey: true, bubbles: true, cancelable: true });
+      host.dispatchEvent(ev);
+      const node = sel && sel.rangeCount ? sel.getRangeAt(0).commonAncestorContainer : null;
+      const active = document.activeElement;
+      return { prevented: ev.defaultPrevented, inCell: !!(first && node && first.contains(node)),
+        activeInHost: active === host || !!(host && host.contains(active)) };
+    })()`);
+    assert(!keyRes.prevented, "Ctrl+V 不拦默认行为（走原生 paste 事件）：" + JSON.stringify(keyRes));
+    assert(keyRes.inCell && keyRes.activeInHost, "全选后焦点与光标落在左上角格：" + JSON.stringify(keyRes));
     await shot("G-select-all");
-    /* 粘 2×2 文本：从左上角铺开，而不是从右键所在格（第 2 行第 2 列）开始 */
-    await evaluate(`navigator.clipboard.writeText("全\\t选\\n粘\\t贴").then(() => true).catch(() => true)`);
+    /* 粘 2×2 文本并带 Excel 风格的尾随换行：从左上角铺开，且不多插一行 */
+    await evaluate(`navigator.clipboard.writeText("全\\t选\\n粘\\t贴\\n").then(() => true).catch(() => true)`);
     await sleep(200);
     await clickCtx("paste");
     const pasted = await waitFor(`(() => {
@@ -449,6 +466,34 @@ try{
       return got.join("|") === "全|选|粘|贴" ? got : null;
     })()`, "整表选区粘贴从左上角铺开", 6000);
     assert(!!pasted, "全选表格后粘贴从左上角铺开：" + JSON.stringify(pasted));
+    const afterTrail = await tableSnapshot();
+    assert(afterTrail.rows === base.rows, "尾随换行不额外多出行（" + base.rows + "→" + afterTrail.rows + "）");
+    /* 剪贴板同时挂图片文件与表格文字（Excel / WPS 常见）：仍按单元格铺开，不把截图插进正文 */
+    const filePaste = await evaluate(`(() => {
+      const host = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset");
+      const dt = new DataTransfer();
+      dt.setData("text/plain", "图\\t文\\n优\\t先\\n");
+      dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" }));
+      const ev = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
+      host.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    })()`);
+    assert(!!filePaste, "文字与图片同时在剪贴板时拦截为单元格粘贴");
+    const preferText = await waitFor(`(() => {
+      const table = document.querySelector("#reqDocReaderBody table");
+      const rows = Array.from(table.querySelectorAll("tr"));
+      const cellText = (r, c) => {
+        const row = rows[r];
+        if(!row) return null;
+        const cells = Array.from(row.children).filter(n => /^(TD|TH)$/.test(n.tagName));
+        return cells[c] ? cells[c].textContent.trim() : null;
+      };
+      const got = [cellText(0, 0), cellText(0, 1), cellText(1, 0), cellText(1, 1)];
+      return got.join("|") === "图|文|优|先" ? got : null;
+    })()`, "图文同剪贴板时文字优先铺格", 6000);
+    assert(!!preferText, "图文同时在剪贴板仍按单元格铺入：" + JSON.stringify(preferText));
+    const afterFile = await tableSnapshot();
+    assert(afterFile.rows === base.rows, "图文粘贴后行数不变（" + base.rows + "→" + afterFile.rows + "）");
   }
 
   console.log("\n[H] 删除整表");
