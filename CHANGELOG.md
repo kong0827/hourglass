@@ -9,8 +9,8 @@
 ## 2026-12-17 · 文档 Markdown 正文 @ 提及（前后端，无 SQL，未提交未部署）
 
 - **正文输入 @ 选人**：新阅读（Vditor）Markdown 正文输入 `@` 或全角 `＠` 弹出成员候选，候选复用 `GET /api/req-docs/{docId}/mention-candidates`（只列对该文档所属项目可见、排除自己），可按显示名 / 用户名 / 组织信息筛选；方向键移动、Enter / Tab 或点击插入纯文本 `@显示名 `（无特殊节点，删除即取消提及），Esc 关闭当前 `@` 片段不立刻重弹；行内代码、围栏代码块、HTML / 公式 / 图表块与只读态不弹。新阅读 live 与预热编辑两个入口都挂同一配置。
-- **通知口径**：仅 Markdown 正文（旧版 HTML / Univer 正文不解析），复用 `doc_mention` 偏好与 `task_comment` 站内类型 + 「提到了你」标题后缀、引用 `ref_kind=doc`；仅已发布文档保存时通知本次新增的被提及人，操作者自己与不可见成员不通知；草稿不提醒，发布时补投并按同一文档去重，通知正文写明「正文中 @ 了你」。解析前剥离围栏代码块、行内代码、图片、链接 URL 与 HTML 标签（保留链接文字），全角 `＠` 归一为 `@`，沿用 `Mentions` 的边界规则。表格单元格提及保持原有逻辑。
-- **校验**：后端 `RequirementDocBodyMentionTest`（14 项）与 `RequirementDocSheetMentionTest` / `RequirementDocNotifyTest` / `RequirementDocCommentServiceTest` / `RequirementDocServiceNotificationTest` / `RequirementDocVisibilityScopeTest` / `RequirementDocPublishShareTest` 全绿；`tools/e2e/doc-body-mention.mjs` 覆盖候选弹出 / 过滤 / Esc 抑制 / 键盘与鼠标选择 / 全角 ＠ / 代码区不弹 / 自动保存落库与通知 / 去重 / 重开回显 / 草稿发布补投，全绿且无控制台错误。
+- **通知口径**：仅 Markdown 正文（旧版 HTML / Univer 正文不解析），复用 `doc_mention` 偏好与 `task_comment` 站内类型 + 「提到了你」标题后缀、引用 `ref_kind=doc`；仅已发布文档保存时通知本次新增的被提及人，操作者自己与不可见成员不通知；草稿不提醒，发布时补投并按同一文档去重，恢复已发布文档的历史版本同样按发布口径补投（`mention_record` 随恢复后的正文刷新）；通知正文写明「正文中 @ 了你」。解析前剥离围栏代码块、行内代码、图片、链接 URL 与 HTML 标签（保留链接文字），全角 `＠` 归一为 `@`，沿用 `Mentions` 的边界规则。表格单元格提及保持原有逻辑。
+- **校验**：后端 `RequirementDocBodyMentionTest`（16 项，含恢复历史版本补投）与 `RequirementDocSheetMentionTest` / `RequirementDocNotifyTest` / `RequirementDocCommentServiceTest` / `RequirementDocServiceNotificationTest` / `RequirementDocVisibilityScopeTest` / `RequirementDocPublishShareTest` 全绿；`tools/e2e/doc-body-mention.mjs` 覆盖候选弹出 / 过滤 / Esc 抑制 / 键盘与鼠标选择 / 全角 ＠ / 代码区不弹 / 自动保存落库与通知 / 去重 / 重开回显 / 草稿发布补投，全绿且无控制台错误。
 - **文档**：用户使用手册三副本、接口契约两副本与两份飞书对比文档已同步。
 
 ## 2026-12-17 · 通知中心「我发出的提及」（前后端，含 SQL 220，未提交未部署）

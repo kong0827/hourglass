@@ -1886,6 +1886,10 @@ public class RequirementDocService {
                 "sheet".equals(d.getFormat()) ? d.getSheetContent() : d.getContent()));
         docMapper.update(d, null);
         rebuildSections(d);
+        if (d.getPublishedAt() != null) {
+            /* 恢复会覆盖已发布正文：按发布口径补投恢复后出现的 @ 提及（同一文档已通知过的按 ref 去重） */
+            notifyBodyMentions(userId, d, null, null, true);
+        }
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, docId, userId,
                 "restore", "恢复到第 " + h.getVersionNo() + " 版（" + h.getTitle() + "）");
         log.info("恢复需求文档历史版本：id={} 版本号={}（操作人 {}）", docId, h.getVersionNo(), userId);

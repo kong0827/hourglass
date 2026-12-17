@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.entity.RequirementDoc;
+import com.hourglass.entity.RequirementDocHistory;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.AppNotificationMapper;
 import com.hourglass.mapper.DemandMapper;
@@ -40,15 +41,17 @@ class RequirementDocBodyMentionTest {
     private static final String DOC = "D1";
 
     private final RequirementDocMapper docs = mock(RequirementDocMapper.class);
+    private final RequirementDocHistoryMapper histories = mock(RequirementDocHistoryMapper.class);
+    private final ProjectAccessService access = mock(ProjectAccessService.class);
     private final NotificationEventService events = mock(NotificationEventService.class);
     private final WorkspaceMemberMapper members = mock(WorkspaceMemberMapper.class);
     private final AppNotificationMapper notes = mock(AppNotificationMapper.class);
     private final MentionRecordService mentionRecords = mock(MentionRecordService.class);
     private final RequirementDocService service = new RequirementDocService(docs,
-            mock(RequirementDocHistoryMapper.class), mock(RequirementDocCommentMapper.class),
+            histories, mock(RequirementDocCommentMapper.class),
             mock(RequirementMapper.class), mock(UserMapper.class),
             mock(TaskMapper.class), mock(WorkActivityService.class), mock(DemandMapper.class),
-            mock(ProjectAccessService.class), events, mock(ReqDocShareMapper.class),
+            access, events, mock(ReqDocShareMapper.class),
             mock(WorkspaceMapper.class), mock(DocPreviewService.class), mock(DeletionTraceService.class));
 
     {
@@ -235,6 +238,54 @@ class RequirementDocBodyMentionTest {
         verify(mentionRecords).deleteByRef(WS, MentionRecordService.KIND_DOC, DOC, "");
         verify(mentionRecords, never()).recordComment(anyString(), anyString(), anyString(), anyString(),
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void restorePublishedBodyNotifiesMentionFromRestoredVersion() {
+        RequirementDoc d = doc("当前正文", null);
+        when(docs.selectById(DOC)).thenReturn(d);
+        RequirementDocHistory h = new RequirementDocHistory();
+        h.setId("H1");
+        h.setDocId(DOC);
+        h.setWorkspaceId(WS);
+        h.setVersionNo(2);
+        h.setTitle("接口文档");
+        h.setContent("请@李四 看下");
+        h.setFormat("markdown");
+        when(histories.selectById("H1")).thenReturn(h);
+        when(members.selectByWorkspace(WS)).thenReturn(Arrays.asList(member(ACTOR, "我"), member("U2", "李四")));
+        when(notes.countDocMentionByRef("U2", "doc", DOC)).thenReturn(0);
+
+        service.restore(ACTOR, WS, DOC, "H1");
+
+        verify(events).notifyLinkedAsActor(eq(ACTOR), eq("U2"), eq(WS),
+                eq(UserNotificationPreferenceService.DOC_MENTION),
+                eq(UserNotificationPreferenceService.TASK_COMMENT),
+                eq("文档「接口文档」提到了你"),
+                eq("文档「接口文档」的正文中 @ 了你，请打开查看"),
+                eq("doc"), eq(DOC), eq("R1"));
+    }
+
+    @Test
+    void restoreDraftBodyDoesNotNotify() {
+        RequirementDoc d = doc("当前正文", null);
+        d.setPublishedAt(null);
+        when(docs.selectById(DOC)).thenReturn(d);
+        RequirementDocHistory h = new RequirementDocHistory();
+        h.setId("H1");
+        h.setDocId(DOC);
+        h.setWorkspaceId(WS);
+        h.setVersionNo(2);
+        h.setTitle("接口文档");
+        h.setContent("请@李四 看下");
+        h.setFormat("markdown");
+        when(histories.selectById("H1")).thenReturn(h);
+        when(members.selectByWorkspace(WS)).thenReturn(Arrays.asList(member(ACTOR, "我"), member("U2", "李四")));
+
+        service.restore(ACTOR, WS, DOC, "H1");
+
+        verify(events, never()).notifyLinkedAsActor(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test

@@ -222,7 +222,24 @@ try{
       return !!el && el.textContent.indexOf(${JSON.stringify(marker)}) >= 0 && el.getBoundingClientRect().width > 0; })()`, "正文渲染 " + id, 25000);
     await waitFor(`(() => { const b = document.getElementById("reqDocReaderBody");
       return !!(b && (b.classList.contains("rrd-live") || b.classList.contains("rrd-vditor-edit"))); })()`, "正文可编辑 " + id, 25000);
-    await sleep(450);
+    /* 首开可能被后续异步重绘换掉编辑器：等到同一个编辑器节点连续稳定 600ms 再操作 */
+    let stable = 0;
+    for(let i = 0; i < 40 && stable < 2; i++){
+      const ok = await evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(EDITOR)});
+        const b = document.getElementById("reqDocReaderBody");
+        const good = !!el && el.isConnected && (el.textContent || "").indexOf(${JSON.stringify(marker)}) >= 0
+          && el.getBoundingClientRect().width > 0
+          && !!(b && (b.classList.contains("rrd-live") || b.classList.contains("rrd-vditor-edit")));
+        if(!good){ if(el) el.__e2eSeen = ""; return false; }
+        if(el.__e2eSeen === "1") return true;
+        el.__e2eSeen = "1";
+        return false;
+      })()`);
+      stable = ok ? stable + 1 : 0;
+      await sleep(300);
+    }
+    if(stable < 2) throw new Error("正文编辑器不稳定：" + id);
   };
   /* 文本出现在可见正文里（跳过内联 HTML 芯片与题注显示层），点它的右缘把光标放其后 */
   const placeCaretAfter = async (text, occ = 0, scopeSel = "") => {
