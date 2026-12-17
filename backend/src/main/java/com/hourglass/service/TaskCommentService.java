@@ -19,6 +19,7 @@ import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +58,10 @@ public class TaskCommentService {
     private final AttachmentService attachmentService;
     /** 评论是硬删除：独立审计保留「谁删了」，任务时间线保留「发生过删除」 */
     private final AuditService auditService;
+
+    /** 「我发出的提及」记录：可选依赖，未注入时（旧单测）不影响评论主流程 */
+    @Autowired(required = false)
+    private MentionRecordService mentionRecordService;
 
     public TaskCommentService(TaskCommentMapper commentMapper, TaskMapper taskMapper, TaskLogMapper logMapper,
                               UserMapper userMapper, WorkspaceMemberMapper memberMapper,
@@ -161,11 +166,17 @@ public class TaskCommentService {
         logMapper.insert(taskLog);
 
         List<String> mentioned = mentionTargets(text, structuredMentionIds, workspaceId, userId);
+        String subId = c.getId() == null ? null : String.valueOf(c.getId());
         for (String mentionedUserId : mentioned) {
             /* 提及单独用 task_mention：偏好仍走评论开关，但「提及我」筛选和计数要能命中。 */
             notificationEvents.notifyMention(mentionedUserId, workspaceId,
                     "「" + t.getTitle() + "」提到了你",
-                    author + "：" + Texts.cut(text, PREVIEW_LEN), taskId, t.getReqId());
+                    author + "：" + Texts.cut(text, PREVIEW_LEN), taskId, subId, t.getReqId());
+        }
+        if (mentionRecordService != null && subId != null) {
+            mentionRecordService.recordComment(workspaceId, userId, MentionRecordService.KIND_TASK,
+                    MentionRecordService.KIND_TASK, taskId, subId, t.getReqId(), t.getTitle(),
+                    "评论", c.getContent(), mentioned);
         }
         // 定向通知负责人本人；已在 @ 提及里通知过的人不再重复
         boolean ownerNotified = false;
@@ -281,6 +292,12 @@ public class TaskCommentService {
         logMapper.insert(taskLog);
         auditService.recordCurrent(workspaceId, "comment_edit", "comment", String.valueOf(id),
                 t.getTitle(), true, "编辑任务「" + t.getTitle() + "」下的一条评论", null);
+        if (mentionRecordService != null) {
+            /* 编辑不重新通知，只把「我发出的提及」快照同步到最新正文与被 @ 人 */
+            mentionRecordService.recordComment(workspaceId, userId, MentionRecordService.KIND_TASK,
+                    MentionRecordService.KIND_TASK, c.getTaskId(), String.valueOf(id), t.getReqId(),
+                    t.getTitle(), "评论", saved, mentionTargets(saved, null, workspaceId, userId));
+        }
         return c;
     }
 
@@ -300,6 +317,10 @@ public class TaskCommentService {
         /* 评论附件跟着评论走：记录随事务，文件提交后再删 */
         attachmentService.deleteByTarget(workspaceId, String.valueOf(id), AttachmentService.KIND_COMMENT);
         commentMapper.deleteById(id);
+        if (mentionRecordService != null) {
+            mentionRecordService.markCommentsDeleted(workspaceId, MentionRecordService.KIND_TASK,
+                    c.getTaskId(), Collections.singletonList(String.valueOf(id)));
+        }
         if (t != null) {
             TaskLog taskLog = new TaskLog();
             taskLog.setTaskId(c.getTaskId());

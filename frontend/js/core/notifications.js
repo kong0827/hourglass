@@ -8,7 +8,7 @@ import { openTaskById } from "./task-actions.js";
 import { UI, esc, toast } from "./ui.js";
 import { askSwitchWorkspace, wsNameById } from "../views/mine.js";
 import { openReminderModal } from "./reminders.js";
-import { priTagHTML } from "../lib/format.js";
+import { avatarHTML, priTagHTML } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { ensureCss } from "./view-css.js";
 
@@ -99,6 +99,20 @@ try{ rt.noticeFilter = ["unread", "mention"].indexOf(localStorage.getItem("ds.no
 catch(e){ rt.noticeFilter = "all"; }
 /* 消息页的类型筛选只作用于已加载列表；类型按业务域归类，避免出现空类目 */
 var msgType = "";
+/* 「我发出的提及」：独立于 全部/未读/提及我 的第四个范围，不是未读、不带角标；
+   只取当前空间，按 offset + limit 分页，每页 20 条，「加载更多」追加 */
+var SENT_PAGE_SIZE = 20;
+var SENT_KINDS = [
+  { key:"task", label:"工作项" },
+  { key:"doc", label:"文档" },
+  { key:"sheet", label:"文档表格" },
+  { key:"demand", label:"需求" },
+  { key:"case", label:"用例" },
+  { key:"version", label:"版本" }
+];
+var sentMode = false;
+var sentState = { items:[], loading:false, error:false, hasMore:false, total:0, typeCounts:null,
+  people:[], retainDays:90, kind:"", recipientId:"", expanded:{}, seq:0 };
 function renderAlertBar(){
   var c = state.board ? state.board.counts : {over:0, today:0, soon:0};
   $("nOver").textContent = c.over;
@@ -200,7 +214,7 @@ function loadUnread(force){
       /* 其他端已读/新消息只会改计数：列表正被看着时一并重排，别让计数变了列表还是旧的 */
       var panel = $("alertPanel");
       var watching = !!panel && !panel.hidden;
-      if(rt.alertTab === "notice" && (watching || document.body.dataset.view === "messages")) loadNoticeList();
+      if(rt.alertTab === "notice" && (watching || (document.body.dataset.view === "messages" && !sentMode))) loadNoticeList();
       if(n > prev && !first) maybeUnreadBubble();
     }
   }).catch(function(){ /* 通知是增强能力：失败静默，不打扰用户 */ });
@@ -352,7 +366,8 @@ function noticeErrorHTML(title, sub){
 }
 function setAlertTab(next){
   next = next === "due" ? "due" : "notice";
-  if(next === rt.alertTab) return;
+  if(next === rt.alertTab && !(next === "due" && sentMode)) return;
+  if(next === "due") sentMode = false;
   rt.alertTab = next;
   try{ localStorage.setItem("ds.alertTab", rt.alertTab); }catch(err){ /* 受限环境忽略 */ }
   renderAlertPanel();
@@ -493,7 +508,7 @@ function jumpMsgScope(filter, type){
 /* 到期计数与未读数可能晚于首次渲染到达：只换摘要条本身，不整页重绘，避免丢滚动位置 */
 function refreshMsgBrief(){
   if(document.body.dataset.view !== "messages") return;
-  if(msgType || rt.alertTab === "due" || rt.noticeFilter === "mention") return;
+  if(sentMode || msgType || rt.alertTab === "due" || rt.noticeFilter === "mention") return;
   refreshStage1Digest();
   var box = $("messagesBody");
   if(!box) return;
@@ -539,14 +554,15 @@ function renderMessagesPage(){
   if(view && !view.classList.contains("on")) return;
   syncMessagesPageHead();
   var unread = notifyState.unread || 0, mentions = notifyState.mentions || 0, total = notifyState.total || 0;
-  var isDue = rt.alertTab === "due";
-  var scopeLabel = isDue ? "到期事项" : (rt.noticeFilter === "unread" ? "未读消息" : (rt.noticeFilter === "mention" ? "提及我的消息" : "全部消息"));
+  var isDue = !sentMode && rt.alertTab === "due";
+  var scopeLabel = sentMode ? "我发出的提及"
+    : (isDue ? "到期事项" : (rt.noticeFilter === "unread" ? "未读消息" : (rt.noticeFilter === "mention" ? "提及我的消息" : "全部消息")));
   /* 类型筛选只在正文顶部一处：左栏再放一份同名按钮会让用户不确定哪处生效 */
   var dueCount = deadlineGroups.over.length + deadlineGroups.today.length + deadlineGroups.soon.length;
-  var shown = isDue ? 0 : msgPageItems().length;
-  var body = isDue
-    ? dueGroupsHTML()
-    : msgPageListHTML();
+  var shown = isDue ? 0 : (sentMode ? sentState.items.length : msgPageItems().length);
+  var body = sentMode
+    ? sentListHTML()
+    : (isDue ? dueGroupsHTML() : msgPageListHTML());
   /* 桌面由页头承担状态；手机页头收起，这里只留一行「未读 · 提及」与两个动作。
      铃铛口径收进 ?，不再用副标题长句重复计数 */
   var head = '<div class="msg-page-head">'
@@ -562,31 +578,334 @@ function renderMessagesPage(){
       /* 没有未读时不摆一个永远点不动的按钮：页头已写明「已全部读完」 */
       + (unread > 0 && !notifyState.error ? '<button class="btn sm" type="button" data-ap-readall aria-label="全部标为已读" title="全部标为已读">'
         + icon("check", 14) + '<span class="msg-act-label">全部标为已读</span></button>' : '') + '</div></div>';
-  var mainHead = '<div class="msg-main-head"><b>' + scopeLabel + '</b>'
-    + (!isDue ? '<div class="msg-chips">' + msgTypeChips() + '</div>' : '<span class="msg-hint">逾期 / 今天到期 / 3 天内 · 点一条打开工作项</span>')
-    + (!isDue ? '<span class="msg-hint">' + (rt.noticeFilter === "unread"
-        ? "按时间倒序 · 同任务连续消息已合并"
-        : "未读在前、已读在后 · 同任务连续消息已合并") + '</span>' : '') + '</div>';
-  var foot = isDue ? ""
-    : '<div class="msg-foot"><span>已显示 ' + shown + ' 条' + (notifyState.hasMore ? ' · 还有更多' : '')
-      + ' · ' + (rt.noticeFilter === "unread" ? '标记已读后立即从「未读」移除' : '标记已读后立即移入「已读」') + '</span>'
-      + (notifyState.hasMore ? '<button class="btn sm" type="button" data-ap-more>加载更多</button>' : '') + '</div>';
-  /* 摘要只在「全部 / 未读」总览里出现：类型或提及筛选下用户已经收窄，
+  var mainHead = sentMode
+    ? sentMainHeadHTML()
+    : '<div class="msg-main-head"><b>' + scopeLabel + '</b>'
+      + (!isDue ? '<div class="msg-chips">' + msgTypeChips() + '</div>' : '<span class="msg-hint">逾期 / 今天到期 / 3 天内 · 点一条打开工作项</span>')
+      + (!isDue ? '<span class="msg-hint">' + (rt.noticeFilter === "unread"
+          ? "按时间倒序 · 同任务连续消息已合并"
+          : "未读在前、已读在后 · 同任务连续消息已合并") + '</span>' : '') + '</div>';
+  var foot = sentMode
+    ? sentFootHTML()
+    : (isDue ? ""
+      : '<div class="msg-foot"><span>已显示 ' + shown + ' 条' + (notifyState.hasMore ? ' · 还有更多' : '')
+        + ' · ' + (rt.noticeFilter === "unread" ? '标记已读后立即从「未读」移除' : '标记已读后立即移入「已读」') + '</span>'
+        + (notifyState.hasMore ? '<button class="btn sm" type="button" data-ap-more>加载更多</button>' : '') + '</div>');
+  /* 摘要只在「全部 / 未读」总览里出现：类型、提及或我发出的提及下用户已经收窄，
      再摆一份以当前列表回算的摘要会给出错误的全量感 */
   box.innerHTML = head
-    + (isDue || msgType || rt.noticeFilter === "mention" ? "" : msgBriefHTML())
+    + (isDue || sentMode || msgType || rt.noticeFilter === "mention" ? "" : msgBriefHTML())
     + '<div class="msg-layout"><aside class="msg-rail">'
     + '<div class="msg-rail-card"><div class="msg-rail-title">通知</div>'
-      + msgRailItem('data-msg-filter', "all", "全部", total, !isDue && rt.noticeFilter === "all")
-      + msgRailItem('data-msg-filter', "unread", "未读", unread, !isDue && rt.noticeFilter === "unread")
-      + msgRailItem('data-msg-filter', "mention", "提及我", mentions, !isDue && rt.noticeFilter === "mention")
+      + msgRailItem('data-msg-filter', "all", "全部", total, !isDue && !sentMode && rt.noticeFilter === "all")
+      + msgRailItem('data-msg-filter', "unread", "未读", unread, !isDue && !sentMode && rt.noticeFilter === "unread")
+      + msgRailItem('data-msg-filter', "mention", "提及我", mentions, !isDue && !sentMode && rt.noticeFilter === "mention")
+      + '<button class="msg-rail-item' + (sentMode ? " on" : "") + '" type="button" data-msg-sent aria-pressed="' + sentMode + '"><span>我发出的提及</span><span class="new">新</span></button>'
       + '</div>'
     + '<div class="msg-rail-card"><div class="msg-rail-title">到期</div>'
       + msgRailItem('data-msg-due', "", "到期事项", dueCount, isDue) + '</div>'
     + '<div class="msg-rail-note">提及是未读的子集，读过之后两边同时减少。</div>'
+    + '<div class="msg-rail-note">「我发出的提及」按我发表的时间倒序，保留最近 ' + sentState.retainDays + ' 天；被 @ 人的未读 / 已读取自对方站内通知。</div>'
     + '</aside><section class="msg-pane">' + mainHead + '<div class="msg-list">' + body + '</div>' + foot + '</section></div>';
-  if(!(isDue || msgType || rt.noticeFilter === "mention")) refreshStage1Digest();
+  if(!(isDue || sentMode || msgType || rt.noticeFilter === "mention")) refreshStage1Digest();
   if(view) view.scrollTop = view.scrollTop || 0;
+}
+/* ---------- 我发出的提及：头部筛选 / 列表 / 展开 / 分页 ---------- */
+var SENT_ICON = {
+  task:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8M8 14h5"/></svg>',
+  doc:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h6M10 16h4"/></svg>',
+  sheet:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 9h16M4 14.5h16M10 4v16"/></svg>',
+  demand:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v11H9l-4 3z"/><path d="M9 9h6M9 12h4"/></svg>',
+  case:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5 7 7.5 10.5 4M5 12l2 2 3.5-3.5M5 18.5l2 2 3.5-3.5"/><path d="M13 6h6M13 12.5h6M13 19h6"/></svg>',
+  version:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12 4 7.5"/></svg>'
+};
+var SENT_ARROW = '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 10h11M11 5.5 15.5 10 11 14.5"/></svg>';
+var SENT_EMPTY_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M4 8l8 5 8-5"/></svg>';
+function sentKindLabel(kind){
+  for(var i = 0; i < SENT_KINDS.length; i++) if(SENT_KINDS[i].key === kind) return SENT_KINDS[i].label;
+  return "提及";
+}
+function sentAvatar(name){
+  return avatarHTML(name || "?", "sm");
+}
+function sentPad(n){
+  return n < 10 ? "0" + n : String(n);
+}
+function sentParseDate(v){
+  if(!v) return null;
+  if(Object.prototype.toString.call(v) === "[object Array]" && v.length >= 3){
+    var d0 = new Date(Number(v[0]), Number(v[1]) - 1, Number(v[2]), Number(v[3] || 0), Number(v[4] || 0), Number(v[5] || 0));
+    return isNaN(d0.getTime()) ? null : d0;
+  }
+  var d = new Date(String(v).replace(" ", "T"));
+  return isNaN(d.getTime()) ? null : d;
+}
+function sentClock(v){
+  var d = sentParseDate(v);
+  if(!d) return String(v || "").substring(11, 16);
+  return sentPad(d.getHours()) + ":" + sentPad(d.getMinutes());
+}
+function sentDayInfo(v){
+  var d = sentParseDate(v);
+  if(!d) return { main:"更早", md:"" };
+  var md = sentPad(d.getMonth() + 1) + "-" + sentPad(d.getDate());
+  var now = new Date();
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  var diff = Math.round((today - day) / 86400000);
+  if(diff <= 0) return { main:"今天", md:md };
+  if(diff === 1) return { main:"昨天", md:md };
+  return { main: d.getFullYear() === now.getFullYear() ? md : d.getFullYear() + "-" + md, md:"" };
+}
+function sentDateTime(v){
+  var d = sentParseDate(v);
+  if(!d) return "";
+  return sentPad(d.getMonth() + 1) + "-" + sentPad(d.getDate()) + " " + sentPad(d.getHours()) + ":" + sentPad(d.getMinutes());
+}
+function sentEscReg(s){
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+/* 正文里的 @ 用主色高亮；只高亮这条记录真实的被 @ 人，避免把邮箱之类误当提及 */
+function sentInlineAt(text, recipients){
+  var html = esc(text == null ? "" : text);
+  var names = [];
+  (recipients || []).forEach(function(r){
+    if(!r || !r.name) return;
+    var n = esc(r.name);
+    if(names.indexOf(n) < 0) names.push(n);
+  });
+  names.sort(function(a, b){ return b.length - a.length; });
+  if(!names.length) return html;
+  var re = new RegExp("@(?:" + names.map(sentEscReg).join("|") + ")", "g");
+  return html.replace(re, function(m){ return '<span class="at">' + m + '</span>'; });
+}
+function sentStateLabel(st){
+  if(st === "unread") return '<span class="msent-st unread">未读</span>';
+  if(st === "read") return '<span class="msent-st read">已读</span>';
+  return '<span class="msent-st none" title="通知已过保留期或未生成">—</span>';
+}
+function sentMainHeadHTML(){
+  var counts = sentState.typeCounts || {};
+  var chips = [{ key:"", label:"全部" }].concat(SENT_KINDS).map(function(c){
+    var n = Number(counts[c.key || "all"]) || 0;
+    var on = sentState.kind === c.key;
+    return '<button class="msent-chip' + (on ? " on" : "") + '" type="button" data-msent-kind="' + esc(c.key) + '" aria-pressed="' + on + '">'
+      + '<span class="cdot"></span>' + esc(c.label) + '<span class="n">' + n + '</span></button>';
+  }).join("");
+  var people = sentState.people || [];
+  var opts = '<option value="">被 @ 的人：全部</option>';
+  var found = !sentState.recipientId;
+  people.forEach(function(p){
+    if(!p || !p.id) return;
+    if(p.id === sentState.recipientId) found = true;
+    opts += '<option value="' + esc(p.id) + '"' + (p.id === sentState.recipientId ? " selected" : "") + '>被 @ 的人：' + esc(p.name || p.id) + '</option>';
+  });
+  /* 类型切换后被 @ 人列表可能不再包含当前选中项：先保留选项，加载结果回来再决定是否复位 */
+  if(sentState.recipientId && !found){
+    opts += '<option value="' + esc(sentState.recipientId) + '" selected>被 @ 的人：' + esc(sentState.recipientId) + '</option>';
+  }
+  return '<div class="msg-main-head"><b>我发出的提及</b>'
+    + '<div class="msent-chips" role="group" aria-label="按对象类型筛选">' + chips + '</div>'
+    + '<select class="msent-person-filter" data-msent-person aria-label="按被 @ 的人筛选">' + opts + '</select>'
+    + '<span class="msg-hint" style="margin-left:0">按发表时间倒序 · 点一条展开原评论</span></div>';
+}
+function sentFootHTML(){
+  var n = sentState.items.length, total = sentState.total || n;
+  var text = "已显示 " + n + " 条 · 保留最近 " + sentState.retainDays + " 天" + (n < total ? "（共 " + total + " 条）" : "");
+  return '<div class="msg-foot"><span>' + esc(text) + '</span>'
+    + (sentState.hasMore ? '<button class="btn sm" type="button" data-msent-more' + (sentState.loading ? ' disabled' : '') + '>'
+      + (sentState.loading ? "加载中…" : "加载更多") + '</button>' : '')
+    + '</div>';
+}
+function sentErrorHTML(){
+  return '<div class="ap-empty" role="alert">' + icon("alertCircle", 22)
+    + '<div style="margin-top:6px">无法加载我发出的提及</div>'
+    + '<div class="ap-empty-sub">网络异常，请稍后重试</div>'
+    + '<button class="btn sm" type="button" data-msent-retry style="margin-top:10px">重试</button></div>';
+}
+function sentRowHTML(it){
+  var open = !!sentState.expanded[it.id];
+  var recipients = it.recipients || [];
+  var kind = it.kind || "doc";
+  var who = recipients.map(function(r){
+    return '<span class="msent-person">' + sentAvatar(r.name) + esc(r.name) + sentStateLabel(r.state) + '</span>';
+  }).join("");
+  var html = '<div class="msent-row' + (open ? " open" : "") + '">'
+    + '<div class="msent-head" role="button" tabindex="0" aria-expanded="' + open + '" data-msent-toggle="' + esc(it.id) + '">'
+      + '<span class="msent-ico k-' + esc(kind) + '">' + (SENT_ICON[kind] || SENT_ICON.doc) + '</span>'
+      + '<div class="msent-main">'
+        + '<div class="msent-top"><span class="msent-kind k-' + esc(kind) + '">' + esc(sentKindLabel(kind)) + '</span>'
+          + '<span class="msent-obj">' + esc(it.objectTitle || "") + '</span>'
+          + (it.location ? '<span class="msent-where">· ' + esc(it.location) + '</span>' : '') + '</div>'
+        + '<p class="msent-excerpt">' + sentInlineAt(it.content, recipients) + '</p>'
+        + '<div class="msent-who"><span class="msent-who-k">被 @</span>' + who + '</div>'
+      + '</div>'
+      + '<div class="msent-side"><div class="msent-time">' + esc(sentClock(it.createdAt)) + '</div>'
+        + '<button class="msent-open" type="button" data-msent-jump="' + esc(it.id) + '" data-msent-target="comment">打开原评论 ' + SENT_ARROW + '</button></div>'
+    + '</div>';
+  if(open){
+    var receivers = recipients.map(function(r){
+      return '<span class="msent-recv-chip">' + sentAvatar(r.name) + esc(r.name) + sentStateLabel(r.state) + '</span>';
+    }).join("");
+    var actions = it.commentDeleted
+      ? '<span class="msent-deleted">原评论已删除</span>'
+      : '<button class="btn sm primary" type="button" data-msent-jump="' + esc(it.id) + '" data-msent-target="comment">打开原评论</button>';
+    actions += '<button class="btn sm" type="button" data-msent-jump="' + esc(it.id) + '" data-msent-target="object">打开所在对象</button>'
+      + '<span class="msent-note">未读 / 已读取自对方站内通知；读过即变为已读</span>';
+    var me = (rt.currentUser && (rt.currentUser.displayName || rt.currentUser.username)) || "我";
+    html += '<div class="msent-detail"><div class="msent-detail-inner">'
+      + '<div class="msent-quote">'
+        + '<div class="msent-q-head">' + sentAvatar(me) + '<b>' + esc(me) + '</b><span>我 · ' + esc(sentDateTime(it.createdAt)) + ' 发表</span></div>'
+        + '<div class="msent-q-body">' + sentInlineAt(it.content, recipients) + '</div>'
+      + '</div>'
+      + '<div class="msent-receivers"><span>被 @ 的人</span>' + receivers + '</div>'
+      + '<div class="msent-actions">' + actions + '</div>'
+    + '</div></div>';
+  }
+  return html + '</div>';
+}
+function sentListHTML(){
+  if(sentState.loading && !sentState.items.length) return UI.skeletonRows(5);
+  if(!sentState.items.length){
+    if(sentState.error) return sentErrorHTML();
+    var filtered = !!(sentState.kind || sentState.recipientId);
+    return '<div class="msent-empty"><div class="e-ico">' + SENT_EMPTY_ICON + '</div>'
+      + '<b>' + (filtered ? "当前筛选下没有我发出的提及" : "还没有发出过 @ 提及") + '</b>'
+      + '<p>' + (filtered ? "换个对象类型或被 @ 的人再试试。" : "在评论里 @ 同事后，会在这里留下记录，方便回头找到那条讨论。") + '</p></div>';
+  }
+  var html = "", lastDay = "";
+  sentState.items.forEach(function(it){
+    var info = sentDayInfo(it.createdAt);
+    var dayKey = info.main + "|" + info.md;
+    if(dayKey !== lastDay){
+      lastDay = dayKey;
+      html += '<div class="msent-day"><span>' + esc(info.main) + '</span>' + (info.md ? '<em>' + esc(info.md) + '</em>' : '') + '</div>';
+    }
+    html += sentRowHTML(it);
+  });
+  return html;
+}
+function sentPersonKnown(people, id){
+  for(var i = 0; i < (people || []).length; i++){
+    if(people[i] && people[i].id === id) return true;
+  }
+  return false;
+}
+function loadSentMentions(opts){
+  opts = opts || {};
+  var append = !!opts.more && sentState.items.length > 0;
+  if(append && sentState.loading) return Promise.resolve();
+  var req = ++sentState.seq;
+  sentState.loading = true;
+  if(!append) sentState.error = false;
+  renderMessagesPage();
+  var ws = window.CURRENT_WORKSPACE || (rt.currentWs && rt.currentWs.id) || "";
+  var params = {
+    workspace: ws,
+    offset: append ? sentState.items.length : 0,
+    limit: SENT_PAGE_SIZE
+  };
+  if(sentState.kind) params.kind = sentState.kind;
+  if(sentState.recipientId) params.recipientId = sentState.recipientId;
+  return API.getGlobal("/api/notifications/sent-mentions", params).then(function(d){
+    if(req !== sentState.seq) return;
+    sentState.loading = false;
+    sentState.error = false;
+    var rows = (d && d.items) || [];
+    var people = (d && d.people) || [];
+    sentState.people = people;
+    if(d && typeof d.retainDays === "number") sentState.retainDays = d.retainDays;
+    /* 类型切换后当前被 @ 人已不在可选范围：复位成「全部」再拉一次，避免筛选条与列表对不上 */
+    if(!append && sentState.recipientId && !sentPersonKnown(people, sentState.recipientId)){
+      sentState.recipientId = "";
+      sentState.items = [];
+      sentState.expanded = {};
+      loadSentMentions();
+      return;
+    }
+    sentState.items = append ? sentState.items.concat(rows) : rows;
+    sentState.hasMore = !!(d && d.hasMore) && rows.length > 0;
+    sentState.total = d && typeof d.total === "number" ? d.total : sentState.items.length;
+    sentState.typeCounts = d && d.typeCounts ? d.typeCounts : null;
+    renderMessagesPage();
+  }).catch(function(){
+    if(req !== sentState.seq) return;
+    sentState.loading = false;
+    if(append){
+      renderMessagesPage();
+      toast("更多提及加载失败，请稍后重试", "warn");
+      return;
+    }
+    if(sentState.items.length){
+      renderMessagesPage();
+      toast("我发出的提及刷新失败，当前显示上次加载的内容", "warn");
+      return;
+    }
+    sentState.error = true;
+    sentState.hasMore = false;
+    sentState.typeCounts = null;
+    sentState.people = [];
+    renderMessagesPage();
+  });
+}
+function openSentMentions(){
+  if(rt.alertTab !== "notice"){
+    rt.alertTab = "notice";
+    try{ localStorage.setItem("ds.alertTab", "notice"); }catch(e){ /* 受限环境忽略 */ }
+  }
+  sentMode = true;
+  msgType = "";
+  sentState.error = false;
+  renderMessagesPage();
+  loadSentMentions();
+}
+function sentItemById(id){
+  var items = sentState.items || [];
+  for(var i = 0; i < items.length; i++) if(String(items[i].id) === String(id)) return items[i];
+  return null;
+}
+function openSentMention(it, objectOnly){
+  if(!it) return;
+  if(!objectOnly && it.commentDeleted){
+    toast("原评论已删除，记录仍保留在「我发出的提及」", "warn");
+    return;
+  }
+  var refKind = it.refKind || it.kind;
+  var refId = it.refId;
+  if(!refKind || !refId){ toast("缺少关联对象，无法定位", "warn"); return; }
+  var isComment = !!it.refSubId;
+  if(!objectOnly && isComment){
+    if(refKind === "task"){ routeNotificationLink("task", refId); return; }
+    if(refKind === "doc"){ routeNotificationLink("doc", refId, "task_comment", it.refSubId); return; }
+    if(refKind === "version"){ routeNotificationLink("version", refId, "task_comment", it.refSubId); return; }
+    routeNotificationLink(refKind, refId, "task_comment", it.refSubId);
+    return;
+  }
+  if(refKind === "version"){ routeNotificationLink("version", refId, "version_scope", ""); return; }
+  routeNotificationLink(refKind, refId);
+}
+function handleNoticeChange(e){
+  var sel = e.target && e.target.closest ? e.target.closest("[data-msent-person]") : null;
+  if(!sel) return;
+  var v = sel.value || "";
+  if(v === sentState.recipientId) return;
+  sentState.recipientId = v;
+  sentState.items = [];
+  sentState.expanded = {};
+  sentState.error = false;
+  renderMessagesPage();
+  loadSentMentions();
+}
+function handleNoticeKeydown(e){
+  if(e.key !== "Enter" && e.key !== " ") return;
+  var t = e.target && e.target.closest ? e.target.closest("[data-msent-toggle]") : null;
+  if(!t) return;
+  e.preventDefault();
+  var id = t.getAttribute("data-msent-toggle");
+  sentState.expanded[id] = !sentState.expanded[id];
+  renderMessagesPage();
+  var again = document.querySelector('[data-msent-toggle="' + String(id).replace(/["\\]/g, "") + '"]');
+  if(again) again.focus();
 }
 function refreshStage1Digest(){
   ensureCss(["css/ai-stage1.css", "css/ai-stage2.css"]).then(function(){
@@ -599,7 +918,8 @@ function enterMessagesView(){
   renderMessagesPage();
   loadUnread(true);
   loadDeadlineGroups();
-  loadAlertPanel();
+  if(sentMode) loadSentMentions();
+  else loadAlertPanel();
 }
 /* 未读数变化时只同步页头按钮状态，避免整页重绘导致消息页滚动位置丢失 */
 function syncMessagesReadAllButton(){
@@ -659,6 +979,44 @@ function receiveSubmissionNotice(submissionId, btn){
   });
 }
 function handleNoticeClick(e){
+  /* 我发出的提及：左栏入口 / 类型筛选 / 分页 / 展开 / 跳转 */
+  if(e.target.closest("[data-msg-sent]")){
+    openSentMentions();
+    return;
+  }
+  var sentKindBtn = e.target.closest("[data-msent-kind]");
+  if(sentKindBtn){
+    var nk = sentKindBtn.getAttribute("data-msent-kind") || "";
+    if(nk === sentState.kind) return;
+    sentState.kind = nk;
+    sentState.items = [];
+    sentState.expanded = {};
+    sentState.error = false;
+    loadSentMentions();
+    return;
+  }
+  if(e.target.closest("[data-msent-more]")){
+    loadSentMentions({more:true});
+    return;
+  }
+  if(e.target.closest("[data-msent-retry]")){
+    loadSentMentions();
+    return;
+  }
+  var sentJump = e.target.closest("[data-msent-jump]");
+  if(sentJump){
+    e.stopPropagation();
+    openSentMention(sentItemById(sentJump.getAttribute("data-msent-jump")),
+      sentJump.getAttribute("data-msent-target") === "object");
+    return;
+  }
+  var sentTog = e.target.closest("[data-msent-toggle]");
+  if(sentTog){
+    var sid = sentTog.getAttribute("data-msent-toggle");
+    sentState.expanded[sid] = !sentState.expanded[sid];
+    renderMessagesPage();
+    return;
+  }
   /* 消息摘要：跳范围 / 打开 AI 解读 / 今天不再提醒 */
   if(e.target.closest("[data-msg-brief-hide]")){
     hideMsgBrief();
@@ -1119,7 +1477,9 @@ function setNoticeFilter(f){
     rt.alertTab = "notice";
     try{ localStorage.setItem("ds.alertTab", "notice"); }catch(e){ /* 受限环境忽略 */ }
   }
-  if(f === rt.noticeFilter && !leaveDue) return;
+  var wasSent = sentMode;
+  sentMode = false;
+  if(f === rt.noticeFilter && !leaveDue && !wasSent) return;
   rt.noticeFilter = f;
   try{ localStorage.setItem("ds.noticeFilter", f); }catch(e){ /* 受限环境忽略 */ }
   notifyState.items = [];
@@ -1528,4 +1888,4 @@ function openFromNotification(ds){
   $("unreadBubbleX").addEventListener("click", hideUnreadBubble);
 })();
 
-export { enterMessagesView, handleGoLink, handleNoticeClick, invalidateNotifications, loadAlertPanel, loadUnread, notifyState, openFromNotification, renderAlertBar, renderAlertPanel, renderBellBadge, renderMessagesPage, routeNotificationLink, setNoticeFilter, syncDocTitle, updateBellTitle };
+export { enterMessagesView, handleGoLink, handleNoticeChange, handleNoticeClick, handleNoticeKeydown, invalidateNotifications, loadAlertPanel, loadUnread, notifyState, openFromNotification, renderAlertBar, renderAlertPanel, renderBellBadge, renderMessagesPage, routeNotificationLink, setNoticeFilter, syncDocTitle, updateBellTitle };

@@ -53,9 +53,9 @@ public interface AppNotificationMapper {
     int countRecentNoRef(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
                          @Param("type") String type, @Param("since") java.time.LocalDateTime since);
 
-    /** 表格 @ 提及是否已通知过（按 ref_kind/ref_id 去重，供重新发布时避免重复提醒） */
-    int countSheetMentionByRef(@Param("userId") String userId, @Param("refKind") String refKind,
-                               @Param("refId") String refId);
+    /** 文档正文（含表格）@ 提及是否已通知过（按 ref_kind/ref_id 去重，供重新发布时避免重复提醒） */
+    int countDocMentionByRef(@Param("userId") String userId, @Param("refKind") String refKind,
+                             @Param("refId") String refId);
 
     /** 关联对象通知去重：站内按通知类型、邮件 outbox 按实际事件类型分别判断 */
     int countRecentDocNotify(@Param("userId") String userId, @Param("refKind") String refKind,

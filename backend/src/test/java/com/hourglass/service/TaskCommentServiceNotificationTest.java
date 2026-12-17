@@ -116,7 +116,7 @@ class TaskCommentServiceNotificationTest {
 
         /* 被 @ 的人走 task_mention（偏好仍是评论开关），负责人仍收普通评论通知 */
         verify(events).notifyMention(eq("U-bob"), eq("W1"),
-                eq("「Task」提到了你"), anyString(), eq("K1"), isNull());
+                eq("「Task」提到了你"), anyString(), eq("K1"), isNull(), isNull());
         verify(events).notify(eq("U-owner"), eq("W1"),
                 eq(UserNotificationPreferenceService.TASK_COMMENT),
                 eq("「Task」有新评论"), anyString(), eq("K1"), isNull());
@@ -131,7 +131,7 @@ class TaskCommentServiceNotificationTest {
         service.create("U-author", "W1", "K1", "@Owner 请确认");
 
         verify(events, times(1)).notifyMention(eq("U-owner"), eq("W1"),
-                eq("「Task」提到了你"), anyString(), eq("K1"), isNull());
+                eq("「Task」提到了你"), anyString(), eq("K1"), isNull(), isNull());
         verify(events, never()).notify(eq("U-owner"), eq("W1"),
                 eq(UserNotificationPreferenceService.TASK_COMMENT),
                 anyString(), anyString(), eq("K1"), isNull());
@@ -149,7 +149,7 @@ class TaskCommentServiceNotificationTest {
                 eq(UserNotificationPreferenceService.TASK_COMMENT),
                 anyString(), anyString(), eq("K1"), isNull());
         verify(events, never()).notifyMention(eq("U-author"), anyString(),
-                anyString(), anyString(), anyString(), any());
+                anyString(), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -174,7 +174,7 @@ class TaskCommentServiceNotificationTest {
         service.create("U-author", "W1", "K1", "请看一下", Collections.singletonList("U-bob"));
 
         verify(events).notifyMention(eq("U-bob"), eq("W1"),
-                eq("「Task」提到了你"), anyString(), eq("K1"), isNull());
+                eq("「Task」提到了你"), anyString(), eq("K1"), isNull(), isNull());
     }
 
     @Test
@@ -198,7 +198,7 @@ class TaskCommentServiceNotificationTest {
         service.create("U-author", "W1", "K1", "@Bob 看一下", Collections.singletonList("U-bob"));
 
         verify(events, times(1)).notifyMention(eq("U-bob"), eq("W1"),
-                anyString(), anyString(), eq("K1"), isNull());
+                anyString(), anyString(), eq("K1"), isNull(), isNull());
     }
 
     @Test

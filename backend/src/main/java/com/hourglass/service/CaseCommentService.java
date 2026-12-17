@@ -15,6 +15,7 @@ import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +46,10 @@ public class CaseCommentService {
     private final ProjectAccessService projectAccess;
     private final NotificationEventService notificationEvents;
     private final AuditService auditService;
+
+    /** 「我发出的提及」记录：可选依赖，未注入时（旧单测）不影响评论主流程 */
+    @Autowired(required = false)
+    private MentionRecordService mentionRecordService;
 
     public CaseCommentService(CaseCommentMapper commentMapper, TestCaseMapper caseMapper,
                               UserMapper userMapper, WorkspaceMemberMapper memberMapper,
@@ -97,11 +102,17 @@ public class CaseCommentService {
 
         String preview = author + "：" + Texts.cut(text, PREVIEW_LEN);
         List<String> mentioned = mentionTargets(text, structuredMentionIds, workspaceId, userId);
+        String subId = comment.getId() == null ? null : String.valueOf(comment.getId());
         Set<String> skip = new HashSet<String>(mentioned);
         for (String mentionedUserId : mentioned) {
-            notificationEvents.notifyLinked(mentionedUserId, workspaceId,
+            notificationEvents.notifyLinkedRef(mentionedUserId, workspaceId,
                     UserNotificationPreferenceService.TASK_COMMENT,
-                    "用例「" + c.getTitle() + "」提到了你", preview, "case", c.getId(), c.getReqId());
+                    "用例「" + c.getTitle() + "」提到了你", preview, "case", c.getId(), subId, c.getReqId());
+        }
+        if (mentionRecordService != null && subId != null) {
+            mentionRecordService.recordComment(workspaceId, userId, MentionRecordService.KIND_CASE,
+                    MentionRecordService.KIND_CASE, c.getId(), subId, c.getReqId(), c.getTitle(),
+                    "评论", comment.getContent(), mentioned);
         }
         String creator = Texts.trimToNull(c.getCreatedByUserId());
         if (creator != null && !creator.equals(userId) && !skip.contains(creator)) {
@@ -139,6 +150,10 @@ public class CaseCommentService {
             projectAccess.assertView(workspaceId, userId, c.getReqId());
         }
         commentMapper.deleteById(id);
+        if (mentionRecordService != null) {
+            mentionRecordService.markCommentsDeleted(workspaceId, MentionRecordService.KIND_CASE,
+                    comment.getCaseId(), Collections.singletonList(String.valueOf(id)));
+        }
         if (c != null) {
             auditService.recordCurrent(workspaceId, "comment_delete", "test_case", c.getId(), c.getTitle(), true,
                     "删除用例「" + c.getTitle() + "」下的一条评论", null);

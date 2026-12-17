@@ -3,8 +3,11 @@ package com.hourglass.controller;
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.AppException;
 import com.hourglass.common.CurrentUser;
+import com.hourglass.common.CurrentWorkspace;
+import com.hourglass.config.WorkspaceCtx;
 import com.hourglass.entity.AppNotification;
 import com.hourglass.service.AppNotificationService;
+import com.hourglass.service.MentionRecordService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,9 +26,12 @@ import java.util.Map;
 public class NotificationCenterController {
 
     private final AppNotificationService notificationService;
+    private final MentionRecordService mentionRecordService;
 
-    public NotificationCenterController(AppNotificationService notificationService) {
+    public NotificationCenterController(AppNotificationService notificationService,
+                                        MentionRecordService mentionRecordService) {
         this.notificationService = notificationService;
+        this.mentionRecordService = mentionRecordService;
     }
 
     /** 我的通知列表（可按当前空间过滤） */
@@ -51,6 +57,21 @@ public class NotificationCenterController {
         /* 类型计数按当前筛选全量统计：前端不再只数已加载的一页 */
         res.put("typeCounts", notificationService.typeCounts(userId, wsId, filter));
         return ApiResult.ok(res);
+    }
+
+    /**
+     * 我发出的 @ 提及（当前空间、按发表时间倒序、保留期内）：一次评论或一篇文档正文一条记录。
+     * 分页：offset/limit（默认每页 20，最大 50）；被 @ 人阅读状态按对方站内通知实时派生。
+     * 只支持对象类型 kind 与被 @ 人 recipientId 两个筛选；计数与明细分开查询。
+     */
+    @GetMapping("/api/notifications/sent-mentions")
+    public ApiResult<Map<String, Object>> sentMentions(@RequestParam(required = false) String kind,
+                                                       @RequestParam(required = false) String recipientId,
+                                                       @RequestParam(required = false) Integer offset,
+                                                       @RequestParam(required = false) Integer limit,
+                                                       @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(mentionRecordService.listSent(ctx.getWsId(), ctx.getUserId(), kind, recipientId,
+                offset == null ? 0 : offset, limit == null ? 20 : limit));
     }
 
     /** 未读数（铃铛角标轮询用） */

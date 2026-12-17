@@ -191,6 +191,9 @@ public class TaskCascade {
     private com.hourglass.mapper.ProjectRepoMapper repoMapper;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.DevBranchAliasMapper branchAliasMapper;
+    /* 「我发出的提及」记录：任务彻底删除/空间清空时一并处理；测试直接 new TaskCascade 时允许未注入 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.MentionRecordMapper mentionRecordMapper;
 
     public TaskCascade(TaskMapper taskMapper, TaskLogMapper logMapper,
                        TaskCommentMapper commentMapper, TaskWatchMapper watchMapper,
@@ -390,6 +393,9 @@ public class TaskCascade {
            会被 countChildRefs 永久锁死，同 ID 还原时旧评论还会挂到新任务上。 */
         attachmentService.deleteByCommentTasks(workspaceId, taskIds);
         commentMapper.deleteByTaskIds(workspaceId, taskIds);
+        if (mentionRecordMapper != null && taskIds != null && !taskIds.isEmpty()) {
+            mentionRecordMapper.markTaskCommentsDeleted(workspaceId, taskIds);
+        }
         watchMapper.deleteByTaskIds(workspaceId, taskIds);
         appNotificationMapper.deleteByTaskIds(workspaceId, taskIds);
         /* 甘特图：依赖与基线跟着任务一起清理，避免 ID 复用后把旧关系挂到新任务上 */
@@ -470,6 +476,10 @@ public class TaskCascade {
         commentMapper.deleteAllByWorkspace(workspaceId);
         watchMapper.deleteAllByWorkspace(workspaceId);
         appNotificationMapper.deleteAllByWorkspace(workspaceId);
+        if (mentionRecordMapper != null) {
+            mentionRecordMapper.deleteRecipientsByWorkspace(workspaceId);
+            mentionRecordMapper.deleteRecordsByWorkspace(workspaceId);
+        }
     }
 
     /** 仓库绑定与分支改名记录：先删改名记录，再删绑定 */

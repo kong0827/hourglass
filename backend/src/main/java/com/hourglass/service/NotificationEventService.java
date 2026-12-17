@@ -87,8 +87,15 @@ public class NotificationEventService {
      */
     public void notifyMention(String recipientUserId, String workspaceId, String title, String body,
                               String referenceId, String targetReqId) {
+        notifyMention(recipientUserId, workspaceId, title, body, referenceId, null, targetReqId);
+    }
+
+    /** 同 {@link #notifyMention}，额外记录评论 ID（ref_sub_id），供「我发出的提及」按评论精确关联阅读状态。 */
+    public void notifyMention(String recipientUserId, String workspaceId, String title, String body,
+                              String referenceId, String refSubId, String targetReqId) {
         deliver(recipientUserId, workspaceId, UserNotificationPreferenceService.TASK_COMMENT, MENTION_TYPE,
-                title, body, referenceId, null, null, targetReqId);
+                title, body, referenceId, null, null, targetReqId, true, null, null, null,
+                true, true, refSubId, null, null);
     }
 
     /**
@@ -212,6 +219,16 @@ public class NotificationEventService {
         return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
                 null, refKind, refId, targetReqId, true, null, null, null,
                 true, true, null, null, visibleReqIds).ok;
+    }
+
+    /** 同 {@link #notifyLinkedAsAny}，额外记录评论 ID（ref_sub_id），深链落到具体评论。 */
+    public boolean notifyLinkedAsAnyRef(String recipientUserId, String workspaceId, String eventType,
+                                        String notificationType, String title, String body,
+                                        String refKind, String refId, String refSubId, String targetReqId,
+                                        List<String> visibleReqIds) {
+        return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
+                null, refKind, refId, targetReqId, true, null, null, null,
+                true, true, refSubId, null, visibleReqIds).ok;
     }
 
     /** 同 {@link #notifyLinkedAsAny}，人工事件并标注操作人。 */

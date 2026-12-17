@@ -21,6 +21,7 @@ import com.hourglass.mapper.VersionCommentMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +55,10 @@ public class VersionCommentService {
     private final AuditService auditService;
     private final NotificationEventService notificationEvents;
     private final AttachmentService attachmentService;
+
+    /** 「我发出的提及」记录：可选依赖，未注入时（旧单测）不影响评论主流程 */
+    @Autowired(required = false)
+    private MentionRecordService mentionRecordService;
 
     public VersionCommentService(VersionCommentMapper commentMapper,
                                  ProjectVersionMapper versionMapper,
@@ -185,6 +190,12 @@ public class VersionCommentService {
         c.setEditedAt(now);
         auditService.recordCurrent(workspaceId, "comment_edit", "version_comment", commentId, version.getName(),
                 true, "编辑了版本「" + version.getName() + "」下的一条评论", null);
+        if (mentionRecordService != null) {
+            /* 编辑不重新通知，只把「我发出的提及」快照同步到最新正文与被 @ 人 */
+            mentionRecordService.recordComment(workspaceId, userId, MentionRecordService.KIND_VERSION,
+                    MentionRecordService.KIND_VERSION, versionId, commentId, version.getReqId(),
+                    version.getName(), "评论", content, mentioned);
+        }
         return withAttachments(workspaceId, toView(c, workspaceId, userId, version.getReqId()));
     }
 
@@ -214,21 +225,24 @@ public class VersionCommentService {
         } else {
             projectAccess.assertWrite(workspaceId, userId, version.getReqId());
         }
+        List<String> deletedIds = new ArrayList<String>();
+        deletedIds.add(commentId);
         if (c.getParentId() == null) {
             /* 顶层评论连同回复一起删：回复上的附件也要清理，先收集 id 再删行 */
-            List<String> deletedIds = new ArrayList<String>();
-            deletedIds.add(commentId);
             for (VersionComment r : commentMapper.selectRepliesByParents(
                     workspaceId, versionId, Collections.singletonList(commentId))) {
                 deletedIds.add(r.getId());
             }
             commentMapper.deleteByParent(workspaceId, versionId, commentId);
             commentMapper.delete(workspaceId, commentId);
-            attachmentService.deleteByVersionComments(workspaceId, deletedIds);
         } else {
             commentMapper.delete(workspaceId, commentId);
-            attachmentService.deleteByVersionComments(workspaceId, Collections.singletonList(commentId));
         }
+        if (mentionRecordService != null) {
+            mentionRecordService.markCommentsDeleted(workspaceId, MentionRecordService.KIND_VERSION,
+                    versionId, deletedIds);
+        }
+        attachmentService.deleteByVersionComments(workspaceId, deletedIds);
         auditService.recordCurrent(workspaceId, "comment_delete", "version_comment", commentId, version.getName(),
                 true, "删除版本「" + version.getName() + "」下的一条评论", null);
     }
@@ -252,10 +266,15 @@ public class VersionCommentService {
         List<String> coverage = versionService.coverageProjectIds(version.getWorkspaceId(), version);
         Set<String> skip = new HashSet<String>(mentioned);
         for (String uid : mentioned) {
-            notificationEvents.notifyLinkedAsAny(uid, version.getWorkspaceId(),
+            notificationEvents.notifyLinkedAsAnyRef(uid, version.getWorkspaceId(),
                     UserNotificationPreferenceService.TASK_COMMENT, NotificationEventService.MENTION_TYPE,
                     "版本「" + version.getName() + "」提到了你", preview,
-                    "version", version.getId(), version.getReqId(), coverage);
+                    "version", version.getId(), c.getId(), version.getReqId(), coverage);
+        }
+        if (mentionRecordService != null) {
+            mentionRecordService.recordComment(version.getWorkspaceId(), actorId, MentionRecordService.KIND_VERSION,
+                    MentionRecordService.KIND_VERSION, version.getId(), c.getId(), version.getReqId(),
+                    version.getName(), "评论", content, mentioned);
         }
         if (parent != null) {
             String parentAuthor = Texts.trimToNull(parent.getUserId());

@@ -4,11 +4,14 @@
    评论高亮、查找 mark、标题锚点都是阅读层加的辅助节点，保存前从克隆 DOM 里剥掉，
    不写进 Markdown。 */
 import { icon } from "./icons.js";
-import { UI } from "./ui.js";
+import { UI, esc } from "./ui.js";
 import { openImageElementPreview } from "./att-preview.js";
 import { htmlToMarkdownRich } from "../lib/doc-markdown.js";
 import { CODE_LANGS, normalizeCodeLang, codeLangName } from "./code-view.js";
 import { TABLE_FILTER_OPS, tablePlainText, tableSortOrder, tableMatchText, tableFilterNeedsValue } from "./doc-table-ops.js";
+import { avatarHTML } from "../lib/format.js";
+import { companyColor, companyNameOf } from "../lib/company.js";
+import { memberOrg } from "../lib/member-labels.js";
 const VD_BASE = new URL("../../vendor/vditor", import.meta.url).href;
 const VD_CONTENT_THEME_PATH = VD_BASE + "/dist/css/content-theme";
 /* Vditor 把内联 HTML 显示成「标签芯片」：芯片里装的是标签源码，不是正文文字 */
@@ -4679,6 +4682,440 @@ function vdRemoveImageSrc(text, src) {
     .replace(new RegExp("<img\\b[^>]*?\\bsrc\\s*=\\s*[\"']" + s + "[\"'][^>]*>", "g"), "");
 }
 
+/* ---------- 正文 @ 提及候选（Vditor wysiwyg） ----------
+   复用评论 / 表格候选浮层的 .mention-pop 样式与 /mention-candidates 接口。
+   只认当前段落内、光标前的 @ 或全角 ＠；代码块 / 行内代码 / HTML 块里不弹。
+   选中后插入纯文本「@显示名 」（带尾随空格：后端按词边界解析，名字后必须是非名字字符）。 */
+const VD_MENTION_SKIP = [
+  ".vditor-wysiwyg__block[data-type='code-block']",
+  ".vditor-wysiwyg__block[data-type='html-block']",
+  ".vditor-wysiwyg__block[data-type='math-block']",
+  ".vditor-wysiwyg__block[data-type='mermaid']",
+  ".vditor-wysiwyg__block[data-type='echarts']",
+  ".vditor-wysiwyg__pre",
+  "code:not([data-type='html-inline'])",
+  "pre:not(.vditor-reset)"
+].join(",");
+const VD_MENTION_MAX_ITEMS = 50;
+const VD_MENTION_MAX_HEIGHT = 280;
+const VD_MENTION_RETRY_MS = 30000;
+const VD_MENTION_GAP = 6;
+const VD_MENTION_MIN_W = 260;
+const VD_MENTION_MAX_W = 420;
+/* 同一时刻只开一个候选框，避免多个编辑实例的下拉叠在一起 */
+let activeVdMention = null;
+function vdMentionNodeAt(nodes, offset) {
+  for (let i = 0; i < nodes.length; i++) {
+    if (offset < nodes[i].start + nodes[i].text.length) return nodes[i];
+  }
+  return null;
+}
+function vdMentionContext(el) {
+  if (!el) return null;
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  if (!range.collapsed || !el.contains(range.startContainer)) return null;
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== el && !el.contains(active)) return null;
+  const sc = range.startContainer;
+  const se = sc.nodeType === 1 ? sc : sc.parentElement;
+  if (!se || !el.contains(se)) return null;
+  if (se.closest && se.closest(VD_MENTION_SKIP)) return null;
+  /* 提及标记必须与光标在同一段落块：块里没有 @ / ＠ 时直接返回，避免每次按键扫描整篇正文 */
+  const block = vdBlockOf(sc, el);
+  if (!block) return null;
+  const blockText = block.textContent || "";
+  if (blockText.indexOf("@") < 0 && blockText.indexOf("＠") < 0) return null;
+  const nodes = textNodes(el);
+  const at = offsetAt(nodes, sc, range.startOffset);
+  if (at < 0) return null;
+  const before = joinedText(nodes).slice(0, at);
+  let mark = before.lastIndexOf("@");
+  const markFull = before.lastIndexOf("＠");
+  if (markFull > mark) mark = markFull;
+  if (mark < 0) return null;
+  /* 邮箱 / 账号名里的 @ 不算提及入口；中文没有词边界，只把 ASCII 字母数字下划线视为名字延续 */
+  if (/[A-Za-z0-9_]/.test(before.charAt(mark - 1))) return null;
+  const query = before.slice(mark + 1);
+  if (/[\s\u3000]/.test(query) || query.length > 20) return null;
+  const markNode = vdMentionNodeAt(nodes, mark);
+  if (!markNode || vdBlockOf(markNode.node, el) !== block) return null;
+  return { mark: mark, at: at, query: query, block: block };
+}
+
+function createVdBodyMention(host) {
+  let layer = null;
+  let opened = false;
+  let items = [];
+  let index = 0;
+  let start = 0;
+  let end = 0;
+  let notice = "";
+  let members = [];
+  let loadState = "idle"; /* idle / loading / ready / error */
+  let loading = false;
+  let failedAt = 0;
+  let seq = 0;
+  let suppressedMark = -1;
+  let composing = false;
+  let timer = 0;
+  let frame = 0;
+
+  function cfg() {
+    return (host.getMention && host.getMention()) || null;
+  }
+  function selfId() {
+    const c = cfg();
+    const v = c && c.excludeUserId;
+    return typeof v === "function" ? (v() || "") : (v || "");
+  }
+
+  function loadMembers(force) {
+    const c = cfg();
+    if (!c || typeof c.loadMembers !== "function" || loading) return;
+    if (!force && loadState === "ready") return;
+    /* 候选拉取失败后短暂退避，避免断网时每次输入都重试 */
+    if (!force && failedAt && Date.now() - failedAt < VD_MENTION_RETRY_MS) return;
+    loading = true;
+    loadState = "loading";
+    const my = ++seq;
+    if (opened) { notice = "正在加载成员…"; render(); }
+    let p;
+    try {
+      p = c.loadMembers(force);
+    } catch (e) {
+      p = Promise.reject(e);
+    }
+    Promise.resolve(p).then(function(list) {
+      if (my !== seq) return;
+      loading = false;
+      failedAt = 0;
+      loadState = "ready";
+      members = list || [];
+      if (opened || (host.canOpen && host.canOpen())) schedule();
+    }, function() {
+      if (my !== seq) return;
+      loading = false;
+      failedAt = Date.now();
+      loadState = "error";
+      if (opened) render();
+      else schedule();
+    });
+  }
+
+  function ensureLayer() {
+    if (layer) return layer;
+    layer = document.createElement("div");
+    layer.className = "mention-pop";
+    layer.setAttribute("role", "listbox");
+    layer.hidden = true;
+    /* 按下时不抢焦点，否则正文选区丢失、Vditor 会收起候选 */
+    layer.addEventListener("mousedown", function(e) { e.preventDefault(); });
+    layer.addEventListener("click", function(e) {
+      if (e.target.closest("[data-mp-retry]")) {
+        loadState = "idle";
+        failedAt = 0;
+        loadMembers(true);
+        return;
+      }
+      const b = e.target.closest("[data-mp-idx]");
+      if (b) pick(Number(b.dataset.mpIdx));
+    });
+    document.body.appendChild(layer);
+    return layer;
+  }
+
+  function caretRect() {
+    const el = host.getEl();
+    if (!el) return null;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    if (!el.contains(range.startContainer)) return null;
+    let r = null;
+    try { r = range.getBoundingClientRect(); } catch (e) { r = null; }
+    if (!r || (!r.left && !r.top && !r.width && !r.height)) {
+      try {
+        const rects = range.getClientRects ? range.getClientRects() : null;
+        if (rects && rects.length) r = rects[rects.length - 1];
+      } catch (e) { /* 忽略 */ }
+    }
+    if (!r || (!r.left && !r.top && !r.width && !r.height)) {
+      const block = vdBlockOf(range.startContainer, el);
+      if (block) r = block.getBoundingClientRect();
+    }
+    return r && (r.left || r.top || r.width || r.height) ? r : null;
+  }
+
+  function place() {
+    if (!opened || !layer) return;
+    const r = caretRect();
+    if (!r) { close(); return; }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.round(Math.min(Math.max(r.width, VD_MENTION_MIN_W), VD_MENTION_MAX_W, vw - 16));
+    const above = r.top - VD_MENTION_GAP - 8;
+    const below = vh - r.bottom - VD_MENTION_GAP - 8;
+    const openAbove = above >= 160 || above >= below;
+    const space = Math.max(openAbove ? above : below, 96);
+    /* 视口边缘兜底：下方空间极小时不要把浮层顶出屏幕 */
+    const visible = Math.max(openAbove ? r.top - VD_MENTION_GAP : vh - r.bottom - VD_MENTION_GAP, 0);
+    layer.style.width = width + "px";
+    layer.style.left = Math.round(Math.max(8, Math.min(r.left, vw - width - 8))) + "px";
+    layer.style.maxHeight = Math.round(Math.min(VD_MENTION_MAX_HEIGHT, space, visible)) + "px";
+    if (openAbove) {
+      layer.style.top = "auto";
+      layer.style.bottom = Math.round(vh - r.top + VD_MENTION_GAP) + "px";
+    } else {
+      layer.style.bottom = "auto";
+      layer.style.top = Math.round(r.bottom + VD_MENTION_GAP) + "px";
+    }
+  }
+
+  function onViewportChange() {
+    if (frame) return;
+    frame = requestAnimationFrame(function() {
+      frame = 0;
+      place();
+    });
+  }
+
+  function close() {
+    opened = false;
+    items = [];
+    index = 0;
+    notice = "";
+    if (layer) layer.hidden = true;
+    if (activeVdMention === api) activeVdMention = null;
+    window.removeEventListener("scroll", onViewportChange, true);
+    window.removeEventListener("resize", onViewportChange);
+  }
+
+  function render() {
+    ensureLayer();
+    layer.hidden = !opened;
+    if (!opened) return;
+    if (!items.length) {
+      layer.innerHTML = '<div class="cm-empty"' +
+        (loadState === "error" ? ' data-mp-retry="1" role="button" tabindex="0"' : '') +
+        '>' + esc(notice || "") + '</div>';
+      place();
+      return;
+    }
+    layer.innerHTML = items.map(function(m, i) {
+      const org = memberOrg(m);
+      return '<button type="button" class="cm-item' + (i === index ? " on" : "") + '" data-mp-idx="' + i
+        + '" role="option" aria-selected="' + (i === index) + '">' +
+        avatarHTML(m.displayName, "sm") +
+        '<span class="cm-main">' +
+          '<span class="cm-name ellipsis">' + esc(m.displayName) + '</span>' +
+          '<span class="cm-sub ellipsis"><i' + (org.hasCompany ? ' style="background:' + companyColor(companyNameOf(m)) + '"' : '') + '></i>'
+            + esc(org.text) + '</span>' +
+        '</span>' +
+        (m.username ? '<span class="cm-user">@' + esc(m.username) + '</span>' : '') +
+      '</button>';
+    }).join("");
+    place();
+    const on = layer.querySelector(".cm-item.on");
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
+  }
+
+  function openList(nextItems, mark, at, nt) {
+    if (activeVdMention && activeVdMention !== api) activeVdMention.close();
+    activeVdMention = api;
+    const same = opened && start === mark && items.length === nextItems.length
+      && items.every(function(it, i) { return it.userId === nextItems[i].userId; });
+    opened = true;
+    items = nextItems || [];
+    if (!same) index = 0;
+    else if (index >= items.length) index = 0;
+    start = mark;
+    end = at;
+    notice = nt || "";
+    render();
+    window.addEventListener("scroll", onViewportChange, true);
+    window.addEventListener("resize", onViewportChange);
+  }
+
+  function detect() {
+    timer = 0;
+    if (!host.canOpen || !host.canOpen()) { close(); return; }
+    const c = cfg();
+    if (!c || typeof c.loadMembers !== "function") { close(); return; }
+    const ctx = vdMentionContext(host.getEl());
+    if (!ctx) { suppressedMark = -1; close(); return; }
+    if (suppressedMark === ctx.mark) { close(); return; }
+    suppressedMark = -1;
+    loadMembers();
+    const self = selfId();
+    const q = ctx.query.toLowerCase();
+    const list = members.filter(function(m) {
+      if (!m || !m.userId || !m.displayName) return false;
+      if (self && m.userId === self) return false;
+      return (m.displayName || "").toLowerCase().indexOf(q) >= 0
+        || (m.username || "").toLowerCase().indexOf(q) >= 0
+        || memberOrg(m).text.toLowerCase().indexOf(q) >= 0;
+    }).slice(0, VD_MENTION_MAX_ITEMS);
+    let nt = "";
+    if (loadState !== "ready") {
+      nt = loadState === "error" ? "成员加载失败，点击重试" : "正在加载成员…";
+    } else if (!list.length && !q) {
+      nt = "暂无可提及的成员";
+    }
+    if (!list.length && !nt) { close(); return; }
+    openList(list, ctx.mark, ctx.at, nt);
+  }
+
+  function schedule() {
+    if (timer) return;
+    timer = setTimeout(detect, 0);
+  }
+
+  function insertMention(el, from, to, insert) {
+    const nodes = textNodes(el);
+    const full = joinedText(nodes);
+    const a = Math.max(0, Math.min(full.length, from));
+    const b = Math.max(a, Math.min(full.length, to));
+    const range = rangeAt(nodes, a, b);
+    if (!range) return false;
+    const tn = document.createTextNode(insert);
+    range.deleteContents();
+    range.insertNode(tn);
+    const after = document.createRange();
+    after.setStartAfter(tn);
+    after.collapse(true);
+    const sel = window.getSelection();
+    if (sel) {
+      sel.removeAllRanges();
+      sel.addRange(after);
+    }
+    try {
+      const vd = host.getVd && host.getVd();
+      if (vd && vd.vditor && vd.vditor.wysiwyg) vd.vditor.wysiwyg.range = after;
+    } catch (e) { /* 选区回填失败不影响已插入文字 */ }
+    if (host.afterInsert) host.afterInsert();
+    return true;
+  }
+
+  function pick(i) {
+    const m = items[i];
+    if (!m) return;
+    const el = host.getEl();
+    const ctx = vdMentionContext(el);
+    if (!ctx || ctx.mark !== start) { close(); return; }
+    const insert = "@" + m.displayName + " ";
+    const to = ctx.at;
+    close();
+    insertMention(el, start, to, insert);
+  }
+
+  function move(step) {
+    const n = items.length;
+    if (!n) return;
+    index = (index + step + n) % n;
+    render();
+  }
+
+  function onKeydown(e) {
+    if (e.isComposing || e.keyCode === 229) { composing = true; return; }
+    if (!opened) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = host.getEl();
+    if (!el || !e.target || !(e.target === el || el.contains(e.target))) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      move(1);
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      move(-1);
+      return;
+    }
+    /* 只有真正有候选时才把 Enter / Tab 交给选择，加载与失败提示态下回车仍按普通换行处理 */
+    if ((e.key === "Enter" || e.key === "Tab") && items.length) {
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      pick(index);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      suppressedMark = start;
+      close();
+    }
+  }
+
+  function onInput(e) {
+    if (e && e.isComposing) return;
+    if (composing) return;
+    schedule();
+  }
+  function onKeyup(e) {
+    if (e.isComposing || e.keyCode === 229 || composing) return;
+    /* 候选打开时方向键 / 回车 / Esc 由 keydown 消费，keyup 不再重算，避免把选中项重置回首项 */
+    if (opened && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Enter"
+      || e.key === "Tab" || e.key === "Escape")) return;
+    schedule();
+  }
+  function onMouseup(e) {
+    const el = host.getEl();
+    if (!el || !e.target || !(e.target === el || el.contains(e.target))) return;
+    schedule();
+  }
+  function onCompositionStart() {
+    composing = true;
+  }
+  function onCompositionEnd() {
+    composing = false;
+    schedule();
+  }
+  function onFocusout() {
+    setTimeout(function() {
+      if (!opened) return;
+      const el = host.getEl();
+      const a = document.activeElement;
+      if (!el || !a || !(a === el || el.contains(a))) close();
+    }, 0);
+  }
+  function onDocMousedown(e) {
+    if (!opened) return;
+    if (layer && layer.contains(e.target)) return;
+    const el = host.getEl();
+    if (el && el.contains(e.target)) return;
+    close();
+  }
+
+  host.root.addEventListener("keydown", onKeydown, true);
+  host.root.addEventListener("input", onInput, true);
+  host.root.addEventListener("keyup", onKeyup, true);
+  host.root.addEventListener("mouseup", onMouseup, true);
+  host.root.addEventListener("compositionstart", onCompositionStart, true);
+  host.root.addEventListener("compositionend", onCompositionEnd, true);
+  host.root.addEventListener("focusout", onFocusout, true);
+  document.addEventListener("mousedown", onDocMousedown, true);
+
+  const api = {
+    close: close,
+    dispose: function() {
+      close();
+      if (timer) { clearTimeout(timer); timer = 0; }
+      host.root.removeEventListener("keydown", onKeydown, true);
+      host.root.removeEventListener("input", onInput, true);
+      host.root.removeEventListener("keyup", onKeyup, true);
+      host.root.removeEventListener("mouseup", onMouseup, true);
+      host.root.removeEventListener("compositionstart", onCompositionStart, true);
+      host.root.removeEventListener("compositionend", onCompositionEnd, true);
+      host.root.removeEventListener("focusout", onFocusout, true);
+      document.removeEventListener("mousedown", onDocMousedown, true);
+      if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
+      layer = null;
+      seq++;
+    }
+  };
+  return api;
+}
+
 export async function openVditorDocView(opts) {
   opts = opts || {};
   await loadVditorLib();
@@ -4704,6 +5141,8 @@ export async function openVditorDocView(opts) {
   let imgResize = null;
   let tableTools = null;
   let codeLang = null;
+  /* 正文 @ 提及候选：只有宿主传了 mention 配置才挂（旧入口不传即无感） */
+  let mentionApi = null;
   const tableSeed = vdTableStripMeta(vdNormalizeInlineFormatting(repairStrongEmMd(String(opts.markdown == null ? "" : opts.markdown))));
   let readyResolve = null;
   const ready = new Promise(function(resolve) { readyResolve = resolve; });
@@ -4997,6 +5436,26 @@ export async function openVditorDocView(opts) {
     if (!el || !e.target || !el.contains(e.target)) return;
     opts.onDirty();
   }, true);
+  /* 正文 @ 提及：候选浮层贴光标弹出，选中后把「@查询」替换成「@显示名 」。
+     只支持 Markdown 正文（Vditor 可编辑区）；旧版富文本 / Univer 正文不支持 */
+  if (opts.mention && typeof opts.mention.loadMembers === "function") {
+    mentionApi = createVdBodyMention({
+      root: root,
+      getEl: contentEl,
+      getVd: function() { return vd; },
+      getMention: function() { return opts.mention || null; },
+      canOpen: function() {
+        if (readOnly) return false;
+        if (typeof opts.mention.canOpen === "function" && !opts.mention.canOpen()) return false;
+        return true;
+      },
+      afterInsert: function() {
+        vdRecordUndo();
+        if (opts.onDirty) opts.onDirty();
+        setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
+      }
+    });
+  }
   /* 外部正文粘贴（企业微信 / 网页）：Vditor 会先剥掉所有内联 style，还会把带
      rowspan 的表格转成 kramdown IAL 字面量写进正文。带样式或合并表格的粘贴
      改走 htmlToMarkdownRich：颜色 / 底色保留成内联 HTML，合并表格原样保留。 */
@@ -5240,6 +5699,7 @@ export async function openVditorDocView(opts) {
     hideImageFrame: function() { if (imgResize && imgResize.hide) imgResize.hide(); },
     setReadOnly: function(on) {
       readOnly = !!on;
+      if (on && mentionApi) mentionApi.close();
       if (tableTools) tableTools.setEditable(!on);
       root.classList.toggle("is-readonly", !!on);
       root.classList.toggle("is-editing", !on);
@@ -5845,6 +6305,7 @@ export async function openVditorDocView(opts) {
     refit: function() { /* 流式排版自适应，无需重算宽度 */ },
     dispose: function() {
       themedVditors.delete(view);
+      if (mentionApi) { mentionApi.dispose(); mentionApi = null; }
       if (toolbarObserver) { toolbarObserver.disconnect(); toolbarObserver = null; }
       if (imgResize) { imgResize.dispose(); imgResize = null; }
       if (tableTools) { tableTools.dispose(); tableTools = null; }

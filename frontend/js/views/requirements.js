@@ -6318,7 +6318,15 @@ function mountRrdVditorRead(doc, body, opts){
       });
     } : null,
     onPasteAttachments: live ? rrdVdPasteAttachments : null,
-    onDropAttachments: live ? rrdVdDropAttachments : null
+    onDropAttachments: live ? rrdVdDropAttachments : null,
+    /* 正文 @ 提及候选：与表格 / 评论同一候选接口；只读态由编辑器内部拦下 */
+    mention: {
+      excludeUserId: function(){ return rt.currentUser && rt.currentUser.id; },
+      loadMembers: function(){
+        if(!doc.id) return Promise.reject(new Error("文档尚未保存"));
+        return API.getAllPages("/api/req-docs/" + encodeURIComponent(doc.id) + "/mention-candidates");
+      }
+    }
     });
   }).then(function(view){
     var ph = body.querySelector(".rrd-empty");
@@ -7282,7 +7290,15 @@ function rrdInlineOpenView(doc, snapshot, html, container, opts){
         });
       },
       onPasteAttachments: rrdVdPasteAttachments,
-      onDropAttachments: rrdVdDropAttachments
+      onDropAttachments: rrdVdDropAttachments,
+      /* 正文 @ 提及候选：与新阅读 live 实例同一口径；只读态与升权由编辑器内部判断 */
+      mention: {
+        excludeUserId: function(){ return rt.currentUser && rt.currentUser.id; },
+        loadMembers: function(){
+          if(!doc.id) return Promise.reject(new Error("文档尚未保存"));
+          return API.getAllPages("/api/req-docs/" + encodeURIComponent(doc.id) + "/mention-candidates");
+        }
+      }
       });
     }).then(function(view){
       rrdVditorToolbarTools(view);

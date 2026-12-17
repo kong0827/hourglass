@@ -63,9 +63,9 @@ class CaseCommentServiceTest {
 
         service.create("U-author", "W1", "C1", "请 @阿周 看一下", Collections.singletonList("U-dev"));
 
-        verify(events).notifyLinked(eq("U-dev"), eq("W1"),
+        verify(events).notifyLinkedRef(eq("U-dev"), eq("W1"),
                 eq(UserNotificationPreferenceService.TASK_COMMENT),
-                eq("用例「登录校验」提到了你"), anyString(), eq("case"), eq("C1"), eq("P1"));
+                eq("用例「登录校验」提到了你"), anyString(), eq("case"), eq("C1"), isNull(), eq("P1"));
         verify(events).notifyLinked(eq("U-creator"), eq("W1"),
                 eq(UserNotificationPreferenceService.TASK_COMMENT),
                 eq("用例「登录校验」有新评论"), anyString(), eq("case"), eq("C1"), eq("P1"));

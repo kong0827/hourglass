@@ -1560,6 +1560,27 @@
                 <button class="rm-btn" type="button" role="tab" data-rdmode="mine" aria-selected="false"><span class="rm-btn-lb">我的</span></button>
                 <button class="rm-btn" type="button" role="tab" data-rdmode="involved" aria-selected="false" title="跨文档汇总我评论过、被 @ 或回复过的讨论"><span class="rm-btn-lb">参与</span></button>
               </span>
+              <script>
+              /* 首屏显示前按内置默认与本机覆盖先同步页签显隐：老阅读默认隐藏，
+                 避免路由先显示视图、requirements.js 大模块加载完才隐藏造成闪现；
+                 空间统一基线与完整约束仍由 core/doc-tabs.js 接管 */
+              (function(){
+                try{
+                  var defHidden = { read: true };
+                  var ov = JSON.parse(localStorage.getItem("ds.docTabs.v2") || "{}") || {};
+                  var btns = document.querySelectorAll("#reqDocListPage [data-rdmode]");
+                  for(var i = 0; i < btns.length; i++){
+                    var b = btns[i], k = b.dataset.rdmode;
+                    var o = ov[k] && typeof ov[k] === "object" ? ov[k] : {};
+                    var show = !defHidden[k] && o.show !== false;
+                    b.hidden = !show;
+                    b.style.display = show ? "" : "none";
+                    var lb = b.querySelector(".rm-btn-lb");
+                    if(lb && typeof o.label === "string" && o.label) lb.textContent = o.label;
+                  }
+                }catch(e){ /* 隐私模式或受限环境：交给后续脚本按完整规则处理 */ }
+              })();
+              </script>
               <button class="icon-btn sm" type="button" data-view-fullscreen aria-label="全屏查看" title="全屏查看（Esc 退出）" aria-pressed="false">
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
               </button>

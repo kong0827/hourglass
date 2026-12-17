@@ -22,6 +22,7 @@ import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +57,10 @@ public class DemandCommentService {
     private final TaskCommandService taskCommandService;
     private final DemandWatchService demandWatch;
     private final AttachmentService attachmentService;
+
+    /** 「我发出的提及」记录：可选依赖，未注入时（旧单测）不影响评论主流程 */
+    @Autowired(required = false)
+    private MentionRecordService mentionRecordService;
 
     public DemandCommentService(DemandCommentMapper commentMapper,
                                 DemandMapper demandMapper,
@@ -237,6 +242,10 @@ public class DemandCommentService {
             commentMapper.deleteByParent(workspaceId, demandId, commentId);
         }
         commentMapper.delete(workspaceId, commentId);
+        if (mentionRecordService != null) {
+            mentionRecordService.markCommentsDeleted(workspaceId, MentionRecordService.KIND_DEMAND,
+                    demandId, deletedIds);
+        }
         attachmentService.deleteByDemandComments(workspaceId, deletedIds);
         auditService.recordCurrent(workspaceId, "comment_delete", "demand_comment", commentId,
                 demand.getTitle(), true, "删除需求「" + demand.getTitle() + "」下的一条评论", null);
@@ -259,9 +268,15 @@ public class DemandCommentService {
         String preview = author + "：" + Texts.cut(content, PREVIEW_LEN);
         Set<String> skip = new HashSet<String>(mentioned);
         for (String uid : mentioned) {
-            notificationEvents.notifyLinked(uid, demand.getWorkspaceId(),
+            notificationEvents.notifyLinkedRef(uid, demand.getWorkspaceId(),
                     UserNotificationPreferenceService.TASK_COMMENT,
-                    "需求「" + demand.getTitle() + "」提到了你", preview, "demand", demand.getId(), demand.getReqId());
+                    "需求「" + demand.getTitle() + "」提到了你", preview, "demand", demand.getId(),
+                    c.getId(), demand.getReqId());
+        }
+        if (mentionRecordService != null) {
+            mentionRecordService.recordComment(demand.getWorkspaceId(), actorId, MentionRecordService.KIND_DEMAND,
+                    MentionRecordService.KIND_DEMAND, demand.getId(), c.getId(), demand.getReqId(),
+                    demand.getTitle(), "评论", content, mentioned);
         }
         String creator = Texts.trimToNull(demand.getCreatedBy());
         if (creator != null && !creator.equals(actorId) && !skip.contains(creator)) {

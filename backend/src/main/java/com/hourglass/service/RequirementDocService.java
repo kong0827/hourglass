@@ -228,6 +228,9 @@ public class RequirementDocService {
     private WorkspaceMemberMapper memberMapper;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AppNotificationMapper notificationMapper;
+    /** 「我发出的提及」记录：单测手动构造时为 null，跳过记录，不影响保存主流程 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MentionRecordService mentionRecordService;
     /** 访问密码校验：生产由 SecurityConfig 提供；单测手动构造时为 null，仅无密码分享会跳过 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
@@ -1203,7 +1206,7 @@ public class RequirementDocService {
                             "update", "更新了正文");
                 }
             }
-            notifySheetMentions(userId, d, oldSheetContent, d.getSheetContent(), false);
+            notifyBodyMentions(userId, d, oldContent, oldSheetContent, false);
         }
         recordChange(userId, workspaceId, id, "状态", oldStatus, d.getStatus());
         if (!java.util.Objects.equals(oldOwner, d.getOwner())
@@ -1920,7 +1923,7 @@ public class RequirementDocService {
         RequirementDoc fresh = docMapper.selectById(id);
         if (published && fresh != null) {
             /* 草稿期间 @ 的人看不到文档，发布时补投一次；已被通知过的人按 ref 去重 */
-            notifySheetMentions(userId, fresh, null, fresh.getSheetContent(), true);
+            notifyBodyMentions(userId, fresh, null, null, true);
         }
         return withMembers(fresh, workspaceId, userId);
     }
@@ -2982,39 +2985,80 @@ public class RequirementDocService {
     }
 
     /**
-     * 表格内 @ 提及通知：只在文档已发布时投递（草稿期收件人打不开文档）。
+     * 文档正文 @ 提及通知（Markdown 正文与表格单元格都支持）：
+     * 只在文档已发布时投递（草稿期收件人打不开文档）。
      * 保存时只通知相对旧快照新增的人，发布时全量补投按 ref 去重，避免重复打扰。
      */
-    private void notifySheetMentions(String actorId, RequirementDoc doc, String oldSheet,
-                                     String newSheet, boolean publishing) {
-        if (doc == null || !"sheet".equals(doc.getFormat()) || memberMapper == null) {
+    private void notifyBodyMentions(String actorId, RequirementDoc doc, String oldContent,
+                                    String oldSheet, boolean publishing) {
+        if (doc == null || memberMapper == null) {
+            return;
+        }
+        String fmt = doc.getFormat() == null ? "markdown" : doc.getFormat();
+        boolean sheet = "sheet".equals(fmt);
+        if (!sheet && !"markdown".equals(fmt)) {
             return;
         }
         if (!publishing && doc.getPublishedAt() == null) {
             return;
         }
-        if (!hasMentionMark(newSheet)) {
+        String newText = sheet ? sheetMentionText(doc.getSheetContent()) : markdownMentionText(doc.getContent());
+        if (!hasMentionMark(newText)) {
+            syncBodyMentionClear(doc);
             return;
         }
         List<WorkspaceMember> members;
         try {
             members = memberMapper.selectByWorkspace(doc.getWorkspaceId());
         } catch (Exception e) {
-            log.warn("表格 @提及解析失败（不影响保存）：workspace={}", doc.getWorkspaceId(), e);
+            log.warn("正文 @提及解析失败（不影响保存）：workspace={}", doc.getWorkspaceId(), e);
             return;
         }
-        List<String> mentioned = Mentions.mentionedUserIds(normalizeMentions(sheetMentionText(newSheet)), members);
+        List<String> mentioned = Mentions.mentionedUserIds(normalizeMentions(newText), members);
         if (mentioned.isEmpty()) {
+            syncBodyMentionClear(doc);
             return;
         }
         Set<String> oldIds = Collections.emptySet();
-        if (!publishing && hasMentionMark(oldSheet)) {
-            oldIds = new HashSet<String>(
-                    Mentions.mentionedUserIds(normalizeMentions(sheetMentionText(oldSheet)), members));
+        if (!publishing) {
+            String oldText = sheet ? sheetMentionText(oldSheet) : markdownMentionText(oldContent);
+            if (hasMentionMark(oldText)) {
+                oldIds = new HashSet<String>(
+                        Mentions.mentionedUserIds(normalizeMentions(oldText), members));
+            }
         }
         Set<String> visibleMembers = VIS_MEMBERS.equals(Texts.trimToNull(doc.getVisibility()))
                 ? new HashSet<String>(docMapper.selectVisibilityMemberIds(doc.getId()))
                 : Collections.<String>emptySet();
+        String where = sheet ? "表格中" : "正文中";
+        /* 「我发出的提及」记录：本次正文/表格里所有可见的被 @ 人（不含作者本人），与是否新通知无关 */
+        List<String> recordRecipients = new ArrayList<String>();
+        for (String uid : mentioned) {
+            if (uid == null || uid.equals(actorId)) {
+                continue;
+            }
+            if (!canSeePublished(doc.getVisibility(), doc.getOwnerUserId(), uid, visibleMembers.contains(uid))) {
+                continue;
+            }
+            recordRecipients.add(uid);
+        }
+        if (mentionRecordService != null) {
+            try {
+                String location = "正文";
+                String snippet = markdownMentionSnippet(newText);
+                if (sheet) {
+                    List<SheetMentionCell> cells = sheetMentionCells(doc.getSheetContent());
+                    location = sheetMentionLocation(cells);
+                    snippet = sheetMentionSnippet(cells);
+                }
+                mentionRecordService.recordComment(doc.getWorkspaceId(), actorId,
+                        sheet ? MentionRecordService.KIND_SHEET : MentionRecordService.KIND_DOC,
+                        MentionRecordService.KIND_DOC, doc.getId(), "", doc.getReqId(), doc.getTitle(),
+                        location, snippet, recordRecipients);
+            } catch (Exception e) {
+                log.warn("正文 @提及记录写入失败（不影响保存）：doc={}", doc.getId(), e);
+            }
+        }
         try {
             for (String uid : mentioned) {
                 if (uid == null || uid.equals(actorId) || oldIds.contains(uid)) {
@@ -3025,18 +3069,219 @@ public class RequirementDocService {
                     continue;
                 }
                 if (publishing && notificationMapper != null
-                        && notificationMapper.countSheetMentionByRef(uid, "doc", doc.getId()) > 0) {
+                        && notificationMapper.countDocMentionByRef(uid, "doc", doc.getId()) > 0) {
                     continue;
                 }
                 notificationEvents.notifyLinkedAsActor(actorId, uid, doc.getWorkspaceId(),
                         UserNotificationPreferenceService.DOC_MENTION,
                         UserNotificationPreferenceService.TASK_COMMENT,
                         "文档「" + doc.getTitle() + "」提到了你",
-                        "文档「" + doc.getTitle() + "」的表格中 @ 了你，请打开查看",
+                        "文档「" + doc.getTitle() + "」的" + where + " @ 了你，请打开查看",
                         "doc", doc.getId(), doc.getReqId());
             }
         } catch (Exception e) {
-            log.warn("表格 @提及通知投递失败（不影响保存）：doc={}", doc.getId(), e);
+            log.warn("正文 @提及通知投递失败（不影响保存）：doc={}", doc.getId(), e);
+        }
+    }
+
+    /** 文档已发布但正文/表格里已没有 @ 提及：清掉我发出的提及记录（从未记录过时为无害空操作） */
+    private void syncBodyMentionClear(RequirementDoc doc) {
+        if (mentionRecordService == null || doc == null || doc.getId() == null) {
+            return;
+        }
+        try {
+            mentionRecordService.deleteByRef(doc.getWorkspaceId(), MentionRecordService.KIND_DOC,
+                    doc.getId(), "");
+        } catch (Exception e) {
+            log.warn("清除正文 @提及记录失败（不影响保存）：doc={}", doc.getId(), e);
+        }
+    }
+
+    /** 表格 @ 提及单元格：单元格引用（如 B14）与含 @ 的单元格文本 */
+    public static class SheetMentionCell {
+        public final String ref;
+        public final String text;
+
+        public SheetMentionCell(String ref, String text) {
+            this.ref = ref;
+            this.text = text;
+        }
+    }
+
+    private static final int MENTION_SNIPPET_MAX = 1200;
+
+    /** 正文提及片段：以首个 @ 为中心截取前后文，避免把整篇长文档塞进记录 */
+    static String markdownMentionSnippet(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String normalized = normalizeMentions(text);
+        int pos = normalized.indexOf('@');
+        if (pos < 0) {
+            pos = 0;
+        }
+        int start = Math.max(0, pos - 200);
+        int end = Math.min(normalized.length(), start + MENTION_SNIPPET_MAX);
+        if (end - start < MENTION_SNIPPET_MAX && pos > end) {
+            start = Math.max(0, normalized.length() - MENTION_SNIPPET_MAX);
+            end = normalized.length();
+        }
+        String snippet = normalized.substring(start, end).trim();
+        if (start > 0) {
+            snippet = "…" + snippet;
+        }
+        if (end < normalized.length()) {
+            snippet = snippet + "…";
+        }
+        return snippet;
+    }
+
+    /** 表格中含 @ 的单元格位置文案：单格「表格 单元格 B14」，多格列举前几个 */
+    static String sheetMentionLocation(List<SheetMentionCell> cells) {
+        if (cells == null || cells.isEmpty()) {
+            return "表格";
+        }
+        StringBuilder sb = new StringBuilder("表格 单元格 ");
+        int shown = Math.min(cells.size(), 4);
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) {
+                sb.append('、');
+            }
+            sb.append(cells.get(i).ref);
+        }
+        if (cells.size() > shown) {
+            sb.append(" 等 ").append(cells.size()).append(" 处");
+        }
+        return sb.toString();
+    }
+
+    /** 表格含 @ 单元格文本拼接片段（最多 MENTION_SNIPPET_MAX 字） */
+    static String sheetMentionSnippet(List<SheetMentionCell> cells) {
+        if (cells == null || cells.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (SheetMentionCell cell : cells) {
+            if (cell.text == null || cell.text.trim().isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append("  ");
+            }
+            int remain = MENTION_SNIPPET_MAX - sb.length();
+            if (remain <= 0) {
+                sb.append('…');
+                break;
+            }
+            String part = cell.text.trim();
+            sb.append(part.length() <= remain ? part : part.substring(0, remain) + "…");
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 从表格快照流式找出含 @（或全角 ＠）的单元格及其单元格引用（A1 形式）。
+     * 结构同 {@link #sheetMentionText}：只取单元格 v / 富文本 dataStream；结构异常时返回已解析部分。
+     */
+    public static List<SheetMentionCell> sheetMentionCells(String content) {
+        List<SheetMentionCell> out = new ArrayList<SheetMentionCell>();
+        if (content == null || content.isEmpty()) {
+            return out;
+        }
+        int depth = 0;
+        int sheetsDepth = 0, sheetDepth = 0, cellDataDepth = 0, rowDepth = 0, cellDepth = 0;
+        String rowKey = null, colKey = null;
+        StringBuilder cellText = new StringBuilder();
+        boolean hasPart = false;
+        try (JsonParser p = JSON.getFactory().createParser(content)) {
+            JsonToken token;
+            while ((token = p.nextToken()) != null) {
+                if (token == JsonToken.START_OBJECT || token == JsonToken.START_ARRAY) {
+                    depth++;
+                    if (sheetsDepth == 0 && depth == 2 && token == JsonToken.START_OBJECT
+                            && "sheets".equals(p.getCurrentName())) {
+                        sheetsDepth = depth;
+                    } else if (sheetsDepth > 0 && depth == sheetsDepth + 1 && token == JsonToken.START_OBJECT) {
+                        sheetDepth = depth;
+                        cellDataDepth = 0;
+                        rowDepth = 0;
+                        cellDepth = 0;
+                    } else if (sheetDepth > 0 && depth == sheetDepth + 1
+                            && token == JsonToken.START_OBJECT && "cellData".equals(p.getCurrentName())) {
+                        cellDataDepth = depth;
+                    } else if (cellDataDepth > 0 && depth == cellDataDepth + 1 && token == JsonToken.START_OBJECT) {
+                        rowDepth = depth;
+                        rowKey = p.getCurrentName();
+                    } else if (rowDepth > 0 && depth == rowDepth + 1 && token == JsonToken.START_OBJECT) {
+                        cellDepth = depth;
+                        colKey = p.getCurrentName();
+                        cellText.setLength(0);
+                        hasPart = false;
+                    }
+                } else if (token == JsonToken.END_OBJECT || token == JsonToken.END_ARRAY) {
+                    if (depth == cellDepth && cellDepth > 0 && token == JsonToken.END_OBJECT) {
+                        String text = cellText.toString();
+                        if (hasMentionMark(text)) {
+                            out.add(new SheetMentionCell(excelCellRef(rowKey, colKey), text));
+                            if (out.size() >= 50) {
+                                break;
+                            }
+                        }
+                        cellDepth = 0;
+                        colKey = null;
+                    }
+                    if (depth == rowDepth) {
+                        rowDepth = 0;
+                        rowKey = null;
+                    }
+                    if (depth == cellDataDepth) {
+                        cellDataDepth = 0;
+                    }
+                    if (depth == sheetDepth) {
+                        sheetDepth = 0;
+                    }
+                    if (depth == sheetsDepth) {
+                        sheetsDepth = 0;
+                    }
+                    depth--;
+                } else if (token == JsonToken.VALUE_STRING && rowDepth > 0 && depth > rowDepth) {
+                    String name = p.getCurrentName();
+                    if ("v".equals(name) || "dataStream".equals(name)) {
+                        String value = p.getText();
+                        if (value != null && !value.isEmpty()) {
+                            if (hasPart) {
+                                cellText.append(' ');
+                            }
+                            cellText.append(value);
+                            hasPart = true;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            /* 结构异常时已解析部分仍可用，保持宽容 */
+            return out;
+        }
+        return out;
+    }
+
+    /** 0 起始的行列索引转 Excel 单元格引用（row=13,col=1 → B14）；非数字保留原键 */
+    private static String excelCellRef(String rowKey, String colKey) {
+        try {
+            int row = Integer.parseInt(rowKey);
+            int col = Integer.parseInt(colKey);
+            if (row < 0 || col < 0) {
+                return rowKey + "," + colKey;
+            }
+            StringBuilder letters = new StringBuilder();
+            int c = col;
+            do {
+                letters.insert(0, (char) ('A' + (c % 26)));
+                c = c / 26 - 1;
+            } while (c >= 0);
+            return letters.toString() + (row + 1);
+        } catch (Exception e) {
+            return (colKey == null ? "?" : colKey) + (rowKey == null ? "?" : rowKey);
         }
     }
 
@@ -3045,8 +3290,42 @@ public class RequirementDocService {
         return text == null || text.indexOf('＠') < 0 ? text : text.replace('＠', '@');
     }
 
-    private static boolean hasMentionMark(String sheet) {
-        return sheet != null && (sheet.indexOf('@') >= 0 || sheet.indexOf('＠') >= 0);
+    private static boolean hasMentionMark(String text) {
+        return text != null && (text.indexOf('@') >= 0 || text.indexOf('＠') >= 0);
+    }
+
+    /**
+     * 从 Markdown 抽取 @ 解析用正文文本：围栏代码块、行内代码、图片、链接地址与内联 HTML 标签
+     * 都不算正文；还原反斜杠转义，避免名字里的特殊字符保存后被转义而漏匹配。
+     */
+    public static String markdownMentionText(String content) {
+        if (content == null || content.isEmpty()) {
+            return "";
+        }
+        StringBuilder visible = new StringBuilder(content.length());
+        String fence = null;
+        for (String line : content.split("\\r?\\n", -1)) {
+            String trimmed = line.trim();
+            if (fence != null) {
+                if (trimmed.startsWith(fence)) {
+                    fence = null;
+                }
+                visible.append('\n');
+                continue;
+            }
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                fence = trimmed.substring(0, 3);
+                visible.append('\n');
+                continue;
+            }
+            visible.append(line).append('\n');
+        }
+        String text = visible.toString();
+        text = text.replaceAll("`[^`\\n]*`", " ");
+        text = text.replaceAll("!\\[[^\\]]*\\]\\([^)]*\\)", " ");
+        text = text.replaceAll("\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
+        text = text.replaceAll("<[^>]*>", " ");
+        return text.replaceAll("\\\\([\\\\`*_{}\\[\\]()#+\\-.!~>|])", "$1");
     }
 
     /**

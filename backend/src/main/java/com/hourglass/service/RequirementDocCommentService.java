@@ -29,6 +29,7 @@ import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -72,6 +73,10 @@ public class RequirementDocCommentService {
     private final NotificationEventService notificationEvents;
     private final TaskCommandService taskCommandService;
     private final AttachmentService attachmentService;
+
+    /** 「我发出的提及」记录：可选依赖，未注入时（旧单测）不影响评论主流程 */
+    @Autowired(required = false)
+    private MentionRecordService mentionRecordService;
 
     public RequirementDocCommentService(RequirementDocCommentMapper commentMapper,
                                         RequirementDocMapper docMapper,
@@ -429,6 +434,17 @@ public class RequirementDocCommentService {
         c.setEditedAt(now);
         auditService.recordCurrent(workspaceId, "comment_edit", "comment", commentId, doc.getTitle(), true,
                 "编辑了文档「" + doc.getTitle() + "」下的一条评论", null);
+        if (mentionRecordService != null) {
+            /* 编辑不重新通知，只把「我发出的提及」快照同步到最新正文与被 @ 人 */
+            List<String> receivable = receivableMentions(doc, mentioned);
+            if (receivable != null && !receivable.isEmpty()) {
+                mentionRecordService.recordComment(workspaceId, userId, MentionRecordService.KIND_DOC,
+                        MentionRecordService.KIND_DOC, docId, commentId, doc.getReqId(), doc.getTitle(),
+                        "评论", content, receivable);
+            } else if (receivable != null) {
+                mentionRecordService.deleteByRef(workspaceId, MentionRecordService.KIND_DOC, docId, commentId);
+            }
+        }
         return toView(c, workspaceId, userId, doc);
     }
 
@@ -554,6 +570,9 @@ public class RequirementDocCommentService {
         for (String id : toDelete) {
             commentMapper.delete(workspaceId, id);
         }
+        if (mentionRecordService != null) {
+            mentionRecordService.markCommentsDeleted(workspaceId, MentionRecordService.KIND_DOC, docId, toDelete);
+        }
         attachmentService.deleteByDocComments(workspaceId, toDelete);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, docId, userId,
                 "update", "删除了一条评论");
@@ -643,12 +662,19 @@ public class RequirementDocCommentService {
         }
         Set<String> skip = new HashSet<String>(mentioned);
         /* @ 提及走独立偏好（doc_mention），通知中心仍归入「评论」，深链落到具体评论 */
+        List<String> notifiedMentions = new ArrayList<String>();
         for (String uid : mentioned) {
             if (!canReceiveComment(doc, uid, visibleMembers)) continue;
+            notifiedMentions.add(uid);
             notificationEvents.notifyLinkedAsRef(uid, doc.getWorkspaceId(),
                     UserNotificationPreferenceService.DOC_MENTION,
                     UserNotificationPreferenceService.TASK_COMMENT,
                     "文档「" + doc.getTitle() + "」提到了你", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
+        }
+        if (mentionRecordService != null) {
+            mentionRecordService.recordComment(doc.getWorkspaceId(), actorId, MentionRecordService.KIND_DOC,
+                    MentionRecordService.KIND_DOC, doc.getId(), c.getId(), doc.getReqId(), doc.getTitle(),
+                    "评论", content, notifiedMentions);
         }
         /* 负责人、回复对象与关注人的评论通知按「同一文档 30 分钟」在通知中心聚合，
            避免讨论热烈时整屏都是同一篇文档；@ 提及仍逐条送达。 */
@@ -688,6 +714,29 @@ public class RequirementDocCommentService {
                     "文档「" + doc.getTitle() + "」" + (parent != null ? "的评论有回复" : "有新评论"),
                     preview, "doc", doc.getId(), c.getId(), doc.getReqId(), doc.getTitle(), author);
         }
+    }
+
+    /** 文档可见范围内可收到 @ 提及的收件人；读取可见成员失败时返回 null（调用方跳过同步，不能误删记录） */
+    private List<String> receivableMentions(RequirementDoc doc, List<String> mentioned) {
+        if (mentioned == null || mentioned.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> visibleMembers = new HashSet<String>();
+        if (RequirementDocService.VIS_MEMBERS.equals(doc.getVisibility())) {
+            try {
+                visibleMembers.addAll(docMapper.selectVisibilityMemberIdsForUpdate(doc.getId()));
+            } catch (Exception e) {
+                log.warn("读取文档可见成员失败，跳过提及记录同步：doc={}", doc.getId(), e);
+                return null;
+            }
+        }
+        List<String> out = new ArrayList<String>();
+        for (String uid : mentioned) {
+            if (canReceiveComment(doc, uid, visibleMembers)) {
+                out.add(uid);
+            }
+        }
+        return out;
     }
 
     private boolean canReceiveComment(RequirementDoc doc, String userId, Set<String> visibleMembers) {

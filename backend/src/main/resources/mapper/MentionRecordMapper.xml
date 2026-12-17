@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.MentionRecordMapper">
+
+  <!-- 列表筛选：当前空间 + 我发出 + 保留期内；kind / 被 @ 人可选 -->
+  <sql id="sentFilter">
+    WHERE mr.workspace_id = #{workspaceId}
+      AND mr.actor_id = #{actorId}
+      AND mr.created_at &gt;= #{since}
+      <if test="kind != null and kind != ''">
+        AND mr.kind = #{kind}
+      </if>
+      <if test="recipientId != null and recipientId != ''">
+        AND EXISTS (
+          SELECT 1 FROM mention_record_recipient rr
+          WHERE rr.mention_id = mr.id AND rr.recipient_id = #{recipientId}
+        )
+      </if>
+  </sql>
+
+  <select id="selectByRef" resultType="MentionRecord">
+    SELECT id, workspace_id, actor_id, kind, ref_kind, ref_id, ref_sub_id, req_id, object_title,
+           location, content, comment_deleted, created_at, updated_at
+    FROM mention_record
+    WHERE workspace_id = #{workspaceId}
+      AND ref_kind = #{refKind}
+      AND ref_id = #{refId}
+      AND ref_sub_id = #{refSubId}
+    LIMIT 1
+  </select>
+
+  <insert id="insert" parameterType="MentionRecord" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO mention_record
+      (workspace_id, actor_id, kind, ref_kind, ref_id, ref_sub_id, req_id, object_title, location,
+       content, comment_deleted, created_at, updated_at)
+    VALUES
+      (#{workspaceId}, #{actorId}, #{kind}, #{refKind}, #{refId}, #{refSubId}, #{reqId},
+       #{objectTitle}, #{location}, #{content}, COALESCE(#{commentDeleted}, 0), NOW(), NOW())
+  </insert>
+
+  <update id="updateSnapshot">
+    UPDATE mention_record
+    SET req_id = #{reqId},
+        object_title = #{objectTitle},
+        location = #{location},
+        content = #{content},
+        comment_deleted = 0,
+        updated_at = NOW()
+    WHERE id = #{id}
+  </update>
+
+  <delete id="deleteById">
+    DELETE FROM mention_record WHERE id = #{id}
+  </delete>
+
+  <update id="markCommentDeleted">
+    UPDATE mention_record
+    SET comment_deleted = 1, updated_at = NOW()
+    WHERE workspace_id = #{workspaceId}
+      AND ref_kind = #{refKind}
+      AND ref_id = #{refId}
+      AND ref_sub_id IN
+      <foreach collection="subIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
+      AND comment_deleted = 0
+  </update>
+
+  <update id="markTaskCommentsDeleted">
+    UPDATE mention_record
+    SET comment_deleted = 1, updated_at = NOW()
+    WHERE workspace_id = #{workspaceId}
+      AND ref_kind = 'task'
+      AND ref_sub_id &lt;&gt; ''
+      AND comment_deleted = 0
+      AND ref_id IN
+      <foreach collection="taskIds" item="tid" open="(" separator="," close=")">#{tid}</foreach>
+  </update>
+
+  <delete id="deleteRecipientsByMentionId">
+    DELETE FROM mention_record_recipient WHERE mention_id = #{mentionId}
+  </delete>
+
+  <insert id="insertRecipient" parameterType="MentionRecordRecipient">
+    INSERT INTO mention_record_recipient (workspace_id, mention_id, recipient_id, recipient_name)
+    VALUES (#{workspaceId}, #{mentionId}, #{recipientId}, #{recipientName})
+  </insert>
+
+  <select id="selectRecipientsByMentionIds" resultType="com.hourglass.dto.MentionRecipientRow">
+    SELECT mention_id, recipient_id, recipient_name
+    FROM mention_record_recipient
+    WHERE mention_id IN
+    <foreach collection="mentionIds" item="mid" open="(" separator="," close=")">#{mid}</foreach>
+    ORDER BY id ASC
+  </select>
+
+  <!--
+    阅读状态实时取自对方站内通知：同一空间 + 同一收件人 + 同一关联对象 + 提及类通知。
+    新通知带 ref_sub_id（评论 ID / 文档评论 ID），精确匹配；
+    历史评论通知未记 ref_sub_id，按发表后短时间内同对象通知兜底，且排除文档正文通知（body 含「中 @ 了你」）。
+    文档正文/表格记录 ref_sub_id 为空，只匹配本轮新增的文档正文通知（body 含「中 @ 了你」，ref_sub_id 为空）。
+  -->
+  <select id="selectRecipientStates" resultType="com.hourglass.dto.MentionRecipientStateRow">
+    SELECT r.mention_id AS mention_id,
+           r.recipient_id AS recipient_id,
+           SUM(CASE WHEN n.read_at IS NULL THEN 1 ELSE 0 END) AS unread_count,
+           SUM(CASE WHEN n.read_at IS NOT NULL THEN 1 ELSE 0 END) AS read_count
+    FROM mention_record mr
+    JOIN mention_record_recipient r
+      ON r.mention_id = mr.id
+     AND r.workspace_id = mr.workspace_id
+    JOIN app_notification n
+      ON n.workspace_id = mr.workspace_id
+     AND n.user_id = r.recipient_id
+     AND (n.type = 'task_mention' OR (n.type = 'task_comment' AND n.title LIKE '%」提到了你'))
+     AND (
+       (mr.ref_kind = 'task' AND n.ref_task_id = mr.ref_id)
+       OR (mr.ref_kind &lt;&gt; 'task' AND n.ref_kind = mr.ref_kind AND n.ref_id = mr.ref_id)
+     )
+     AND (
+       (
+         mr.ref_sub_id &lt;&gt; ''
+         AND (
+           n.ref_sub_id = mr.ref_sub_id
+           OR (
+             (n.ref_sub_id IS NULL OR n.ref_sub_id = '')
+             AND (n.body IS NULL OR n.body NOT LIKE '%中 @ 了你%')
+             AND n.created_at &gt;= DATE_SUB(mr.created_at, INTERVAL 5 SECOND)
+             AND n.created_at &lt;= DATE_ADD(mr.created_at, INTERVAL 30 SECOND)
+           )
+         )
+       )
+       OR (
+         mr.ref_sub_id = ''
+         AND (n.ref_sub_id IS NULL OR n.ref_sub_id = '')
+         AND n.body LIKE '%中 @ 了你%'
+       )
+     )
+    WHERE mr.id IN
+    <foreach collection="mentionIds" item="mid" open="(" separator="," close=")">#{mid}</foreach>
+    GROUP BY mr.id, r.mention_id, r.recipient_id
+  </select>
+
+  <select id="countSent" resultType="int">
+    SELECT COUNT(*) FROM mention_record mr
+    <include refid="sentFilter"/>
+  </select>
+
+  <select id="selectSent" resultType="MentionRecord">
+    SELECT mr.id, mr.workspace_id, mr.actor_id, mr.kind, mr.ref_kind, mr.ref_id, mr.ref_sub_id,
+           mr.req_id, mr.object_title, mr.location, mr.content, mr.comment_deleted,
+           mr.created_at, mr.updated_at
+    FROM mention_record mr
+    <include refid="sentFilter"/>
+    ORDER BY mr.created_at DESC, mr.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countSentByKind" resultType="com.hourglass.dto.MentionKindCount">
+    SELECT mr.kind AS kind, COUNT(*) AS count
+    FROM mention_record mr
+    WHERE mr.workspace_id = #{workspaceId}
+      AND mr.actor_id = #{actorId}
+      AND mr.created_at &gt;= #{since}
+      <if test="recipientId != null and recipientId != ''">
+        AND EXISTS (
+          SELECT 1 FROM mention_record_recipient rr
+          WHERE rr.mention_id = mr.id AND rr.recipient_id = #{recipientId}
+        )
+      </if>
+    GROUP BY mr.kind
+  </select>
+
+  <select id="selectSentRecipients" resultType="com.hourglass.dto.MentionPersonOption">
+    SELECT r.recipient_id AS id,
+           SUBSTRING_INDEX(
+             GROUP_CONCAT(r.recipient_name ORDER BY mr.created_at DESC, r.id DESC SEPARATOR '\n'),
+             '\n', 1
+           ) AS name,
+           COUNT(DISTINCT mr.id) AS count
+    FROM mention_record mr
+    JOIN mention_record_recipient r ON r.mention_id = mr.id
+    WHERE mr.workspace_id = #{workspaceId}
+      AND mr.actor_id = #{actorId}
+      AND mr.created_at &gt;= #{since}
+      <if test="kind != null and kind != ''">
+        AND mr.kind = #{kind}
+      </if>
+    GROUP BY r.recipient_id
+    ORDER BY MAX(mr.created_at) DESC, r.recipient_id ASC
+    LIMIT #{limit}
+  </select>
+
+  <delete id="deleteRecipientsOlderThan">
+    DELETE r FROM mention_record_recipient r
+    JOIN mention_record mr ON mr.id = r.mention_id
+    WHERE mr.created_at &lt; #{cutoff}
+  </delete>
+
+  <delete id="deleteRecordsOlderThan">
+    DELETE FROM mention_record WHERE created_at &lt; #{cutoff}
+  </delete>
+
+  <delete id="deleteRecipientsByWorkspace">
+    DELETE FROM mention_record_recipient WHERE workspace_id = #{workspaceId}
+  </delete>
+
+  <delete id="deleteRecordsByWorkspace">
+    DELETE FROM mention_record WHERE workspace_id = #{workspaceId}
+  </delete>
+</mapper>
