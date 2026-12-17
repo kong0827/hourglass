@@ -24,7 +24,8 @@ import { isMobile } from "../core/layout.js";
 import { listDensitySegHTML } from "../core/list-density.js";
 import { demLogMergeMinutes } from "../lib/dem-log-prefs.js";
 import { versionSetChipHTML, versionSetTextSuffix } from "../lib/version-chips.js";
-import { bindVersionNameSuggestion, versionNamesOf } from "../lib/version-name.js";
+import { nextVersionBase, suggestVersionName, versionDateToken, versionNamesOf } from "../lib/version-name.js";
+import { buildUnitIndex, loadRepos } from "../lib/release-units.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
 import { mountSingleScope, openProjectScope } from "../core/project-scope-selector.js";
@@ -34,7 +35,7 @@ import { aiMentionAsk, openReminderModal, offerReminderSuggestion } from "../cor
 import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCache } from "../core/task-drawer.js";
-import { canEditReq, canManageCase, canTestProject, catNameById, catTag, memberNameById, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
+import { canEditReq, canManageCase, canTestProject, catNameById, catTag, memberNameById, projectGroups, projectOptionsHTML, reqNameById, reqSetId, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast, toastAction, copyToClipboard } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { PRIORITIES, isHtml, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText, versionStatusName, versionStatusTagHTML } from "../lib/format.js";
@@ -2422,6 +2423,570 @@ function demVersionRowsHTML(d, usable, query){
     + (list.length ? "" : '<p class="foot-note dem-ver-empty" style="padding:8px 10px;margin:0">'
       + (q ? '没有匹配「' + esc(query.trim()) + '」的版本' : '该项目还没有可选版本') + '</p>');
 }
+/* ---------- 需求侧新建版本：支持项目集版本，并可依据现有版本推演后一键创建 ---------- */
+function dvProjectById(id){
+  var list = rt.reqList || [];
+  for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i];
+  return null;
+}
+function dvIsContainer(p){ return !!(p && p.containerKind); }
+function dvCleanIso(s){
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "").trim());
+  return m ? m[1] + "-" + m[2] + "-" + m[3] : "";
+}
+function dvIsoOf(dt){
+  var m = dt.getMonth() + 1, d = dt.getDate();
+  return dt.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (d < 10 ? "0" : "") + d;
+}
+function dvParseDate(iso){
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+function dvTodayIso(){ return dvIsoOf(new Date()); }
+function dvAddDays(iso, n){
+  var dt = dvParseDate(iso) || new Date();
+  dt.setDate(dt.getDate() + n);
+  return dvIsoOf(dt);
+}
+function dvSetContext(reqId){
+  var setId = reqSetId(reqId);
+  var projects = setId ? (rt.reqList || []).filter(function(p){
+    return p && p.setId === setId && !p.archivedAt;
+  }) : [];
+  var deliverables = projects.filter(function(p){ return !dvIsContainer(p); });
+  var writableDeliverables = deliverables.filter(function(p){ return canEditReq(p.id); });
+  var selfDeliverable = deliverables.some(function(p){ return p.id === reqId; });
+  return {
+    reqId: reqId, setId: setId, setName: setId ? setNameById(setId) : "",
+    projects: projects, deliverables: deliverables,
+    writableDeliverables: writableDeliverables,
+    canSet: !!setId && selfDeliverable && canEditReq(reqId) && writableDeliverables.length > 0
+  };
+}
+function dvSetProjectOrder(ctx, id){
+  for(var i = 0; i < ctx.projects.length; i++) if(ctx.projects[i].id === id) return i;
+  return 999;
+}
+/* 版本归属推导与项目集版本页一致：可写容器优先 → 同仓库版本线主项目 → 仓库绑定项目 → 首个可交付项目 */
+function dvHostCandidates(st){
+  var ctx = st.ctx;
+  var writable = ctx.projects.filter(function(p){ return canEditReq(p.id); });
+  var byId = {}, out = [];
+  writable.forEach(function(p){ byId[p.id] = p; });
+  function add(id){
+    var p = byId[id];
+    if(!p) return;
+    for(var i = 0; i < out.length; i++) if(out[i].id === p.id) return;
+    out.push(p);
+  }
+  writable.filter(dvIsContainer).sort(function(a, b){
+    return dvSetProjectOrder(ctx, a.id) - dvSetProjectOrder(ctx, b.id);
+  }).forEach(function(p){ add(p.id); });
+  var inSet = {};
+  ctx.projects.forEach(function(p){ inSet[p.id] = 1; });
+  var ids = [];
+  ((st.unitIdx && st.unitIdx.units) || []).forEach(function(u){
+    if((u.memberReqIds || []).some(function(id){ return inSet[id]; })) ids.push(u.mainReqId);
+  });
+  Object.keys((st.unitIdx && st.unitIdx.reposByReq) || {}).forEach(function(id){ ids.push(id); });
+  ids.sort(function(a, b){ return dvSetProjectOrder(ctx, a) - dvSetProjectOrder(ctx, b); });
+  ids.forEach(add);
+  return out;
+}
+function dvDefaultHostId(st){
+  var cands = dvHostCandidates(st);
+  if(cands.length) return cands[0].id;
+  if(st.ctx.writableDeliverables.length) return st.ctx.writableDeliverables[0].id;
+  var wr = st.ctx.projects.filter(function(p){ return canEditReq(p.id); });
+  return (wr[0] && wr[0].id) || st.ctx.reqId;
+}
+function dvInitCoverage(st){
+  st.ctx.writableDeliverables.forEach(function(p){ st.cov[p.id] = true; });
+  var owner = dvProjectById(st.hostId);
+  if(owner && !dvIsContainer(owner)) st.cov[owner.id] = true;
+  st.covInit = true;
+}
+function dvCoverageIds(st){
+  var owner = dvProjectById(st.hostId);
+  var ownerDeliverable = owner && !dvIsContainer(owner) ? owner.id : "";
+  var out = [];
+  st.ctx.writableDeliverables.forEach(function(p){
+    if(st.cov[p.id] || p.id === st.d.reqId || p.id === ownerDeliverable) out.push(p.id);
+  });
+  return out;
+}
+function dvNamePool(st){
+  if(st.mode === "set" && st.setNames && st.setNames.length) return st.setNames;
+  return st.baseNames || [];
+}
+function dvApplySuggestion(st, syncDom){
+  if(st.nameDirty) return;
+  var next = suggestVersionName(dvNamePool(st), st.target);
+  if(!next) return;
+  st.names = next;
+  if(syncDom && st.menu && document.body.contains(st.menu)){
+    var el = st.menu.querySelector("#" + st.ns + "NewVerName");
+    if(el) el.value = next;
+  }
+}
+function dvEnsureUnits(st){
+  if(st.unitIdx) return Promise.resolve(st.unitIdx);
+  if(st.unitWait) return st.unitWait;
+  st.unitWait = loadRepos().then(function(list){
+    st.unitIdx = buildUnitIndex(rt.reqList || [], list || []);
+  }).catch(function(){
+    st.unitIdx = buildUnitIndex(rt.reqList || [], []);
+  }).then(function(){
+    st.unitWait = null;
+    if(st.mode === "set"){
+      var next = dvDefaultHostId(st);
+      var hostChanged = next !== st.hostId && !st.hostPicked;
+      if(hostChanged){
+        st.hostId = next;
+        var owner = dvProjectById(next);
+        if(owner && !dvIsContainer(owner)) st.cov[owner.id] = true;
+      }
+      var shownCands = dvHostCandidates(st).length;
+      if(hostChanged || shownCands !== st.hostShown) dvRenderFormIfOpen(st);
+    }
+    return st.unitIdx;
+  });
+  return st.unitWait;
+}
+function dvEnsureSetVersions(st){
+  if(st.setVersions) return Promise.resolve(st.setVersions);
+  if(st.setVersionsWait) return st.setVersionsWait;
+  st.setVersionsWait = Promise.all(st.ctx.projects.map(function(p){
+    return API.getAllPages("/api/versions", { reqId: p.id, includeCovering: 1 }).catch(function(){ return []; });
+  })).then(function(lists){
+    var seen = {}, out = [];
+    lists.forEach(function(list){
+      (list || []).forEach(function(v){
+        if(!v || !v.id) return;
+        if(seen[v.id]){
+          if((!seen[v.id].coverageProjects || !seen[v.id].coverageProjects.length) && v.coverageProjects) seen[v.id].coverageProjects = v.coverageProjects;
+          return;
+        }
+        seen[v.id] = v;
+        out.push(v);
+      });
+    });
+    var names = (st.baseNames || []).slice();
+    out.forEach(function(v){
+      if(v.name && names.indexOf(v.name) === -1) names.push(String(v.name));
+    });
+    st.setVersions = out;
+    st.setNames = names;
+    st.setVersionsWait = null;
+    return out;
+  }).catch(function(){
+    st.setVersionsWait = null;
+    st.setVersions = [];
+    st.setNames = (st.baseNames || []).slice();
+    return [];
+  });
+  return st.setVersionsWait;
+}
+function dvRenderFormIfOpen(st){
+  if(!st || !st.menu || !document.body.contains(st.menu)) return;
+  if(!st.menu.querySelector("#" + st.ns + "NewVerName")) return;
+  dvRenderForm(st);
+}
+function dvFormHTML(st){
+  var ns = st.ns, d = st.d, ctx = st.ctx;
+  var html = '<div class="menu-title">新建版本</div>';
+  if(ctx.canSet){
+    html += '<div class="menu-field ver-new-range"><label class="menu-label">版本范围</label>'
+      + '<div class="seg mini" role="group" aria-label="版本范围">'
+        + '<button type="button" data-' + ns + '-new-mode="single" aria-pressed="' + (st.mode === "single" ? "true" : "false") + '"' + (st.busy || st.aiBusy ? " disabled" : "") + '>仅本项目</button>'
+        + '<button type="button" data-' + ns + '-new-mode="set" aria-pressed="' + (st.mode === "set" ? "true" : "false") + '"' + (st.busy || st.aiBusy ? " disabled" : "") + '>项目集版本</button>'
+      + '</div>'
+      + '<p class="ver-new-hint">' + (st.mode === "set"
+        ? "项目集版本：创建 1 条版本，可同时覆盖「" + esc(ctx.setName) + "」内多个项目；需求所在项目自动包含。"
+        : "仅本项目：版本只属于「" + esc(reqNameById(d.reqId) || "当前项目") + "」。") + '</p>'
+      + '</div>';
+  }
+  if(!ctx.canSet || st.mode === "single"){
+    st.hostShown = 0;
+    html += '<p class="ver-new-owner-line">所属项目：<b>' + esc(reqNameById(d.reqId) || "当前项目") + '</b></p>';
+  } else {
+    var owner = dvProjectById(st.hostId);
+    var cands = dvHostCandidates(st);
+    st.hostShown = cands.length;
+    if(cands.length > 1){
+      html += '<div class="menu-field"><label class="menu-label" for="' + ns + 'NewVerOwner">版本归属项目</label>'
+        + '<select id="' + ns + 'NewVerOwner" class="mini-select ver-new-owner" data-' + ns + '-new-owner' + (st.busy || st.aiBusy ? " disabled" : "") + '>'
+        + cands.map(function(p){
+          return '<option value="' + esc(p.id) + '"' + (p.id === st.hostId ? " selected" : "") + '>' + esc(p.name) + (dvIsContainer(p) ? "（公共容器）" : "") + '</option>';
+        }).join("")
+        + '</select>'
+        + '<p class="ver-new-hint">版本编号与发布记录记在归属项目名下，建好后不可更改。</p></div>';
+    } else {
+      html += '<p class="ver-new-owner-line">版本归属：<b>' + esc(owner ? owner.name : "—") + '</b>'
+        + (owner ? ' <span class="tag ghost">' + (dvIsContainer(owner) ? "公共容器" : "主项目") + '</span>' : '')
+        + ' · 建好后不可更改</p>';
+    }
+    html += dvCoverageHTML(st);
+    html += '<div class="menu-field ver-new-ai-field">'
+      + '<button class="btn sm soft ver-new-ai-btn" type="button" data-' + ns + '-new-ai' + (st.busy || st.aiBusy ? " disabled" : "") + ' title="依据集内现有版本的命名、目标日期与覆盖关系推演，创建失败时可在表单中调整">'
+        + '<span aria-hidden="true">✦</span> ' + (st.aiBusy ? "正在推演并创建…" : "AI 一键推演创建") + '</button>'
+      + '<p class="ver-new-hint">按「' + esc(ctx.setName) + '」现有版本的命名与目标日期节奏，自动推演归属、覆盖项目、名称与目标日期并直接创建。</p></div>';
+  }
+  html += '<div class="menu-field"><label class="menu-label" for="' + ns + 'NewVerName">版本名称（必填）</label>'
+    + '<input class="input" id="' + ns + 'NewVerName" maxlength="40" placeholder="例如：1.4.0-r20261230" autocomplete="off" value="' + esc(st.names || "") + '" /></div>'
+    + '<p class="menu-note">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标日期。</p>'
+    + '<div class="menu-field"><label class="menu-label" for="' + ns + 'NewVerTarget">目标日期（选填）</label>'
+    + '<input class="input" id="' + ns + 'NewVerTarget" type="date" value="' + esc(st.target || "") + '" /></div>'
+    + '<p class="menu-note plan-ver-err ver-new-err" data-' + ns + '-new-err' + (st.err ? "" : " hidden") + '>' + esc(st.err || "") + '</p>'
+    + '<div class="menu-foot"><button class="btn sm" type="button" data-' + ns + '-new-back' + (st.busy || st.aiBusy ? " disabled" : "") + '>返回</button>'
+    + '<button class="btn sm primary" type="button" data-' + ns + '-new-save' + (st.busy || st.aiBusy ? " disabled" : "") + '>' + (st.busy ? "创建中…" : "创建并选中") + '</button></div>';
+  return html;
+}
+function dvCoverageHTML(st){
+  var ns = st.ns, owner = dvProjectById(st.hostId);
+  var ownerIsContainer = !owner || dvIsContainer(owner);
+  var rows = st.ctx.deliverables.map(function(p){
+    if(!canEditReq(p.id)){
+      return '<label class="ver-new-cov-row is-readonly" title="你对该项目没有编辑权限，不能纳入覆盖范围">'
+        + '<input type="checkbox" disabled />'
+        + '<span class="ver-new-cov-name">' + esc(p.name) + '</span>'
+        + '<span class="tag ghost">只读</span></label>';
+    }
+    var isSelf = p.id === st.d.reqId;
+    var isMain = !ownerIsContainer && owner && p.id === owner.id;
+    var locked = isSelf || isMain;
+    var checked = locked || !!st.cov[p.id];
+    return '<label class="ver-new-cov-row' + (locked ? " is-locked" : "") + '" title="' + esc(p.name) + '">'
+      + '<input type="checkbox" data-' + ns + '-new-cov="' + esc(p.id) + '"' + (checked ? " checked" : "") + (locked || st.busy || st.aiBusy ? " disabled" : "") + ' />'
+      + '<span class="ver-new-cov-name">' + esc(p.name) + '</span>'
+      + (isMain ? '<span class="tag ghost">主项目</span>' : '')
+      + (isSelf ? '<span class="tag ghost">需求所在项目</span>' : '')
+      + '</label>';
+  }).join("");
+  var optional = st.ctx.writableDeliverables.some(function(p){
+    return p.id !== st.d.reqId && (ownerIsContainer || !owner || p.id !== owner.id);
+  });
+  return '<div class="menu-field ver-new-cov-field">'
+    + '<div class="ver-new-cov-head">'
+      + '<label class="menu-label" style="margin:0">覆盖项目 <span class="ver-new-count" data-' + ns + '-new-count>' + dvCoverageIds(st).length + '</span></label>'
+      + '<span class="ver-new-cov-acts">'
+        + '<button class="link-btn" type="button" data-' + ns + '-new-all' + (st.busy || st.aiBusy ? " disabled" : "") + '>全选</button>'
+        + (optional ? '<button class="link-btn" type="button" data-' + ns + '-new-none' + (st.busy || st.aiBusy ? " disabled" : "") + '>仅保留必选</button>' : '')
+      + '</span>'
+    + '</div>'
+    + '<div class="ver-new-cov">' + (rows || '<div class="ver-new-cov-empty">项目集内没有可交付项目</div>') + '</div>'
+    + '<p class="ver-new-hint">' + (ownerIsContainer ? "公共容器只承接版本，不作为交付项目；" : "主项目与需求所在项目自动包含；")
+      + '其余默认全选，可取消不参与本次发布的项目。</p>'
+    + '</div>';
+}
+function dvCreateForm(menu, ns, d, opts){
+  opts = opts || {};
+  var ctx = dvSetContext(d.reqId);
+  var st = {
+    menu: menu, ns: ns, d: d, ctx: ctx,
+    mode: ctx.canSet ? "set" : "single",
+    hostId: d.reqId,
+    hostPicked: false,
+    cov: {},
+    covInit: false,
+    names: "",
+    nameDirty: false,
+    target: "",
+    err: "",
+    busy: false,
+    aiBusy: false,
+    baseNames: (opts.allNames || []).slice(),
+    setNames: null,
+    setVersions: null,
+    setVersionsWait: null,
+    unitIdx: null,
+    unitWait: null,
+    preferredDate: opts.preferredDate || function(){ return d.plannedEnd || d.expectDate || ""; },
+    onCreated: opts.onCreated || function(){},
+    onBack: opts.onBack || function(){}
+  };
+  if(ctx.canSet){
+    st.hostId = dvDefaultHostId(st);
+    dvInitCoverage(st);
+  }
+  dvApplySuggestion(st, false);
+  return st;
+}
+function dvBindSetData(st){
+  if(!st || !st.ctx.canSet || st.mode !== "set") return;
+  dvEnsureUnits(st);
+  dvEnsureSetVersions(st).then(function(){
+    if(st.mode === "set" && !st.nameDirty) dvApplySuggestion(st, true);
+  });
+}
+function dvRenderForm(st){
+  if(!st || !st.menu || !document.body.contains(st.menu)) return;
+  st.menu.innerHTML = dvFormHTML(st);
+}
+function dvShowErr(st, msg, focusName){
+  st.err = msg || "";
+  var el = st.menu && st.menu.querySelector("[data-" + st.ns + "-new-err]");
+  if(el){ el.hidden = !msg; el.textContent = msg || ""; }
+  if(focusName){
+    var nameEl = st.menu && st.menu.querySelector("#" + st.ns + "NewVerName");
+    if(nameEl){ try{ nameEl.focus(); }catch(e){ /* noop */ } }
+  }
+}
+function dvFormInput(st, e){
+  if(!st || !st.menu) return;
+  var t = e.target;
+  if(!t) return;
+  if(t.id === st.ns + "NewVerName"){
+    st.names = t.value;
+    st.nameDirty = true;
+    return;
+  }
+  if(t.id === st.ns + "NewVerTarget"){
+    st.target = t.value;
+    if(!st.nameDirty){
+      var next = suggestVersionName(dvNamePool(st), st.target);
+      if(next){
+        st.names = next;
+        var nameEl = st.menu.querySelector("#" + st.ns + "NewVerName");
+        if(nameEl) nameEl.value = next;
+      }
+    }
+  }
+}
+function dvFormChange(st, e){
+  if(!st || !st.menu) return;
+  var ownerSel = e.target.closest("[data-" + st.ns + "-new-owner]");
+  if(ownerSel){
+    if(st.mode !== "set" || st.busy || st.aiBusy) return;
+    st.hostId = ownerSel.value;
+    st.hostPicked = true;
+    var owner = dvProjectById(st.hostId);
+    if(owner && !dvIsContainer(owner)) st.cov[owner.id] = true;
+    st.err = "";
+    dvRenderForm(st);
+    return;
+  }
+  var covEl = e.target.closest("[data-" + st.ns + "-new-cov]");
+  if(covEl){
+    if(st.mode !== "set" || covEl.disabled || st.busy || st.aiBusy) return;
+    st.cov[covEl.getAttribute("data-" + st.ns + "-new-cov")] = covEl.checked;
+    var cnt = st.menu.querySelector("[data-" + st.ns + "-new-count]");
+    if(cnt) cnt.textContent = String(dvCoverageIds(st).length);
+  }
+}
+function dvHandleFormClick(st, e){
+  if(!st) return false;
+  var ns = st.ns;
+  if(e.target.closest("[data-" + ns + "-new-back]")){
+    if(!st.busy && !st.aiBusy) st.onBack();
+    return true;
+  }
+  var modeBtn = e.target.closest("[data-" + ns + "-new-mode]");
+  if(modeBtn){
+    if(st.busy || st.aiBusy) return true;
+    var next = modeBtn.getAttribute("data-" + ns + "-new-mode");
+    if((next !== "single" && next !== "set") || next === st.mode) return true;
+    st.mode = next;
+    st.err = "";
+    if(next === "set"){
+      if(!st.covInit) dvInitCoverage(st);
+      st.hostPicked = false;
+      st.hostId = dvDefaultHostId(st);
+      var owner = dvProjectById(st.hostId);
+      if(owner && !dvIsContainer(owner)) st.cov[owner.id] = true;
+      dvBindSetData(st);
+    }
+    dvApplySuggestion(st, false);
+    dvRenderForm(st);
+    return true;
+  }
+  if(e.target.closest("[data-" + ns + "-new-all]")){
+    if(st.mode !== "set" || st.busy || st.aiBusy) return true;
+    st.ctx.writableDeliverables.forEach(function(p){ st.cov[p.id] = true; });
+    dvRenderForm(st);
+    return true;
+  }
+  if(e.target.closest("[data-" + ns + "-new-none]")){
+    if(st.mode !== "set" || st.busy || st.aiBusy) return true;
+    st.ctx.writableDeliverables.forEach(function(p){ st.cov[p.id] = false; });
+    var ownP = dvProjectById(st.hostId);
+    if(ownP && !dvIsContainer(ownP)) st.cov[ownP.id] = true;
+    dvRenderForm(st);
+    return true;
+  }
+  if(e.target.closest("[data-" + ns + "-new-ai]")){
+    if(!st.busy && !st.aiBusy) dvAiCreate(st);
+    return true;
+  }
+  if(e.target.closest("[data-" + ns + "-new-save]")){
+    if(!st.busy && !st.aiBusy) dvSubmitForm(st);
+    return true;
+  }
+  return false;
+}
+function dvSubmitForm(st, aiDraft){
+  if(!st || st.busy || st.aiBusy) return;
+  var ns = st.ns, d = st.d, ctx = st.ctx;
+  if(st.menu){
+    var nameEl = st.menu.querySelector("#" + ns + "NewVerName");
+    var targetEl = st.menu.querySelector("#" + ns + "NewVerTarget");
+    if(nameEl) st.names = nameEl.value;
+    if(targetEl) st.target = targetEl.value;
+  }
+  var name = String(st.names || "").trim();
+  if(!name){ dvShowErr(st, "请填写版本名称", true); return; }
+  var mode = ctx.canSet ? st.mode : "single";
+  var hostId = mode === "set" ? st.hostId : d.reqId;
+  if(mode === "set" && !hostId){ dvShowErr(st, "版本归属项目缺失，请返回后重试"); return; }
+  var coverage = mode === "set" ? dvCoverageIds(st) : null;
+  if(mode === "set" && !coverage.length){ dvShowErr(st, "请至少保留 1 个覆盖项目"); return; }
+  st.err = "";
+  st.busy = true;
+  st.aiBusy = !!aiDraft;
+  if(st.menu){
+    st.menu.querySelectorAll("[data-" + ns + "-new-save], [data-" + ns + "-new-back], [data-" + ns + "-new-ai], [data-" + ns + "-new-mode], [data-" + ns + "-new-owner], [data-" + ns + "-new-cov]").forEach(function(el){
+      el.disabled = true;
+    });
+    var saveBtn = st.menu.querySelector("[data-" + ns + "-new-save]");
+    if(saveBtn) saveBtn.textContent = aiDraft ? "推演创建中…" : "创建中…";
+    var aiBtn = st.menu.querySelector("[data-" + ns + "-new-ai]");
+    if(aiBtn && aiDraft) aiBtn.innerHTML = '<span aria-hidden="true">✦</span> 正在推演并创建…';
+  }
+  var payload = {
+    reqId: hostId, name: name, status: "planned",
+    startDate: null, targetDate: st.target || null, description: null
+  };
+  if(mode === "set") payload.projectIds = coverage;
+  API.post("/api/versions", payload).then(function(v){
+    st.busy = false;
+    st.aiBusy = false;
+    v = v || {};
+    if(!v.name) v.name = name;
+    if(!v.reqId) v.reqId = hostId;
+    if(st.onCreated) st.onCreated(v, {
+      mode: mode, hostId: hostId, coverage: coverage || [],
+      name: v.name, targetDate: st.target || null, ai: !!aiDraft, draft: aiDraft || null
+    });
+  }).catch(function(ex){
+    st.busy = false;
+    st.aiBusy = false;
+    st.err = (ex && ex.message) || "新建版本失败";
+    dvRenderForm(st);
+    if(!String(st.names || "").trim()) dvShowErr(st, st.err, true);
+  });
+}
+function dvAiCreate(st){
+  if(!st || st.busy || st.aiBusy || st.mode !== "set" || !st.ctx.canSet) return;
+  st.aiBusy = true;
+  st.err = "";
+  dvRenderForm(st);
+  Promise.all([dvEnsureSetVersions(st), dvEnsureUnits(st)]).then(function(){
+    if(!st.menu || !document.body.contains(st.menu)){
+      st.aiBusy = false;
+      return;
+    }
+    var draft = dvInferSetDraft(st);
+    st.hostId = draft.hostId;
+    st.hostPicked = true;
+    st.cov = {};
+    st.ctx.writableDeliverables.forEach(function(p){ st.cov[p.id] = false; });
+    draft.coverage.forEach(function(id){ st.cov[id] = true; });
+    st.covInit = true;
+    st.names = draft.name;
+    st.nameDirty = true;
+    st.target = draft.targetDate || "";
+    st.aiBusy = false;
+    dvRenderForm(st);
+    dvSubmitForm(st, draft);
+  }).catch(function(ex){
+    st.aiBusy = false;
+    st.err = (ex && ex.message) || "AI 推演失败，请手动填写";
+    dvRenderForm(st);
+  });
+}
+function dvVersionTargetDates(versions){
+  var seen = {}, out = [];
+  (versions || []).forEach(function(v){
+    if(!v || v.status === "closed" || v.status === "canceled") return;
+    var dt = dvCleanIso(v.targetDate);
+    if(dt && !seen[dt]){ seen[dt] = 1; out.push(dt); }
+  });
+  return out.sort();
+}
+function dvInferCadence(dates){
+  var arr = dates || [], diffs = [];
+  for(var i = Math.max(1, arr.length - 4); i < arr.length; i++){
+    var a = dvParseDate(arr[i - 1]), b = dvParseDate(arr[i]);
+    if(!a || !b) continue;
+    var gap = Math.round((b - a) / 86400000);
+    if(gap >= 3 && gap <= 90) diffs.push(gap);
+  }
+  if(!diffs.length) return 14;
+  diffs.sort(function(x, y){ return x - y; });
+  var med = diffs[Math.floor(diffs.length / 2)];
+  return Math.max(7, Math.min(60, med));
+}
+function dvUniqueVersionName(names, base, token){
+  var parts = String(base || "1.0.0").split(".");
+  var major = Number(parts[0]) || 1, minor = Number(parts[1]) || 0, patch = Number(parts[2]) || 0;
+  for(var i = 0; i < 100; i++){
+    var cand = major + "." + (minor + i) + "." + patch + (token ? "-r" + token : "");
+    if(names.indexOf(cand) === -1) return cand;
+  }
+  return major + "." + minor + ".0" + (token ? "-r" + token : "");
+}
+function dvInferSetDraft(st){
+  var ctx = st.ctx, versions = st.setVersions || [];
+  var names = st.setNames || (st.baseNames || []);
+  var today = dvTodayIso();
+  var pref = dvCleanIso(st.preferredDate());
+  var target = "";
+  if(pref && pref >= today){
+    target = pref;
+  } else {
+    var dates = dvVersionTargetDates(versions);
+    var cadence = dvInferCadence(dates);
+    var upcoming = dates.filter(function(x){ return x >= today; });
+    if(upcoming.length) target = dvAddDays(upcoming[upcoming.length - 1], cadence);
+    else if(dates.length) target = dvAddDays(dates[dates.length - 1], cadence);
+    else target = dvAddDays(today, 14);
+  }
+  var base = nextVersionBase(names);
+  var token = versionDateToken(target);
+  var name = dvUniqueVersionName(names, base, token);
+  var hostId = dvDefaultHostId(st);
+  var owner = dvProjectById(hostId);
+  var writable = ctx.writableDeliverables.map(function(p){ return p.id; });
+  var cov = writable.slice();
+  var match = null;
+  versions.forEach(function(v){
+    if(!v || v.status === "released" || v.status === "closed" || v.status === "canceled") return;
+    if(dvCleanIso(v.targetDate) !== target) return;
+    var list = (v.coverageProjects || []).map(function(c){ return c.projectId; }).filter(function(id){
+      return writable.indexOf(id) !== -1;
+    });
+    if(!list.length) return;
+    if(!match || String(v.updatedAt || v.createdAt || "") > String(match.v.updatedAt || match.v.createdAt || "")) match = { v: v, list: list };
+  });
+  if(match) cov = match.list.slice();
+  function add(id){
+    if(id && writable.indexOf(id) !== -1 && cov.indexOf(id) === -1) cov.push(id);
+  }
+  add(st.d.reqId);
+  if(owner && !dvIsContainer(owner)) add(owner.id);
+  var ordered = [];
+  ctx.writableDeliverables.forEach(function(p){
+    if(cov.indexOf(p.id) !== -1) ordered.push(p.id);
+  });
+  return {
+    name: name, targetDate: target, hostId: hostId, coverage: ordered,
+    basis: {
+      name: base ? "沿用集内版本号规则" : "集内没有可解析版本号，按 1.0.0 起编",
+      date: pref && pref >= today ? "取自需求排期/期望日期" : "按集内现有版本的目标日期节奏推演",
+      coverage: match ? "沿用同目标日期版本「" + match.v.name + "」的覆盖项目" : "默认覆盖集内可写项目"
+    }
+  };
+}
 function demVersionMenuListHTML(d, usable, query){
   var canNew = canEditReq(d.reqId);
   return '<div class="menu-title">目标版本</div>'
@@ -2434,18 +2999,6 @@ function demVersionMenuListHTML(d, usable, query){
       + (canNew ? '<button class="btn sm" type="button" data-dem-ver-new>' + icon("plus", 13) + '新建版本</button>' : '')
       + '<button class="btn sm" type="button" data-dem-ver-cancel>取消</button>'
     + '</div>';
-}
-function demVersionMenuFormHTML(d, errText){
-  return '<div class="menu-title">新建版本</div>'
-    + '<p class="menu-note">所属项目：' + esc(reqNameById(d.reqId) || "当前项目") + '</p>'
-    + '<div class="menu-field"><label class="menu-label" for="demNewVerName">版本名称（必填）</label>'
-      + '<input class="input" id="demNewVerName" maxlength="40" placeholder="例如：1.4.0-r20261230" autocomplete="off" /></div>'
-    + '<p class="menu-note">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标日期。</p>'
-    + '<div class="menu-field"><label class="menu-label" for="demNewVerTarget">目标日期（选填）</label>'
-      + '<input class="input" id="demNewVerTarget" type="date" /></div>'
-    + '<p class="menu-note plan-ver-err" data-dem-new-err ' + (errText ? "" : "hidden") + '>' + esc(errText || "") + '</p>'
-    + '<div class="menu-foot"><button class="btn sm" type="button" data-dem-new-back>返回</button>'
-      + '<button class="btn sm primary" type="button" data-dem-new-save>创建并选中</button></div>';
 }
 /* 换 / 清目标版本与调期同规则：原因必填并写入需求时间线 */
 function demSetTargetVersion(d, vid, onSaved, queue){
@@ -2473,32 +3026,6 @@ function demSetTargetVersion(d, vid, onSaved, queue){
     });
   });
 }
-function demCreateVersion(menu, d, usable, onSaved, queue){
-  var nameEl = menu.querySelector("#demNewVerName"), targetEl = menu.querySelector("#demNewVerTarget");
-  var errEl = menu.querySelector("[data-dem-new-err]");
-  var name = (nameEl && nameEl.value || "").trim();
-  if(!name){
-    if(errEl){ errEl.hidden = false; errEl.textContent = "请填写版本名称"; }
-    if(nameEl) nameEl.focus();
-    return;
-  }
-  var btn = menu.querySelector("[data-dem-new-save]");
-  if(btn) btn.disabled = true;
-  API.post("/api/versions", {
-    reqId: d.reqId, name: name, status: "planned",
-    startDate: null, targetDate: (targetEl && targetEl.value) || null, description: null
-  }).then(function(v){
-    v = v || {};
-    versionNames[v.id] = v.name;
-    if(usable && !usable.some(function(x){ return x.id === v.id; })) usable.push(v);
-    UI.closeAllPops();
-    toast("已新建版本「" + v.name + "」，填写调期原因后写入目标版本", "fs");
-    demSetTargetVersion(d, v.id, onSaved, queue);
-  }).catch(function(ex){
-    if(btn) btn.disabled = false;
-    if(errEl){ errEl.hidden = false; errEl.textContent = ex.message || "新建版本失败"; }
-  });
-}
 function openDemandVersionMenu(anchor, d, onSaved, queue){
   if(!anchor || !d) return;
   if(!demInlineVersionEditable(d)){ denySchedule(); return; }
@@ -2507,7 +3034,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
   menu.style.minWidth = "260px";
   menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
   UI.openPop(menu, anchor, { align:"left", width:320, onClose:function(){ menu.remove(); } });
-  var usable = [], query = "", allNames = [];
+  var usable = [], query = "", allNames = [], newForm = null;
   function showList(focusSearch){
     menu.innerHTML = demVersionMenuListHTML(d, usable, query);
     if(focusSearch){
@@ -2528,6 +3055,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
       + '</div>';
   }
   function loadMenu(){
+    newForm = null;
     menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
     /* 包含覆盖该项目的集级版本：需求可排到跨项目的集级版本 */
     API.getAllPages("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
@@ -2543,30 +3071,44 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
       if(document.body.contains(menu)) showLoadError(ex.message);
     });
   }
+  function openForm(){
+    newForm = dvCreateForm(menu, "dem", d, {
+      allNames: allNames,
+      preferredDate: function(){ return d.plannedEnd || d.expectDate || ""; },
+      onBack: function(){ newForm = null; showList(true); },
+      onCreated: function(v, meta){
+        versionNames[v.id] = v.name;
+        if(usable && !usable.some(function(x){ return x.id === v.id; })) usable.push(v);
+        UI.closeAllPops();
+        var isSet = meta && meta.mode === "set";
+        var label = isSet ? "项目集版本「" + v.name + "」（覆盖 " + (meta.coverage || []).length + " 个项目）" : "版本「" + v.name + "」";
+        toast((meta && meta.ai ? "AI 已推演并创建" : "已新建") + label + "，填写调期原因后写入目标版本", "fs");
+        demSetTargetVersion(d, v.id, onSaved, queue);
+      }
+    });
+    menu.innerHTML = dvFormHTML(newForm);
+    dvBindSetData(newForm);
+    var nameInput = menu.querySelector("#demNewVerName");
+    if(nameInput) nameInput.focus();
+  }
   loadMenu();
   menu.addEventListener("input", function(e){
+    if(newForm){ dvFormInput(newForm, e); return; }
     if(!e.target.closest("[data-dem-ver-search]")) return;
     query = e.target.value || "";
     var list = menu.querySelector("[data-dem-ver-list]");
     if(list) list.innerHTML = demVersionRowsHTML(d, usable, query);
   });
+  menu.addEventListener("change", function(e){
+    if(newForm) dvFormChange(newForm, e);
+  });
   menu.addEventListener("click", function(e){
+    if(newForm && dvHandleFormClick(newForm, e)) return;
     if(e.target.closest("[data-dem-ver-cancel]")){ UI.closeAllPops(); return; }
     if(e.target.closest("[data-dem-ver-retry]")){ loadMenu(); return; }
     var detail = e.target.closest("[data-dem-ver-detail]");
     if(detail){ openPlanVersionDetail(detail.getAttribute("data-dem-ver-detail")); return; }
-    if(e.target.closest("[data-dem-ver-new]")){
-      menu.innerHTML = demVersionMenuFormHTML(d);
-      var nameInput = menu.querySelector("#demNewVerName");
-      bindVersionNameSuggestion(nameInput, menu.querySelector("#demNewVerTarget"), allNames);
-      if(nameInput) nameInput.focus();
-      return;
-    }
-    if(e.target.closest("[data-dem-new-back]")){
-      showList(true);
-      return;
-    }
-    if(e.target.closest("[data-dem-new-save]")){ demCreateVersion(menu, d, usable, onSaved, queue); return; }
+    if(e.target.closest("[data-dem-ver-new]")){ openForm(); return; }
     var b = e.target.closest("[data-dem-ver]");
     if(!b) return;
     var vid = b.dataset.demVer || null;
@@ -2577,10 +3119,9 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
   menu.addEventListener("keydown", function(e){
     if(e.key !== "Enter") return;
     if(!e.target.closest("#demNewVerName, #demNewVerTarget")) return;
-    var saveBtn = menu.querySelector("[data-dem-new-save]");
-    if(!saveBtn || saveBtn.disabled) return;
+    if(!newForm || newForm.busy || newForm.aiBusy) return;
     e.preventDefault();
-    demCreateVersion(menu, d, usable, onSaved, queue);
+    dvSubmitForm(newForm);
   });
 }
 function demQuickUpdate(el, d, action, payload, okMsg, revert){
@@ -6361,18 +6902,6 @@ function planVersionMenuHTML(d){
     + rows + empty
     + (foot ? '<div class="menu-foot">' + foot + '</div>' : "");
 }
-function planVersionFormHTML(d){
-  return '<div class="menu-title">新建版本</div>'
-    + '<p class="menu-note">所属项目：' + esc(reqNameById(d.reqId) || "当前项目") + '</p>'
-    + '<div class="menu-field"><label class="menu-label" for="planNewVerName">版本名称（必填）</label>'
-      + '<input class="input" id="planNewVerName" maxlength="40" placeholder="例如：1.4.0-r20261230" autocomplete="off" /></div>'
-    + '<p class="menu-note">推荐按「版本号-r日期」命名，如 1.4.0-r20261230；r = Release，日期取目标日期。</p>'
-    + '<div class="menu-field"><label class="menu-label" for="planNewVerTarget">目标日期（选填）</label>'
-      + '<input class="input" id="planNewVerTarget" type="date" /></div>'
-    + '<p class="menu-note plan-ver-err" data-plan-new-err hidden></p>'
-    + '<div class="menu-foot"><button class="btn sm" type="button" data-plan-new-back>返回</button>'
-      + '<button class="btn sm primary" type="button" data-plan-new-save>创建并选中</button></div>';
-}
 function openPlanVersionPicker(){
   if(!dpVersionBtn) return;
   var d = findDemand(planDemandId);
@@ -6383,24 +6912,45 @@ function openPlanVersionPicker(){
   menu.className = "menu plan-ver-menu";
   menu.innerHTML = planVersionMenuHTML(d);
   UI.openPop(menu, dpVersionBtn, { align:"left", width:300, onClose:function(){ menu.remove(); } });
+  var newForm = null;
+  function openNewForm(){
+    newForm = dvCreateForm(menu, "plan", d, {
+      allNames: planVersionNamesAll,
+      preferredDate: function(){ return (dpPlannedEnd && dpPlannedEnd.value) || d.plannedEnd || d.expectDate || ""; },
+      onBack: function(){
+        newForm = null;
+        menu.innerHTML = planVersionMenuHTML(d);
+        var backFirst = menu.querySelector(".menu-item");
+        if(backFirst){ try{ backFirst.focus({ preventScroll:true }); }catch(err){ /* noop */ } }
+      },
+      onCreated: function(v, meta){
+        planVersions = (planVersions || []).filter(function(x){ return x.id !== v.id; }).concat([v]);
+        if(v.name && planVersionNamesAll.indexOf(v.name) === -1) planVersionNamesAll.push(v.name);
+        versionNames[v.id] = v.name;
+        dpVersion.value = v.id;
+        syncPlanVersionTrigger();
+        UI.closeAllPops();
+        loadPlanTaskCandidates();
+        var isSet = meta && meta.mode === "set";
+        var label = isSet ? "项目集版本「" + v.name + "」（覆盖 " + (meta.coverage || []).length + " 个项目）" : "版本「" + v.name + "」";
+        toast((meta && meta.ai ? "AI 已推演并创建" : "已新建") + label + "并选为目标版本", "fs");
+      }
+    });
+    menu.innerHTML = dvFormHTML(newForm);
+    dvBindSetData(newForm);
+    var input = menu.querySelector("#planNewVerName");
+    if(input){ try{ input.focus({ preventScroll:true }); }catch(err){ /* noop */ } }
+  }
+  menu.addEventListener("input", function(e){
+    if(newForm) dvFormInput(newForm, e);
+  });
+  menu.addEventListener("change", function(e){
+    if(newForm) dvFormChange(newForm, e);
+  });
   menu.addEventListener("click", function(e){
-    var back = e.target.closest("[data-plan-new-back]");
-    if(back){
-      menu.innerHTML = planVersionMenuHTML(d);
-      var backFirst = menu.querySelector(".menu-item");
-      if(backFirst){ try{ backFirst.focus({ preventScroll:true }); }catch(err){ /* noop */ } }
-      return;
-    }
-    var save = e.target.closest("[data-plan-new-save]");
-    if(save){ createPlanVersion(menu, d); return; }
+    if(newForm && dvHandleFormClick(newForm, e)) return;
     var nw = e.target.closest("[data-plan-ver-new]");
-    if(nw){
-      menu.innerHTML = planVersionFormHTML(d);
-      var input = menu.querySelector("#planNewVerName");
-      bindVersionNameSuggestion(input, menu.querySelector("#planNewVerTarget"), planVersionNamesAll);
-      if(input){ try{ input.focus({ preventScroll:true }); }catch(err){ /* noop */ } }
-      return;
-    }
+    if(nw){ openNewForm(); return; }
     var retry = e.target.closest("[data-plan-ver-retry]");
     if(retry){
       planVersions = null;
@@ -6423,44 +6973,14 @@ function openPlanVersionPicker(){
     loadPlanTaskCandidates();
   });
   menu.addEventListener("keydown", function(e){
-    if(e.key !== "Enter" || !e.target.closest("#planNewVerName, #planNewVerTarget")) return;
-    var saveBtn = menu.querySelector("[data-plan-new-save]");
-    if(!saveBtn || saveBtn.disabled) return;
+    if(e.key !== "Enter") return;
+    if(!e.target.closest("#planNewVerName, #planNewVerTarget, #planNewVerOwner")) return;
+    if(!newForm || newForm.busy || newForm.aiBusy) return;
     e.preventDefault();
-    createPlanVersion(menu, d);
+    dvSubmitForm(newForm);
   });
   var first = menu.querySelector(".menu-item");
   if(first){ try{ first.focus({ preventScroll:true }); }catch(err2){ /* noop */ } }
-}
-function createPlanVersion(menu, d){
-  var nameEl = menu.querySelector("#planNewVerName"), targetEl = menu.querySelector("#planNewVerTarget");
-  var errEl = menu.querySelector("[data-plan-new-err]");
-  function fail(msg){
-    if(errEl){ errEl.hidden = false; errEl.textContent = msg; }
-    if(nameEl && !nameEl.value.trim()){ try{ nameEl.focus(); }catch(e){ /* noop */ } }
-  }
-  var name = (nameEl && nameEl.value || "").trim();
-  if(!name){ fail("请填写版本名称"); return; }
-  var btn = menu.querySelector("[data-plan-new-save]");
-  if(btn) btn.disabled = true;
-  if(errEl) errEl.hidden = true;
-  API.post("/api/versions", {
-    reqId: d.reqId, name: name, status: "planned",
-    startDate: null, targetDate: (targetEl && targetEl.value) || null, description: null
-  }).then(function(v){
-    v = v || {};
-    planVersions = (planVersions || []).filter(function(x){ return x.id !== v.id; }).concat([v]);
-    if(v.name && planVersionNamesAll.indexOf(v.name) === -1) planVersionNamesAll.push(v.name);
-    versionNames[v.id] = v.name;
-    dpVersion.value = v.id;
-    syncPlanVersionTrigger();
-    UI.closeAllPops();
-    loadPlanTaskCandidates();
-    toast("已新建版本「" + v.name + "」并选为目标版本", "fs");
-  }).catch(function(ex){
-    if(btn) btn.disabled = false;
-    fail(ex.message || "新建版本失败");
-  });
 }
 /* 版本详情是独立页面：新标签页打开，排期弹窗里已填的内容不被丢弃 */
 function openPlanVersionDetail(versionId){

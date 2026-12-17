@@ -1240,6 +1240,10 @@ button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:
 .dem-ver-cell .dem-ver-edit[aria-expanded="true"] > svg{opacity:.85;}
 /* 列表版本菜单：一行一个版本，名称下补状态、计划区间、进度与说明，右侧保留详情出口 */
 .dem-ver-menu{min-width:260px;max-width:340px;}
+/* 需求侧新建版本表单沿用工作项 .ver-new-* 基线，只补菜单内局部样式 */
+.plan-ver-menu .link-btn,.dem-ver-menu .link-btn{font-size:11.5px;color:var(--primary-fg);padding:0 2px;white-space:nowrap;}
+.plan-ver-menu .link-btn:hover,.dem-ver-menu .link-btn:hover{text-decoration:underline;}
+.plan-ver-menu .ver-new-ai-btn,.dem-ver-menu .ver-new-ai-btn{width:100%;justify-content:center;gap:4px;}
 .dem-ver-opt .menu-item{height:auto;min-height:44px;align-items:flex-start;padding-top:6px;padding-bottom:6px;}
 .dem-ver-opt-main{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0;text-align:left;}
 .dem-ver-opt-top{display:flex;align-items:center;gap:6px;min-width:0;}
