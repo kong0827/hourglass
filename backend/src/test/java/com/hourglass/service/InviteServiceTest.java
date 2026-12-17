@@ -342,38 +342,15 @@ class InviteServiceTest {
     }
 
     @Test
-    void generalInviteCanSelfRegisterWithoutEmail() {
-        Invite inv = invite(CODE);
-        when(inviteMapper.selectByIdForUpdate(CODE)).thenReturn(inv);
-        when(userService.registerFromInvite("newbie", "secret123", "新同事", null))
-                .thenReturn(user("U9", null));
-        when(userMapper.selectById("U9")).thenReturn(user("U9", null));
-        when(inviteMapper.incrUsedCount(CODE)).thenReturn(1);
-        when(grantMapper.selectByInvite(CODE)).thenReturn(Collections.<InviteProjectGrant>emptyList());
+    void generalInviteCannotSelfRegister() {
+        when(inviteMapper.selectByIdForUpdate(CODE)).thenReturn(invite(CODE));
+
         InviteRegisterRequest request = new InviteRegisterRequest();
         request.setUsername("newbie");
         request.setPassword("secret123");
-        request.setDisplayName("新同事");
-
-        Map<String, Object> res = service.register(CODE, request);
-
-        assertEquals(WS, res.get("workspaceId"));
-        verify(userService).registerFromInvite("newbie", "secret123", "新同事", null);
-        verify(workspaceService).joinByInvite(WS, "U9");
-        verify(inviteMapper).incrUsedCount(CODE);
-        verify(inviteMapper, never()).acceptTargeted(anyString(), anyString());
-        verify(auditService).record(eq(WS), eq("U9"), eq("新同事"), eq("invite_register"),
-                eq("invite"), anyString(), isNull(), eq(true), contains("通用邀请自助注册"), isNull());
-    }
-
-    @Test
-    void generalInviteInfoAllowsSelfRegister() {
-        when(inviteMapper.selectById(CODE)).thenReturn(invite(CODE));
-
-        Map<String, Object> info = service.info(CODE, null);
-
-        assertEquals(false, info.get("targeted"));
-        assertEquals(true, info.get("canSelfRegister"));
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.register(CODE, request)).getCode());
+        verifyNoInteractions(userService);
     }
 
     @Test

@@ -183,7 +183,7 @@ public class UserService implements UserDetailsService {
         return u;
     }
 
-    /** 仅由有效邀请调用：定向邀请绑定邮箱，通用邀请邮箱为空；平台角色固定为普通用户。 */
+    /** 仅由有效定向邀请调用：邮箱由邀请绑定，平台角色固定为普通用户。 */
     @Transactional
     public AppUser registerFromInvite(String username, String rawPassword, String displayName, String email) {
         String un = Texts.trimToNull(username);

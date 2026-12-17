@@ -91,7 +91,7 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
     <div class="sheet-head">
       <div style="flex:1 1 auto;min-width:0">
         <h2 id="dlgInviteCreateTitle">添加成员</h2>
-        <div class="desc">生成链接后发给同事，无账号可凭链接自助注册，已有账号确认即可加入。填写受邀邮箱可定向邀请，链接仅该邮箱可使用一次。</div>
+        <div class="desc">生成链接后发给同事，对方确认即可加入。填写受邀邮箱可定向邀请，无账号同事可自助注册。</div>
       </div>
       <button class="icon-btn sm" type="button" id="dlgInviteCreateX" aria-label="关闭">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>

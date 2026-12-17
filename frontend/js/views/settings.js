@@ -520,7 +520,7 @@ function enterSettingsView(){
   var canInvite = !isPersonal && isManager;
   $("inviteBox").hidden = !canInvite;
   if($("inviteHint")) $("inviteHint").textContent =
-    "把链接发给同事，无账号可直接打开链接自助注册，已有账号登录后即可加入。生成时可一次分配项目权限；未分配的项目加入后不可见，之后可随时调整。";
+    "把链接发给同事，对方登录后打开链接即可加入。生成时可一次分配项目权限；未分配的项目加入后不可见，之后可随时调整。";
   updateInviteAccountHint(isAdmin);
   if($("setTabPlatform")) $("setTabPlatform").hidden = !isAdmin;
   if($("navSetPlatform")) $("navSetPlatform").hidden = !isAdmin;
@@ -3075,7 +3075,7 @@ function submitInvite(){
       if(isLiveSession(session)) UI.closeModal($("dlgInviteCreate"));
       var usage = res && res.targeted
         ? ("仅限 " + targetEmail + " 使用，无账号可凭链接自助注册")
-        : "通用链接可多人使用，无账号也可凭链接自助注册";
+        : "通用链接可多人使用，对方需先有账号";
       copyToClipboard(inviteLink(res.id), "邀请链接已复制（" + usage + "；" +
         (grants.length ? ("加入后" + grantCountText(counts)) : "加入后暂无项目权限，需在成员列表再分配") + "）");
       if(rt.currentWs && rt.currentWs.id === session.wsId) loadInvites({silent:true});
@@ -5046,8 +5046,8 @@ function resetMemberPicker(){
 function updateInviteAccountHint(isAdmin){
   var text = $("inviteNoAccountText"), btn = $("btnInviteCreateAccount");
   if(text) text.textContent = isAdmin
-    ? "对方还没有账号？打开邀请链接即可自助注册，也可由平台管理员先新建账号。"
-    : "对方还没有账号？打开邀请链接即可自助注册。";
+    ? "对方还没有账号？"
+    : "对方还没有账号？请联系平台管理员先新建账号。";
   if(btn) btn.hidden = !isAdmin;
 }
 function openCreateAccountFromMember(q){
@@ -5250,10 +5250,7 @@ $("inviteList").addEventListener("click", function(e){
   if(!row || !rt.currentWs) return;
   var id = row.dataset.inviteId;
   if(e.target.closest("[data-invite-copy]")){
-    var inv = (rt.inviteCache || []).find(function(v){ return v.id === id; });
-    copyToClipboard(inviteLink(id), inv && inv.targetEmail
-      ? "邀请链接已复制（仅限 " + inv.targetEmail + " 使用，无账号可凭链接自助注册）"
-      : "邀请链接已复制（无账号可凭链接自助注册，已有账号登录后打开即可加入）");
+    copyToClipboard(inviteLink(id), "邀请链接已复制（对方需先有账号，登录后打开即可加入）");
     return;
   }
   if(e.target.closest("[data-invite-del]")){

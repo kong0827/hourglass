@@ -235,8 +235,8 @@ public class InviteService {
         }
         res.put("viewerMatchesTarget", viewerMatchesTarget);
         boolean emailTaken = targeted && userMapper.selectByEmail(inv.getTargetEmail()) != null;
-        res.put("canSelfRegister", inv.getAcceptedAt() == null
-                && (!targeted || (inv.getTargetUserId() == null && !emailTaken)));
+        res.put("canSelfRegister", targeted && inv.getAcceptedAt() == null
+                && inv.getTargetUserId() == null && !emailTaken);
         if (member) {
             res.put("workspaceId", inv.getWorkspaceId());
         }
@@ -258,23 +258,25 @@ public class InviteService {
         return joinLocked(inv, userId);
     }
 
-    /** 凭有效邀请创建账号并加入；定向邀请绑定邮箱，通用邀请不绑定邮箱；账号、空间成员与项目授权在同一事务内完成。 */
+    /** 凭定向邀请创建账号并加入；账号、空间成员与项目授权在同一事务内完成。 */
     @Transactional
     public Map<String, Object> register(String code, InviteRegisterRequest request) {
         Invite inv = requireValid(code, true);
+        if (inv.getTargetEmail() == null) {
+            throw AppException.badRequest("通用邀请不支持自助注册，请先登录后加入");
+        }
         if (inv.getAcceptedAt() != null) {
             throw AppException.badRequest("该邀请已被使用，不能重复注册");
         }
-        String email = inv.getTargetEmail();
-        if (email != null && (inv.getTargetUserId() != null || userMapper.selectByEmail(email) != null)) {
+        if (inv.getTargetUserId() != null || userMapper.selectByEmail(inv.getTargetEmail()) != null) {
             throw AppException.conflict("该邮箱已有账号，请使用原账号登录后加入");
         }
         AppUser created = userService.registerFromInvite(request.getUsername(), request.getPassword(),
-                request.getDisplayName(), email);
+                request.getDisplayName(), inv.getTargetEmail());
         Map<String, Object> res = joinLocked(inv, created.getId());
         auditService.record(inv.getWorkspaceId(), created.getId(), created.getDisplayName(),
                 "invite_register", "invite", inviteFingerprint(inv.getId()), null, true,
-                email == null ? "凭通用邀请自助注册并加入空间" : "凭定向邀请自助注册并加入空间", null);
+                "凭定向邀请自助注册并加入空间", null);
         return res;
     }
 
