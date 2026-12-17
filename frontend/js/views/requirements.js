@@ -1613,7 +1613,7 @@ function maybeAutoCollapseReqDocTree(groups){
   var setRef = rspSetOfReq(doc.reqId);
   rspRootOpen = true;
   Object.keys(rspSetOpen).forEach(function(k){ rspSetOpen[k] = false; });
-  if(setRef) rspSetOpen[setRef.id] = true;
+  rspSetOpen[setRef ? setRef.id : "$loose"] = true;
   var catOpen = {};
   var cat = doc.categoryId ? docCatById(doc.categoryId) : null;
   while(cat && !catOpen[cat.id]){

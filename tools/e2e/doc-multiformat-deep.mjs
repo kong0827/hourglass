@@ -251,12 +251,12 @@ try{
       document.getElementById("btnLogin").click(); return true;
     })()`);
     await waitFor("location.pathname.indexOf('/login') === -1 && document.body && document.body.dataset.view", "登录完成", 15000);
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && !!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded; })`, "应用初始化", 20000);
     const curWs = await evaluate(`import("./js/core/state.js").then(s => s.rt.currentWs && s.rt.currentWs.id)`);
     if(curWs !== WS){
       await evaluate(`import("./js/core/api.js").then(m => m.API.post("/api/workspaces/${WS}/select", {}))`);
       await call("Page.navigate", { url: BASE + "/" });
-      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.reqsLoaded)`, "切换空间", 20000);
+      await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentWs && rt.reqsLoaded; })`, "切换空间", 20000);
     }
   };
   const apiGet = path => evaluate(`(async () => {
@@ -289,7 +289,7 @@ try{
     const inEdit = await evaluate(`(() => { const p = document.getElementById("reqDocEditPage"); return !!(p && !p.hidden); })()`);
     if(inEdit){
       await call("Page.navigate", { url: BASE + "/?e2e=" + Date.now() + "#/requirements" });
-      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "刷新后应用就绪", 20000);
+      await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && rt.reqsLoaded; })`, "刷新后应用就绪", 20000);
       /* 路由会恢复上次打开的文档：等这次首屏挂载收尾，紧接着点页签会打断在途渲染 */
       await sleep(1500);
     }
@@ -311,7 +311,7 @@ try{
       /* 转换页签与路由恢复的渲染可能互相打断：直达阅读深链再开一次 */
       console.log("  诊断：" + JSON.stringify(await readerDiag()));
       await call("Page.navigate", { url: BASE + "/?e2e=" + Date.now() + "#/requirements?doc=" + encodeURIComponent(id) + "&view=newread" });
-      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "直达阅读页", 20000);
+      await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && rt.reqsLoaded; })`, "直达阅读页", 20000);
       await waitFor(mdReady, "Markdown 正文渲染（重试）", 30000);
     }
     await sleep(600);
@@ -953,7 +953,7 @@ try{
     assert(/inline_code_x/.test(saved), "保存没有把行内代码改坏");
     /* 重开回显 */
     await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(fx.mdId) + "&view=newread" });
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "重进阅读页", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && !!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded; })`, "重进阅读页", 20000);
     await evaluate(`import("./js/views/requirements.js").then(m => m.loadReqDocs(true)).then(() => true)`);
     await openNewRead(fx.mdId);
     const restored = await evaluate(`(() => { const im = document.querySelector("#reqDocReaderBody .rrd-vditor .vditor-reset img");
@@ -1118,7 +1118,7 @@ try{
   await section("[G] 老富文本阅读页：表格 / 代码块 / 图片渲染 + 双击图片弹框", async () => {
     await closeStaleModal();
     await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(fx.htmlId) + "&view=read" });
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "重进应用", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && !!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded; })`, "重进应用", 20000);
     await evaluate(`import("./js/views/requirements.js").then(m => m.loadReqDocs(true)).then(() => true)`);
     await openOldRead(fx.htmlId);
     const r = await evaluate(`(() => {
@@ -1203,7 +1203,7 @@ try{
 
   await section("[I] 页面正确性：正文宽度 / 表格不溢出 / 窄屏", async () => {
     await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(fx.mdId) + "&view=newread" });
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "重进应用", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && !!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded; })`, "重进应用", 20000);
     await evaluate(`import("./js/views/requirements.js").then(m => m.loadReqDocs(true)).then(() => true)`);
     await openNewRead(fx.mdId);
     const layout = await evaluate(`(() => {
@@ -1347,7 +1347,7 @@ try{
     /* 上一段可能停在整页编辑页：先按阅读深链回到阅读页，
        否则正文宽度为 0、图片量不到（view=read 才是阅读深链，view=newread 会进编辑页） */
     await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(fx.mdId) + "&view=read" });
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "重进应用", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && !!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded; })`, "重进应用", 20000);
     await waitFor(`(() => {
       const p = document.getElementById("reqDocEditPage");
       const r = document.getElementById("reqDocReader");

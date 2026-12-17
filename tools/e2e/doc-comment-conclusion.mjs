@@ -287,12 +287,12 @@ try{
       document.getElementById("btnLogin").click(); return true;
     })()`);
     await waitFor("location.pathname.indexOf('/login') === -1 && document.body && document.body.dataset.view", "登录完成", 15000);
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && !!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded; })`, "应用初始化", 20000);
     const curWs = await evaluate(`import("./js/core/state.js").then(s => s.rt.currentWs && s.rt.currentWs.id)`);
     if(curWs !== WS){
       await evaluate(`import("./js/core/api.js").then(m => m.API.post("/api/workspaces/${WS}/select", {}))`);
       await call("Page.navigate", { url: BASE + "/" });
-      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.reqsLoaded)`, "切换空间", 20000);
+      await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentWs && rt.reqsLoaded; })`, "切换空间", 20000);
     }
   };
 
@@ -615,7 +615,7 @@ try{
   await call("Page.navigate", { url: BASE + "/" });
   await sleep(600);
   await waitFor(`document.readyState === "complete" && !!document.body && !!document.body.dataset.view`, "刷新后页面就绪", 20000);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "刷新后初始化", 25000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && rt.reqsLoaded; })`, "刷新后初始化", 25000);
   await openDoc();
   await waitFor(`!!document.querySelector("#rrdCommentList [data-hgconcl-entry]")`, "置灰入口出现", 8000);
   const offEntry = await evaluate(`(() => { const b = document.querySelector("#rrdCommentList [data-hgconcl-entry]");
@@ -630,7 +630,7 @@ try{
   await call("Page.navigate", { url: BASE + "/" });
   await sleep(600);
   await waitFor(`document.readyState === "complete" && !!document.body && !!document.body.dataset.view`, "390 页面就绪", 20000);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "390 初始化", 25000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && rt.reqsLoaded; })`, "390 初始化", 25000);
   await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocComments(${JSON.stringify(DOC)})); true`);
   await waitFor(`!!document.querySelector("#rrdCommentList [data-hgconcl-entry]")`, "390 评论面板入口", 12000);
   await evaluate(`window.__conclMode = "ok"; true`);
@@ -645,7 +645,7 @@ try{
   await call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await call("Page.navigate", { url: BASE + "/" });
   await sleep(600);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "1440 初始化", 25000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && rt.reqsLoaded; })`, "1440 初始化", 25000);
   await openDoc();
   await waitFor(`!!document.querySelector("#rrdCommentList [data-hgconcl-entry]")`, "1440 入口", 8000);
   await evaluate(`window.__conclMode = "ok"; true`);

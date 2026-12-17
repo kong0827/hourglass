@@ -206,7 +206,7 @@ try {
   };
   const openReader = async (id, waitExpr) => {
     await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + encodeURIComponent(id) + "&view=read" });
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "进入需求页", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && rt.reqsLoaded; })`, "进入需求页", 20000);
     await openReaderInPage(id, waitExpr);
   };
   const enterInline = async () => {
@@ -545,7 +545,7 @@ try {
   /* ---------- 锁定阅读：只读形态下语言入口只读、「更多」隐藏 ---------- */
   await evaluate(`(() => { try { localStorage.setItem("ds.rrdReadLock", "1"); } catch (e) { } return true; })()`);
   await call("Page.navigate", { url: BASE + "/?rrdlock=1#/requirements?doc=" + encodeURIComponent(docId) + "&view=read" });
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "锁定态重载", 20000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && rt.reqsLoaded; })`, "锁定态重载", 20000);
   await openReaderInPage(docId);
   await installHelpers();
   const lockedState = await evaluate(`(() => {

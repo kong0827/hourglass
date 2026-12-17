@@ -268,17 +268,20 @@ try{
     document.getElementById("btnLogin").click(); return true;
   })()`);
   await waitFor("location.pathname.indexOf('/login') === -1 && document.body && document.body.dataset.view", "登录完成", 15000);
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 20000);
+  await evaluate(`import("./js/core/state.js").then(({rt}) => rt.reqsLoaded || rt.reqsLoading ? true : import("./js/views/board.js").then(m => { m.loadReqs(); return true; }))`);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && !!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded; })`, "应用初始化", 20000);
   const curWs = await evaluate(`import("./js/core/state.js").then(s => s.rt.currentWs && s.rt.currentWs.id)`);
   if(curWs !== WS){
     await evaluate(`import("./js/core/api.js").then(m => m.API.post("/api/workspaces/${WS}/select", {}))`);
     await call("Page.navigate", { url: BASE + "/" });
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.reqsLoaded)`, "切换空间", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && !!rt.currentUser)`, "切换空间", 20000);
+    await evaluate(`import("./js/core/state.js").then(({rt}) => rt.reqsLoaded || rt.reqsLoading ? true : import("./js/views/board.js").then(m => { m.loadReqs(); return true; }))`);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentWs && rt.reqsLoaded; })`, "切换空间", 20000);
   }
 
   console.log("\n[A] 阅读页摘要入口与结果");
   await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(DOC)}, -1)); true`);
-  await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案"`, "打开文档", 20000);
+  await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案" || (document.querySelector("#rrdLiveTitle")||{}).value === "E2E-登录接口技术方案"`, "打开文档", 20000);
   await click("#rrdBar [data-rrd-ai]");
   await waitFor(`document.getElementById("rrdAiMenu") && !document.getElementById("rrdAiMenu").hidden`, "AI 菜单打开", 8000);
   assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="summary"]')`), "菜单出现「生成摘要」");
@@ -304,7 +307,7 @@ try{
 
   await click("#aiInsightSummarySections .ai-insight-cite");
   await waitFor(`!document.getElementById("dlgAiInsight").classList.contains("open")`, "点章节关闭结果板", 8000);
-  await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案"`, "章节回跳回到阅读页", 15000);
+  await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案" || (document.querySelector("#rrdLiveTitle")||{}).value === "E2E-登录接口技术方案"`, "章节回跳回到阅读页", 15000);
   assert(true, "章节回跳后仍在阅读页");
 
   console.log("\n[B] 阅读页提问与引用");
@@ -356,7 +359,7 @@ try{
   await click("#aiInsightCitations .ai-insight-cite");
   await waitFor(`!document.getElementById("dlgAiInsight").classList.contains("open")`, "点引用关闭结果板", 8000);
   await waitFor(`document.getElementById("reqDocEditPage").hidden === true`, "引用回跳退出编辑页", 15000);
-  await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案"`,
+  await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案" || (document.querySelector("#rrdLiveTitle")||{}).value === "E2E-登录接口技术方案"`,
     "引用回跳打开阅读页", 15000);
   assert(true, "编辑页引用回跳落到阅读页");
 

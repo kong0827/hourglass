@@ -163,12 +163,12 @@ try{
       document.getElementById("btnLogin").click(); return true;
     })()`);
     await waitFor("location.pathname.indexOf('/login') === -1 && document.body && document.body.dataset.view", "登录完成", 15000);
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 20000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && !!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded; })`, "应用初始化", 20000);
     const curWs = await evaluate(`import("./js/core/state.js").then(s => s.rt.currentWs && s.rt.currentWs.id)`);
     if(curWs !== WS){
       await evaluate(`import("./js/core/api.js").then(m => m.API.post("/api/workspaces/${WS}/select", {}))`);
       await call("Page.navigate", { url: BASE + "/" });
-      await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentWs && rt.reqsLoaded)`, "切换空间", 20000);
+      await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentWs && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentWs && rt.reqsLoaded; })`, "切换空间", 20000);
     }
   };
   const openDoc = async id => {
@@ -259,31 +259,33 @@ try{
     const box = document.getElementById("reqDocSplitTree");
     const foot = document.getElementById("reqDocTreeFoot");
     const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const lastRowBottom = () => {
+    const rowEdges = () => {
       const rows = [...box.querySelectorAll(".rs-node")].filter(n => n.getClientRects().length);
-      const last = rows[rows.length - 1];
-      return last ? last.getBoundingClientRect().bottom : 0;
+      if (!rows.length) return { firstTop: 1e9, firstBottom: 1e9, lastBottom: 0 };
+      const first = rows[0].getBoundingClientRect();
+      const last = rows[rows.length - 1].getBoundingClientRect();
+      return { firstTop: first.top, firstBottom: first.bottom, lastBottom: last.bottom };
     };
     box.scrollTop = 0; await frame();
     const b0 = box.getBoundingClientRect(), f0 = foot.getBoundingClientRect();
-    const topRowBottom = lastRowBottom();
+    const topEdges = rowEdges();
     box.scrollTop = box.scrollHeight; await frame();
     const b1 = box.getBoundingClientRect(), f1 = foot.getBoundingClientRect();
-    const bottomRowBottom = lastRowBottom();
+    const bottomEdges = rowEdges();
     return {
       overflows: box.scrollHeight > box.clientHeight + 20,
       outsideBox: !box.contains(foot),
       siblingOfTree: foot.previousElementSibling === box,
       footVisible: f0.height > 0 && f1.height > 0,
       belowBoxTop: f0.top >= b0.bottom - 1 && f1.top >= b1.bottom - 1,
-      rowNotUnderFoot: bottomRowBottom <= b1.bottom + 1,
-      topRowInside: topRowBottom <= b0.bottom + 1
+      rowNotUnderFoot: bottomEdges.lastBottom <= b1.bottom + 1,
+      topRowInside: topEdges.firstTop >= b0.top - 1 && topEdges.firstBottom <= b0.bottom + 1
     };
   })()`);
   assert(footLayout.overflows, "目录内容超过可视高度");
   assert(footLayout.outsideBox && footLayout.siblingOfTree, "底部工具条已移出滚动容器（作为列表的兄弟节点）");
   assert(footLayout.footVisible && footLayout.belowBoxTop, "滚到顶部/底部时工具条都在列表下方完整可见");
-  assert(footLayout.topRowInside && footLayout.rowNotUnderFoot, "列表行不被工具条遮挡");
+  assert(footLayout.topRowInside && footLayout.rowNotUnderFoot, "列表行不被工具条遮挡：" + JSON.stringify(footLayout));
   await shot("sticky-scroll");
 
   console.log("\n[G] 空间级文档不被同组误收");
@@ -314,7 +316,7 @@ try{
   console.log("\n[E] 390 窄屏");
   await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await call("Page.navigate", { url: BASE + "/" });
-  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "390 初始化", 20000);
+  await waitFor(`import("./js/core/state.js").then(({rt}) => { if(!(!!rt.currentUser && rt.reqsLoaded) && rt.currentUser && rt.currentWs && !rt.reqsLoading){ import("./js/views/board.js").then(m => m.loadReqs()); } return !!rt.currentUser && rt.reqsLoaded; })`, "390 初始化", 20000);
   await openDoc(D1K);
   assert(await evaluate(`(() => { const f = document.getElementById("reqDocTreeFoot"); const box = document.getElementById("reqDocSplitTree");
     return !!f && !!box && !box.contains(f); })()`), "390 底部工具条在列表之外");
