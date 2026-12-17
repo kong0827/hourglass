@@ -5,7 +5,8 @@
      C 多选右键：菜单显示「删除所选 N 行」，删除后整段行都没了；
      D 插入多行 / 多列：菜单里填数量，一次插 N 行 / N 列并落库；
      E 清空内容 / 复制单元格 / 粘贴到所选格；
-     F 删除整表。
+     F 全选表格后整表粘贴：选区铺满整表且菜单保持打开，粘贴从左上角铺开；
+     G 删除整表。
    数据：E2Ews01 + e2eowner，文档标题前缀 E2E表格右键，按前缀清理。
    运行前需 8081 预览 + 8080 后端在线（deploy/local/stack.sh）。 */
 import { spawn, spawnSync } from "node:child_process";
@@ -294,7 +295,7 @@ try{
   console.log("\n[A] 右键菜单出现，四组命令齐");
   {
     const menu = await rightClickCell(1, 0);
-    const want = ["copy", "cut", "paste", "clear", "row-above", "row-below", "rows-more",
+    const want = ["copy", "cut", "paste", "select-all", "clear", "row-above", "row-below", "rows-more",
       "col-left", "col-right", "cols-more", "row-delete", "col-delete", "table-delete",
       "merge", "split", "equal"];
     assert(want.every(a => menu.acts.indexOf(a) >= 0), "菜单含剪贴板/插入/删除/合并组：" + JSON.stringify(menu.acts));
@@ -413,7 +414,44 @@ try{
     assert(!!pasted, "粘贴按行列写进相邻单元格");
   }
 
-  console.log("\n[G] 删除整表");
+  console.log("\n[G] 全选表格后整表粘贴");
+  {
+    /* 右键第 2 行第 2 列再点「全选表格」：选区铺满 3×5 整表，菜单不关，可接着点粘贴 */
+    await rightClickCell(1, 1);
+    await clickCtx("select-all");
+    const menu = await evaluate(`(() => {
+      const el = document.querySelector(".hg-vd-table-ctx");
+      const table = document.querySelector("#reqDocReaderBody table");
+      const btn = el.querySelector('[data-hg-tc="select-all"]');
+      return { open: !el.hidden, selected: table ? table.querySelectorAll("[data-hg-selected]").length : 0,
+        head: el.querySelector(".ctx-head") ? el.querySelector(".ctx-head").textContent : "",
+        disabled: !!(btn && btn.disabled) };
+    })()`);
+    assert(menu.open, "点「全选表格」后菜单保持打开");
+    assert(menu.selected === 15, "整表 3×5 共 15 格全部入选：" + menu.selected);
+    assert(/已选 15 格/.test(menu.head), "菜单头更新为整表选区：" + menu.head);
+    assert(menu.disabled, "已全选时「全选表格」置灰");
+    await shot("G-select-all");
+    /* 粘 2×2 文本：从左上角铺开，而不是从右键所在格（第 2 行第 2 列）开始 */
+    await evaluate(`navigator.clipboard.writeText("全\\t选\\n粘\\t贴").then(() => true).catch(() => true)`);
+    await sleep(200);
+    await clickCtx("paste");
+    const pasted = await waitFor(`(() => {
+      const table = document.querySelector("#reqDocReaderBody table");
+      const rows = Array.from(table.querySelectorAll("tr"));
+      const cellText = (r, c) => {
+        const row = rows[r];
+        if(!row) return null;
+        const cells = Array.from(row.children).filter(n => /^(TD|TH)$/.test(n.tagName));
+        return cells[c] ? cells[c].textContent.trim() : null;
+      };
+      const got = [cellText(0, 0), cellText(0, 1), cellText(1, 0), cellText(1, 1)];
+      return got.join("|") === "全|选|粘|贴" ? got : null;
+    })()`, "整表选区粘贴从左上角铺开", 6000);
+    assert(!!pasted, "全选表格后粘贴从左上角铺开：" + JSON.stringify(pasted));
+  }
+
+  console.log("\n[H] 删除整表");
   {
     await rightClickCell(1, 0);
     await clickCtx("table-delete");

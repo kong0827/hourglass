@@ -2172,6 +2172,7 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
       + ctxBtn("copy", "copy", "复制单元格", false)
       + ctxBtn("cut", "edit", "剪切单元格", false)
       + ctxBtn("paste", "clip", "粘贴到所选格", false)
+      + ctxBtn("select-all", "selectAll", "全选表格", area === rowCount * colCount)
       + ctxSep()
       + ctxBtn("clear", "eraser", area > 1 ? "清空所选 " + area + " 格" : "清空内容", false)
       + ctxSep()
@@ -2508,8 +2509,21 @@ function vdBindTableTools(root, getEl, seeds, canEdit, onChange) {
     if(table.parentNode) table.parentNode.removeChild(table);
     if(onChange) onChange();
   }
+  /* 右键「全选表格」：选区铺满整张表，随后复制 / 粘贴都从左上角整表生效；
+     清掉原生选区，免得剪贴板快捷键仍落回旧的光标位置 */
+  function selectWholeTable() {
+    if(!selected || !selected.table || !selected.table.isConnected) return;
+    const table = selected.table;
+    const rowCount = vdTableRows(table).length;
+    const colCount = vdTableColumnCount(table);
+    if(!rowCount || colCount < 1) return;
+    const sel = window.getSelection();
+    if(sel) sel.removeAllRanges();
+    choose(table, { r: 0, c: 0 }, { r: rowCount - 1, c: colCount - 1 });
+  }
   function ctxRun(act) {
     if(act === "back") { ctxMode = ""; renderCtx(); return; }
+    if(act === "select-all") { selectWholeTable(); renderCtx(); return; }
     if(act === "rows-more") { ctxMode = "rows"; if(!ctxSide) ctxSide = "above"; renderCtx(); return; }
     if(act === "cols-more") { ctxMode = "cols"; if(!ctxSide) ctxSide = "left"; renderCtx(); return; }
     if(act === "filter") { ctxMode = "filter"; renderCtx(); return; }

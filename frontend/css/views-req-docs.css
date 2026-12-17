@@ -1634,6 +1634,8 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 .reqdoc-ctx button.danger,.tc-ctx button.danger{color:var(--danger-fg);}
 .reqdoc-ctx button.danger .ic,.tc-ctx button.danger .ic{color:var(--danger-fg);}
 .reqdoc-ctx button.danger:hover,.tc-ctx button.danger:hover{background:var(--danger-soft);}
+.reqdoc-ctx button[disabled],.tc-ctx button[disabled]{opacity:.45;cursor:default;}
+.reqdoc-ctx button[disabled]:hover,.tc-ctx button[disabled]:hover{background:none;}
 .reqdoc-ctx .sep,.tc-ctx .sep{height:1px;margin:4px 6px;background:var(--border);}
 .reqdoc-ctx .ctx-note,.tc-ctx .ctx-note{padding:6px 9px;font-size:12px;line-height:1.5;color:var(--text-3);}
 

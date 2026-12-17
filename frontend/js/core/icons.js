@@ -138,6 +138,8 @@
     /* 列宽：等分 / 按内容自适应 */
     colEven: function (s) { return svg(s, '<rect x="3.6" y="4.4" width="12.8" height="11.2" rx="1.4"/><path d="M7.9 4.4v11.2M12.1 4.4v11.2"/>'); },
     colFit: function (s) { return svg(s, '<rect x="3.6" y="4.4" width="12.8" height="11.2" rx="1.4"/><path d="M6.4 7.6h2.8M6.4 10h2.8M6.4 12.4h2.8" opacity=".6"/><path d="M12.2 7.6h1.6M12.2 10h1.6M12.2 12.4h1.6" opacity=".6"/>'); },
+    /* 全选表格：虚线选区框罩住整张表 */
+    selectAll: function (s) { return svg(s, '<rect x="3.4" y="4" width="13.2" height="12" rx="1.6" stroke-dasharray="2.4 2"/><path d="M3.4 8h13.2M3.4 12h13.2M8.2 4v12M11.8 4v12" opacity=".45"/>'); },
 
     /* ---- 播放 / 暂停 ---- */
     play: function (s) { return fillSvg(s, '<path d="M6.4 4.2 15 10l-8.6 5.8Z"/>'); },
