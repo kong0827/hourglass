@@ -2966,14 +2966,20 @@ body.doc-cmt-open .ai-fab{display:none;}
   box-shadow:0 1px 2px rgba(37,99,235,.18);}
 
 /* 评论侧栏：独立圆角卡片 → 正文右侧的一条分隔栏（与正文同一张纸），顶部让出工具条；
-   高度撑满阅读区可见范围（扣顶栏、页脚、页签条与底部 12px 留白），评论列表在上滚动、输入框贴底，
-   避免内容少时面板提前结束在评论框下方留下大片空白 */
+   高度撑满阅读区可见范围（见下方 --rrd-cmt-h：按侧栏当前顶边到滚动视口底部计算），
+   评论列表在上滚动、输入框贴底，避免内容少时面板提前结束在评论框下方留下大片空白 */
 #reqDocReader .rrd-comments{border:0;border-left:1px solid var(--border);border-radius:0;
   background:transparent;padding:12px 12px 10px 14px;top:calc(var(--rrd-bar-h,44px) - 12px);
   height:calc(100vh - var(--topbar-h) - var(--app-foot-h) - var(--rrd-bar-h,44px) - 12px);
   max-height:none;}
 #reqDocReader .rrd-resizer{top:calc(var(--rrd-bar-h,44px) - 12px);
   height:calc(100vh - var(--topbar-h) - var(--app-foot-h) - var(--rrd-bar-h,44px) - 12px);}
+/* 评论栏高度跟随滚动视口实际可见区域（JS 写入 --rrd-cmt-h）：页面顶部有页头 / 提示条时
+   100vh 公式会让底部的「发表评论」落到视口外，滚动吸顶后再按可见高度撑满到底 */
+@media (min-width:1181px){
+  #reqDocReader:not(.is-editing) .rrd-comments,
+  #reqDocReader:not(.is-editing) .rrd-resizer{height:var(--rrd-cmt-h, calc(100vh - 185px));}
+}
 #reqDocReader .rrdc-head{height:46px;padding:0 0 0 2px;margin-bottom:0;gap:8px;
   border-bottom:1px solid var(--border);}
 #reqDocReader .rrdc-title{font-size:13px;letter-spacing:.01em;flex:0 1 auto;min-width:0;}
@@ -3012,8 +3018,9 @@ body.doc-cmt-open .ai-fab{display:none;}
 #reqDocReader .rrdc-filter .seg.rrdc-sort button[aria-pressed="true"]{background:var(--surface-sunken);
   box-shadow:none;color:var(--text);font-weight:600;}
 
-/* 评论列表：按引用分组的描边卡片，组与组之间 16px；回复平铺在组内 */
-#reqDocReader .rrdc-list{gap:16px;padding:12px 0 6px;}
+/* 评论列表：按引用分组的描边卡片，组与组之间 16px；回复平铺在组内。
+   高度紧张时列表先收缩（min-height:0），把底部输入框与「发表评论」留在可视区 */
+#reqDocReader .rrdc-list{gap:16px;padding:12px 0 6px;min-height:0;}
 #reqDocReader .rrdc-grp{gap:7px;}
 #reqDocReader .rrdc-grp-body{gap:8px;}
 #reqDocReader .rrdc-grp-body.has-rail{margin-left:9px;padding-left:9px;border-left:2px solid var(--primary-border);}
@@ -3209,8 +3216,6 @@ body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-title-row{ali
   body.doc-reader-open .reqdoc-split-tree,
   body.doc-reader-open .rsp-rail{max-height:calc(100vh - 174px - var(--rrd-bar-h,44px) - 12px);}
   body.doc-reader-open .rs-tree-resizer{height:calc(100vh - 174px - var(--rrd-bar-h,44px) - 12px);}
-  body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-comments{max-height:calc(100vh - 133px - var(--rrd-bar-h,44px));}
-  body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-resizer{height:calc(100vh - 133px - var(--rrd-bar-h,44px));}
 }
 
 /* ---- 分享面板：发布 / 链接 / 通知三页签共用一块面板 ---- */

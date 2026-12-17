@@ -2862,6 +2862,27 @@ function syncDocWatchFollowState(docId, val){
     syncReqDocFollowBtn();
   }
 }
+/* 阅读页评论侧栏可用高度不足时把关注提示卡挪到底部浮条，避免它把评论输入框和
+   「发表评论」顶出侧栏可视区 */
+function docWatchPromptToFloat(el){
+  if(!el || (el.parentNode && el.parentNode.id === "docWatchPromptFloat")) return false;
+  var host = $("docWatchPromptFloat");
+  if(!host){
+    host = document.createElement("div");
+    host.id = "docWatchPromptFloat";
+    var parent = $("reqDocReader") || $("view-requirements") || document.body;
+    parent.appendChild(host);
+  }
+  host.appendChild(el);
+  return true;
+}
+function docWatchPromptEnsureFit(el){
+  var target = el || docWatchPromptEl;
+  var pane = $("rrdPaneComments");
+  if(!target || !pane || !pane.contains(target)) return;
+  if(pane.scrollHeight <= pane.clientHeight + 1) return;
+  docWatchPromptToFloat(target);
+}
 function docWatchPromptMount(el, docId, scope){
   if(scope === "editor"){
     var host = $("docWatchPromptFloat");
@@ -2875,22 +2896,16 @@ function docWatchPromptMount(el, docId, scope){
     return true;
   }
   /* 阅读页优先贴评论输入框上方；新阅读默认是可编辑面，只要评论栏开着且输入框可见就仍贴在评论区，
-     只有评论侧栏收起或输入框隐藏时才改为底部浮条 */
+     只有评论侧栏收起、输入框隐藏或侧栏高度不够放不下时改为底部浮条 */
   var form = $("rrdCommentForm");
   var panel = $("rrdComments");
   var formVisible = form && form.style.display !== "none" && (!panel || !panel.hidden);
   if(formVisible){
     form.insertBefore(el, form.firstChild);
+    docWatchPromptEnsureFit(el);
     return true;
   }
-  var floatBox = $("docWatchPromptFloat");
-  if(!floatBox){
-    floatBox = document.createElement("div");
-    floatBox.id = "docWatchPromptFloat";
-    var parent = $("reqDocReader") || $("view-requirements") || document.body;
-    parent.appendChild(floatBox);
-  }
-  floatBox.appendChild(el);
+  docWatchPromptToFloat(el);
   return true;
 }
 function docWatchPromptResult(docId, kind){
@@ -9590,6 +9605,35 @@ function rrdSnapCommentWidth(w){
   if(Math.abs(x - RRD_W_WIDE) <= 8) return RRD_W_WIDE;
   return x;
 }
+/* 评论侧栏按滚动视口实际可见高度撑满：顶部有页头 / 提示条时 100vh 公式会把底部输入框挤出视口，
+   改为「滚动容器底边 − 侧栏当前顶边 − 12px」写进 --rrd-cmt-h，吸顶后自动撑满到视口底 */
+var rrdCmtHeightRaf = 0;
+var rrdCmtSizeRO = null;
+function rrdSyncCommentsHeight(){
+  var rd = $("reqDocReader");
+  if(!rd) return;
+  if(rd.classList.contains("is-editing") || rrdCommentsStacked()){
+    rd.style.removeProperty("--rrd-cmt-h");
+    return;
+  }
+  var panel = $("rrdComments");
+  if(!panel || panel.hidden) return;
+  var sc = rrdScrollRoot();
+  if(!sc) return;
+  var scRect = sc.getBoundingClientRect(), pRect = panel.getBoundingClientRect();
+  var h = Math.floor(scRect.bottom - pRect.top - 12);
+  if(!(h > 0)) return;
+  var v = Math.round(h) + "px";
+  if(rd.style.getPropertyValue("--rrd-cmt-h") !== v) rd.style.setProperty("--rrd-cmt-h", v);
+  docWatchPromptEnsureFit();
+}
+function scheduleRrdCommentsHeight(){
+  if(rrdCmtHeightRaf) return;
+  rrdCmtHeightRaf = requestAnimationFrame(function(){
+    rrdCmtHeightRaf = 0;
+    rrdSyncCommentsHeight();
+  });
+}
 function rrdSyncCommentHeadUI(){
   var eb = $("rrdExpandBtn");
   if(eb){
@@ -9619,6 +9663,7 @@ function rrdApplyCommentWidth(animate){
     if(chip) chip.textContent = rrdCommentWidth + "px";
   }
   rrdSyncCommentHeadUI();
+  scheduleRrdCommentsHeight();
 }
 function rrdSetCommentWidth(w, animate, remember){
   rrdCommentWidth = rrdClampCommentWidth(w);
@@ -25215,14 +25260,25 @@ function populateReqDocSelect(keep){
   });
 
   /* 阅读大纲跟随滚动：滚动发生在 .view 容器里，用捕获阶段接住任意容器滚动 */
-  document.addEventListener("scroll", scheduleRrdTocActive, true);
-  window.addEventListener("resize", function(){ scheduleRrdTocActive(); applyDocWideState(); refreshDocWidthAvail(); });
+  document.addEventListener("scroll", function(e){
+    if(e.target === rrdScrollRoot()) scheduleRrdCommentsHeight();
+    scheduleRrdTocActive();
+  }, true);
+  window.addEventListener("resize", function(){ scheduleRrdTocActive(); applyDocWideState(); refreshDocWidthAvail(); scheduleRrdCommentsHeight(); });
+  if(window.ResizeObserver && !rrdCmtSizeRO){
+    try{
+      rrdCmtSizeRO = new ResizeObserver(function(){ scheduleRrdCommentsHeight(); });
+      var cmtViewBox = $("view-requirements");
+      if(cmtViewBox) rrdCmtSizeRO.observe(cmtViewBox);
+    }catch(e){ rrdCmtSizeRO = null; }
+  }
   /* 应用内全屏不触发 resize（原生全屏会），编辑体高度与目录滚动位置要手动补一次 */
   window.addEventListener("ds:fullscreen", function(){
     rrdInlineSyncHeight();
     applyDocWideState();
     refreshDocWidthAvail();
     scheduleRrdTocActive();
+    scheduleRrdCommentsHeight();
   });
   /* 关标签页/刷新时把最后的阅读位置存下来（滚动里的 600ms 防抖可能来不及触发） */
   window.addEventListener("pagehide", function(){ saveRrdPosNow(); });
