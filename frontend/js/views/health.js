@@ -3,7 +3,7 @@
    页面上展示的每个数字都来自 /api/chain-health 的实时汇总。 */
 
 import { API } from "../core/api.js";
-import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
+import { openAssistantLazy, readAiPref } from "../core/ai-entry.js";
 import { icon } from "../core/icons.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
 import { rt } from "../core/state.js";
@@ -263,7 +263,7 @@ function insightHTML(d){
     : '<span class="tag tag-success">0 条待补</span>';
   var acts = '<button class="btn sm ghost" type="button" data-ch-recheck">' + icon("refresh", 14) + ' 重新体检</button>'
     + '<button class="btn sm ghost" type="button" data-ch-export">' + icon("download", 14) + ' 导出清单</button>';
-  if(isAssistantEnabled() && gaps){
+  if(readAiPref() && gaps){
     acts = '<button class="btn sm" type="button" data-ch-ai-all><span class="spark" aria-hidden="true">✦</span> 按类生成处理草稿</button>' + acts;
   }
   var notes = (d.notes || []).map(function(n){ return esc(n); }).join("<br>");
@@ -279,7 +279,7 @@ function insightHTML(d){
     + '<p class="ch-reason">' + esc(reason) + '</p>'
     + '<div class="ch-acts">' + acts + '</div>'
     + (notes ? '<p class="ch-note">' + notes + '</p>' : "")
-    + (!isAssistantEnabled() && gaps
+    + (!readAiPref() && gaps
       ? '<div class="ch-degraded">' + icon("alert", 13)
         + '<span>AI 助手尚未开启，当前只提供规则缺口与明细；在「个人设置 → AI 设置」开启后可生成处理草稿。</span></div>'
       : "")
@@ -456,7 +456,7 @@ function bulkHTML(){
     + '<span class="sel">已选 ' + items.length + ' 项</span>'
     + '<span class="tag ghost">' + esc(label.join(" · ")) + '</span>'
     + '<span class="sp"></span>'
-    + (isAssistantEnabled()
+    + (readAiPref()
       ? '<button class="btn sm ghost" type="button" data-ch-ai-sel><span class="spark" aria-hidden="true">✦</span> 为选中项生成处理草稿</button>'
       : "")
     + '<button class="btn sm ghost" type="button" data-ch-sel-clear">清空选择</button></div>';
@@ -666,11 +666,12 @@ function selectionPrompt(items){
 }
 
 function openAI(prompt){
-  if(!isAssistantEnabled()){
+  if(!readAiPref()){
     toast("AI 助手尚未开启：在「个人设置 → AI 设置」配置后可用", "warn");
     return;
   }
-  openAssistantWith(prompt, { send: true });
+  openAssistantLazy(prompt, { send: true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 
 function openCase(reqId, caseId){

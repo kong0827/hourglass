@@ -208,6 +208,46 @@ class RequirementDocInlineImageTest {
     }
 
     @Test
+    void duplicateKeepsImageQueryWhenRewritingIds() {
+        RequirementDoc src = doc();
+        src.setContent("<p>x</p><img src=\"/api/attachments/A1/download?w=1600\">");
+        when(docs.selectById(DOC)).thenReturn(src);
+        when(attachments.copyDocAttachment(eq(USER), eq(WS), eq(DOC), eq("A1"), anyString()))
+                .thenReturn(attachment("A2"));
+
+        service.duplicate(USER, WS, DOC);
+
+        ArgumentCaptor<RequirementDoc> captor = ArgumentCaptor.forClass(RequirementDoc.class);
+        verify(docs).insert(captor.capture());
+        assertTrue(captor.getValue().getContent().contains("/api/attachments/A2/download?w=1600"),
+                "副本改写附件 id 时保留宽度参数：" + captor.getValue().getContent());
+    }
+
+    @Test
+    void publicShareRewritesImageWithQueryWithoutLeakingItAfterSig() {
+        ReqDocShare share = new ReqDocShare();
+        share.setWorkspaceId(WS);
+        share.setDocId(DOC);
+        share.setToken("TOKEN1");
+        share.setExpiresAt(LocalDateTime.now().plusDays(1));
+        when(shares.selectByToken("TOKEN1")).thenReturn(share);
+        RequirementDoc d = doc();
+        d.setContent("<p>x</p><img src=\"/api/attachments/A1/download?w=1600\">");
+        when(docs.selectById(DOC)).thenReturn(d);
+        Workspace ws = new Workspace();
+        ws.setName("演示空间");
+        when(workspaces.selectById(WS)).thenReturn(ws);
+
+        ReqDocShareResponse resp = service.publicShare("TOKEN1");
+
+        Matcher m = Pattern.compile("/api/share/docs/image\\?token=TOKEN1&id=A1&exp=(\\d+)&sig=([0-9a-f]+)")
+                .matcher(resp.getContent());
+        assertTrue(m.find());
+        assertEquals("<p>x</p><img src=\"" + m.group() + "\">", resp.getContent(),
+                "原 URL 的查询参数不能残留在签名之后：" + resp.getContent());
+    }
+
+    @Test
     void publicShareRewritesImagesToSignedUrlAndServesThem() {
         ReqDocShare share = new ReqDocShare();
         share.setWorkspaceId(WS);

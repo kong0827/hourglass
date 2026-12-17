@@ -157,6 +157,43 @@ class BranchServiceTest {
     }
 
     @Test
+    void listVisibleCoreAppliesMemberScopeAndHidesHiddenProjectsWithoutDecorating() {
+        when(access.viewerScope(WS, "U1")).thenReturn("U1");
+        DevBranch hidden = branch("B1");
+        hidden.setReqId("R2");
+        DevBranch visible = branch("B2");
+        visible.setReqId("R1");
+        when(branchMapper.selectVisibleByWorkspace(WS, "U1", null)).thenReturn(
+                new java.util.ArrayList<DevBranch>(Arrays.asList(hidden, visible)));
+        when(access.hiddenProjectIds(WS, "U1")).thenReturn(Collections.singleton("R2"));
+
+        List<DevBranch> out = service.listVisibleCore(WS, "U1", null);
+
+        assertEquals(1, out.size());
+        assertEquals("B2", out.get(0).getId());
+        verify(branchMapper, org.mockito.Mockito.never()).selectVersionTags(any(), any(), anyList());
+        verify(branchMapper, org.mockito.Mockito.never()).selectProjectTags(any(), any(), anyList());
+    }
+
+    @Test
+    void listVisibleCoreFiltersByProject() {
+        when(access.viewerScope(WS, "U1")).thenReturn("U1");
+        DevBranch direct = branch("B1");
+        direct.setReqId("R1");
+        DevBranch other = branch("B2");
+        other.setReqId("R2");
+        DevBranch publicManual = branch("B3");
+        when(branchMapper.selectVisibleByWorkspace(WS, "U1", "R1")).thenReturn(Arrays.asList(
+                direct, other, publicManual));
+
+        List<DevBranch> out = service.listVisibleCore(WS, "U1", "R1");
+
+        assertEquals(2, out.size());
+        assertEquals("B1", out.get(0).getId());
+        assertEquals("B3", out.get(1).getId(), "未关联仓库的公共手工分支任何项目都能选");
+    }
+
+    @Test
     void statusChangeNotifiesOwner() {
         DevBranch b = branch("B1");
         b.setReqId("R1");

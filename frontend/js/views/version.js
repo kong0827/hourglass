@@ -6,8 +6,7 @@
 
 import { API } from "../core/api.js";
 import { attachmentAccept } from "../core/app-limits.js";
-import { focusAssistantInput, isAssistantBusy, isAssistantEnabled,
-  openAssistantWith } from "../core/assistant.js";
+import { ensureAssistant, readAiPref } from "../core/ai-entry.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
 import { bindFileDrop, uploadAttachment, openAttachment, downloadUrl, thumbUrl, fmtSize, validateFiles, reportRejected } from "../core/attach-kit.js";
 import { searchInput, searchWrap } from "../core/dom.js";
@@ -167,8 +166,22 @@ var VERSION_AI_QUICK_TABS = {
   overview:["releaseCheck"],
   log:["releaseCheck"]
 };
+function openVersionAssistant(prompt, opts, checkBusy){
+  ensureAssistant().then(function(m){
+    if(!m.isAssistantEnabled || !m.isAssistantEnabled()){
+      toast("问沙漏已在个人设置中关闭", "warn");
+      return;
+    }
+    if(checkBusy && m.isAssistantBusy && m.isAssistantBusy()){
+      toast("助手正在回答，等这一轮结束后再继续", "warn");
+      return;
+    }
+    m.openAssistantWith(prompt || "", opts || {});
+    if(m.focusAssistantInput) m.focusAssistantInput();
+  }).catch(function(){ toast("问沙漏暂时不可用，请稍后重试", "bad"); });
+}
 function aiQuickHTML(){
-  if(!st.id || !isAssistantEnabled()) return "";
+  if(!st.id || !readAiPref()) return "";
   var canWrite = writable() && !readOnly();
   var chips = (VERSION_AI_QUICK_TABS[st.tab] || []).map(function(k){
     var q = VERSION_AI_QUICK[k];
@@ -3699,7 +3712,7 @@ function releaseInsightHTML(){
     reason = "阻断项与提醒均已清零" + (bits.length ? "，但仍需留意 " + bits.join("、") + "。" : "；记录发布后交付报告草稿会自动生成。");
   }
   var canRecord = st.version && st.version.canPublish === true && !readOnly();
-  var aiOn = isAssistantEnabled();
+  var aiOn = readAiPref();
   var acts = "";
   if(aiOn){
     if(blockers || reminders) acts += '<button class="btn sm soft" type="button" data-vd-rel-ai="tasks">生成处理清单</button>';
@@ -6219,9 +6232,8 @@ function wire(){
     if(e.target.closest("[data-vd-copy-link]")){ copyDeepLink(deepLinkBase() + routeHash(), "已复制版本链接"); return; }
     /* 页头「问沙漏」与其他页面一致：打开右下角浮层，不再停靠版本页右栏 */
     if(e.target.closest("[data-ai-open]")){
-      if(!isAssistantEnabled()) return;
-      openAssistantWith("");
-      focusAssistantInput();
+      if(!readAiPref()) return;
+      openVersionAssistant("");
       e.stopPropagation();
       return;
     }
@@ -6321,7 +6333,7 @@ function wire(){
     if(e.target.closest("[data-vd-cmt-retry]")){ extra.comments.error = ""; loadComments(false); return; }
     var aiInlineHit = e.target.closest("[data-vd-ai-inline]");
     if(aiInlineHit){
-      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+      if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
       openAiInline(aiInlineHit.getAttribute("data-vd-ai-inline"));
       return;
     }
@@ -6359,22 +6371,15 @@ function wire(){
     }
     var aiQuick = e.target.closest("[data-vd-ai-quick]");
     if(aiQuick){
-      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+      if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
       /* 回答还在流式输出时再点入口：说明原因，别静默吞掉这次点击 */
-      if(isAssistantBusy()){
-        toast("助手正在回答，等这一轮结束后再继续", "warn");
-        return;
-      }
-      openAssistantWith(aiQuick.getAttribute("data-vd-ai-quick"), { send:true });
-      focusAssistantInput();
+      openVersionAssistant(aiQuick.getAttribute("data-vd-ai-quick"), { send:true }, true);
       return;
     }
     var relAi = e.target.closest("[data-vd-rel-ai]");
     if(relAi){
-      if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
-      if(isAssistantBusy()){ toast("助手正在回答，等这一轮结束后再继续", "warn"); return; }
-      openAssistantWith(releaseInsightPrompt(relAi.getAttribute("data-vd-rel-ai")), { send:true });
-      focusAssistantInput();
+      if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+      openVersionAssistant(releaseInsightPrompt(relAi.getAttribute("data-vd-rel-ai")), { send:true }, true);
       return;
     }
     var sideMore = e.target.closest("[data-vd-side-more]");

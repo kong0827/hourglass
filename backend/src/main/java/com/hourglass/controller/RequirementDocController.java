@@ -79,7 +79,7 @@ public class RequirementDocController {
      * 这里允许任意前缀，只按附件 id 识别。
      */
     private static final Pattern ATT_IMG_SRC =
-            Pattern.compile("src=\"(?:[^\"]*?/)?api/attachments/([A-Za-z0-9_-]+)/(?:download|thumb|preview)\"");
+            Pattern.compile("src=\"(?:[^\"]*?/)?api/attachments/([A-Za-z0-9_-]+)/(?:download|thumb|preview|view)(?:\\?[^\"]*)?\"");
     /** 单图内联上限：超过则保持原 src，导出时按 [alt] 占位 */
     private static final long EXPORT_IMG_MAX_BYTES = 20L * 1024 * 1024;
 

@@ -2,7 +2,7 @@
 
 import { API, csrfCookie } from "../core/api.js";
 import { apply as aiApplyCapabilities, get as aiCap, ready as aiReady } from "../core/ai-actions.js";
-import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
+import { openAssistantLazy, readAiPref } from "../core/ai-entry.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { attachmentAccept } from "../core/app-limits.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "../core/ai-progress.js";
@@ -12524,11 +12524,12 @@ function planFailureTriagePrompt(){
 }
 function runPlanFailureTriage(){
   if(!planDetail) return;
-  if(!isAssistantEnabled()){
+  if(!readAiPref()){
     toast("还没有可用的 AI：先在「个人设置 → AI 设置」里配置", "warn");
     return;
   }
-  openAssistantWith(planFailureTriagePrompt(), { send: true });
+  openAssistantLazy(planFailureTriagePrompt(), { send: true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 
 var planReqBusy = {};
@@ -16822,7 +16823,9 @@ if($("btnCaseAi")) $("btnCaseAi").addEventListener("click", function(){ openAiCa
 if($("btnCaseAudit")) $("btnCaseAudit").addEventListener("click", aiStartCaseAudit);
 /* AI 分诊：只读能力路由到助手，范围由服务端按可见项目解析，前端不拼筛选参数 */
 if($("btnDefTriage")) $("btnDefTriage").addEventListener("click", function(){
-  openAssistantWith("帮我做缺陷分诊，看看哪些缺陷应该优先处理", { send: true });
+  if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+  openAssistantLazy("帮我做缺陷分诊，看看哪些缺陷应该优先处理", { send: true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 });
 /* 工具条 AI 按钮（生成用例 / 检查完整性 / 分诊）跟注册表对齐：不可用时置灰，
    点击由全局拦截给原因；注册表缺失保持原样。显隐仍由 syncModeUI 按页签与权限控制 */
@@ -18405,7 +18408,9 @@ $("runsList").addEventListener("click", function(e){
   if(diagnose){
     var dcase = caseById(runsCaseId);
     var dtitle = (dcase && dcase.title) || runsCaseTitle || "这条用例";
-    openAssistantWith("用例「" + cut(dtitle, 40) + "」最近的执行失败了，请结合执行记录、逐步结果和失败证据帮我诊断原因。");
+    if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+    openAssistantLazy("用例「" + cut(dtitle, 40) + "」最近的执行失败了，请结合执行记录、逐步结果和失败证据帮我诊断原因。")
+      .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
     return;
   }
   var bug = e.target.closest("[data-run-bug]");

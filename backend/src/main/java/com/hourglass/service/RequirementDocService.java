@@ -102,9 +102,9 @@ public class RequirementDocService {
     /** 同一作者的连续保存合并窗口（分钟）：窗口内最新快照仍是本人留的，再存不再新增版本 */
     private static final int HISTORY_MERGE_MINUTES = 10;
 
-    /** 正文里对文档图片的引用：/api/attachments/{id}/(download|thumb|preview|view) */
+    /** 正文里对文档图片的引用：/api/attachments/{id}/(download|thumb|preview|view)[?query] */
     private static final Pattern DOC_IMAGE_REF = Pattern.compile(
-            "/api/attachments/([A-Za-z0-9_-]{1,32})/(download|thumb|preview|view)");
+            "/api/attachments/([A-Za-z0-9_-]{1,32})/(download|thumb|preview|view)(\\?[^\"'\\s<>)]*)?");
     /** 分享页取图签名有效期：页面停留超过后刷新正文会重新签发，不落库 */
     private static final long SHARE_IMAGE_TTL_SECONDS = 12L * 3600L;
 
@@ -613,9 +613,10 @@ public class RequirementDocService {
         StringBuffer out = new StringBuffer();
         while (m.find()) {
             String nextId = copied.get(m.group(1));
+            String query = m.group(3) == null ? "" : m.group(3);
             String replacement = nextId == null
                     ? m.group()
-                    : "/api/attachments/" + nextId + "/" + m.group(2);
+                    : "/api/attachments/" + nextId + "/" + m.group(2) + query;
             m.appendReplacement(out, Matcher.quoteReplacement(replacement));
         }
         m.appendTail(out);
@@ -2414,7 +2415,7 @@ public class RequirementDocService {
 
     /** 站内附件图 src（相对路径）：Cleaner 的 src 协议白名单只放行 http/https/data，会把它剥掉，须先摘出 */
     private static final Pattern ATT_IMG_SRC =
-            Pattern.compile("src=(\"|')(/api/attachments/[A-Za-z0-9_-]+/(?:download|thumb|preview))\\1");
+            Pattern.compile("src=(\"|')(/api/attachments/[A-Za-z0-9_-]+/(?:download|thumb|preview|view)(?:\\?[^\"'\\s>]*)?)\\1");
 
     /**
      * HTML 白名单清洗。返回 null 表示"清洗后没有实质内容"（空段落之类）。

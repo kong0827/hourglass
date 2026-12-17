@@ -14,7 +14,6 @@ import com.hourglass.entity.Task;
 import com.hourglass.entity.TestCase;
 import com.hourglass.entity.TestBugLink;
 import com.hourglass.mapper.DemandMapper;
-import com.hourglass.mapper.DevBranchMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.TaskMapper;
@@ -63,7 +62,7 @@ class RelevanceServiceTest {
     private final DemandMapper demands = mock(DemandMapper.class);
     private final RequirementDocMapper docs = mock(RequirementDocMapper.class);
     private final RequirementDocService docService = mock(RequirementDocService.class);
-    private final DevBranchMapper branches = mock(DevBranchMapper.class);
+    private final BranchService branches = mock(BranchService.class);
     private final ProjectVersionMapper versions = mock(ProjectVersionMapper.class);
     private final ProjectVersionService versionService = mock(ProjectVersionService.class);
     private final VersionTaskMapper versionTasks = mock(VersionTaskMapper.class);
@@ -85,7 +84,7 @@ class RelevanceServiceTest {
                 .thenReturn(new ArrayList<String>());
         when(docs.selectDemandsByDoc(anyString(), anyString(), anyInt(), anyInt()))
                 .thenReturn(new ArrayList<Map<String, Object>>());
-        when(branches.selectVisibleByWorkspace(anyString(), anyString(), any()))
+        when(branches.listVisibleCore(anyString(), anyString(), any()))
                 .thenReturn(new ArrayList<DevBranch>());
         when(versionTasks.selectTaskIdsByVersion(anyString(), anyString()))
                 .thenReturn(new ArrayList<String>());
@@ -340,7 +339,7 @@ class RelevanceServiceTest {
 
     @Test
     void branchSuggestionsStripPrefixAndExcludeCurrent() {
-        when(branches.selectVisibleByWorkspace(WS, USER, P1)).thenReturn(Arrays.asList(
+        when(branches.listVisibleCore(WS, USER, P1)).thenReturn(Arrays.asList(
                 branch("B1", P1, "feature/导出对账单", "dev", "main"),
                 branch("B2", P1, "fix/登录白屏", "testing", null),
                 branch("B3", P1, "feature/导出对账单明细", "dev", "main")

@@ -1,7 +1,7 @@
 /* core/task-batch-ai · 列表多选后「用一句话调整」：只出预览，确认后逐条写入 */
 
 import { API } from "./api.js";
-import { isAssistantEnabled } from "./assistant.js";
+import { readAiPref } from "./ai-entry.js";
 import { UI, esc, toast } from "./ui.js";
 
 var MAX_BATCH = 20;
@@ -9,7 +9,7 @@ var MAX_BATCH = 20;
 export function openBatchAiDialog(ids, onApplied){
   var taskIds = (ids || []).slice();
   if(!taskIds.length) return;
-  if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+  if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
   if(taskIds.length > MAX_BATCH){ toast("单次最多调整 " + MAX_BATCH + " 项，请减少选择", "warn"); return; }
 
   var layer = document.createElement("div");

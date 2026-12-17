@@ -8,7 +8,7 @@ import { canEditReq, rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { icon } from "../core/icons.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
-import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
+import { openAssistantLazy, readAiPref } from "../core/ai-entry.js";
 import { loadReqs } from "./board.js";
 import {
   VERSION_STATUS_META, fmtReleaseTime, planStatusName, planStatusTone,
@@ -51,10 +51,11 @@ function versionSetId(v){
   return (p && p.setId) || state.setId;
 }
 /* AI 只出草稿：打开助手并预填，发送仍由用户确认 */
-function aiReady(){ return isAssistantEnabled(); }
+function aiReady(){ return readAiPref(); }
 function aiDraft(prompt){
   if(!aiReady()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
-  openAssistantWith(prompt, { replace:true });
+  openAssistantLazy(prompt, { replace:true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 function aiDraftBtn(attr, text){
   return aiReady() ? '<button class="link-btn sv-ai" type="button" ' + attr + '>✦ ' + text + '</button>' : '';

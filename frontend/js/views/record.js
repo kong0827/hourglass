@@ -13,7 +13,7 @@ import {
 } from "../lib/format.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
-import { openAssistantWith } from "../core/assistant.js";
+import { openAssistantLazy, readAiPref } from "../core/ai-entry.js";
 import { openReleaseFix } from "../core/release-ai-fix.js";
 
 var host = null, seq = 0;
@@ -455,7 +455,9 @@ function draftDeviation(){
   parts.push("实际记录：环境 " + releaseEnvironmentName(form.environment) + "，结果 " + (labels[form.result] || form.result)
     + (form.occurredAt ? "，时间 " + form.occurredAt.replace("T", " ") : ""));
   parts.push("偏差项：" + (st.deviations.length ? st.deviations.join("、") : "无"));
-  openAssistantWith(parts.join("\n"), { replace:true });
+  if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+  openAssistantLazy(parts.join("\n"), { replace:true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 function affectsRows(){
   var plan = selectedPlan();

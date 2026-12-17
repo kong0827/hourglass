@@ -17,7 +17,6 @@ import com.hourglass.entity.Task;
 import com.hourglass.entity.TestCase;
 import com.hourglass.entity.TestBugLink;
 import com.hourglass.mapper.DemandMapper;
-import com.hourglass.mapper.DevBranchMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.TaskMapper;
@@ -66,7 +65,7 @@ public class RelevanceService {
     private final DemandMapper demandMapper;
     private final RequirementDocMapper docMapper;
     private final RequirementDocService docService;
-    private final DevBranchMapper branchMapper;
+    private final BranchService branchService;
     private final ProjectVersionMapper versionMapper;
     private final ProjectVersionService versionService;
     private final VersionTaskMapper versionTaskMapper;
@@ -75,7 +74,7 @@ public class RelevanceService {
 
     public RelevanceService(TaskMapper taskMapper, TestCaseMapper caseMapper, DemandMapper demandMapper,
                             RequirementDocMapper docMapper, RequirementDocService docService,
-                            DevBranchMapper branchMapper, ProjectVersionMapper versionMapper,
+                            BranchService branchService, ProjectVersionMapper versionMapper,
                             ProjectVersionService versionService, VersionTaskMapper versionTaskMapper,
                             TestBugLinkMapper bugLinkMapper, ProjectAccessService projectAccess) {
         this.taskMapper = taskMapper;
@@ -83,7 +82,7 @@ public class RelevanceService {
         this.demandMapper = demandMapper;
         this.docMapper = docMapper;
         this.docService = docService;
-        this.branchMapper = branchMapper;
+        this.branchService = branchService;
         this.versionMapper = versionMapper;
         this.versionService = versionService;
         this.versionTaskMapper = versionTaskMapper;
@@ -371,7 +370,7 @@ public class RelevanceService {
             projectAccess.assertView(workspaceId, userId, pid);
         }
         String excl = Texts.trimToNull(excludeId);
-        List<DevBranch> branches = branchMapper.selectVisibleByWorkspace(workspaceId, userId, pid);
+        List<DevBranch> branches = branchService.listVisibleCore(workspaceId, userId, pid);
         List<BranchHit> hits = new ArrayList<BranchHit>();
         for (DevBranch b : branches == null ? Collections.<DevBranch>emptyList() : branches) {
             if (b == null || b.getId() == null || b.getName() == null || b.getId().equals(excl)) {

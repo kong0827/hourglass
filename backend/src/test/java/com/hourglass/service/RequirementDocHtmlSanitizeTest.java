@@ -145,6 +145,19 @@ class RequirementDocHtmlSanitizeTest {
     }
 
     @Test
+    void keepsAttachmentImageWithQueryAndViewAction() {
+        /* 正文图片带宽度参数（?w=1600）或走 view 路由时，清洗不能把图剥掉，查询参数原样保留 */
+        String html = "<p>图</p><img src=\"/api/attachments/A1/download?w=1600\">"
+                + "<img src='/api/attachments/A2/view?w=800'>";
+
+        String clean = RequirementDocService.sanitize(html);
+
+        assertNotNull(clean);
+        assertTrue(clean.contains("src=\"/api/attachments/A1/download?w=1600\""), clean);
+        assertTrue(clean.contains("src=\"/api/attachments/A2/view?w=800\""), clean);
+    }
+
+    @Test
     void rejectsOversizedHtmlInsteadOfTruncating() {
         String html = "<p>" + repeat('x', 12_000_001) + "</p>";
 

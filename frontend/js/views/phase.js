@@ -12,7 +12,7 @@ import { showView } from "../core/router.js";
 import { scopeBarHTML, scopeChipHTML } from "../core/scope-chip-bar.js";
 import { canEditReq, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
-import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
+import { openAssistantLazy, readAiPref } from "../core/ai-entry.js";
 import { bindRetry } from "../core/utils.js";
 import { openReminderModal, offerReminderSuggestion } from "../core/reminders.js";
 import { assocLinkHTML, versionLinkHTML, normalizedIds, taskVersionIds, taskVersionsText, sameIds, taskPublicationHTML, taskHref, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, itemNoText, releaseNoText, releasePlanNoText, COLUMNS, colName, dayKey, dayDiff, parseDate, fmtMinute, fmtMinutesShort, versionPhaseInfoHTML, VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusName, avatarHTML } from "../lib/format.js";
@@ -700,7 +700,7 @@ function vlistToolbarHTML(){
     + '<button class="btn sm ghost smart-sort-dir" type="button" data-vlist-sortdir aria-label="切换排序方向" title="' +
       (vlistSortDir() === "desc" ? "当前降序，点击切换为升序" : "当前升序，点击切换为降序") + '">' +
       (vlistSortDir() === "desc" ? "↓" : "↑") + '</button>'
-    + (isAssistantEnabled() ? '<button class="link-btn vlist-ai" type="button" data-vlist-ai>✦ AI 汇总</button>' : '')
+    + (readAiPref() ? '<button class="link-btn vlist-ai" type="button" data-vlist-ai>✦ AI 汇总</button>' : '')
     + '<div class="vlist-search">' + icon("search", 14)
     + '<input type="search" data-vlist-q value="' + esc(listUi.q) + '" placeholder="搜索版本名称" aria-label="搜索版本名称" autocomplete="off"></div>'
     + '</div>';
@@ -1183,7 +1183,7 @@ function vlistAiPrompt(){
     + "请按优先级给出这周先推进哪些版本、各自的卡点，以及部分发布还需要补的发布动作。";
 }
 function openVlistAi(){
-  if(!isAssistantEnabled()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
+  if(!readAiPref()){ toast("问沙漏已在个人设置中关闭", "warn"); return; }
   if(allVersionsPage.hasMore){
     toast("正在汇总全部版本…", "fs");
     API.getAllPages("/api/versions/cross-project").then(function(rows){
@@ -1197,7 +1197,8 @@ function openVlistAi(){
   }
   var prompt = vlistAiPrompt();
   if(!prompt){ toast("当前范围内还没有可汇总的版本", "warn"); return; }
-  openAssistantWith(prompt, { replace: true });
+  openAssistantLazy(prompt, { replace: true })
+    .catch(function(ex){ toast(ex && ex.message || "打开 AI 助手失败", "bad"); });
 }
 function loadVersionList(){
   /* 默认停在「全部项目」，项目 / 项目集由范围下拉自行选择；深链 ?pmode=allversions 也落全部 */

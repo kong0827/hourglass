@@ -114,8 +114,7 @@ public class BranchService {
 
     public List<DevBranch> list(String workspaceId, String userId) {
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
-        List<DevBranch> branches = branchMapper.selectVisibleByWorkspace(workspaceId, viewerId, null);
-        excludeHiddenProjectBranches(workspaceId, userId, branches);
+        List<DevBranch> branches = listVisibleCore(workspaceId, userId, viewerId, null);
         decorate(workspaceId, viewerId, branches);
         return branches;
     }
@@ -186,9 +185,31 @@ public class BranchService {
             return list(workspaceId, userId);
         }
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        List<DevBranch> branches = listVisibleCore(workspaceId, userId, viewerId, projectId);
+        decorate(workspaceId, viewerId, branches);
+        return filterByProject(workspaceId, branches, projectId);
+    }
+
+    /**
+     * 轻量可见分支：套用与分支列表一致的可见范围、隐藏项目过滤与项目筛选，
+     * 但不做版本/项目/仓库标签装饰；供关联推荐等只读名称与状态的场景复用。
+     */
+    public List<DevBranch> listVisibleCore(String workspaceId, String userId, String projectId) {
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        List<DevBranch> branches = listVisibleCore(workspaceId, userId, viewerId, projectId);
+        if (projectId != null && !projectId.isEmpty()) {
+            branches = filterByProject(workspaceId, branches, projectId);
+        }
+        return branches;
+    }
+
+    private List<DevBranch> listVisibleCore(String workspaceId, String userId, String viewerId, String projectId) {
         List<DevBranch> branches = branchMapper.selectVisibleByWorkspace(workspaceId, viewerId, projectId);
         excludeHiddenProjectBranches(workspaceId, userId, branches);
-        decorate(workspaceId, viewerId, branches);
+        return branches;
+    }
+
+    private List<DevBranch> filterByProject(String workspaceId, List<DevBranch> branches, String projectId) {
         Map<String, List<String>> repoProjects = repoProjectsOf(workspaceId, branches);
         List<DevBranch> filtered = new ArrayList<DevBranch>();
         for (DevBranch b : branches) {
@@ -204,7 +225,7 @@ public class BranchService {
             List<BranchProjectTag> tags = b.getProjects();
             if (tags == null || tags.isEmpty()) {
                 /* 尚未关联任何任务的公共手工分支：任何项目都能选 */
-                if (b.getRepoId() == null) {
+                if (b.getRepoId() == null && b.getReqId() == null) {
                     filtered.add(b);
                 }
                 continue;
