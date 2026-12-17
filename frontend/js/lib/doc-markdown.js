@@ -202,9 +202,21 @@ function richAttr(value){
    纯内容管道表格本来就承载不了行内样式。 */
 var RICH_BLOCK_TAGS = "p,div,li,h1,h2,h3,h4,h5,h6,dt,dd,figcaption,blockquote";
 var RICH_BLOCK_DESCENDANTS = "p,div,li,h1,h2,h3,h4,h5,h6,td,th,table,ul,ol,blockquote,pre,figure,section,article";
+/* 背景色 / flex·grid 布局是块级盒样式，行内 span 承载不了：整块保留 HTML 才不丢 */
+function blockNeedsBox(el){
+  var decls = parseTableStyleDecls(el.getAttribute("style") || "");
+  for(var i = 0; i < decls.length; i += 1){
+    var prop = decls[i][0];
+    var value = String(decls[i][1]).trim().toLowerCase();
+    if(prop === "background-color") return true;
+    if(prop === "display" && /^(?:inline-)?(?:flex|grid)$/.test(value)) return true;
+  }
+  return false;
+}
 /* 对齐 / 首行缩进无法靠行内 <span> 表达（span 上的 text-align 不生效），
    这类块要整块保留 HTML；纯行内样式（颜色、字号、行高）仍走 span 包裹保持 Markdown 语义 */
 function blockNeedsHtml(el){
+  if(blockNeedsBox(el)) return true;
   var decls = parseTableStyleDecls(el.getAttribute("style") || "");
   for(var i = 0; i < decls.length; i += 1){
     var prop = decls[i][0];
@@ -236,16 +248,25 @@ var RICH_INLINE_BLOCK_TAGS = {
 function isRichBlockChild(node){
   return node.nodeType === 1 && !!RICH_INLINE_BLOCK_TAGS[node.nodeName.toLowerCase()];
 }
+/* 待办清单的勾选框必须是 li 的首个元素（GFM 任务清单据此识别），不能被包进样式 span */
+function taskBoxOf(el){
+  if(el.nodeName !== "LI") return null;
+  var cur = el.firstChild;
+  while(cur && cur.nodeType === 3 && !cur.nodeValue.trim()) cur = cur.nextSibling;
+  if(cur && cur.nodeType === 1 && cur.nodeName === "INPUT" &&
+     String(cur.getAttribute("type") || "").toLowerCase() === "checkbox") return cur;
+  return null;
+}
 /* 含块级后代（如带嵌套列表的 li）不能整段包 span，但直属的行内片段仍要保留块上的样式 */
-function wrapInlineRuns(el, st){
+function wrapInlineRuns(el, st, skipNode){
   var child = el.firstChild;
   while(child){
-    if(isRichBlockChild(child)){
+    if(child === skipNode || isRichBlockChild(child)){
       child = child.nextSibling;
       continue;
     }
     var run = [], hasContent = false, cur = child;
-    while(cur && !isRichBlockChild(cur)){
+    while(cur && cur !== skipNode && !isRichBlockChild(cur)){
       if(cur.nodeType === 1) hasContent = true;
       else if(cur.nodeType === 3 && cur.nodeValue && cur.nodeValue.trim()) hasContent = true;
       run.push(cur);
@@ -270,14 +291,19 @@ function wrapBlockStyles(box){
     if(list && listNeedsHtml(list)) continue;
     var st = pickRichStyle(el);
     if(!st) continue;
+    var taskBox = taskBoxOf(el);
     if(el.querySelector(RICH_BLOCK_DESCENDANTS)){
-      wrapInlineRuns(el, st);
+      wrapInlineRuns(el, st, taskBox);
       continue;
     }
     var span = document.createElement("span");
     span.setAttribute("style", st);
-    while(el.firstChild) span.appendChild(el.firstChild);
-    el.appendChild(span);
+    while(el.firstChild){
+      if(el.firstChild === taskBox){ el.removeChild(taskBox); continue; }
+      span.appendChild(el.firstChild);
+    }
+    if(taskBox){ el.appendChild(taskBox); el.appendChild(span); }
+    else el.appendChild(span);
   }
 }
 
@@ -302,7 +328,13 @@ var TABLE_STYLE_ALLOW = {
   "border-left-width": 1, "border-left-style": 1, "border-left-color": 1,
   "border-collapse": 1, "border-spacing": 1, "border-radius": 1,
   "width": 1, "height": 1, "min-width": 1, "max-width": 1, "min-height": 1, "max-height": 1,
-  "table-layout": 1, "box-sizing": 1
+  "table-layout": 1, "box-sizing": 1,
+  /* 分栏 / 网格布局：整块保留 HTML 时才能左右并排 */
+  "display": 1, "flex": 1, "flex-direction": 1, "flex-wrap": 1, "flex-flow": 1,
+  "flex-grow": 1, "flex-shrink": 1, "flex-basis": 1, "order": 1,
+  "align-items": 1, "align-self": 1, "align-content": 1, "justify-content": 1,
+  "gap": 1, "row-gap": 1, "column-gap": 1,
+  "grid-template-columns": 1, "grid-template-rows": 1, "grid-auto-flow": 1
 };
 var TABLE_STYLE_BLOCK = ["url(", "expression", "javascript:", "@import", "behavior", "binding", "attr(", "\\"];
 var TABLE_DROP_TAGS = "script,style,link,meta,title,iframe,frame,frameset,object,embed,applet,form,input,button,select,textarea,svg,math,video,audio,source,track,canvas";
@@ -411,8 +443,12 @@ function parseTableStyleDecls(styleText, varMap, allow){
       if(!/^(?:#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|[a-z]+)$/i.test(value)) return;
       prop = "background-color";
     }
+    if(prop === "display" && !/^(?:block|inline|inline-block|flex|inline-flex|grid|inline-grid|table|table-row|table-cell|table-row-group|table-header-group|table-footer-group)$/i.test(value)) return;
     if(!allowMap[prop]) return;
     if(!tableStyleSafe(value)) return;
+    /* 样式值里的双引号会把 style="…" 属性提前闭合（font-family:"PingFang SC"），
+       落库后整段 HTML 解析错位；统一写成 CSS 同样合法的单引号 */
+    value = value.replace(/"/g, "'");
     out.push([prop, value]);
   });
   return out;
@@ -750,6 +786,8 @@ function cleanPastedAttrs(el, tag){
   }else if(tag === "ol"){
     var start = String(el.getAttribute("start") || "").trim();
     if(/^\d{1,6}$/.test(start)) out.start = start;
+  }else if(tag === "details"){
+    if(el.hasAttribute("open")) out.open = "";
   }
   while(el.attributes.length) el.removeAttribute(el.attributes[0].name);
   Object.keys(out).forEach(function(name){ el.setAttribute(name, out[name]); });
@@ -954,7 +992,7 @@ export function htmlToMarkdownRich(html){
       filter: function(node){
         if(!/^(P|DIV|H[1-6]|BLOCKQUOTE)$/.test(node.nodeName)) return false;
         if(node.closest && node.closest("table")) return false;
-        if(node.nodeName === "DIV" && node.querySelector(RICH_BLOCK_DESCENDANTS)) return false;
+        if(node.nodeName === "DIV" && node.querySelector(RICH_BLOCK_DESCENDANTS) && !blockNeedsBox(node)) return false;
         return blockNeedsHtml(node);
       },
       replacement: function(content, node){
@@ -983,6 +1021,53 @@ export function htmlToMarkdownRich(html){
     td.addRule("hgUnderline", {
       filter: "u",
       replacement: function(content){ return '<span style="text-decoration:underline">' + content + "</span>"; }
+    });
+    /* 上下标：字号与基线位置都是行内样式，转成样式 span 才不丢 */
+    td.addRule("hgSubSup", {
+      filter: ["sub", "sup"],
+      replacement: function(content, node){
+        if(!content) return "";
+        return '<span style="vertical-align:' + (node.nodeName === "SUB" ? "sub" : "super") + '">' + content + "</span>";
+      }
+    });
+    /* 详情折叠块是整块 HTML（summary + 多段正文），Markdown 无对应语法 */
+    td.addRule("hgDetails", {
+      filter: "details",
+      replacement: function(content, node){
+        return "\n\n" + serializePastedBlock(node) + "\n\n";
+      }
+    });
+    /* 带样式的行内代码：保留反引号代码语义，样式由外层 span 承载 */
+    td.addRule("hgStyledCode", {
+      filter: function(node){
+        if(node.nodeName !== "CODE") return false;
+        if(node.parentNode && node.parentNode.nodeName === "PRE") return false;
+        return !!pickRichStyle(node);
+      },
+      replacement: function(content, node){
+        var st = pickRichStyle(node);
+        if(!st) return "`" + content + "`";
+        var text = String(node.textContent || "");
+        if(!text) return "";
+        var ticks = "`";
+        while(text.indexOf(ticks) >= 0) ticks += "`";
+        var pad = /^`|`$/.test(text) || /^\s|\s$/.test(text) ? " " : "";
+        return '<span style="' + richAttr(st) + '">' + ticks + pad + text + pad + ticks + "</span>";
+      }
+    });
+    /* 带颜色的链接：链接仍走 Markdown 语法，颜色由外层样式 span 承载 */
+    td.addRule("hgStyledLink", {
+      filter: function(node){
+        return node.nodeName === "A" && !!node.getAttribute("href") && !!pickRichStyle(node);
+      },
+      replacement: function(content, node){
+        var href = String(node.getAttribute("href") || "").trim();
+        if(!href || /^\s*(?:javascript|vbscript|data):/i.test(href)) return content;
+        var st = pickRichStyle(node);
+        var title = String(node.getAttribute("title") || "").replace(/"/g, "'");
+        var link = "[" + content + "](" + href + (title ? ' "' + title + '"' : "") + ")";
+        return st ? '<span style="' + richAttr(st) + '">' + link + "</span>" : link;
+      }
     });
     td.addRule("hgStyledInline", {
       filter: function(node){

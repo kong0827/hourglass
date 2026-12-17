@@ -2540,6 +2540,11 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 /* 字号与颜色在 Markdown 里存成 <span style="…">，编辑器把标签源码做成「芯片对」当事实层。
    芯片是给机器看的，正文里要藏起来，只留我们自己套的显示层 */
 .rrd-vditor .vditor-reset code[data-type="html-inline"]{display:none!important;}
+/* 带样式的行内代码落在样式显示层里：颜色 / 底色 / 字体沿用外层 span 的样式 */
+.rrd-vditor .vditor-reset span[data-hg-style] code{color:inherit;background-color:inherit;font-family:inherit;}
+/* HTML 块（分栏 / 折叠块 / 样式表格等）默认只显示预览；源码 pre 点击预览后由 Vditor 写内联 display:block 展开，
+   没有这层隐藏时编辑态源码灰框会和预览上下叠显 */
+.rrd-vditor .vditor-reset .vditor-wysiwyg__block[data-type="html-block"]>pre:not(.vditor-wysiwyg__preview){display:none;}
 /* 图片选中框与四角把手只存在于编辑层，不参与正文序列化 */
 .rrd-vditor{position:relative;}
 .hg-img-frame{position:absolute;z-index:6;box-sizing:border-box;border:2px solid var(--primary);pointer-events:none;}
