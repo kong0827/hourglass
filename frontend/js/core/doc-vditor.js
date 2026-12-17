@@ -981,7 +981,8 @@ function vdStyleText(props) {
   const parts = [];
   Object.keys(props || {}).forEach(function(k) {
     const v = props[k];
-    if (v) parts.push(k + ":" + v);
+    /* 样式值里不能出现双引号：芯片与显示层的属性都按双引号包着 style */
+    if (v) parts.push(k + ":" + String(v).replace(/"/g, "'"));
   });
   return parts.join(";");
 }
@@ -1079,6 +1080,57 @@ function vdUnwrapStyleSpans(root) {
     if (!parent) return;
     while (s.firstChild) parent.insertBefore(s.firstChild, s);
     s.remove();
+    n++;
+  });
+  return n;
+}
+function vdChipSafeImgSrc(v) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s) return "";
+  const compact = s.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+  if (/^(?:javascript|vbscript|file):/.test(compact)) return "";
+  if (/^data:/.test(compact)) return /^data:image\/(?:png|jpe?g|gif|webp)[;,]/.test(compact) ? s : "";
+  if (/^[a-z][a-z0-9+.-]*:/.test(compact) && !/^https?:/.test(compact) && !/^blob:/.test(compact)) return "";
+  return s;
+}
+/* Lute 把握有宽高的 <img> 与 <br> 当行内 HTML 芯片（事实层）藏起来：芯片只用来保存源码，
+   显示层看不到图片和换行。这里把这类芯片还原成真实元素，后续样式层 / 图片元数据照常接管 */
+function vdRestoreHtmlInlineChips(root) {
+  if (!root) return 0;
+  let n = 0;
+  Array.prototype.forEach.call(root.querySelectorAll(VD_CHIP), function(chip) {
+    /* 编辑正文本身是 pre.vditor-reset；只跳过代码块 / 预览块里的 pre */
+    if (!chip.parentNode || (chip.closest && chip.closest(".vditor-wysiwyg__block, pre:not(.vditor-reset)"))) return;
+    const t = vdChipText(chip);
+    if (!t || t.charAt(0) !== "<") return;
+    if (/^<br\s*\/?>$/i.test(t)) {
+      chip.parentNode.replaceChild(document.createElement("br"), chip);
+      n++;
+      return;
+    }
+    if (!/^<img\b/i.test(t)) return;
+    let img = null;
+    try {
+      const parsed = new DOMParser().parseFromString(t, "text/html");
+      const body = parsed.body;
+      if (body && body.children.length === 1 && body.firstElementChild.tagName === "IMG") {
+        img = body.firstElementChild;
+      }
+    } catch (e) { img = null; }
+    if (!img) return;
+    const src = vdChipSafeImgSrc(img.getAttribute("src") || "");
+    if (!src) return;
+    const out = document.createElement("img");
+    out.setAttribute("src", src);
+    if (img.hasAttribute("alt")) out.setAttribute("alt", img.getAttribute("alt"));
+    const title = img.getAttribute("title");
+    if (title) out.setAttribute("title", title);
+    ["width", "height"].forEach(function(name) {
+      const raw = String(img.getAttribute(name) || "").trim();
+      const m = /^(\d{1,5})(?:px)?$/i.exec(raw);
+      if (m && parseInt(m[1], 10) > 0) out.setAttribute(name, m[1]);
+    });
+    chip.parentNode.replaceChild(out, chip);
     n++;
   });
   return n;
@@ -3959,6 +4011,15 @@ function vdNormalizeInlineFormatting(md) {
         .replace(/<font\b([^>]*)>([\s\S]*?)<\/font>/gi, function(all, attrs, inner) {
           const m = /color\s*=\s*["']?([^"'\s>]+)/i.exec(attrs || "");
           return m ? '<span style="color:' + m[1] + '">' + inner + "</span>" : inner;
+        })
+        .replace(/<sub(?:\s[^>]*)?>([\s\S]*?)<\/sub>/gi, function(all, inner) {
+          return '<span style="vertical-align:sub">' + inner + "</span>";
+        })
+        .replace(/<sup(?:\s[^>]*)?>([\s\S]*?)<\/sup>/gi, function(all, inner) {
+          return '<span style="vertical-align:super">' + inner + "</span>";
+        })
+        .replace(/<(s|strike|del)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi, function(all, tag, inner) {
+          return "~~" + inner + "~~";
         });
     });
   }).join("\n");
@@ -4256,6 +4317,7 @@ export async function openVditorDocView(opts) {
         }
       }
     }
+    vdRestoreHtmlInlineChips(el);
     vdNormalizeImageBlocks(el);
     if (collect) {
       vdReadImageMeta(el).forEach(function(m) {
@@ -4330,16 +4392,37 @@ export async function openVditorDocView(opts) {
     const imageFiles = files.filter(vdIsImageFile);
     const attachFiles = files.filter(function(f) { return !vdIsImageFile(f); });
     const html = dt.getData("text/html");
+    const plain = dt.getData("text/plain") || "";
     const rich = vdNeedsRichPaste(html);
     const attach = attachFiles.length > 0 && typeof opts.onPasteAttachments === "function";
+    /* 纯 Markdown 剪贴板里夹带的 HTML 行内格式（<u>/<mark>/<font>/<sub>/<sup>/<s>/<br>）：
+       先归一成样式 span 再插入，否则 Vditor 原生粘贴会原样落库或只留芯片 */
+    const plainInline = !rich && !attach && !html && /<\/?(?:u|mark|font|sub|sup|s|strike|del|br)\b[^>]*>/i.test(plain);
     /* 普通富文本与纯图片粘贴仍交给 Vditor 原生；
        带普通附件时接管：图片照旧内联上传，其余文件交给宿主按附件插入 */
-    if (!rich && !attach) {
+    if (!rich && !attach && !plainInline) {
       setTimeout(function() { if (root.isConnected) vdSyncLayers(); }, 0);
       return;
     }
     e.preventDefault();
     e.stopPropagation();
+    if (!rich && !attach) {
+      let saved = null;
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        try { saved = sel.getRangeAt(0).cloneRange(); } catch (err) { saved = null; }
+      }
+      vdRestorePasteRange(saved);
+      try {
+        vd.insertMD(vdNormalizeInlineFormatting(plain));
+      } catch (err) {
+        try { vd.insertMD(plain); } catch (err2) { /* 插入失败由用户重试 */ }
+      }
+      vdAdoptRawStyleSpans(el);
+      vdSyncLayers(true);
+      if (opts.onDirty) opts.onDirty();
+      return;
+    }
     if (!rich) {
       /* 纯文件粘贴：没有正文要转换，图片补图后直接把附件交给宿主 */
       Promise.resolve().then(function() {
@@ -4353,7 +4436,6 @@ export async function openVditorDocView(opts) {
       });
       return;
     }
-    const plain = dt.getData("text/plain") || "";
     /* 等转换组件加载期间选区可能被挪动：先记下来，插入前恢复 */
     let saved = null;
     const sel = window.getSelection();
