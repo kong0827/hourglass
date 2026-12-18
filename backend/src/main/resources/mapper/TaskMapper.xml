@@ -405,14 +405,31 @@
           AND t.created_by_user_id = #{userId}
         </when>
         <when test="pendingView">
-          <!-- 待我处理：开发负责人或测试负责人的并集；同一条只计一次 -->
+          <!-- 待我处理：开发负责人（未交接测试；被阻塞时即使已在测试列也算回来）或测试负责人的并集；同一条只计一次 -->
+          AND (
+            (
+              (t.owner_user_id = #{userId}
+               <if test="displayName != null and displayName != ''">
+                 OR (t.owner_user_id IS NULL AND t.owner = #{displayName})
+               </if>
+              )
+              AND (t.board_column NOT IN ('test', 'testing') OR t.is_blocked = 1)
+            )
+            OR (t.test_owner_user_id = #{userId}
+                AND t.board_column IN ('test', 'testing'))
+          )
+        </when>
+        <when test="waitingView">
+          <!-- 已提测等待中：开发负责人是我、已在待测试/测试中且未阻塞，测试负责人不是我（未指派或已指派他人） -->
           AND (
             (t.owner_user_id = #{userId}
              <if test="displayName != null and displayName != ''">
                OR (t.owner_user_id IS NULL AND t.owner = #{displayName})
-             </if>)
-            OR (t.test_owner_user_id = #{userId}
-                AND t.board_column IN ('test', 'testing'))
+             </if>
+            )
+            AND t.board_column IN ('test', 'testing')
+            AND (t.is_blocked IS NULL OR t.is_blocked = 0)
+            AND (t.test_owner_user_id IS NULL OR t.test_owner_user_id &lt;&gt; #{userId})
           )
         </when>
         <when test="strictTest">
@@ -629,7 +646,7 @@
     FROM task t
     JOIN workspace_member m ON m.workspace_id = t.workspace_id AND m.user_id = #{userId}
     <include refid="myTasksWhere"/>
-    <if test="nameOnly and !testScope and !watchView and !pendingView and !strictTest and !createdView"> AND t.owner_user_id IS NULL </if>
+    <if test="nameOnly and !testScope and !watchView and !pendingView and !strictTest and !createdView and !waitingView"> AND t.owner_user_id IS NULL </if>
   </select>
 
   <!-- 覆盖空间：按筛选后的全量任务去重，分页不会让"覆盖 N 个空间"缩水 -->

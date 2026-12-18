@@ -49,6 +49,8 @@ public class MyTasksQuery {
     private boolean watchView;
     /** view=pending：开发负责人或测试负责人的并集（去重） */
     private boolean pendingView;
+    /** view=waiting：已提测等待中（开发负责人是我、已进入待测试/测试中且未阻塞、且不是我自己测试） */
+    private boolean waitingView;
     /** view=created：创建人是我（task.created_by_user_id） */
     private boolean createdView;
     /** created/watch 的时间窗：>0 时已结束项只保留最近 N 天完成的；0=全部 */
@@ -274,6 +276,7 @@ public class MyTasksQuery {
         this.view = view;
         this.watchView = "watch".equals(view);
         this.pendingView = "pending".equals(view);
+        this.waitingView = "waiting".equals(view);
         this.createdView = "created".equals(view);
     }
 
@@ -291,6 +294,10 @@ public class MyTasksQuery {
 
     public boolean isPendingView() {
         return pendingView;
+    }
+
+    public boolean isWaitingView() {
+        return waitingView;
     }
 
     public boolean isCreatedView() {

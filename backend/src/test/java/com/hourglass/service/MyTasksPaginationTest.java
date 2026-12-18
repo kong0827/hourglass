@@ -82,6 +82,24 @@ class MyTasksPaginationTest {
     }
 
     @Test
+    void waitingViewKeepsFlagAndSnoozeFilter() {
+        when(taskMapper.countMyTasks(any(MyTasksQuery.class))).thenReturn(2, 1);
+        when(taskMapper.selectMyTasks(any(MyTasksQuery.class))).thenReturn(Collections.<Task>emptyList());
+        when(taskMapper.selectMyTaskWorkspaces(any(MyTasksQuery.class)))
+                .thenReturn(Collections.<MyTaskWorkspace>emptyList());
+
+        service().myTasksPage("U1", "我", true, false, "waiting", false, 0, new BoardQuery(), 0, 20);
+
+        ArgumentCaptor<MyTasksQuery> captor = ArgumentCaptor.forClass(MyTasksQuery.class);
+        verify(taskMapper).selectMyTasks(captor.capture());
+        assertEquals("waiting", captor.getValue().getView());
+        assertTrue(captor.getValue().isWaitingView());
+        assertFalse(captor.getValue().isPendingView());
+        assertTrue(captor.getValue().isExcludeSnoozed());
+        assertTrue(captor.getValue().isOpenOnly());
+    }
+
+    @Test
     void createdViewKeepsFlagOnQuery() {
         when(taskMapper.countMyTasks(any(MyTasksQuery.class))).thenReturn(2, 0);
         when(taskMapper.selectMyTasks(any(MyTasksQuery.class))).thenReturn(Collections.<Task>emptyList());
