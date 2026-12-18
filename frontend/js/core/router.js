@@ -180,6 +180,101 @@ function syncTab(name){
     if(on) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current");
   });
 }
+/* ---------- 应用内返回栈：切视图、下钻、换页签都会压一条历史，保证每次点击进入都能回退一步 ----------
+   浏览器历史是唯一事实来源：包装 push/replace 记录条目，popstate 时按相邻条目同步指针；
+   左下角胶囊优先显示显式 returnOrigin（带回原抽屉等），没有时显示栈里的上一步 */
+var navStack = [];
+var navIdx = -1;
+var navTrackReady = false;
+var autoBackHidden = false;
+var muteAutoBackForNextPush = false;
+var pendingOriginRestore = null;
+function currentHash(){ return String(window.location.hash || ""); }
+function viewOfHash(h){
+  var raw = String(h || "").replace(/^#\/?/, "");
+  var qi = raw.indexOf("?");
+  var name = qi >= 0 ? raw.substring(0, qi) : raw;
+  if(VIEWS[name]) return name;
+  if(!name) return "mine";
+  return name;
+}
+function makeNavEntry(h){ return { hash:h, view:viewOfHash(h) }; }
+function initNavStack(){
+  navStack = [makeNavEntry(currentHash())];
+  navIdx = 0;
+  navTrackReady = true;
+}
+function stackBackEntry(){
+  return (navIdx > 0 && navStack[navIdx - 1]) ? navStack[navIdx - 1] : null;
+}
+function trackPushEntry(){
+  if(!navTrackReady) return;
+  if(navIdx < navStack.length - 1) navStack = navStack.slice(0, navIdx + 1);
+  navStack.push(makeNavEntry(currentHash()));
+  navIdx = navStack.length - 1;
+  if(muteAutoBackForNextPush){ autoBackHidden = true; muteAutoBackForNextPush = false; }
+  else autoBackHidden = false;
+  syncReturnPill();
+}
+function trackReplaceEntry(){
+  if(!navTrackReady || navIdx < 0) return;
+  navStack[navIdx] = makeNavEntry(currentHash());
+  syncReturnPill();
+}
+function syncNavStackOnPop(){
+  if(!navTrackReady) return;
+  var h = currentHash();
+  if(navStack[navIdx] && navStack[navIdx].hash === h) return;
+  if(navIdx > 0 && navStack[navIdx - 1] && navStack[navIdx - 1].hash === h){
+    navIdx--;
+  }else if(navIdx < navStack.length - 1 && navStack[navIdx + 1] && navStack[navIdx + 1].hash === h){
+    navIdx++;
+  }else{
+    var best = -1, dist = Infinity;
+    for(var i = 0; i < navStack.length; i++){
+      if(i === navIdx || navStack[i].hash !== h) continue;
+      var d = Math.abs(i - navIdx);
+      if(d < dist){ dist = d; best = i; }
+    }
+    if(best >= 0){
+      navIdx = best;
+    }else{
+      navStack = navStack.slice(0, navIdx + 1);
+      navStack.push(makeNavEntry(h));
+      navIdx = navStack.length - 1;
+    }
+  }
+  autoBackHidden = false;
+}
+/* 直接给 location.hash 赋值（受限环境兜底 / 少量入口）会新增一条浏览历史但不触发 popstate */
+function recordHashNavigation(){
+  if(!navTrackReady) return;
+  var h = currentHash();
+  if(navStack[navIdx] && navStack[navIdx].hash === h) return;
+  navStack = navStack.slice(0, navIdx + 1);
+  navStack.push(makeNavEntry(h));
+  navIdx = navStack.length - 1;
+  autoBackHidden = false;
+  syncReturnPill();
+}
+function installHistoryTracking(){
+  if(window.__hgHistoryTracking || !window.history) return;
+  var push = history.pushState, replace = history.replaceState;
+  if(typeof push !== "function" || typeof replace !== "function") return;
+  window.__hgHistoryTracking = true;
+  history.pushState = function(){
+    var ret = push.apply(history, arguments);
+    trackPushEntry();
+    return ret;
+  };
+  history.replaceState = function(){
+    var ret = replace.apply(history, arguments);
+    trackReplaceEntry();
+    return ret;
+  };
+}
+initNavStack();
+installHistoryTracking();
 /* ---------- 跨视图返回：从详情跳到文档 / 用例等页面后，左下角留一条回到来源的入口 ---------- */
 var returnOrigin = null;
 function returnPillEl(){
@@ -197,30 +292,74 @@ function returnPillEl(){
     + '<svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>'
     + '</button>';
   el.addEventListener("click", function(e){
-    if(e.target.closest(".return-origin-x")){ setReturnOrigin(null); return; }
+    if(e.target.closest(".return-origin-x")){
+      if(returnOrigin) setReturnOrigin(null);
+      else { autoBackHidden = true; syncReturnPill(); }
+      return;
+    }
     if(!e.target.closest(".return-origin-go")) return;
-    var origin = returnOrigin;
-    if(!origin) return;
-    var entered = showView(origin.view);
-    Promise.resolve(entered).then(function(){
-      /* 被「未保存改动」守卫拦下时仍停在目标页，保留入口，别丢掉原来的返回位置 */
-      if(activeView !== origin.view) return;
-      setReturnOrigin(null);
-      if(origin.restore) origin.restore();
-    });
+    if(returnOrigin){
+      if(activeView !== returnOrigin.view) triggerExplicitReturn(returnOrigin);
+      return;
+    }
+    if(!stackBackEntry()) return;
+    try{ history.back(); }catch(err){ /* 受限环境忽略 */ }
   });
   document.body.appendChild(el);
   return el;
 }
+/* 显式来源优先走浏览器后退（历史里上一条就是来源时最干净，也能带回原筛选/页签）；
+   上一条不是来源（助手等用 replaceState 直接换页）时仍按原视图重进并恢复原抽屉 */
+function triggerExplicitReturn(origin){
+  var prev = stackBackEntry();
+  if(prev && prev.view === origin.view){
+    pendingOriginRestore = origin;
+    try{ history.back(); return; }catch(err){ pendingOriginRestore = null; }
+  }
+  muteAutoBackForNextPush = true;
+  var entered = showView(origin.view);
+  muteAutoBackForNextPush = false;
+  /* 已经通过重新进入回到来源：别再提示「返回刚刚离开的那一页」 */
+  if(activeView === origin.view){ autoBackHidden = true; syncReturnPill(); }
+  Promise.resolve(entered).then(function(){
+    /* 被「未保存改动」守卫拦下时仍停在目标页，保留入口，别丢掉原来的返回位置 */
+    if(activeView !== origin.view) return;
+    setReturnOrigin(null);
+    if(origin.restore) origin.restore();
+  });
+}
+function finishPopstateRoute(){
+  var origin = pendingOriginRestore;
+  pendingOriginRestore = null;
+  if(origin && activeView === origin.view){
+    setReturnOrigin(null);
+    if(origin.restore && origin.historyRestores !== true){
+      try{ origin.restore(); }catch(err){ /* 恢复抽屉失败不阻塞路由 */ }
+    }
+  }
+  syncReturnPill();
+}
 function syncReturnPill(){
   var el = returnPillEl();
-  if(!returnOrigin || activeView === returnOrigin.view){ el.hidden = true; return; }
+  var go = el.querySelector(".return-origin-go");
   var label = el.querySelector("[data-return-label]");
-  if(label){
-    label.textContent = returnOrigin.label
-      || (VIEWS[returnOrigin.view] && VIEWS[returnOrigin.view].title) || "上一页";
+  function show(text, tip){
+    if(label) label.textContent = text;
+    if(go) go.title = tip;
+    el.hidden = false;
   }
-  el.hidden = false;
+  if(returnOrigin && activeView !== returnOrigin.view){
+    show(returnOrigin.label
+      || (VIEWS[returnOrigin.view] && VIEWS[returnOrigin.view].title) || "上一页", "回到来源页面");
+    return;
+  }
+  if(returnOrigin){ el.hidden = true; return; }
+  var prev = autoBackHidden ? null : stackBackEntry();
+  if(!prev){ el.hidden = true; return; }
+  var prevTitle = VIEWS[prev.view] && VIEWS[prev.view].title;
+  var curTitle = VIEWS[activeView] && VIEWS[activeView].title;
+  var text = (prev.view === activeView || !prevTitle || prevTitle === curTitle) ? "上一步" : prevTitle;
+  show(text, "回到上一步");
 }
 /* origin: { view, label, restore? }；restore 在回到来源视图后执行，用来重开原抽屉 */
 function setReturnOrigin(origin){
@@ -551,19 +690,28 @@ function enterDemandRoute(){
   });
 }
 window.addEventListener("popstate", function(){
+  syncNavStackOnPop();
   var n = viewFromHash();
-  if(n === "go"){ handleGoLink(); return; }
+  if(n === "go"){ pendingOriginRestore = null; handleGoLink(); syncReturnPill(); return; }
   if(n === "demands") demandRouteHash = String(window.location.hash || "");
   /* 后退时正在编辑需求且未保存：留在编辑页并问是否保存，避免静默丢正文 */
   var reqMod = viewModule("requirements");
   if(n !== activeView && activeView === "requirements" && reqMod && reqMod.isReqDocEditing()){
     try{ history.pushState(null, "", "#/requirements"); }catch(e){ /* noop */ }
+    pendingOriginRestore = null;
     reqMod.tryCloseReqDocEditor();
+    syncReturnPill();
     return;
   }
+  var asyncView = false;
   if(n !== activeView){
     suppressHashSync = true;
-    try{ showView(n); } finally { suppressHashSync = false; }
+    var entered;
+    try{ entered = showView(n); } finally { suppressHashSync = false; }
+    if(entered && typeof entered.then === "function"){
+      asyncView = true;
+      entered.then(finishPopstateRoute, finishPopstateRoute);
+    }
   }else if(n === "workcolumn"){
     /* 同一视图内只改了 ?col=&range=：把 hash 变化交给工作页自己处理 */
     var wcMod = viewModule("workcolumn");
@@ -622,11 +770,19 @@ window.addEventListener("popstate", function(){
   }else if(n === "demands"){
     enterDemandRoute();
   }
+  if(!asyncView) finishPopstateRoute();
   /* 返回到带 ?task= 的历史项时直接打开对应任务 */
   handleDeepLink();
 });
 window.addEventListener("hashchange", function(){
+  recordHashNavigation();
   if(viewFromHash() === "go"){ handleGoLink(); return; }
+  /* 受限环境直接用 location.hash 换页签/筛选时，版本详情同样要跟着 hash 对齐 */
+  if(viewFromHash() === "version" && activeView === "version"){
+    var vHashMod = viewModule("version");
+    if(vHashMod && vHashMod.refreshFromHash) vHashMod.refreshFromHash();
+    return;
+  }
   if(viewFromHash() === "release" && activeView === "release"){
     var relMod = viewModule("release");
     if(relMod && relMod.refreshFromHash) relMod.refreshFromHash();
