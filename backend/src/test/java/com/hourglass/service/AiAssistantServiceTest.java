@@ -579,6 +579,65 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void versionAttachDemandTasksListsCandidatesAndExplainsSkips() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion version = version("V1", "P1", "V1.3", "planned", 1L);
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(version));
+        when(versionService.coverageProjectIds(WS, version)).thenReturn(Arrays.asList("P1"));
+        when(opsService.versionTaskIds(WS, "V1")).thenReturn(Arrays.asList("K1"));
+        Demand demand = new Demand();
+        demand.setId("D1");
+        demand.setTitle("尽调字段必填");
+        demand.setStatus("plan");
+        DemandPage page = new DemandPage();
+        page.setItems(new ArrayList<Demand>(Arrays.asList(demand)));
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(page);
+        Task inVersion = task("K1", WS, "doing");
+        inVersion.setTitle("补必填校验");
+        inVersion.setDemandId("D1");
+        Task canceled = task("K2", WS, "canceled");
+        canceled.setTitle("旧方案");
+        canceled.setDemandId("D1");
+        Task fresh = task("K3", WS, "todo");
+        fresh.setTitle("新增导出");
+        fresh.setDemandId("D1");
+        when(demandService.tasks(WS, USER, "D1", 0, 100)).thenReturn(
+                PageResult.of(new ArrayList<Task>(Arrays.asList(inVersion, canceled, fresh)), 3, 0, 100));
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                pageScopedRequest("把本版本需求下的工作项补进版本范围", "P1", "V1"));
+
+        assertEquals("attach_demand_tasks", res.getIntent());
+        assertNotNull(res.getDraft());
+        assertEquals(Arrays.asList("K3"), res.getDraft().getAttachTaskIds());
+        assertTrue(res.getDraft().getAttachTaskSkipped().contains("「补必填校验」已在版本范围内"));
+        assertTrue(res.getDraft().getAttachTaskSkipped().contains("「旧方案」已取消"));
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void versionAttachDemandTasksSaysWhenVersionHasNoPlannedDemand() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion version = version("V1", "P1", "V1.3", "planned", 1L);
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(version));
+        when(versionService.coverageProjectIds(WS, version)).thenReturn(Arrays.asList("P1"));
+        when(opsService.versionTaskIds(WS, "V1")).thenReturn(new ArrayList<String>());
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(new DemandPage());
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                pageScopedRequest("把本版本需求下的工作项补进版本范围", "P1", "V1"));
+
+        assertEquals("attach_demand_tasks", res.getIntent());
+        assertTrue(res.getDraft().getAttachTaskIds().isEmpty());
+        assertEquals(Arrays.asList("本版本还没有已排期的需求"), res.getDraft().getAttachTaskSkipped());
+        verifyNoInteractions(client);
+    }
+
+    @Test
     void versionAttachPreviewOnlyCountsSelectedRows() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
