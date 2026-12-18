@@ -5681,6 +5681,34 @@ export async function openVditorDocView(opts) {
     if (opts.onDirty) opts.onDirty();
     return true;
   }
+  /* 单块导出成剪贴板内容：纯文本给 Markdown，富文本给 HTML；不改正文 */
+  function blockClipboardPayload(block) {
+    const lute = vd.vditor && vd.vditor.lute;
+    if (!lute || typeof lute.VditorDOM2Md !== "function") return null;
+    const clone = cleanClone(block);
+    const holder = document.createElement("div");
+    holder.appendChild(clone);
+    let md = "";
+    let html = "";
+    try { md = lute.VditorDOM2Md(holder.innerHTML); } catch (e) { md = ""; }
+    try {
+      html = typeof lute.VditorDOM2HTML === "function" ? lute.VditorDOM2HTML(holder.innerHTML) : "";
+    } catch (e) { html = ""; }
+    md = String(md || "").replace(/\u00a0/g, " ").trim();
+    html = String(html || "").replace(/\u00a0/g, " ").trim();
+    if (block.tagName === "TABLE" && tableTools && typeof tableTools.getMetaList === "function") {
+      const host = contentEl();
+      const all = host ? Array.prototype.slice.call(host.querySelectorAll("table")).filter(function(t) {
+        return !t.closest(".vditor-wysiwyg__preview") && !t.closest('[data-type="html-block"]');
+      }) : [];
+      const idx = all.indexOf(block);
+      const metas = tableTools.getMetaList();
+      if (idx >= 0 && metas[idx]) md = vdTableInjectMeta(md, [metas[idx]]);
+    }
+    if (!md && !html) return null;
+    if (!html) html = clone.outerHTML;
+    return { md: md, html: html };
+  }
   const view = {
     kind: "vditor",
     el: root,
@@ -5740,6 +5768,14 @@ export async function openVditorDocView(opts) {
         else top.parentNode.insertBefore(top, other.nextSibling);
         try { el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍恢复选区 */ }
         if (!vdRestoreSel(el, snap, top)) vdFocusCaretIn(el, top, null, "start");
+      } else if (action === "copy") {
+        const payload = blockClipboardPayload(top);
+        if (!payload) return false;
+        vdClipCopyRich(payload.md, payload.html).then(function(ok) {
+          if (ok) UI.toast("已复制本块", "fs");
+          else UI.toast("复制失败，请检查剪贴板权限", "bad");
+        });
+        return true;
       } else if (action === "dup") {
         const copy = top.cloneNode(true);
         copy.removeAttribute("id");

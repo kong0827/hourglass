@@ -689,7 +689,7 @@ try {
   console.log("\n[A 菜单与首块边界]");
   const mP = await openMenu("段落一。");
   ok(mP.includes("conv:p*") && mP.includes("conv:h1") && mP.includes("conv:h2") && mP.includes("conv:h3")
-    && mP.includes("up") && mP.includes("down") && mP.includes("dup") && mP.includes("del"), "段落菜单项齐全：" + mP.join(","));
+    && mP.includes("up") && mP.includes("down") && mP.includes("copy") && mP.includes("dup") && mP.includes("del"), "段落菜单项齐全：" + mP.join(","));
   await b.key("Escape", "Escape", 27);
   await b.sleep(180);
   ok(await b.evaluate(`(() => { const m = document.getElementById("rdeBlockMenu"); return !m || m.hidden; })()`), "Esc 关闭块菜单");
@@ -720,11 +720,11 @@ try {
   bl = await blocksInfo();
   ok(bl.findIndex(x => x.text.startsWith("段落一")) < bl.findIndex(x => x.text.startsWith("段落二")), "撤销后顺序稳定");
 
-  console.log("\n[C 复制本块 / 删除本块]");
+  console.log("\n[C 创建副本 / 删除本块]");
   await openMenu("段落二。");
   await menuAct("dup");
   bl = await blocksInfo();
-  ok(bl.filter(x => x.text === "段落二。").length === 2, "复制本块生成两份段落二");
+  ok(bl.filter(x => x.text === "段落二。").length === 2, "创建副本生成两份段落二");
   await waitSaved(["段落二。\n\n段落二。"], "复制落库");
   await openMenu("段落二。", { pick: "second" });
   await menuAct("del");

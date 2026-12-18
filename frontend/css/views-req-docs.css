@@ -2306,8 +2306,12 @@ html[data-theme="dark"] .rrd-vditor .vditor-reset .callout[data-subtype="CAUTION
   background:var(--surface-sunken);color:var(--text);font-size:13px;}
 .rrd-vditor .vditor-reset pre:not(.vditor-reset){margin:12px 0;padding:12px 14px;border:1px solid var(--border);
   border-radius:var(--r-sm);background:var(--surface-sunken);overflow:auto;}
-/* 结论块在 Markdown 里是原始 HTML 块，Vditor 会把它包进 preview 的 pre 里；那是块容器不是代码块，不套上面代码块外框 */
-.rrd-vditor .vditor-reset pre.vditor-wysiwyg__preview:has(>.hg-conclusion){margin:0;padding:0;border:0;border-radius:0;background:transparent;overflow:visible;}
+/* 结论块与 HTML 块（分栏 / 折叠 / 粘贴保留的样式表格等）在 Markdown 里是原始 HTML，Vditor 会把它包进 preview 的 pre 里；
+   那是块容器不是代码块，不套上面代码块外框（否则企微粘贴进来的带样式表格看起来像一个代码块） */
+.rrd-vditor .vditor-reset pre.vditor-wysiwyg__preview:has(>.hg-conclusion),
+.rrd-vditor .vditor-reset .vditor-wysiwyg__block[data-type="html-block"]>pre.vditor-wysiwyg__preview{
+  margin:0;padding:0;border:0;border-radius:0;background:transparent;overflow:visible;
+}
 .rrd-vditor .vditor-reset pre code{padding:0;background:none;font-size:13px;line-height:1.6;}
 /* 编辑代码块时 Vditor 会把源码 pre 和预览 pre 同时摆出来，看上去是两个一样的块（改一处另一处联动）。
    上游 4.0.2 的修法同款（vditor#851）：源码 pre 可见时把紧随其后的普通代码预览折叠掉；
