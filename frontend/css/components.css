@@ -1953,6 +1953,8 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
   position:fixed;right:24px;bottom:calc(24px + var(--app-foot-h));z-index:var(--z-toast);
   display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-end;pointer-events:none;
 }
+/* 弹层打开时吐司挪到左下：弹层底部操作按钮集中在右下，右下角的提示会盖住「取消」等按钮并吞点击 */
+body:not([data-layout="mobile"]):has(.modal-layer.open) .toast-layer{right:auto;left:24px;align-items:flex-start;}
 .toast{
   position:relative;display:flex;align-items:flex-start;gap:10px;overflow:hidden;
   width:max-content;min-width:280px;max-width:min(420px,calc(100vw - 48px));

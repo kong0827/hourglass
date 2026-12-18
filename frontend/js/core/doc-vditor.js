@@ -4205,9 +4205,11 @@ function vdBindImageResize(root, getEl, meta, onChange) {
       + '<button type="button" data-hg-align="right" aria-label="右对齐" title="右对齐">' + icon("alignRight", 16) + '</button>'
     + '</div>'
     + '<span class="hg-img-bar-sep" aria-hidden="true"></span>'
-    + '<input type="text" class="hg-img-cap-input" maxlength="120" placeholder="添加题注" aria-label="图片题注" autocomplete="off">';
+    + '<input type="text" class="hg-img-cap-input" maxlength="120" placeholder="添加题注" aria-label="图片题注" autocomplete="off">'
+    + '<button type="button" class="hg-img-del" data-hg-img-del aria-label="删除图片" title="删除图片">' + icon("trash", 16) + '</button>';
   const alignBtns = Array.from(bar.querySelectorAll("[data-hg-align]"));
   const capInput = bar.querySelector(".hg-img-cap-input");
+  const delBtn = bar.querySelector("[data-hg-img-del]");
   root.appendChild(frame);
   root.appendChild(tip);
   root.appendChild(bar);
@@ -4278,7 +4280,7 @@ function vdBindImageResize(root, getEl, meta, onChange) {
     const rr = root.getBoundingClientRect();
     const z = vdZoomOf(root);
     const ir = active.getBoundingClientRect();
-    const bw = bar.offsetWidth || 220;
+    const bw = bar.offsetWidth || 260;
     const bh = bar.offsetHeight || 36;
     const rootW = root.clientWidth || (rr.width / z);
     let left = (ir.left - rr.left) / z + (ir.width / z - bw) / 2;
@@ -4352,6 +4354,39 @@ function vdBindImageResize(root, getEl, meta, onChange) {
     active = null;
     activeKey = null;
     pinned = false;
+  }
+  /* 删除选中的图片：用选区 + 原生删除命令让 Vditor 感知并触发自动保存；
+     命令不可用时退回直接摘除节点并补 input 事件。选中框态下按 Delete/Backspace
+     与浮条/右键的「删除图片」都走这里，避免原生删除落到别处文字上 */
+  function deleteImage(target) {
+    if (dead) return false;
+    const img = target || active;
+    const el = getEl();
+    if (!img || !el || !el.contains(img)) return false;
+    const key = vdImageKeyOf(el, img);
+    let removed = false;
+    try {
+      try { el.focus({ preventScroll: true }); } catch (e0) { /* 焦点失败仍尝试删除 */ }
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNode(img);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      removed = document.execCommand("delete");
+    } catch (e) { removed = false; }
+    if (!removed) {
+      if (img.parentNode) img.parentNode.removeChild(img);
+      try { el.dispatchEvent(new Event("input", { bubbles: true })); } catch (e2) { /* 仍继续清理 */ }
+    }
+    if (key) meta.delete(key);
+    active = null;
+    activeKey = null;
+    pinned = false;
+    frame.hidden = true;
+    tip.hidden = true;
+    bar.hidden = true;
+    if (onChange) onChange();
+    return true;
   }
   function applyWidth(w) {
     const el = getEl();
@@ -4501,6 +4536,13 @@ function vdBindImageResize(root, getEl, meta, onChange) {
       if (capInput.value !== val) capInput.value = val;
     }
   });
+  if (delBtn) {
+    delBtn.addEventListener("click", function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      deleteImage(active);
+    });
+  }
   bar.addEventListener("mousedown", function(e) {
     e.stopPropagation();
     /* 输入框要正常聚焦与选区；其余按钮按下不抢走正文焦点 */
@@ -4508,6 +4550,20 @@ function vdBindImageResize(root, getEl, meta, onChange) {
     e.preventDefault();
   });
   bar.addEventListener("click", function(e) { e.stopPropagation(); });
+  /* 图片选中态（点击图片出现选中框）下 Delete/Backspace 删图而不是删掉旧光标处的文字；
+     焦点在输入框（题注等）时不拦 */
+  const onKeyDown = function(e) {
+    if (dead || dragging || !pinned || !active) return;
+    if (e.isComposing || (e.key !== "Delete" && e.key !== "Backspace")) return;
+    const t = e.target;
+    if (t && t.closest && t.closest("input,textarea,select")) return;
+    if (capInput.contains(document.activeElement)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    deleteImage(active);
+  };
+  document.addEventListener("keydown", onKeyDown, true);
 
   const el0 = getEl();
   const onMove = function(e) {
@@ -4579,11 +4635,12 @@ function vdBindImageResize(root, getEl, meta, onChange) {
   window.addEventListener("scroll", place, true);
   window.addEventListener("resize", place);
   observeSizes();
-  return { hide: hide, dispose: function() {
+  return { hide: hide, deleteImage: deleteImage, dispose: function() {
     if (dead) return;
     dead = true;
     dragging = false;
     active = null;
+    document.removeEventListener("keydown", onKeyDown, true);
     if (dragMove) document.removeEventListener("mousemove", dragMove);
     if (dragUp) document.removeEventListener("mouseup", dragUp);
     dragMove = null;
@@ -5738,6 +5795,9 @@ export async function openVditorDocView(opts) {
       return true;
     },
     hideImageFrame: function() { if (imgResize && imgResize.hide) imgResize.hide(); },
+    deleteImage: function(img) {
+      return !!(imgResize && imgResize.deleteImage && imgResize.deleteImage(img));
+    },
     setReadOnly: function(on) {
       readOnly = !!on;
       if (on && mentionApi) mentionApi.close();

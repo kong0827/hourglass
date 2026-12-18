@@ -8737,12 +8737,31 @@ function rrdVdHlPopHTML(view){
       + (c.sw ? ' style="--sw:' + c.sw + '"' : "") + '></button>';
   }).join("");
 }
+function rrdVdHeadingNow(){
+  try{
+    var sel = window.getSelection();
+    var node = sel && sel.rangeCount ? sel.getRangeAt(0).startContainer : null;
+    var host = node && (node.nodeType === 1 ? node : node.parentElement);
+    var hit = host && host.closest ? host.closest("h1,h2,h3,h4,h5,h6") : null;
+    return hit ? String(hit.tagName || "").toLowerCase() : "";
+  }catch(e){ return ""; }
+}
+function rrdVdHeadingPopHTML(){
+  var cur = rrdVdHeadingNow();
+  var labels = ["标题 1", "标题 2", "标题 3", "标题 4", "标题 5", "标题 6"];
+  return labels.map(function(t, i){
+    var tag = "h" + (i + 1);
+    return '<button type="button" role="menuitemradio" aria-checked="' + (cur === tag ? "true" : "false")
+      + '" data-hg-kind="heading" data-hg-val="' + tag + '">' + t + '</button>';
+  }).join("");
+}
 function rrdVdToolPopOpen(anchor, kind, view){
   var el = rrdVdToolPopEl();
   rrdVdToolPopView = view;
   el.className = "rde-toolpop" + (kind === "color" || kind === "hl" ? " is-color" : "");
   el.innerHTML = kind === "size" ? rrdVdSizePopHTML(view)
-    : (kind === "hl" ? rrdVdHlPopHTML(view) : rrdVdColorPopHTML(view));
+    : (kind === "heading" ? rrdVdHeadingPopHTML()
+      : (kind === "hl" ? rrdVdHlPopHTML(view) : rrdVdColorPopHTML(view)));
   el.hidden = false;
   var r = anchor.getBoundingClientRect();
   var pw = el.offsetWidth, ph = el.offsetHeight;
@@ -8755,7 +8774,14 @@ function rrdVdToolPopOpen(anchor, kind, view){
 function rrdVdToolPopApply(kind, val){
   var view = rrdVdToolPopView;
   rrdVdToolPopClose();
-  if(!view || typeof view.applyInlineStyle !== "function") return;
+  if(!view) return;
+  if(kind === "heading"){
+    if(typeof view.command !== "function" || !view.command("heading", val)){ toast("标题设置失败，请重试", "warn"); return; }
+    rrdVdToolbarSync(view);
+    setTimeout(reqDocSelRefresh, 60);
+    return;
+  }
+  if(typeof view.applyInlineStyle !== "function") return;
   var prop = kind === "size" ? "font-size" : (kind === "hl" ? "background-color" : "color");
   var value = kind === "size" ? (val ? val + "pt" : "") : String(val || "");
   if(!view.applyInlineStyle(prop, value)){ toast("格式设置失败，请重试", "warn"); return; }
@@ -8981,6 +9007,18 @@ function rrdVditorToolbarTools(view){
       html: '<span class="hg-tbtn hg-tbtn-hl"><span class="hg-hl-glyph">A</span></span>',
       onClick: function(btn){ rrdVdToolPopOpen(btn, "hl", view); } }
   ]);
+  /* 标题下拉：Vditor 自带面板挂在工具条里，会被单行工具条的 overflow 裁掉且点击穿透；
+     改走挂在 body 上的自定义浮层，点选后仍调 view.command 走 Vditor 原生标题转换 */
+  if(view.el && !view.el.__hgHeadingPop){
+    view.el.__hgHeadingPop = true;
+    view.el.addEventListener("click", function(e){
+      var btn = e.target && e.target.closest ? e.target.closest('.vditor-toolbar [data-type="headings"]') : null;
+      if(!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      rrdVdToolPopOpen(btn, "heading", view);
+    }, true);
+  }
   /* 工具条会被 Vditor 重建，重建后按当前选区重画一次 */
   if(typeof view.setToolbarListener === "function"){
     view.setToolbarListener(function(){ rrdVdToolbarSync(view); });
@@ -9099,10 +9137,12 @@ function rrdCtxMenuHTML(kind, payload){
   };
   var sep = '<div class="sep"></div>';
   if(kind === "image"){
-    return item("imgview", "eye", "查看大图", false)
+    var hImg = item("imgview", "eye", "查看大图", false)
       + item("imgcopy", "copy", "复制图片", false)
       + item("imgdownload", "download", "下载图片", false)
       + item("imgurl", "link", "复制图片地址", false);
+    if(payload && payload.editable) hImg += sep + item("imgdelete", "trash", "删除图片", false);
+    return hImg;
   }
   var ed = !!(payload && payload.editable);
   var hasText = !!(payload && payload.text);
@@ -9194,6 +9234,13 @@ function rrdCtxRun(act, payload){
       var src = String(img.currentSrc || img.getAttribute("src") || "");
       if(!src) return;
       UI.copyText(src, "已复制图片地址");
+      return;
+    }
+    if(act === "imgdelete"){
+      var vImg = payload.view;
+      if(vImg && typeof vImg.deleteImage === "function" && vImg.deleteImage(img)) toast("图片已删除", "fs");
+      else toast("删除图片失败，请重试", "warn");
+      return;
     }
     return;
   }
@@ -9395,7 +9442,11 @@ function onRrdReaderContextMenu(e){
   if(img && body.contains(img)){
     e.preventDefault();
     e.stopPropagation();
-    openRrdCtxMenu(e.clientX, e.clientY, "image", { img: img, scope: body });
+    var stImg = rrdInline;
+    var vImg = stImg && stImg.view && stImg.view.el && stImg.view.el.contains(img) ? stImg.view : rrdCtxView();
+    var editableImg = !!(vImg && vImg.el && vImg.el.contains(img)
+      && vImg.el.classList.contains("is-editing") && typeof vImg.deleteImage === "function");
+    openRrdCtxMenu(e.clientX, e.clientY, "image", { img: img, scope: body, view: vImg, editable: editableImg });
     return;
   }
   /* 就地编辑的画布：与整页编辑共用站内右键菜单 */

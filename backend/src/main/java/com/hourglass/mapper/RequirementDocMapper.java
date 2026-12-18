@@ -38,7 +38,8 @@ public interface RequirementDocMapper {
     RequirementDoc selectByIdAny(@Param("id") String id);
 
     /**
-     * 全局搜索：与列表共用 keywordWhere 谓词（≥2 字走全文索引，单字 LIKE 兜底，覆盖标题/摘要/正文）。
+     * 全局搜索：与列表共用 keywordWhere 谓词（统一 LIKE 子串匹配，覆盖标题/摘要/正文）。
+     * keyword 需由调用方按 LIKE 规则转义 % _ \（RequirementDocService.likePattern），SQL 侧 ESCAPE '\'。
      * 草稿可见口径与列表一致：仅作者本人与空间 owner/admin 能命中，
      * seeAllDrafts 为 true 时（特权角色）不做该过滤。
      */

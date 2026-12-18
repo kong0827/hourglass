@@ -3926,8 +3926,8 @@ public class RequirementDocService {
         return value == null ? "（空）" : String.valueOf(value);
     }
 
-    /** LIKE 通配符转义：用户输入里的 % _ \ 按字面匹配（SQL 侧 ESCAPE '\'） */
-    private static String likePattern(String kw) {
+    /** LIKE 通配符转义：用户输入里的 % _ \ 按字面匹配（SQL 侧 ESCAPE '\'）；列表与全局搜索共用 */
+    public static String likePattern(String kw) {
         if (kw == null || kw.isEmpty()) {
             return null;
         }

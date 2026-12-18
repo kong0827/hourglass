@@ -55,18 +55,16 @@
     </if>
   </sql>
 
-  <!-- 列表与全局搜索共用的关键字谓词：同一口径，避免「列表能搜到、全局搜不到」 -->
+  <!-- 列表与全局搜索共用的关键字谓词：同一口径，避免「列表能搜到、全局搜不到」。
+       统一走 LIKE 子串匹配：fulltext 的 ngram 2-gram OR 语义会把只有共享两字片段的
+       无关文档也命中（搜「审计甲」能搜出「审计乙」），且短查询容易误命中长度接近的串。
+       keyword 由服务端按 likePattern 转义 % _ \，SQL 侧统一 ESCAPE '\'。 -->
   <sql id="keywordWhere">
-    <choose>
-      <when test="keyword != null and keyword != '' and keyword.length() >= 2">
-        AND MATCH(d.title, d.content_brief, d.content) AGAINST (#{keyword} IN NATURAL LANGUAGE MODE)
-      </when>
-      <when test="keyword != null and keyword != ''">
-        AND (d.title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\'
-             OR d.content_brief LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\'
-             OR d.content LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\')
-      </when>
-    </choose>
+    <if test="keyword != null and keyword != ''">
+      AND (d.title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\'
+           OR d.content_brief LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\'
+           OR d.content LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\')
+    </if>
   </sql>
 
   <select id="searchVisible" resultType="com.hourglass.dto.SearchHit">
@@ -180,12 +178,9 @@
     LEFT JOIN req_doc_watch w ON w.doc_id = d.id AND w.workspace_id = d.workspace_id AND w.user_id = #{userId}
     WHERE <include refid="listWhere"/>
     <choose>
-      <when test="keyword != null and keyword != '' and keyword.length() >= 2">
-        ORDER BY MATCH(d.title, d.content_brief, d.content) AGAINST (#{keyword} IN NATURAL LANGUAGE MODE) DESC,
-                 d.updated_at DESC, d.id
-      </when>
       <when test="keyword != null and keyword != ''">
         ORDER BY (d.title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\') DESC,
+                 (d.content_brief LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\') DESC,
                  d.updated_at DESC, d.id
       </when>
       <otherwise>

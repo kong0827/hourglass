@@ -121,7 +121,7 @@ public class SearchService {
         boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
         if (wants(query, "doc")) {
             List<SearchHit> docHits = docMapper.searchFiltered(workspaceId, viewerId, userId, seeAllDrafts,
-                    q, query.getReqId(), query.getStatus(), query.getOwner(),
+                    RequirementDocService.likePattern(q), query.getReqId(), query.getStatus(), query.getOwner(),
                     query.getFrom(), query.getTo(), per, offset);
             for (SearchHit h : docHits) {
                 h.setSnippet(snippetAround(h.getSnippet(), q));
