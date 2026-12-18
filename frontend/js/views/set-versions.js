@@ -2112,7 +2112,7 @@ if(typeof document !== "undefined"){
   });
   document.addEventListener("keydown", function(e){
     if(document.body.dataset.view !== "set-versions" || !host) return;
-    if(e.key === "Escape" && e.target && e.target.matches("[data-sv-q]") && state.q){
+    if(e.key === "Escape" && e.target && e.target.matches && e.target.matches("[data-sv-q]") && state.q){
       e.preventDefault();
       state.q = "";
       render();

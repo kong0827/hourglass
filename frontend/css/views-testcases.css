@@ -742,6 +742,8 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 /* 元信息两行键值：第一行是归属（模块 / 需求 / 工作项），第二行是执行口径（步骤 / 前置 / 执行人） */
 .tc-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;row-gap:3px;min-width:0;margin-top:2px;font-size:12px;color:var(--text-2);}
 .tc-row .tc-meta{flex-wrap:nowrap;overflow:hidden;}
+/* 行内元信息不逐个收缩：否则每段都被压成一两个字；放不下时整段在行尾裁掉 */
+.tc-row .tc-meta .tc-kv{flex:none;}
 .tc-meta .tc-kv{display:inline-flex;align-items:baseline;gap:var(--space-1);min-width:0;max-width:100%;}
 .tc-meta em{font-style:normal;font-size:11px;color:var(--text-3);white-space:nowrap;}
 .tc-meta .nw{flex:none;white-space:nowrap;}
@@ -762,6 +764,11 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .tc-menu button:hover{background:var(--surface-hover);}
 .tc-menu button.danger{color:var(--danger-fg);}
 .tc-menu-sep{height:1px;margin:4px 2px;background:var(--border);}
+/* 操作列过宽会挤压标题列：由 syncTcColumnWidth 按实际宽度给分段加类，
+   把次要动作收进行尾 ⋯ 菜单（菜单里会补上对应项），标题列保住最小可读宽度 */
+.tc-scope-compact .tc-acts > [data-tc-bug],
+.tc-scope-compact .tc-acts > [data-tc-defect]{display:none;}
+.tc-scope-tight .tc-acts > [data-tc-runs]{display:none;}
 .tc-acts .btn.tc-retest{color:var(--warning-fg);border-color:var(--warning-border);background:var(--warning-soft);}
 .tc-acts .btn.tc-retest:hover{border-color:var(--warning);color:var(--warning-fg);background:var(--warning-soft);}
 .tc-retest-flag{color:var(--warning-fg);font-weight:600;}
@@ -914,9 +921,9 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .case-task-option-title{font-size:13px;color:var(--text);line-height:1.35;word-break:break-all;}
 .case-task-option-meta{font-size:12px;color:var(--text-3);}
 .case-task-hint{margin-top:4px;}
-@media (max-width:1180px){
+@media (max-width:1360px){
   .tc-row,.tc-thead{grid-template-columns:18px 48px minmax(0,1fr) 84px 80px var(--tc-acts-w, 96px);}
-  .view.tc-single .tc-row:not(.plan-case):not(.plan-row),.view.tc-single .tc-thead{grid-template-columns:18px 48px minmax(0,1fr) 84px 80px 130px;}
+  .view.tc-single .tc-row:not(.plan-case):not(.plan-row),.view.tc-single .tc-thead{grid-template-columns:18px 48px minmax(0,1fr) 84px 80px var(--tc-acts-w, 130px);}
   .tc-c-mod,.tc-c-pri,.tc-c-time{display:none;}
   .tc-thead > :nth-child(4),.tc-thead > :nth-child(5),.tc-thead > :nth-child(8){display:none;}
   .tc-acts{justify-content:flex-start;}

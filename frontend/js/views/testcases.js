@@ -6713,6 +6713,7 @@ function tcActsWidth(scope){
   }
   return w;
 }
+var TC_MIN_MAIN = 220;
 function syncTcColumnWidth(){
   var list = $("tcList");
   if(!list) return;
@@ -6720,8 +6721,25 @@ function syncTcColumnWidth(){
   var scopes = list.querySelectorAll(".tc-group-rows, .tc-seg-body");
   var targets = scopes.length ? scopes : [list];
   for(var i = 0; i < targets.length; i++){
-    var w = tcActsWidth(targets[i]);
-    if(w) targets[i].style.setProperty("--tc-acts-w", Math.ceil(w) + "px");
+    var sc = targets[i];
+    sc.classList.remove("tc-scope-compact", "tc-scope-tight");
+    var w = tcActsWidth(sc);
+    if(!w) continue;
+    sc.style.setProperty("--tc-acts-w", Math.ceil(w) + "px");
+    /* 操作列过宽会把标题列压成几个字：先把缺陷/转缺陷收进行尾 ⋯ 菜单，仍不够再把「记录」也收进去。
+       隐藏的按钮仍在 DOM 里，openCaseRowMenu 会按需补出对应菜单项 */
+    var main = sc.querySelector(".tc-main");
+    if(main && main.getBoundingClientRect().width < TC_MIN_MAIN){
+      sc.classList.add("tc-scope-compact");
+      w = tcActsWidth(sc) || w;
+      sc.style.setProperty("--tc-acts-w", Math.ceil(w) + "px");
+      main = sc.querySelector(".tc-main");
+      if(main && main.getBoundingClientRect().width < TC_MIN_MAIN){
+        sc.classList.add("tc-scope-tight");
+        w = tcActsWidth(sc) || w;
+        sc.style.setProperty("--tc-acts-w", Math.ceil(w) + "px");
+      }
+    }
   }
 }
 function caseTableHeadHTML(){
@@ -17664,17 +17682,45 @@ function openCaseRowMenu(anchor){
   var el = document.createElement("div");
   el.className = "tc-menu";
   el.setAttribute("role", "menu");
+  /* 列窄时行内按钮会被收起来（窄屏断点或 tc-scope-compact / tc-scope-tight）：
+     按实际是否可见把对应动作补进菜单，保证每个动作都还能点到 */
+  var row = anchor.closest ? anchor.closest(".tc-row") : null;
+  function actHidden(sel){
+    var b = row && row.querySelector(".tc-acts > " + sel);
+    return b && getComputedStyle(b).display === "none" ? b : null;
+  }
+  var extra = "";
+  if(actHidden("[data-tc-bug]")){
+    var cb = caseById(id);
+    var retest = !!(cb && cb.latestBugResolved && cb.latestStatus === "failed" && latestRunUsesBug(cb));
+    extra += '<button type="button" role="menuitem" data-tc-mbug="' + esc(id) + '">'
+      + (retest ? icon("refresh", 13) + ' 打开缺陷并复测' : icon("alert", 13) + ' 打开关联缺陷') + '</button>';
+  }
+  if(actHidden("[data-tc-defect]")){
+    extra += '<button type="button" role="menuitem" data-tc-mdefect="' + esc(id) + '">' + icon("alert", 13) + ' 转缺陷</button>';
+  }
+  if(actHidden("[data-tc-runs]")){
+    extra += '<button type="button" role="menuitem" data-tc-mruns="' + esc(id) + '">' + icon("clock", 13) + ' 执行记录</button>';
+  }
   el.innerHTML = '<button type="button" role="menuitem" data-tc-edit="' + esc(id) + '">' + icon("edit", 13) + ' 编辑用例</button>'
     + '<button type="button" role="menuitem" data-tc-copy="' + esc(id) + '">' + icon("copy", 13) + ' 复制用例</button>'
+    + (extra ? '<div class="tc-menu-sep" role="none"></div>' + extra : "")
     + '<div class="tc-menu-sep" role="none"></div>'
     + '<button type="button" role="menuitem" class="danger" data-tc-del="' + esc(id) + '">' + icon("trash", 13) + ' 删除用例</button>';
   el.addEventListener("click", function(e){
-    var b = e.target.closest("[data-tc-edit],[data-tc-copy],[data-tc-del]");
+    var b = e.target.closest("[data-tc-edit],[data-tc-copy],[data-tc-del],[data-tc-mbug],[data-tc-mdefect],[data-tc-mruns]");
     if(!b) return;
     UI.closeAllPops();
     if(b.hasAttribute("data-tc-edit")) openEditDialog(b.dataset.tcEdit);
     else if(b.hasAttribute("data-tc-copy")) copyCase(b.dataset.tcCopy);
-    else removeCase(b.dataset.tcDel);
+    else if(b.hasAttribute("data-tc-del")) removeCase(b.dataset.tcDel);
+    else if(b.hasAttribute("data-tc-mbug")){
+      var cb2 = caseById(b.dataset.tcMbug);
+      if(cb2 && cb2.latestBugTaskId) openTaskById(cb2.latestBugTaskId);
+      else toast("未找到关联缺陷，可能已被删除", "warn");
+    }
+    else if(b.hasAttribute("data-tc-mdefect")) openDefectDialog(b.dataset.tcMdefect);
+    else openRunsDialog(b.dataset.tcMruns);
   });
   UI.openPop(el, anchor, { align: "right", onClose: function(){ el.remove(); } });
 }

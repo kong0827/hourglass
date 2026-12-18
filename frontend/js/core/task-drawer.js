@@ -3327,6 +3327,8 @@ function refreshOwnerSelect(){
   var name = sel ? (sel.dataset.name !== undefined ? sel.dataset.name : sel.textContent) : "";
   var uid = sel && sel.value !== "__text__" && sel.value !== "__none__" ? sel.value : "";
   populateOwnerSelect(name, uid);
+  /* 成员花名册异步到位后刷新头部摘要，避免一直停在「负责人（加载中）」 */
+  syncDrawerHead();
 }
 function ownerPick(){
   if(!iOwner || iOwner.tagName !== "SELECT") return {name:null, userId:null};
