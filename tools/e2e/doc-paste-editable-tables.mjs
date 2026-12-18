@@ -119,6 +119,36 @@ async function runBrowserRegression() {
     + '<tr><td style="border:1px solid #CBCDD1;padding:8px"><p style="margin:0;color:#cf1322">客户信息</p></td><td><strong>文本框</strong></td><td><p>第一行 | 值</p><p><span style="background-color:#FEF0C7">第二行</span><a href="https://example.com/cell">链接</a></p></td></tr>'
     + '<tr><td>页面顶部</td><td>按钮</td><td>查看详情</td></tr></tbody></table>';
   const wecom = '<style>.doc{font-size:14px;color:#10141A}.wrap{background:#fff;min-height:700px;padding-top:680px;margin-top:120px}</style><div class="doc"><h3>2.5.3 A2 — 客户信息</h3><div class="wrap">' + grid + '</div><p>结束段落</p></div>';
+  const wecomTd = 'border:1px solid #E5E6EB;padding:8px 12px;';
+  const wecomMulti = '<style>.wc-doc{font-size:14px;color:#1F2329;line-height:1.6}</style><div class="wc-doc">'
+    + '<div style="background-color:rgb(255, 255, 255);text-align:justify;padding:8px 0">'
+    + '<h3>用户及使用场景</h3>'
+    + '<table style="border-collapse:collapse;width:600px"><colgroup><col style="width:120px"><col style="width:180px"></colgroup><tbody>'
+    + '<tr><th style="' + wecomTd + 'background-color:#ffffff"><div style="background-color:rgb(255, 255, 255)">角色</div></th><th style="' + wecomTd + 'background-color:#fff"><div style="background-color:white">使用场景</div></th></tr>'
+    + '<tr><td style="' + wecomTd + '"><div style="background-color:transparent">业务经办</div></td><td style="' + wecomTd + '"><div style="background-color:rgba(255, 255, 255, 1)">接收系统派发的季度待办</div></td></tr>'
+    + '<tr><td style="' + wecomTd + '"><section style="background-color:rgba(0, 0, 0, 0)">合规部审核人员</section></td><td style="' + wecomTd + '"><div style="background-color:#ffffff">复核填报完整性</div></td></tr>'
+    + '</tbody></table></div>'
+    + '<h3>角色-页面权限矩阵</h3>'
+    + '<table style="border-collapse:collapse;width:750px"><colgroup><col style="width:150px"><col style="width:200px"><col style="width:200px"><col style="width:200px"></colgroup><tbody>'
+    + '<tr><th style="' + wecomTd + 'background-color:#F2F3F5"><div style="background-color:transparent">页面</div></th><th style="' + wecomTd + 'background-color:#F2F3F5">业务经办</th><th style="' + wecomTd + 'background-color:#F2F3F5">二级部门负责人</th><th style="' + wecomTd + 'background-color:#F2F3F5">合规管理员</th></tr>'
+    + '<tr><td style="' + wecomTd + '"><div style="background-color:transparent">业务流程查询</div></td><td style="' + wecomTd + '">√ 本人</td><td style="' + wecomTd + '">√ 本二级部门</td><td style="' + wecomTd + '">— 走后台查询</td></tr>'
+    + '</tbody></table></div>';
+  outputs.wecomMultiEditable = await window.convert(wecomMulti, { editableTables: true });
+  check("WeCom tables with neutral cell backgrounds stay editable", !outputs.wecomMultiEditable.includes('<table') && outputs.wecomMultiEditable.includes('用户及使用场景') && outputs.wecomMultiEditable.includes('角色-页面权限矩阵'), outputs.wecomMultiEditable.slice(0, 260));
+  check("WeCom multiple table widths all become metadata", outputs.wecomMultiEditable.includes('"cols":[120,180]') && outputs.wecomMultiEditable.includes('"cols":[150,200,200,200]'), outputs.wecomMultiEditable);
+  check("neutral white and transparent backgrounds are stripped from markdown", !/background-color:(?:rgb\(255, 255, 255\)|white|transparent)|rgba\(255, 255, 255, 1\)|rgba\(0, 0, 0, 0\)/i.test(outputs.wecomMultiEditable));
+  const cellBgOnly = '<table><tr><td><div style="background-color:#FEF0C7">高亮文字</div></td><td>普通</td></tr></table>';
+  const cellBgOnlyMd = await window.convert(cellBgOnly, { editableTables: true });
+  check("cell block with only highlight background becomes editable", !cellBgOnlyMd.includes('<table') && /background-color:#FEF0C7/.test(cellBgOnlyMd), cellBgOnlyMd);
+  const justifyWrap = '<div style="text-align:justify;background-color:#fff;padding:10px">' + grid + '</div>';
+  const justifyMd = await window.convert(justifyWrap, { editableTables: true });
+  check("neutral wrapper alignment does not force table into HTML", !justifyMd.includes('<table') && justifyMd.includes('"cols":[120,180,300]'), justifyMd.slice(0, 220));
+  const hexTransparent = '<table><tr><td><div style="background-color:#00000000">透明黑</div></td><td><section style="background-color:#ffffff00">透明白</section></td></tr></table>';
+  const hexTransparentMd = await window.convert(hexTransparent, { editableTables: true });
+  check("hex transparent backgrounds do not block editable tables", !hexTransparentMd.includes('<table') && hexTransparentMd.includes('透明黑') && hexTransparentMd.includes('透明白'), hexTransparentMd);
+  const singleFlexCell = '<table><tr><th>标题</th><th>说明</th></tr><tr><td><div style="display:flex;align-items:center"><div>单列内容</div></div></td><td>普通</td></tr></table>';
+  const singleFlexMd = await window.convert(singleFlexCell, { editableTables: true });
+  check("single-column flex wrapper inside cell stays editable", !singleFlexMd.includes('<table') && singleFlexMd.includes('单列内容'), singleFlexMd);
   const feishu = '<meta charset="utf-8"><style>'
     + '.lark-doc{font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#1F2329;font-size:15px;line-height:1.7}'
     + '.lark-table{border-collapse:collapse;width:100%}.lark-table td,.lark-table th{border:1px solid #DEE0E3;padding:8px 10px;vertical-align:middle}'
@@ -387,6 +417,34 @@ async function runBrowserRegression() {
   await reset(manySaved);
   const reopenedMany = Array.from(editor().querySelectorAll('table')).filter(t => !t.closest('[data-type="html-block"]'));
   check("multiple table widths stay aligned after save and reopen", reopenedMany.length === 3 && reopenedMany[1].rows[0].cells[0].style.width === '20%' && reopenedMany[2].rows[0].cells[0].style.width === '25%');
+  await reset(); await paste(wecomMulti, '用户及使用场景\n角色 使用场景\n角色-页面权限矩阵');
+  const wcEditable = Array.from(editor().querySelectorAll('table')).filter(t => !t.closest('[data-type="html-block"]'));
+  check("WeCom multi-table paste makes every table editable", wcEditable.length === 2 && !editor().querySelector('[data-type="html-block"] table'), editor().innerHTML.slice(0, 500));
+  let wcWidthAfterDrag = '40%';
+  if (wcEditable.length === 2) {
+    const first = wcEditable[0];
+    check("WeCom first table restores source column widths", first.rows[0].cells[0].style.width === '40%' && first.rows[0].cells[1].style.width === '60%', first.rows[0].cells[0].style.width + ' / ' + first.rows[0].cells[1].style.width);
+    check("WeCom second table restores source column widths", wcEditable[1].rows[0].cells[0].style.width === '20%' && wcEditable[1].rows[0].cells[1].style.width === '26.67%', wcEditable[1].rows[0].cells[0].style.width + ' / ' + wcEditable[1].rows[0].cells[1].style.width);
+    context(first.rows[1].cells[0]);
+    check("WeCom first table exposes context operations", !!document.querySelector('.hg-vd-table-ctx:not([hidden]) [data-hg-tc="select-all"]'));
+    action('select-all');
+    const wcSelectRange = document.createRange(); wcSelectRange.selectNodeContents(first.rows[1].cells[0]); const wcSelection = window.getSelection(); wcSelection.removeAllRanges(); wcSelection.addRange(wcSelectRange);
+    check("WeCom table text can be selected", wcSelection.toString().replace(/\u200b/g, '').includes('业务经办'), JSON.stringify(wcSelection.toString()));
+    wcSelection.removeAllRanges();
+    check("WeCom first table select-all covers every cell", first.querySelectorAll('[data-hg-selected="1"]').length === 6);
+    let wcCell = first.rows[0].cells[0];
+    let wcRect = wcCell.getBoundingClientRect();
+    const wcOld = wcCell.style.width;
+    wcCell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: wcRect.right - 1, clientY: wcRect.top + wcRect.height / 2 }));
+    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, buttons: 1, clientX: wcRect.right + 35, clientY: wcRect.top + wcRect.height / 2 }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: wcRect.right + 35, clientY: wcRect.top + wcRect.height / 2 }));
+    check("WeCom first table column drag changes width", wcCell.style.width !== wcOld, wcOld + ' -> ' + wcCell.style.width);
+    wcWidthAfterDrag = wcCell.style.width;
+  }
+  const wcSaved = view.getMarkdown(); outputs.wecomMultiSaved = wcSaved;
+  await reset(wcSaved);
+  const wcReopened = Array.from(editor().querySelectorAll('table')).filter(t => !t.closest('[data-type="html-block"]'));
+  check("WeCom multi-table widths survive save and reopen", wcReopened.length === 2 && wcReopened[0].rows[0].cells[0].style.width === wcWidthAfterDrag && wcReopened[1].rows[0].cells[0].style.width === '20%', wcReopened.map(t => t.rows[0].cells[0].style.width).join(' / '));
   await reset(saved);
   window.reopenEvidence = reset;
   const knownIssues = outputs.redoWidthMetadataPresent ? [] : ['撤销并重做后保存未带回列宽元数据'];

@@ -14002,7 +14002,7 @@ function bindRrdReplyBox(){
     loadMembers: function(){
       var docId = rrdCommentsDocId;
       if(!docId) return Promise.reject(new Error("未打开文档"));
-      return API.get("/api/req-docs/" + encodeURIComponent(docId) + "/mention-candidates");
+      return API.getAllPages("/api/req-docs/" + encodeURIComponent(docId) + "/mention-candidates");
     }
   });
   ta.addEventListener("input", function(){

@@ -46489,10 +46489,40 @@ function htmlToMarkdown(html){
 var RICH_INLINE_PROPS = ["color", "background-color", "font-size", "font-family", "font-weight",
   "font-style", "line-height", "letter-spacing", "text-decoration", "text-decoration-line",
   "text-transform", "vertical-align", "white-space"];
-function pickRichStyle(el){
+function isNeutralBackground(value){
+  var v = String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if(!v) return true;
+  if(/^(?:transparent|none|inherit|initial|unset|white)$/.test(v)) return true;
+  var hex = /^#([0-9a-f]+)$/.exec(v);
+  if(hex){
+    var h = hex[1];
+    if(h === 'fff' || h === 'ffff') return true;
+    if(h.length === 4 && h.charAt(3) === '0') return true;
+    if(h === 'ffffff' || h === 'ffffffff') return true;
+    if(h.length === 8 && h.slice(6) === '00') return true;
+  }
+  var m = /^(?:rgba?|hsla?)\(([^()]*)\)$/.exec(v);
+  if(m){
+    var parts = m[1].split(/\s*[,/]\s*|\s+/).filter(function(part){ return part !== ""; });
+    if(parts.length >= 4){
+      var alpha = parts[3];
+      var n = parseFloat(alpha);
+      if(alpha === "0" || alpha === "0%" || n === 0) return true;
+    }
+    if(parts.length >= 3 && parts[0] === "255" && parts[1] === "255" && parts[2] === "255"){
+      var a4 = parts[3];
+      if(a4 === undefined) return true;
+      var an = parseFloat(a4);
+      if(a4 === "1" || a4 === "100%" || an === 1) return true;
+    }
+  }
+  return false;
+}
+function pickRichStyle(el, skipNeutralBg){
   var out = [];
   parseTableStyleDecls(el.getAttribute("style") || "").forEach(function(d){
     if(RICH_INLINE_PROPS.indexOf(d[0]) < 0) return;
+    if(skipNeutralBg && d[0] === "background-color" && isNeutralBackground(d[1])) return;
     var pair = d[0] + ":" + d[1];
     if(out.indexOf(pair) < 0) out.push(pair);
   });
@@ -46503,7 +46533,12 @@ function pickRichStyle(el){
   return out.join(";");
 }
 function tableHasMergedCells(table){
-  return !!table.querySelector('[rowspan]:not([rowspan="1"]), [colspan]:not([colspan="1"])');
+  var cells = table.querySelectorAll("td,th");
+  for(var i = 0; i < cells.length; i += 1){
+    var rs = cells[i].rowSpan, cs = cells[i].colSpan;
+    if((rs && rs !== 1) || (cs && cs !== 1)) return true;
+  }
+  return false;
 }
 function richAttr(value){
   return String(value == null ? "" : value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -47266,9 +47301,35 @@ function parseHtmlInert(html){
     return box;
   }
 }
+/* 单元格里的块容器：只有真正的布局盒（多列 flex/grid 或带间距/边框的非中性底色块）
+   才需要整表保留 HTML；企微等来源常在单元格里套一层白底/透明底或单列对齐 <div>，这类中性样式
+   不该把普通表格挡在可编辑之外 */
+function cellFlexIsNoise(el){
+  var blocks = 0;
+  for(var i = 0; i < el.children.length; i += 1){
+    if(!isRichBlockChild(el.children[i])) continue;
+    blocks += 1;
+    if(blocks > 1) return false;
+  }
+  return true;
+}
+function pastedTableCellNeedsBox(el){
+  var decls = parseTableStyleDecls(el.getAttribute("style") || "");
+  for(var i = 0; i < decls.length; i += 1){
+    var prop = decls[i][0];
+    var value = String(decls[i][1]).trim().toLowerCase();
+    if(prop === "display" && /^(?:inline-)?(?:flex|grid)$/.test(value) && !cellFlexIsNoise(el)) return true;
+    if(prop === "background-color" && !isNeutralBackground(value)){
+      for(var j = 0; j < decls.length; j += 1){
+        if(/^(?:padding|border|margin|width|height|min-width|max-width|min-height|max-height)(?:-.+)?$/.test(decls[j][0])) return true;
+      }
+    }
+  }
+  return false;
+}
 function pastedTableIsEditable(table){
   if(tableHasMergedCells(table) || table.querySelector("table,caption,tfoot,pre,ul,ol,details")) return false;
-  if(Array.prototype.some.call(table.querySelectorAll("div,section,article"), blockNeedsBox)) return false;
+  if(Array.prototype.some.call(table.querySelectorAll("div,section,article"), pastedTableCellNeedsBox)) return false;
   // Lute 保存管道表时会吞掉行内代码中竖线前的反斜线。
   if(Array.prototype.some.call(table.querySelectorAll("code"), function(code){ return /\\\|/.test(code.textContent || ""); })) return false;
   var rows = Array.prototype.slice.call(table.rows || []);
@@ -47287,14 +47348,15 @@ function prepareEditablePaste(box){
     var neutral = decls.every(function(d){
       if(d[0] === "display" && /flex|grid/i.test(d[1])) return false;
       if(d[0] !== "background-color") return true;
-      return /^(?:transparent|white|#fff|#ffffff|rgba?\(\s*255\s*,\s*255\s*,\s*255(?:\s*,\s*1)?\s*\)|rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(d[1]);
+      return isNeutralBackground(d[1]);
     });
     if(!neutral) return;
     var kept = decls.filter(function(d){
-      return !/^(?:height|min-height|max-height|width|min-width|max-width|margin(?:-.+)?|padding(?:-.+)?|background-color)$/.test(d[0]);
+      return !/^(?:height|min-height|max-height|width|min-width|max-width|margin(?:-.+)?|padding(?:-.+)?|background-color|text-align|text-indent)$/.test(d[0]);
     });
     if(kept.length) el.setAttribute("style", declsToText(kept));
     else el.removeAttribute("style");
+    if(el.hasAttribute("align")) el.removeAttribute("align");
   });
 }
 
@@ -47306,15 +47368,15 @@ function editablePastedTable(table, td){
       var box = cell.ownerDocument.createElement("div");
       box.innerHTML = cell.innerHTML;
       box.querySelectorAll(RICH_BLOCK_TAGS).forEach(function(el){
-        var style = pickRichStyle(el);
+        var style = pickRichStyle(el, true);
         if(style) el.setAttribute("style", style);
         else el.removeAttribute("style");
         el.removeAttribute("align");
         el.style.removeProperty("background-color");
-        var bg = pickRichStyle(el);
+        var bg = pickRichStyle(el, true);
         if(style !== bg && style) wrapInlineRuns(el, style, null);
       });
-      var st = pickRichStyle(cell);
+      var st = pickRichStyle(cell, true);
       if(st) wrapInlineRuns(box, st, null);
       wrapBlockStyles(box);
       return td.turndown(box.innerHTML).trim().replace(/\r\n?/g, "\n")
@@ -154268,7 +154330,7 @@ function bindRrdReplyBox(){
     loadMembers: function(){
       var docId = rrdCommentsDocId;
       if(!docId) return Promise.reject(new Error("未打开文档"));
-      return API.get("/api/req-docs/" + encodeURIComponent(docId) + "/mention-candidates");
+      return API.getAllPages("/api/req-docs/" + encodeURIComponent(docId) + "/mention-candidates");
     }
   });
   ta.addEventListener("input", function(){
@@ -255364,6 +255426,6 @@ window.__HG_MODULES__["riskregister"] = __NS["views/riskregister.js"];
 window.__HG_MODULES__["reminders"] = __NS["views/reminders.js"];
 })();
 </script>
-<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-12-18 08:06</span></div>
+<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-12-18 09:03</span></div>
 </body>
 </html>
