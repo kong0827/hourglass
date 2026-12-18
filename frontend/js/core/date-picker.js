@@ -203,11 +203,11 @@ function open(input) {
   try { input.focus({ preventScroll: true }); } catch (e) { /* noop */ }
 }
 
-/* 浮层（.menu）内的日期输入：面板嵌进宿主浮层，不能走 UI.openPop——
-   那会先关闭宿主菜单，把「新建版本」等正在填写的表单一起收掉。 */
+/* 浮层（.menu）内的日期输入：用 keep 作为嵌套浮层挂在 body 上，宿主菜单保持打开。
+   面板不能嵌进宿主 .menu：宿主带入场动画与滚动裁切，fixed 子元素会被当成宿主盒内元素裁掉。
+   也不能走普通 open()：那会先 closeAllPops，把正在填写的宿主菜单一起收掉。 */
 function openNested(input) {
-  var host = input.closest ? input.closest(".menu") : null;
-  if (!host) return;
+  if (!input.closest || !input.closest(".menu")) return;
   if (active && active.input === input) { closeActive(); return; }
   closeActive();
   input.readOnly = true;
@@ -226,43 +226,23 @@ function openNested(input) {
       commit(input, v);
     }
   });
-  el.style.position = "fixed";
-  host.appendChild(el);
-
-  function place() {
-    var r = input.getBoundingClientRect();
-    var w = el.offsetWidth || PANEL_W, h = el.offsetHeight || 300;
-    var left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-    var top = r.bottom + 6;
-    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
-    el.style.left = left + "px";
-    el.style.top = top + "px";
+  /* 宿主菜单的 Esc 监听挂在 document 捕获阶段且先注册；这里在 window 捕获阶段先拦下，只收面板不关宿主 */
+  function onEsc(e) {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    closeActive();
   }
-  place();
-
-  function close() {
-    if (active && active.el === el) active = null;
-    document.removeEventListener("pointerdown", onDown, true);
-    window.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("scroll", place, true);
-    window.removeEventListener("resize", place);
-    el.remove();
-    input.setAttribute("aria-expanded", "false");
-  }
-  function onDown(e) {
-    if (!document.contains(host)) { close(); return; }
-    if (el.contains(e.target) || e.target === input) return;
-    close();
-  }
-  function onKey(e) {
-    if (e.key === "Escape") { e.stopPropagation(); close(); }
-  }
-  document.addEventListener("pointerdown", onDown, true);
-  /* 挂在 window 上：宿主菜单的 Esc 监听在 document 捕获阶段（先注册先触发），
-     这里必须更早拦下，否则 Esc 会把正在填写的宿主浮层一起关掉。 */
-  window.addEventListener("keydown", onKey, true);
-  window.addEventListener("scroll", place, true);
-  window.addEventListener("resize", place);
+  var close = UI.openPop(el, input, {
+    keep: true,
+    align: "left",
+    onClose: function () {
+      window.removeEventListener("keydown", onEsc, true);
+      el.remove();
+      input.setAttribute("aria-expanded", "false");
+      if (active && active.el === el) active = null;
+    }
+  });
+  window.addEventListener("keydown", onEsc, true);
   active = { input: input, el: el, close: close };
   /* 焦点移进面板：回车/空格只作用于日期格，不再冒泡触发宿主表单的提交快捷 */
   var first = el.querySelector(".dp-day.is-sel:not([disabled])") || el.querySelector(".dp-day.is-today:not([disabled])")
