@@ -22,7 +22,7 @@ import { $, attachCount, attachList, btnActualAdd, btnCommentAttach, btnCommentS
 import { icon } from "./icons.js";
 import { mountSingleScope, openProjectScope } from "./project-scope-selector.js";
 import { createMentionPicker } from "./mention-picker.js";
-import { canCloseBug, canEditReq, canEditTask, canFileDefect, canTestProject, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
+import { canActDefectTest, canClaimTest, canCloseBug, canDefectRetestMove, canEditReq, canEditTask, canFileDefect, canTestProject, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
 import { loadRunningTimer } from "./task-actions.js";
 import { buildNlChanges, demandLabel, fmtDue, loadNlContext, parseTaskCommand } from "./nl-edit.js";
 import { taskPayloadWith } from "./shortcuts.js";
@@ -796,16 +796,20 @@ function renderReadTestCard(){
       : "测试负责人只承接「待测试 / 测试中」这一段，不改变负责人。";
   }
   var acts = $("readTestActs");
-  if(acts) acts.hidden = !(editable && (col === "test" || col === "testing"));
+  if(acts) acts.hidden = !((editable || canActDefectTest(t)) && (col === "test" || col === "testing"));
   var claimable = col === "test" || (col === "testing" && !t.testOwnerUserId);
+  var canStartTest = editable || canDefectRetestMove(t, "testing");
+  var canClaimNow = editable || canClaimTest(t.reqId);
+  var canRejectTest = editable || canDefectRetestMove(t, "doing");
+  var canPassTest = editable || canDefectRetestMove(t, "done");
   if($("readTestClaim")){
-    $("readTestClaim").hidden = !claimable;
+    $("readTestClaim").hidden = !claimable || !(col === "test" ? canStartTest : canClaimNow);
     $("readTestClaim").textContent = col === "test"
       ? (t.testOwnerUserId ? "开始测试" : "开始测试并认领")
       : "认领测试";
   }
-  if($("readTestReject")) $("readTestReject").hidden = col !== "testing";
-  if($("readTestPass")) $("readTestPass").hidden = col !== "testing";
+  if($("readTestReject")) $("readTestReject").hidden = col !== "testing" || !canRejectTest;
+  if($("readTestPass")) $("readTestPass").hidden = col !== "testing" || !canPassTest;
   if($("readTestHint")) $("readTestHint").textContent = col === "test"
     ? "开始测试 → 记录开始时间并认领为测试负责人；也可以先改派给其他人。"
     : (t.testOwnerUserId
@@ -2807,10 +2811,12 @@ function applyDrawerReadOnly(readOnly){
       if(b.dataset.type !== "bug") b.disabled = true;
     });
   }
-  if(drawerStatusPill) drawerStatusPill.disabled = !!readOnly;
-  if(btnFootStatus) btnFootStatus.disabled = !!readOnly;
-  /* 终态「已取消」：状态下拉与切换入口都锁死，只能走「恢复工作项」，避免把卡片悄悄复活 */
+  /* 可测试档位在缺陷回归列（待测试/测试中）仍可切换状态，其余只读字段维持锁定 */
   var termTask = rt.editingId ? (taskById(rt.editingId) || taskCacheExtra[rt.editingId]) : null;
+  var canRetestStatus = !!(termTask && canActDefectTest(termTask));
+  if(drawerStatusPill) drawerStatusPill.disabled = !!readOnly && !canRetestStatus;
+  if(btnFootStatus) btnFootStatus.disabled = !!readOnly && !canRetestStatus;
+  /* 终态「已取消」：状态下拉与切换入口都锁死，只能走「恢复工作项」，避免把卡片悄悄复活 */
   var isCanceledTask = !!(termTask && termTask.boardColumn === "canceled");
   if(isCanceledTask && iCol) iCol.disabled = true;
   /* 换到普通任务时要把提示复位，否则会沿用上一张已取消卡的「恢复」文案 */
@@ -7705,9 +7711,11 @@ var drawerMoveBusy = {};
 function moveDrawerTask(toCol, presetReason){
   var id = rt.editingId;
   if(!id || !toCol) return;
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
   var t = taskById(id) || taskCacheExtra[id] || {};
-  var from = t.boardColumn || (iCol && iCol.value);
+  var from = t.boardColumn || (iCol && iCol.value) || "";
+  if(rt.drawerReadOnly && !canDefectRetestMove({
+    itemType: t.itemType, reqId: t.reqId, boardColumn: from, access: t.access
+  }, toCol)){ toast("你对该项目只有查看权限", "warn"); return; }
   if(from === toCol || drawerMoveBusy[id]) return;
   if(denyDefectClose({ itemType: t.itemType, reqId: t.reqId, boardColumn: from }, toCol)) return;
   drawerMoveBusy[id] = true;
@@ -7773,8 +7781,12 @@ var claimTestBusy = {};
 function claimDrawerTest(){
   var id = rt.editingId;
   if(!id || claimTestBusy[id]) return;
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
   var t = taskCacheExtra[id] || taskById(id) || {};
+  var colNow = (iCol && iCol.value) || t.boardColumn || "";
+  var canRetest = colNow === "test"
+    ? (canEditTask(t) || canDefectRetestMove({ itemType: t.itemType, reqId: t.reqId, boardColumn: colNow, access: t.access }, "testing"))
+    : (canEditTask(t) || canClaimTest(t.reqId));
+  if(rt.drawerReadOnly && !canRetest){ toast("你对该项目只有查看权限", "warn"); return; }
   if((iCol && iCol.value) === "test"){ moveDrawerTask("testing"); return; }
   claimTestBusy[id] = true;
   var claimBtn = $("readTestClaim");
@@ -7846,7 +7858,12 @@ function claimDrawerOwner(){
 }
 /* 测试退回：必填原因，写进移动日志并通知开发负责人 */
 function rejectDrawerTest(){
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+  var id = rt.editingId;
+  var t = (id && (taskCacheExtra[id] || taskById(id))) || {};
+  var from = t.boardColumn || (iCol && iCol.value) || "";
+  if(rt.drawerReadOnly && !canDefectRetestMove({
+    itemType: t.itemType, reqId: t.reqId, boardColumn: from, access: t.access
+  }, "doing")){ toast("你对该项目只有查看权限", "warn"); return; }
   UI.showPrompt({
     title:"退回「测试中」→「进行中」",
     desc:"退回代表本轮测试结束并记录结束时间；原因会写入活动记录并通知开发负责人。",
@@ -7864,17 +7881,20 @@ function syncHeadAfterMove(){
   syncDrawerFacts();
 }
 function openDrawerColMenu(anchor){
-  if(!iCol || denyReadOnly()) return;
+  if(!iCol) return;
   var curTask = taskCacheExtra[rt.editingId] || taskById(rt.editingId) || {};
+  if(rt.drawerReadOnly && !canActDefectTest(curTask)){ toast(drawerWriteDeniedMsg(), "warn"); return; }
+  var writable = canEditTask(curTask);
   var el = document.createElement("div");
   el.className = "menu";
   el.innerHTML = COLUMNS.map(function(c){
     var on = iCol.value === c.id;
     var restricted = c.id === "done" && !on && curTask.itemType === "bug" && !canCloseBug(curTask);
+    var blocked = !on && !writable && !canDefectRetestMove(curTask, c.id);
     return '<button class="menu-item" type="button" data-drawer-col="' + esc(c.id) + '"' +
-      (restricted ? ' disabled title="缺陷只能由测试人员或管理员关闭"' : '') + '>' +
+      (restricted || blocked ? ' disabled title="' + esc(blocked ? "缺陷仅可执行测试回归动作" : "缺陷只能由测试人员或管理员关闭") + '"' : '') + '>' +
       '<span style="width:8px;height:8px;border-radius:50%;background:' + esc(c.color || "#98A2B3") + '"></span>' +
-      esc(c.name) + (on ? '<span class="k">当前</span>' : restricted ? '<span class="k">仅测试/管理员</span>' : '') + '</button>';
+      esc(c.name) + (on ? '<span class="k">当前</span>' : blocked ? '<span class="k">仅回归</span>' : restricted ? '<span class="k">仅测试/管理员</span>' : '') + '</button>';
   }).join("");
   el.addEventListener("click", function(e){
     var b = e.target.closest("[data-drawer-col]");

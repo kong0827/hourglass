@@ -144,7 +144,8 @@ try{
       labels: chips.map(c => c.textContent.replace(/\\s+/g, " ").trim()),
       pressed: chips.filter(c => c.getAttribute("aria-pressed") === "true").map(c => c.getAttribute("data-def-rel")),
       counts: chips.map(c => Number((c.querySelector(".n") || {}).textContent || 0)),
-      foot: document.getElementById("tcDefFoot").textContent
+      foot: document.getElementById("tcDefFoot").textContent,
+      stat: document.getElementById("tcDefStats").textContent
     };
   })()`);
   ok(!quick.hidden, "缺陷页显示关系快捷筛选条");
@@ -153,6 +154,8 @@ try{
   ok(quick.pressed.join(",") === "all", "默认选中「全部」", quick.pressed);
   const footN = Number((quick.foot.match(/共\s*(\d+)\s*条/) || [])[1] || -1);
   ok(footN === quick.counts[0], "「全部」计数与页脚总条数一致（" + quick.counts[0] + " / " + footN + "）", { foot:quick.foot });
+  const barN = Number((quick.stat.match(/共\s*(\d+)\s*条/) || [])[1] || -1);
+  ok(barN === quick.counts[0], "统计条条数跟随当前口径（" + quick.counts[0] + " / " + barN + "）", { stat:quick.stat });
   ok(quick.counts.every(n => n <= quick.counts[0]), "各关系计数不超过全部（" + quick.counts.join(" / ") + "）", quick.counts);
   await shot("defect-quick-1440.png");
 
@@ -165,6 +168,7 @@ try{
       const box = document.getElementById("tcDefQuick");
       const pressed = [...box.querySelectorAll('[aria-pressed="true"]')].map(c => c.getAttribute("data-def-rel"));
       return { rows, pressed, foot:document.getElementById("tcDefFoot").textContent,
+        stat:document.getElementById("tcDefStats").textContent,
         chipCount:Number((box.querySelector('[data-def-rel="${rel}"] .n') || {}).textContent || 0) };
     })()`);
   };
@@ -173,6 +177,8 @@ try{
   ok(mine.rows.length === mine.chipCount && mine.foot.indexOf("共 " + mine.chipCount + " 条") !== -1,
     "「我提的」行数与计数/页脚一致（" + mine.rows.length + " 条）", { foot:mine.foot, n:mine.chipCount });
   ok(mine.foot.indexOf("我提的") !== -1, "页脚标注「我提的」口径", mine.foot);
+  const mineBarN = Number((mine.stat.match(/共\s*(\d+)\s*条/) || [])[1] || -1);
+  ok(mineBarN === mine.chipCount, "统计条条数随「我提的」切换（" + mine.chipCount + " / " + mineBarN + "）", { stat:mine.stat });
   ok(mine.rows.length > 0, "演示数据里当前账号有自己提的缺陷（" + mine.rows.length + " 条）");
   if(mine.rows.length){
     ok(mine.rows.every(r => r.creator.trim() === me), "「我提的」每行提出人都是当前账号", mine.rows.slice(0, 3).map(r => r.creator));
@@ -188,8 +194,20 @@ try{
   const verifyMine = await clickRel("verifyMine");
   ok(verifyMine.pressed.join(",") === "verifyMine", "点「待我回归」后仅该项选中", verifyMine.pressed);
   if(verifyMine.rows.length){
-    ok(verifyMine.rows.every(r => r.status === "待回归" && r.owner === me),
-      "「待我回归」每行状态待回归且负责人是我", verifyMine.rows.slice(0, 3).map(r => r.status + "/" + r.owner));
+    ok(verifyMine.rows.every(r => r.status === "待回归"), "「待我回归」每行状态待回归", verifyMine.rows.slice(0, 3).map(r => r.status));
+    /* 验证人看测试负责人；历史上未指派测试负责人的缺陷按提出人兜底 */
+    const verifyMineTasks = await ev(`import("./js/core/state.js").then(st => {
+      const me = st.rt.currentUser || {};
+      const meName = me.displayName || me.username || "";
+      return [...document.querySelectorAll("#tcDefRows .tc-def-row")].map(r => {
+        const t = st.taskCacheExtra[r.getAttribute("data-tc-defect")] || {};
+        const testerMatch = t.testOwnerUserId ? t.testOwnerUserId === me.id
+          : (t.testOwner ? t.testOwner === meName : t.createdByUserId === me.id);
+        return { id:t.id, testOwnerUserId:t.testOwnerUserId || "", testOwner:t.testOwner || "", createdByUserId:t.createdByUserId || "", testerMatch };
+      });
+    })`);
+    ok(verifyMineTasks.every(t => t.testerMatch),
+      "「待我回归」每行测试负责人是我（未指派时提出人是我）", verifyMineTasks.slice(0, 3));
   }else{
     skip("当前没有「待我回归」的缺陷，只校验计数为 0");
     ok(verifyMine.chipCount === 0, "「待我回归」计数为 0 且无结果");

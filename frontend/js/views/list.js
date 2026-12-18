@@ -12,7 +12,7 @@ import { activeView } from "../core/router.js";
 import { GROUP_IDS, groupOptionsHTML } from "../core/group-dims.js";
 import { taskPayloadWith } from "../core/shortcuts.js";
 import { guard, loadRules, ruleFor, serverDecision } from "../core/transitions.js";
-import { canCloseBug, canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, memberNameById, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
+import { canActDefectTest, canCloseBug, canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, memberNameById, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
 import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { copyTask, moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
@@ -514,8 +514,8 @@ function taskCell(t, key, hasTypeCol, rowEdit){
   if(key === "column"){
     var colC = colMeta(t.boardColumn), color = colC ? colC.color : CAT_DEFAULT_COLOR;
     var chip = '<span class="tag tag-cat" style="--tag-c:' + color + '"><span class="dot" aria-hidden="true"></span>' + esc(colName(t.boardColumn)) + '</span>';
-    /* 状态点开即改：可写才做成按钮，只读项目保持纯标签 */
-    if(canEditTask(t)){
+    /* 状态点开即改：可写才做成按钮，只读项目保持纯标签；缺陷回归列对可测试档位也放开 */
+    if(canEditTask(t) || canActDefectTest(t)){
       chip = '<button class="tag tag-cat row-status" type="button" style="--tag-c:' + color + '"' +
         ' data-row-status="' + esc(t.id) + '" aria-haspopup="menu"' +
         ' aria-label="状态：' + esc(colName(t.boardColumn)) + '，点击修改"' +
@@ -919,7 +919,7 @@ function mobileListCardHTML(t){
   var p = progressOf(t);
   var projectName = t.reqId ? reqNameById(t.reqId) : "";
   var colChip = '<span class="mtc-chip" style="--c:' + esc(col.color || CAT_DEFAULT_COLOR) + '"><i></i>' + esc(colName(t.boardColumn)) + '</span>';
-  if(canEditTask(t)){
+  if(canEditTask(t) || canActDefectTest(t)){
     colChip = '<button class="mtc-chip mtc-status" type="button" style="--c:' + esc(col.color || CAT_DEFAULT_COLOR) + '"' +
       ' data-row-status="' + esc(t.id) + '" aria-haspopup="menu"' +
       ' aria-label="状态：' + esc(colName(t.boardColumn)) + '，点击修改"><i></i>' + esc(colName(t.boardColumn)) +

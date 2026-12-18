@@ -17,7 +17,7 @@ import { openOwnerMenu, openPriorityMenu, openStatusMenu, openTaskById, taskLink
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { canonicalMulti, expandedProjects, mountMultiScope, multiLabel, openProjectScope, singleLabel } from "../core/project-scope-selector.js";
 import { scopeBarHTML, scopeChipHTML } from "../core/scope-chip-bar.js";
-import { canEditTask, canCloseBug, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
+import { canActDefectTest, canEditTask, canCloseBug, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { loadViews, reloadFilteredViews, savedViewsFor } from "../core/filters-ui.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { activeView, showProjectCockpit, showView, syncNavState, updateSubnavState } from "../core/router.js";
@@ -261,7 +261,7 @@ var defSearch = "";
 /* 关系快筛与排序：关系是「我和这条缺陷的关系」，不占用更多筛选里的字段条件 */
 var defRel = "all";
 var DEFECT_REL_DIMS = [["all", "全部"], ["mine", "我提的"], ["assigned", "我负责的"], ["verifyMine", "待我回归"]];
-var DEFECT_REL_TIPS = { all: "当前筛选范围内的全部缺陷", mine: "建单账号是我", assigned: "负责人是我", verifyMine: "待回归且负责人是我" };
+var DEFECT_REL_TIPS = { all: "当前筛选范围内的全部缺陷", mine: "建单账号是我", assigned: "负责人是我", verifyMine: "待回归且测试负责人是我；未指派测试负责人时算提出人" };
 var defSort = "severity";
 var defSortDir = "asc";
 var DEFECT_SORTS = {
@@ -1324,16 +1324,25 @@ function defectSelfName(){
   var u = rt.currentUser;
   return (u && (u.displayName || u.username)) || "";
 }
+function defectCreatorIsMe(t){ return !!defectSelfId() && t.createdByUserId === defectSelfId(); }
 function defectOwnerIsMe(t){
   var uid = defectSelfId();
   if(!uid) return false;
   if(t.ownerUserId) return t.ownerUserId === uid;
   return !!defectSelfName() && t.owner === defectSelfName();
 }
+/* 待我回归看验证人（测试负责人）；历史上未指派测试负责人的缺陷按提出人兜底 */
+function defectTesterIsMe(t){
+  var uid = defectSelfId();
+  if(!uid) return false;
+  if(t.testOwnerUserId) return t.testOwnerUserId === uid;
+  if(t.testOwner) return !!defectSelfName() && t.testOwner === defectSelfName();
+  return defectCreatorIsMe(t);
+}
 function defectRelMatch(t, rel){
-  if(rel === "mine") return !!defectSelfId() && t.createdByUserId === defectSelfId();
+  if(rel === "mine") return defectCreatorIsMe(t);
   if(rel === "assigned") return defectOwnerIsMe(t);
-  if(rel === "verifyMine") return defectStatus(t) === "verify" && defectOwnerIsMe(t);
+  if(rel === "verifyMine") return defectStatus(t) === "verify" && defectTesterIsMe(t);
   return true;
 }
 function defectGroupMeta(t, dim){
@@ -1739,22 +1748,22 @@ function filteredDefects(){
   var list = defects.filter(function(t){ return defectMatches(t, null); });
   return list.sort(defectSortCompare);
 }
-function defectStatsHTML(){
-  var open = defects.filter(defectIsOpen);
-  var verify = open.filter(function(t){ return defectStatus(t) === "verify"; });
+/* 统计条与列表同口径：条数、待回归、本周新增与严重度分布都取当前筛选结果。
+   平均修复只能取已关闭样本：按当前筛选（跳过状态）的已关闭缺陷计算，默认「未关闭」视图也能显示 */
+function defectStatsHTML(rows){
+  var list = rows || filteredDefects();
+  var verify = list.filter(function(t){ return defectStatus(t) === "verify"; });
   var weekStart = new Date();
   weekStart.setHours(0, 0, 0, 0);
   weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
   var weekStartTs = weekStart.getTime();
-  var week = defects.filter(function(t){
+  var week = list.filter(function(t){
     var ts = t.createdAt ? new Date(t.createdAt).getTime() : 0;
     return ts >= weekStartTs;
   });
   var fixDays = defects.filter(function(t){
-    return defectStatus(t) === "closed" && t.createdAt && t.completedAt;
-  }).map(function(t){
-    return (new Date(t.completedAt).getTime() - new Date(t.createdAt).getTime()) / 86400000;
-  }).filter(function(d){ return isFinite(d) && d >= 0; });
+    return defectStatus(t) === "closed" && defectMatches(t, "status");
+  }).map(defectFixDays).filter(function(d){ return d !== null; });
   var avgFix = fixDays.length
     ? (fixDays.reduce(function(a, b){ return a + b; }, 0) / fixDays.length).toFixed(1) + " 天"
     : "—";
@@ -1762,18 +1771,18 @@ function defectStatsHTML(){
   var counts = { none: 0 };
   sevDict.forEach(function(o){ counts[o.value] = 0; });
   /* 未定也计数：图例各项要能加回「共 X 条」，否则会少一条对不上账 */
-  open.forEach(function(t){ if(counts[t.severity] !== undefined) counts[t.severity]++; else counts.none++; });
+  list.forEach(function(t){ if(counts[t.severity] !== undefined) counts[t.severity]++; else counts.none++; });
   var sevList = sevDict.map(function(o){ return [o.value, o.label, SEVERITY_LABELS[o.value] ? o.value : "custom"]; });
   if(counts.none) sevList.push(["none", "未定", "none"]);
   var sev = sevList.map(function(p){
     return '<span><i class="sev-dot ' + p[2] + '"></i>' + esc(p[1]) + ' <b>' + counts[p[0]] + '</b></span>';
   }).join("");
   /* 原型 testbar：标题 + 条数口径在左，严重度分布靠右，解释收进表头 ? */
-  var scopeCount = defStatus === "open" ? open.length : defects.length;
   return '<span class="tc-def-bar-title">' + (defStatus === "open" ? "未关闭缺陷" : "缺陷") + '</span>'
-    + '<span class="tc-def-bar-sub">共 ' + scopeCount + ' 条'
+    + '<span class="tc-def-bar-sub">共 ' + list.length + ' 条'
     + (defStatus === "open" ? ' · 默认不含已关闭' : (defStatus === "all" ? ' · 含已关闭' : ''))
-    + ' · 待回归 ' + verify.length + ' · 本周新增 ' + week.length + ' · 平均修复 ' + avgFix + '</span>'
+    + ' · 待回归 ' + verify.length + ' · 本周新增 ' + week.length
+    + ' · <span title="平均修复按当前筛选条件（不限状态）的已关闭缺陷计算">平均修复 ' + avgFix + '</span></span>'
     + '<span class="tc-def-sev">' + sev + '</span>'
     + '<button class="tc-def-metrics-btn" type="button" data-tc-def-metrics aria-expanded="' + (defMetricsOpen ? "true" : "false") + '"'
     + ' title="按当前项目范围查看缺陷严重度、状态、发现版本与重开统计">' + (defMetricsOpen ? "收起度量" : "缺陷度量") + '</button>'
@@ -1997,22 +2006,27 @@ function defectRowHTML(t, no){
     ? '<span class="tc-def-pri" title="优先级：' + esc(priName(t.priority)) + '">' + priTagHTML(t.priority) + '</span>'
     : '<span class="tc-def-none">—</span>';
   var statusHTML = defectStatusHTML(st);
-  /* 行内直改：与工作项列表同口径；状态按看板列流转，回归字段仍由服务端随列维护 */
-  if(canEditTask(t)){
+  /* 行内直改：与工作项列表同口径；状态按看板列流转，回归字段仍由服务端随列维护
+     可测试档位只放开状态（回归动作），优先级 / 负责人仍需工作项编辑权 */
+  var defWritable = canEditTask(t);
+  if(defWritable || canActDefectTest(t)){
     var caret = icon("caretDown", 11);
     statusHTML = '<button class="tc-def-inline tc-def-stbtn" type="button" data-row-status="' + esc(t.id) + '"' +
       ' aria-haspopup="menu" aria-expanded="false" aria-label="状态：' + esc(DEFECT_STATUSES[st].label) + '，点击修改"' +
       ' title="点击改状态（按看板列流转）">' + statusHTML + caret + '</button>';
+  }
+  if(defWritable){
+    var caretW = icon("caretDown", 11);
     priHTML = '<button class="tc-def-inline" type="button" data-row-pri="' + esc(t.id) + '"' +
       ' aria-haspopup="menu" aria-expanded="false" aria-label="优先级：' + esc(priName(t.priority || "P2")) + '，点击修改"' +
-      ' title="点击改优先级">' + priHTML + caret + '</button>';
+      ' title="点击改优先级">' + priHTML + caretW + '</button>';
     ownerHTML = '<button class="tc-def-inline tc-def-owner-btn" type="button" data-row-owner="' + esc(t.id) + '"' +
       ' aria-haspopup="menu" aria-expanded="false" aria-label="负责人：' + esc(t.owner || "未指派") + '，点击修改"' +
       ' title="点击改负责人">' +
       (t.owner
         ? avatarHTML(t.owner) + '<span class="tc-def-owner-name">' + esc(t.owner) + '</span>'
         : '<span class="tc-def-none">未指派</span>') +
-      caret + '</button>';
+      caretW + '</button>';
   }
   var projHTML = defReqId ? ""
     : '<span class="tc-def-proj" title="' + esc(defectProjectName(t.reqId)) + '">'
@@ -2388,9 +2402,9 @@ function renderDefects(){
     footEl.textContent = "";
     return;
   }
-  statsEl.innerHTML = defects.length ? defectStatsHTML() : "";
-  renderDefectMetrics();
   var list = filteredDefects();
+  statsEl.innerHTML = defects.length ? defectStatsHTML(list) : "";
+  renderDefectMetrics();
   if(!list.length){
     var anyFilter = defStatus !== "open" || defSeverity !== "all" || defPriority !== "all"
       || defOwner !== "all" || defVersion !== "all" || defPub !== "all" || defCat !== "all" || defTag !== "all"
@@ -18273,7 +18287,8 @@ window.addEventListener("ds:options-changed", function(e){
   syncCaseAttrOptions();
   renderCaseTypeSeg();
   renderStageSeg();
-  if(defects.length) renderDefects();
+  /* 只在缺陷页签重绘：其他页签启动时的角标预取不应触发 renderDefects 把默认筛选写回记忆 */
+  if(defects.length && tcMode === "defects") renderDefects();
   if(caseDetailId && caseDetailEditing && $("caseDetailView") && !$("caseDetailView").hidden) renderCaseDetail();
 });
 $("cModuleInherit").addEventListener("click", function(){

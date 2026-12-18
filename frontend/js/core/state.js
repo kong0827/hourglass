@@ -547,6 +547,30 @@ function denyDefectClose(t, to){
   return true;
 }
 /**
+ * 缺陷回归动作的列迁移：开始测试（待测试→测试中）、退回返工（测试中→待处理/进行中）、
+ * 通过关闭（→已完成，走缺陷关闭权限）。与后端 ProjectAccessService.isDefectRetest 同口径：
+ * 「可测试」档位凭对应能力即可操作，不放开全量工作项编辑权。
+ */
+function canDefectRetestMove(t, to){
+  if(!t || t.itemType !== "bug" || !to || roleReadOnly()) return false;
+  if(t.access === "read") return false;
+  if(canEditTask(t)) return true;
+  var from = t.boardColumn || "";
+  if(to === "done") return from !== "done" && canCloseBug(t);
+  if(from === "test" && to === "testing") return canClaimTest(t.reqId);
+  if(from === "testing" && (to === "backlog" || to === "doing")) return canClaimTest(t.reqId);
+  return false;
+}
+/** 缺陷当前列是否露出测试回归入口（行内状态 / 抽屉测试卡）：可写或可测试档位具备对应能力 */
+function canActDefectTest(t){
+  if(!t || t.itemType !== "bug" || roleReadOnly()) return false;
+  if(t.access === "read") return false;
+  if(canEditTask(t)) return true;
+  var col = t.boardColumn || "";
+  if(col !== "test" && col !== "testing") return false;
+  return canClaimTest(t.reqId) || canCloseBug(t);
+}
+/**
  * 文档改删（结构操作）：项目/空间可写 + （负责人本人 或 空间主/管理员 或 无负责人回退）。
  * 与后端 assertDocMutate 同口径；正文/标题/状态/恢复历史改用 canEditDocBody。
  */
@@ -618,4 +642,4 @@ function canCommentDoc(d){
   return docRoleRank(docMemberRole(d)) >= 1;
 }
 
-export { applyAccessPolicyToRuntime, calState, canAnyCap, canCap, canClaimTest, canCommentDoc, canCreateNow, canCloseBug, canEditDoc, canEditDocBody, canEditReq, canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, capsForAccess, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, docEditReadOnly, docMemberRole, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, effectiveTier, filterOn, isDefectClose, memberNameById, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };
+export { applyAccessPolicyToRuntime, calState, canActDefectTest, canAnyCap, canCap, canClaimTest, canCommentDoc, canCreateNow, canCloseBug, canDefectRetestMove, canEditDoc, canEditDocBody, canEditReq, canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, capsForAccess, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, docEditReadOnly, docMemberRole, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, effectiveTier, filterOn, isDefectClose, memberNameById, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };
