@@ -728,8 +728,11 @@ function drillKpi(kind){
   state.q = "";
   if(kind === "active"){ state.chip = "active"; state.sort = "created"; state.sortDir = "desc"; }
   else { state.chip = "attention"; state.sort = "target"; state.sortDir = "asc"; }
-  try{ history.replaceState(null, "", routeHash()); }
-  catch(e){ /* 忽略 */ }
+  var h = routeHash();
+  if(String(window.location.hash || "") !== h){
+    try{ history.pushState(null, "", h); }
+    catch(e){ try{ window.location.hash = h; }catch(e2){ /* 忽略 */ } }
+  }
   render();
   var panel = host && host.querySelector(".sv-panel");
   if(panel && panel.scrollIntoView){ try{ panel.scrollIntoView({ block:"start", behavior:"smooth" }); }catch(e){ /* 忽略 */ } }
@@ -2083,13 +2086,19 @@ function onHostInput(e){
 }
 function setTab(tab){
   if(TAB_KEYS.indexOf(tab) < 0) return;
+  var changed = tab !== state.tab;
   state.tab = tab;
   state.q = "";
   /* 版本状态与计划状态不是一套值，切页签必须回到「全部」；环境筛选也只属于发布记录 */
   state.status = "all";
   state.env = "all";
-  try{ history.replaceState(null, "", routeHash()); }
-  catch(e){ /* 忽略 */ }
+  var h = routeHash();
+  if(String(window.location.hash || "") !== h){
+    try{
+      if(changed) history.pushState(null, "", h);
+      else history.replaceState(null, "", h);
+    }catch(e){ try{ window.location.hash = h; }catch(e2){ /* 忽略 */ } }
+  }
   render();
 }
 

@@ -4700,6 +4700,8 @@ public class AiAssistantService {
     private void fillAttachTasks(AiAssistantDraft d, String workspaceId, String userId, ProjectVersion version) {
         Set<String> current = new HashSet<String>(versionTaskIdsOf(workspaceId, version.getId()));
         Set<String> seen = new LinkedHashSet<String>();
+        int demandCount = 0;
+        int taskCount = 0;
         for (String pid : versionProjectIds(workspaceId, version)) {
             if (d.getAttachTaskIds().size() >= 100) {
                 break;
@@ -4720,6 +4722,7 @@ public class AiAssistantService {
                 if (d.getAttachTaskIds().size() >= 100) {
                     break;
                 }
+                demandCount++;
                 List<Task> tasks;
                 try {
                     tasks = demandService.tasks(workspaceId, userId, demand.getId(), 0, 100).getItems();
@@ -4730,10 +4733,21 @@ public class AiAssistantService {
                     if (d.getAttachTaskIds().size() >= 100) {
                         break;
                     }
-                    /* 已取消工作项不占版本内容；非本需求项目或已在范围内的跳过 */
-                    if ("canceled".equals(t.getBoardColumn())
-                            || !pid.equals(Texts.trimToNull(t.getReqId()))
-                            || current.contains(t.getId()) || !seen.add(t.getId())) {
+                    taskCount++;
+                    if (!seen.add(t.getId())) {
+                        continue;
+                    }
+                    /* 已取消工作项不占版本内容；非本需求项目或已在范围内的跳过，并逐条写明原因，避免空结果像故障 */
+                    if ("canceled".equals(t.getBoardColumn())) {
+                        addAttachSkip(d, nz(t.getTitle()), "已取消");
+                        continue;
+                    }
+                    if (!pid.equals(Texts.trimToNull(t.getReqId()))) {
+                        addAttachSkip(d, nz(t.getTitle()), "所属项目与需求不一致，需人工确认");
+                        continue;
+                    }
+                    if (current.contains(t.getId())) {
+                        addAttachSkip(d, nz(t.getTitle()), "已在版本范围内");
                         continue;
                     }
                     d.getAttachTaskIds().add(t.getId());
@@ -4742,7 +4756,9 @@ public class AiAssistantService {
             }
         }
         if (d.getAttachTaskIds().isEmpty() && d.getAttachTaskSkipped().isEmpty()) {
-            d.getAttachTaskSkipped().add("没有需要补进版本范围的工作项");
+            d.getAttachTaskSkipped().add(demandCount == 0
+                    ? "本版本还没有已排期的需求"
+                    : (taskCount == 0 ? "本版本已排期需求名下没有工作项" : "没有需要补进版本范围的工作项"));
         }
     }
 

@@ -142,17 +142,14 @@ function goto(href) {
   });
   import("./router.js").then(function (r) {
     if (view === "demands" && params.demand) {
-      setHashRaw(href);
-      r.showView("demands").then(function () {
-        import("../views/demands.js").then(function (m) { if (m.openDemandDetailById) m.openDemandDetailById(params.demand); }).catch(function () {});
-      }).catch(function () {});
+      /* 需求详情抽屉是全局浮层：就地打开，不切走当前视图；loadView 顺带保证需求样式已加载 */
+      import("./view-loader.js").then(function (v) { return v.loadView("demands"); })
+        .then(function (m) { if (m.openDemandDetailById) m.openDemandDetailById(params.demand); }).catch(function () {});
       return;
     }
     if (view === "board" && params.task) {
-      setHashRaw(href);
-      r.showView("board").then(function () {
-        import("./task-actions.js").then(function (a) { if (a.openTaskById) a.openTaskById(params.task); }).catch(function () {});
-      }).catch(function () {});
+      /* 工作项抽屉同理：就地打开，处理完还留在当前页 */
+      import("./task-actions.js").then(function (a) { if (a.openTaskById) a.openTaskById(params.task); }).catch(function () {});
       return;
     }
     if (view === "testcases" && params.plan) {

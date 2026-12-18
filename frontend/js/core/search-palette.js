@@ -1052,10 +1052,8 @@ function openHitTarget(h){
       return;
     }
     if(h.targetKind === "demand"){
-      showView("demands").then(function(){
-        if(window.location.hash.indexOf("demands") < 0) return;
-        import("../views/demands.js").then(function(mod){ mod.openDemandDetailById(h.id); });
-      });
+      /* 需求详情是全局抽屉：就地打开，不切走当前视图；loadView 保证首次打开时样式已加载 */
+      import("./view-loader.js").then(function(v){ return v.loadView("demands"); }).then(function(mod){ mod.openDemandDetailById(h.id); });
       return;
     }
     if(h.targetKind === "doc"){
@@ -1070,10 +1068,7 @@ function openHitTarget(h){
     return;
   }
   if(h.type === "demand"){
-    showView("demands").then(function(){
-      if(window.location.hash.indexOf("demands") < 0) return;
-      import("../views/demands.js").then(function(mod){ mod.openDemandDetailById(h.id); });
-    });
+    import("./view-loader.js").then(function(v){ return v.loadView("demands"); }).then(function(mod){ mod.openDemandDetailById(h.id); });
     return;
   }
   if(h.type === "case"){

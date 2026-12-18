@@ -8380,10 +8380,11 @@ function showDemandDetail(id, opts){
     return true;
   }).catch(function(ex){ toast(ex.message || "需求不存在或无权查看", "warn"); return false; });
 }
-/* 跳去文档 / 用例页时记下来源，返回后重开这条需求并停在「关联」页签 */
+/* 跳去文档 / 用例页时记下来源，返回后重开这条需求并停在「关联」页签；
+   非需求池视图（如「我的工作」洞察抽屉）打开时，返回仍落回原视图 */
 function setDemandReturnOrigin(d, id){
   setReturnOrigin({
-    view: "demands",
+    view: (activeView && activeView !== "demands") ? activeView : "demands",
     label: "需求 " + (demandNoText(d.demandNo) || d.title),
     restore: function(){ showDemandDetail(id, { tab: "rel" }); }
   });
@@ -8461,8 +8462,9 @@ function loadDemandJudgements(layer, id){
     if(ul.isConnected) ul.innerHTML = '<li class="foot-note">人工判定记录加载失败</li>';
   });
 }
-function openJudgementDialog(id){
-  var d = findDemand(id);
+/* 权限以详情接口对象为准：列表行不携带 canJudgeDelivery，实时刷新换掉缓存后会误判 */
+function openJudgementDialog(id, detail){
+  var d = detail || findDemand(id);
   if(!d) return;
   if(!d.canJudgeDelivery){ toast("仅空间主、管理员或项目负责人可以维护人工判定", "warn"); return; }
   var passOnly = d.status === "pass";
@@ -8550,8 +8552,8 @@ function offerPublicationFollowUp(d){
     });
   }).catch(function(){ /* 补录提示失败不影响人工判定保存 */ });
 }
-function revokeJudgement(id){
-  var d = findDemand(id);
+function revokeJudgement(id, detail){
+  var d = detail || findDemand(id);
   if(!d) return;
   if(!d.canJudgeDelivery){ toast("仅空间主、管理员或项目负责人可以维护人工判定", "warn"); return; }
   UI.showPrompt({ title:"撤销人工判定", desc:"撤销后恢复自动派生结果，历史记录保留。", label:"撤销原因（必填）",
@@ -11006,8 +11008,8 @@ function renderDemandDetail(d, opts){
     var menuBtn = e.target.closest("[data-dem-menu-btn]"); if(menuBtn){ openDemandRowMenu(menuBtn, d); return; }
     var ed = e.target.closest("[data-dem-edit]");
     if(ed){ closeDemandDetailIfOpen(); setTimeout(function(){ openDemandDialog(d); }, 40); return; }
-    var judge = e.target.closest("[data-dem-judge]"); if(judge){ openJudgementDialog(id); return; }
-    var judgeRevoke = e.target.closest("[data-dem-judge-revoke]"); if(judgeRevoke){ revokeJudgement(id); return; }
+    var judge = e.target.closest("[data-dem-judge]"); if(judge){ openJudgementDialog(id, d); return; }
+    var judgeRevoke = e.target.closest("[data-dem-judge-revoke]"); if(judgeRevoke){ revokeJudgement(id, d); return; }
     var aiSplit = e.target.closest("[data-dem-ai-split]");
     if(aiSplit){ runDemandAiSplit(d, layer); return; }
     var addMenuBtn = e.target.closest("[data-dem-addtask-menu]");
@@ -12002,7 +12004,11 @@ function openDemandCommentSummary(id){
 function openDemandDetailById(id, anchor){
   var hasAnchor = !!(anchor && anchor.kind);
   var opts = hasAnchor ? { tab: anchor.kind === "comment" ? "comments" : "overview" } : undefined;
-  return showDemandDetail(id, opts).then(function(ok){
+  /* 从「我的工作」等非需求池视图就地打开抽屉时，项目列表可能还没拉过；先补齐再渲染详情 */
+  var ready = rt.reqsLoaded ? Promise.resolve() : loadReqs().catch(function(){});
+  return ready.then(function(){
+    return showDemandDetail(id, opts);
+  }).then(function(ok){
     if(!ok || !hasAnchor) return ok;
     return import("../core/anchor-locate.js").then(function(m){
       return m.locateAnchor("demand", anchor).then(function(){ return ok; });

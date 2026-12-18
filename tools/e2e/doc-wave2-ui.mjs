@@ -777,7 +777,7 @@ try{
   ok(withinView(mi.rect, mi.vw, mi.vh) && mi.scrollW <= mi.clientW + 1 && mi.scrollH <= mi.clientH + 1, "1440 菜单完整在视口内且不裁切");
   ok(mi.bg !== "rgba(0, 0, 0, 0)" && mi.radius >= 6 && mi.shadow !== "none", "菜单底色 / 圆角 / 阴影：" + JSON.stringify({ bg: mi.bg, radius: mi.radius }));
   ok(mi.items.length >= 6 && mi.items.every(x => x.w > 20 && x.h >= 20 && x.hit), "菜单条目均可命中且高度足够：" + mi.items.map(x => x.act + ":" + Math.round(x.h) + (x.hit ? "" : "!")).join(","));
-  ok(mi.items.some(x => x.act === "conv:h2") && mi.items.some(x => x.act === "down") && mi.items.some(x => x.act === "dup") && mi.items.some(x => x.act === "del"), "段落菜单含转换与块操作：" + mi.items.map(x => x.act).join(","));
+  ok(mi.items.some(x => x.act === "conv:h2") && mi.items.some(x => x.act === "down") && mi.items.some(x => x.act === "copy") && mi.items.some(x => x.act === "dup") && mi.items.some(x => x.act === "del"), "段落菜单含转换与块操作：" + mi.items.map(x => x.act).join(","));
   await b.shot("blocks-menu-1440");
   await b.escape();
   await b.sleep(220);

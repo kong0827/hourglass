@@ -19945,7 +19945,8 @@ function reqDocVdBlockMenuHTML(info){
   };
   html += item("up", "up", "上移", !info || !info.canUp)
     + item("down", "down", "下移", !info || !info.canDown)
-    + item("dup", "copy", "复制本块", false)
+    + item("copy", "copy", "复制本块", false)
+    + item("dup", "layers", "创建副本", false)
     + item("del", "trash", "删除本块", false, true);
   return html;
 }

@@ -339,7 +339,7 @@ function inlineSubtitle(kind, n){
     return "本版本工作项已关联的需求中，有 " + n + " 条还没进入版本范围。应用只改需求与版本的关联，不改工作项本身。";
   }
   if(kind === "attachTasks"){
-    return "把已排到本版本的需求下的工作项补进版本范围；已在范围内或已取消的会自动跳过。";
+    return "把已排到本版本的需求名下、还没进版本的工作项补进版本范围；已在范围内或已取消的自动跳过。";
   }
   if(kind === "attachDocs"){
     return "把版本覆盖项目里识别到的技术方案、上线清单、验收说明等交付文档挂到本版本；已挂载或不可见的自动跳过。";
@@ -1354,6 +1354,8 @@ function versionReturnOrigin(){
   return {
     view:"version",
     label:"版本 " + versionName(),
+    /* 历史里上一条就是版本详情路由（含页签与筛选）：后退本身就能还原，不再用 restore 覆盖成空筛选 */
+    historyRestores: true,
     restore: function(){ restoreVersionDetail(reqId, versionId, tab); }
   };
 }
@@ -3327,7 +3329,7 @@ function demandRowHTML(d){
     + '<td>' + esc(d.priority || "—") + '</td>'
     + '<td class="num">' + esc(dateText(d.expectDate) || "—") + '</td>'
     + '<td class="num vd-rel-cell">' + (linked
-      ? '<span>' + linked + ' 项</span>' + linkBtn("demand", d.id, d.title)
+      ? '<span title="该需求名下已绑定到本版本的工作项数量（不含未绑定本版本的工作项）">' + linked + ' 项</span>' + linkBtn("demand", d.id, d.title)
       : '<span class="vd-muted" title="本版本的工作项还没有挂到这条需求">未挂工作项</span>')
       + (canFill
         ? '<button class="btn sm vd-backfill" type="button" data-vd-backfill="' + esc(d.id) + '" title="把该需求名下未加入本版本的工作项补录进来">补录工作项</button>'

@@ -547,6 +547,47 @@ class ProjectAccessServiceTest {
         assertDoesNotThrow(() -> service.assertDefectCloseOnCreateForUpdate(WS, "U2", "R1", BUG, "done"));
     }
 
+    /* ---- 缺陷回归动作：可测试档位凭「认领测试」放开开始测试 / 退回，不放开其余流转 ---- */
+
+    @Test
+    void defectRetestAllowsTesterAndWriter() {
+        deliverySnapshot("U3", "member", ProjectAccessService.ACCESS_TEST, null);
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U3", "R1", BUG, "test", "testing"));
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U3", "R1", BUG, "testing", "doing"));
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U3", "R1", BUG, "testing", "backlog"));
+
+        deliverySnapshot("U2", "member", ProjectAccessService.ACCESS_WRITE, null);
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U2", "R1", BUG, "test", "testing"));
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U2", "R1", BUG, "testing", "doing"));
+    }
+
+    @Test
+    void defectRetestRejectsReadOnlyAndViewer() {
+        deliverySnapshot("U2", "member", ProjectAccessService.ACCESS_READ, null);
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertTaskWriteForUpdate(WS, "U2", "R1", BUG, "test", "testing")).getCode());
+
+        deliverySnapshot("U5", "viewer", null, null);
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertTaskWriteForUpdate(WS, "U5", "R1", BUG, "testing", "doing")).getCode());
+    }
+
+    @Test
+    void defectRetestDoesNotOpenOtherDefectOrTaskTransitions() {
+        deliverySnapshot("U3", "member", ProjectAccessService.ACCESS_TEST, null);
+        /* 非缺陷工作项不走回归口径 */
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertTaskWriteForUpdate(WS, "U3", "R1", "task", "test", "testing")).getCode());
+        /* 缺陷的其他流转（开发提交待测试、待测试直接退回）仍需工作项编辑权 */
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertTaskWriteForUpdate(WS, "U3", "R1", BUG, "doing", "test")).getCode());
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertTaskWriteForUpdate(WS, "U3", "R1", BUG, "test", "doing")).getCode());
+
+        deliverySnapshot("U2", "member", ProjectAccessService.ACCESS_WRITE, null);
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U2", "R1", BUG, "doing", "test"));
+    }
+
     private void useDefectCloseScope(String scope) {
         WorkspaceMapper workspaces = mock(WorkspaceMapper.class);
         when(workspaces.selectBugCloseAccessScope(WS)).thenReturn(scope);

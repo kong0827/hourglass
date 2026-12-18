@@ -942,10 +942,10 @@ try{
   await b.escape();
   await b.sleep(160);
 
-  /* 真实点击复制本块并落库 */
+  /* 真实点击创建副本并落库 */
   await openBlockMenu("引用块：用于块菜单检查。");
   let clickPt = await clickMenuItem("dup");
-  ok(clickPt.hit && !clickPt.disabled, "点击菜单「复制本块」");
+  ok(clickPt.hit && !clickPt.disabled, "点击菜单「创建副本」");
   await waitSavedDoc(A_ID, c => (c.match(/引用块：用于块菜单检查。/g) || []).length === 2, "复制引用块落库");
   ok(await b.evaluate(`Array.from(document.querySelectorAll("#reqDocReaderBody blockquote")).filter(b => (b.textContent || "").indexOf("引用块：用于块菜单检查。") >= 0).length === 2`),
     "正文出现两块相同引用");

@@ -497,6 +497,12 @@ public class ProjectAccessService {
         writableSnapshotForUpdate(workspaceId, userId, projectId, capability);
     }
 
+    /** 锁后复核：任一能力满足即可。 */
+    public void assertAnyCapabilityForUpdate(String workspaceId, String userId, String projectId,
+                                             String... capabilities) {
+        writableSnapshotForUpdate(workspaceId, userId, projectId, capabilities);
+    }
+
     /** Delivery writes: caller must hold project/task scope locks before this read; 任一能力满足即可。 */
     private Map<String, Object> writableSnapshotForUpdate(String workspaceId, String userId, String projectId,
                                                           String... capabilities) {
@@ -533,7 +539,14 @@ public class ProjectAccessService {
                 throw new AppException(403,
                         "你对该项目没有该操作权限：" + AccessPolicyService.label(capabilities[0]));
             }
-            throw new AppException(403, "你对该项目没有测试权限");
+            StringBuilder labels = new StringBuilder();
+            for (String capability : capabilities) {
+                if (labels.length() > 0) {
+                    labels.append(" / ");
+                }
+                labels.append(AccessPolicyService.label(capability));
+            }
+            throw new AppException(403, "你对该项目没有所需操作权限：" + labels);
         }
         return snapshot;
     }
@@ -553,13 +566,19 @@ public class ProjectAccessService {
     }
 
     /**
-     * 工作项写权限；缺陷进入「已完成」时改按空间「缺陷关闭权限」判定，项目测试人员也可关闭。
+     * 工作项写权限；缺陷进入「已完成」时改按空间「缺陷关闭权限」判定，项目测试人员也可关闭；
+     * 缺陷回归动作（开始测试 / 退回返工）对「可测试」档位凭「认领测试」放行，不放开全量编辑权；
      * 其余流转仍按项目写权限，与调整前一致。
      */
     public void assertTaskWriteForUpdate(String workspaceId, String userId, String projectId,
                                          String itemType, String fromColumn, String toColumn) {
         if (isDefectClose(itemType, fromColumn, toColumn) && workspaceMapper != null) {
             assertDefectCloseScopeForUpdate(workspaceId, userId, projectId);
+            return;
+        }
+        if (isDefectRetest(itemType, fromColumn, toColumn)) {
+            assertAnyCapabilityForUpdate(workspaceId, userId, projectId,
+                    AccessPolicyService.CAP_EDIT_WORKITEM, AccessPolicyService.CAP_CLAIM_TEST);
             return;
         }
         assertWriteForUpdate(workspaceId, userId, projectId);
@@ -576,6 +595,18 @@ public class ProjectAccessService {
     private static boolean isDefectClose(String itemType, String fromColumn, String toColumn) {
         return "bug".equals(itemType) && Consts.COL_DONE.equals(toColumn)
                 && (fromColumn == null || !Consts.COL_DONE.equals(fromColumn));
+    }
+
+    /** 缺陷回归动作：开始测试（待测试→测试中）或退回返工（测试中→待处理/进行中）。 */
+    private static boolean isDefectRetest(String itemType, String fromColumn, String toColumn) {
+        if (!"bug".equals(itemType) || fromColumn == null || toColumn == null) {
+            return false;
+        }
+        if (Consts.COL_TEST.equals(fromColumn) && Consts.COL_TESTING.equals(toColumn)) {
+            return true;
+        }
+        return Consts.COL_TESTING.equals(fromColumn)
+                && (Consts.COL_BACKLOG.equals(toColumn) || Consts.COL_DOING.equals(toColumn));
     }
 
     /** 缺陷关闭的锁后复核：写权限、可见性与空间勾选的身份一起判定。 */

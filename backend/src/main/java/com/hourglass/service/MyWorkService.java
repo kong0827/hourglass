@@ -80,6 +80,7 @@ public class MyWorkService {
         String displayName = displayName(userId);
         /* 工作项跨空间：与 /api/my-tasks 同一口径 */
         int pendingTasks = taskQuery.countMyWork(userId, displayName, "pending", false, true);
+        int waitingCount = taskQuery.countMyWork(userId, displayName, "waiting", false, true);
         int devCount = taskQuery.countMyWork(userId, displayName, "dev", false, true);
         int testCount = taskQuery.countMyWork(userId, displayName, "test", true, true);
         int claimableBase = taskQuery.countMyWork(userId, displayName, "test", false, true);
@@ -136,6 +137,8 @@ public class MyWorkService {
 
         Map<String, Object> pending = new LinkedHashMap<String, Object>();
         pending.put("tasks", pendingTasks);
+        /* 已提测等待中只做提示与折叠列表，不计入 tasks 与页签数字 */
+        pending.put("waiting", waitingCount);
         pending.put("dev", devCount);
         pending.put("test", testCount);
         pending.put("review", reviewCount);

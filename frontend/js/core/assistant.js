@@ -15690,14 +15690,17 @@ function goHref(href){
     return;
   }
   if(view === "board" && params.task){
-    showView("board").then(function(){ openTaskById(params.task); closePanel(); });
+    /* 工作项抽屉是全局浮层：就地打开，不切走当前视图 */
+    openTaskById(params.task);
+    closePanel();
     return;
   }
   if(view === "demands" && params.demand){
     closePanel();
-    showView("demands").then(function(){ return loadView("demands"); }).then(function(m){
+    /* 需求详情同理：抽屉挂在 body 上，就地打开后可继续留在原页面；loadView 保证样式已加载 */
+    loadView("demands").then(function(m){
       if(m && m.openDemandDetailById) m.openDemandDetailById(params.demand);
-    });
+    }).catch(function(){ /* 加载失败时保持当前页 */ });
     return;
   }
   if(view === "board" && params.new === "1"){

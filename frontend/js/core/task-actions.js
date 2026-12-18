@@ -5,7 +5,7 @@ import { $ } from "./dom.js";
 import { icon } from "./icons.js";
 import { activeView, showProjectCockpit, showView } from "./router.js";
 import { taskPayloadWith } from "./shortcuts.js";
-import { state, canCloseBug, canCreateNow, canEditTask, denyDefectClose, isDefectClose, reqNameById, rt, taskById, taskCacheExtra } from "./state.js";
+import { state, canActDefectTest, canCloseBug, canCreateNow, canDefectRetestMove, canEditTask, denyDefectClose, isDefectClose, reqNameById, rt, taskById, taskCacheExtra } from "./state.js";
 import { recordRecentVisit } from "./recent-visits.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "./task-drawer.js";
 import { openDateAt } from "./date-picker.js";
@@ -296,7 +296,7 @@ function guardedMove(t, target, send, onSuccess, opts){
 var moveSeqByTask = Object.create(null);
 function moveTaskToColumn(t, to){
   if(!t || !to || t.boardColumn === to) return Promise.resolve(false);
-  if(!canEditTask(t)){ toast("你对该项目只有查看权限", "warn"); return Promise.resolve(false); }
+  if(!canEditTask(t) && !canDefectRetestMove(t, to)){ toast("你对该项目只有查看权限", "warn"); return Promise.resolve(false); }
   if(denyDefectClose(t, to)) return Promise.resolve(false);
   var from = t.boardColumn;
   var seq = (moveSeqByTask[t.id] || 0) + 1;
@@ -346,12 +346,13 @@ function moveTaskToColumn(t, to){
 function openStatusMenu(anchor, taskId){
   var t = findTask(taskId);
   if(!t) return;
-  if(!canEditTask(t)){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(!canEditTask(t) && !canActDefectTest(t)){ toast("你对该项目只有查看权限", "warn"); return; }
   var wsId = t.workspaceId || (rt.currentWs && rt.currentWs.id);
   var el = document.createElement("div");
   el.className = "menu status-menu";
   el.setAttribute("role", "menu");
   function paintMenu(){
+    var writable = canEditTask(t);
     var closeBlocked = isDefectClose(t, "done") && !canCloseBug(t);
     /* 已完成项多一个一等入口：回到完成前所在列（缺陷即「重开」），不用再猜该点哪一列 */
     var reopenHTML = t.boardColumn === "done"
@@ -363,16 +364,19 @@ function openStatusMenu(anchor, taskId){
         var cur = c.id === t.boardColumn;
         var rule = cur ? "allow" : ruleFor(wsId, t.boardColumn, c.id);
         var restricted = c.id === "done" && closeBlocked;
+        /* 不可写但具备测试回归能力的档位：只放开回归相关列，其余列禁用 */
+        var blocked = !cur && !writable && !canDefectRetestMove(t, c.id);
         var tip = cur ? "当前所在列"
+          : blocked ? "缺陷仅可执行测试回归动作（开始测试 / 退回 / 通过）"
           : restricted ? "缺陷只能由测试人员或管理员关闭"
           : rule === "deny" ? "该流转被限制，需空间主 / 管理员强制"
           : rule === "reason" ? "该流转需要填写原因"
           : "移动到「" + c.name + "」";
         return '<button class="menu-item" type="button" role="menuitem" data-status-to="' + esc(c.id) + '"' +
-          (cur || restricted ? ' disabled' : "") + (cur ? ' aria-current="true"' : "") + ' title="' + esc(tip) + '">' +
+          (cur || restricted || blocked ? ' disabled' : "") + (cur ? ' aria-current="true"' : "") + ' title="' + esc(tip) + '">' +
           '<span class="status-dot" style="background:' + esc(c.color || CAT_DEFAULT_COLOR) + '"></span>' +
           esc(c.name) +
-          (cur ? '<span class="k">当前</span>' : restricted ? '<span class="k">仅测试/管理员</span>' : rule === "reason" ? '<span class="k">需原因</span>' : rule === "deny" ? '<span class="k">受限</span>' : "") +
+          (cur ? '<span class="k">当前</span>' : blocked ? '<span class="k">仅回归</span>' : restricted ? '<span class="k">仅测试/管理员</span>' : rule === "reason" ? '<span class="k">需原因</span>' : rule === "deny" ? '<span class="k">受限</span>' : "") +
         '</button>';
       }).join("");
   }

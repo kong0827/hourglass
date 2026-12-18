@@ -82,6 +82,7 @@ class MyWorkServiceCountsTest {
         Map<String, Object> pending = (Map<String, Object>) res.get("pending");
 
         assertEquals(2, pending.get("testSubmissions"));
+        assertEquals(3, pending.get("waiting"));
         assertEquals(3, res.get("watchedDocs"));
         assertEquals(9, res.get("watched"));
         assertEquals(3, res.get("watchedRecentClosed"));
@@ -137,6 +138,7 @@ class MyWorkServiceCountsTest {
         List<Integer> got = days.getAllValues();
         assertEquals(0, got.get(0));
         assertEquals(7, got.get(1));
+        assertEquals(3, ((Map<String, Object>) res.get("pending")).get("waiting"));
         assertEquals(8, res.get("watchedRecentClosed"));
         assertEquals(1, res.get("createdRecentClosed"));
         assertEquals(4, res.get("createdTasksRecentClosed"));
@@ -147,6 +149,7 @@ class MyWorkServiceCountsTest {
         if ("dev".equals(view) || "test".equals(view)) return 1;
         if ("watch".equals(view)) return 3;
         if ("created".equals(view)) return 2;
+        if ("waiting".equals(view)) return 3;
         return 0;
     }
 }

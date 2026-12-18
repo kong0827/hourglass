@@ -193,7 +193,7 @@ public class TaskQueryService {
     }
 
     /**
-     * 个人工作台：view=dev / test / watch / pending / created。
+     * 个人工作台：view=dev / test / watch / pending / waiting / created。
      * strictTest=true 时测试队列只含测试负责人是我，不含可领取项；
      * created 取创建人是我，跨空间；recentDays>0 时已结束项只保留最近 N 天内的。
      */
@@ -282,9 +282,10 @@ public class TaskQueryService {
         return taskMapper.countMyTasks(query);
     }
 
-    /** 个人页签里属于「待我处理」的队列：稍后中的条目先不出现 */
+    /** 个人页签里属于「待我处理」的队列：稍后中的条目先不出现（含已提测等待中） */
     private static boolean queueView(String view) {
-        return view == null || "dev".equals(view) || "test".equals(view) || "pending".equals(view);
+        return view == null || "dev".equals(view) || "test".equals(view) || "pending".equals(view)
+                || "waiting".equals(view);
     }
 
     /* ==================== 查询 ==================== */

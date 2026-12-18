@@ -12,7 +12,7 @@ import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { fmtDateTime, openReminderModal } from "../core/reminders.js";
-import { showView } from "../core/router.js";
+import { setReturnOrigin, showView } from "../core/router.js";
 import { loadView } from "../core/view-loader.js";
 import { PRIORITIES, VERSION_STATUS_META, addDays, colName, dayDiff, fmtShortMD, fmtTs, parseDate } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
@@ -85,9 +85,15 @@ var RELEASE_META = {
 var PENDING_DEFS = {
   dev: {
     title: "我负责的开发", icon: "board", tint: "blue",
-    desc: "负责人是你、尚未完成的工作项；按待处理、进行中、待测试、测试中、被阻塞的顺序排列，其余在后",
+    desc: "负责人是你、尚未完成且未交接测试的工作项；待测试、测试中交接后归入「已提测等待中」，被阻塞会自动回到这里",
     head: ["工作项", "状态", "优先级", "截止", "进度"], grid: "mw-g-dev",
     empty: "目前没有待你开发的工作项", go: "board", unit: "项"
+  },
+  waiting: {
+    title: "已提测等待中", icon: "clock", tint: "gray",
+    desc: "你已开发完成、交接给测试的工作项；不占用待办计数与「先做」，退回、被阻塞或指派你测试时会自动回到待办",
+    head: ["工作项", "状态", "测试负责人", "提测", "截止"], grid: "mw-g-waiting",
+    empty: "目前没有已提测等待中的工作项", go: "board", unit: "项"
   },
   test: {
     title: "我带的测试", icon: "clock", tint: "plum",
@@ -159,6 +165,11 @@ function loadFold() {
     return o && typeof o === "object" ? o : {};
   } catch (e) { return {}; }
 }
+/* 已提测等待中默认收起（没显式存过状态时视为折叠） */
+function isFolded(key) {
+  if (key === "waiting") return mw.fold[key] === undefined ? true : !!mw.fold[key];
+  return !!mw.fold[key];
+}
 function isGroupKey(v) {
   return v === "project" || v === "type" || v === "status" || v === "priority";
 }
@@ -217,7 +228,7 @@ function enc(v) { return encodeURIComponent(v == null ? "" : v); }
 function page0() { return { items: [], offset: 0, hasMore: false, total: 0 }; }
 function freshSrc() {
   return {
-    pending: { tasks: page0(), review: page0(), plans: page0(), milestones: page0(), submissions: page0(), reminders: page0(), snoozes: page0() },
+    pending: { tasks: page0(), waiting: page0(), review: page0(), plans: page0(), milestones: page0(), submissions: page0(), reminders: page0(), snoozes: page0() },
     created: { demands: page0(), tasks: page0(), statusCounts: null },
     watched: { tasks: page0(), demands: page0(), plans: page0(), versions: page0(), docs: page0() }
   };
@@ -248,6 +259,7 @@ var mw = {
   group: loadGroup(),
   gfold: loadGfold(),
   expand: {},
+  waitAssignOnly: false,
   fold: loadFold(),
   briefOpen: briefDefaultOpen(),
   src: freshSrc(),
@@ -292,9 +304,9 @@ function identityText() {
 }
 function sectionOrder() {
   var title = roleTitle();
-  if (myRole() === "owner" || myRole() === "admin" || /产品|需求|经理|负责人/.test(title)) return ["review", "plan", "testSubmissions", "test", "dev", "milestones"];
-  if (/测试/.test(title)) return ["plan", "testSubmissions", "test", "dev", "review", "milestones"];
-  return ["plan", "testSubmissions", "dev", "test", "review", "milestones"];
+  if (myRole() === "owner" || myRole() === "admin" || /产品|需求|经理|负责人/.test(title)) return ["review", "plan", "testSubmissions", "test", "dev", "waiting", "milestones"];
+  if (/测试/.test(title)) return ["plan", "testSubmissions", "test", "dev", "waiting", "review", "milestones"];
+  return ["plan", "testSubmissions", "dev", "waiting", "test", "review", "milestones"];
 }
 function reviewAllowed() { return !mw.counts || mw.counts.reviewAvailable !== false; }
 function num(v) { return Number(v) || 0; }
@@ -364,9 +376,21 @@ function reqNameOf(id) {
 function taskRelation(t) {
   var id = myId(), name = myName();
   var isDev = (id && t.ownerUserId === id) || (!t.ownerUserId && name && t.owner === name);
-  if (isDev) return "dev";
   var isTest = id && t.testOwnerUserId === id && (t.boardColumn === "test" || t.boardColumn === "testing");
-  return isTest ? "test" : "dev";
+  /* 开发负责人兼测试负责人且已在测试列：未阻塞时归「我带的测试」，被阻塞时回到开发队列 */
+  if (isTest && !(isDev && t.blocked)) return "test";
+  return "dev";
+}
+/* 已提测等待中：服务端已排掉测试负责人是我的项，这里只判是否还没人接手测试 */
+function testOwnerMissingRaw(t) { return !(t && (t.testOwnerUserId || t.testOwner)); }
+function testOwnerMissing(r) { return testOwnerMissingRaw(r && r.raw); }
+function pendingWaitingTotal() {
+  var loaded = (mw.src.pending.waiting.items || []).length;
+  var counted = num(mw.counts && mw.counts.pending && mw.counts.pending.waiting);
+  return Math.max(loaded, counted);
+}
+function waitingUnassignedCount() {
+  return (mw.src.pending.waiting.items || []).filter(testOwnerMissingRaw).length;
 }
 function taskRow(t, role) {
   var vers = Array.isArray(t.versionNames) && t.versionNames.length ? t.versionNames[0] : "";
@@ -572,6 +596,8 @@ function autoPick() {
   if (mw.tabTouched || !mw.counts) return;
   if (currentTab() !== "pending") return;
   if (num(tabCount("pending")) > 0) return;
+  /* 只剩已提测等待中的项时留在待我处理，能看到默认折叠的等待分区 */
+  if (pendingWaitingTotal() > 0) return;
   if (num(tabCount("created")) > 0) {
     mw.tab = "created";
     loadTab("created", { silent: true });
@@ -635,6 +661,7 @@ function applySource(tab, key, res, append) {
   var src = mw.src;
   if (tab === "pending") {
     if (key === "tasks") src.pending.tasks = mergePage(src.pending.tasks, res, append);
+    else if (key === "waiting") src.pending.waiting = mergePage(src.pending.waiting, res, append);
     else if (key === "plans") src.pending.plans = mergePage(src.pending.plans, res, append);
     else if (key === "milestones") src.pending.milestones = mergePage(src.pending.milestones, res, append);
     else if (key === "submissions") src.pending.submissions = mergePage(src.pending.submissions, res, append);
@@ -660,7 +687,7 @@ function applySource(tab, key, res, append) {
   }
 }
 function resetTabSource(tab) {
-  if (tab === "pending") mw.src.pending = { tasks: page0(), review: page0(), plans: page0(), milestones: page0(), submissions: page0(), reminders: page0(), snoozes: page0() };
+  if (tab === "pending") mw.src.pending = { tasks: page0(), waiting: page0(), review: page0(), plans: page0(), milestones: page0(), submissions: page0(), reminders: page0(), snoozes: page0() };
   else if (tab === "created") mw.src.created = { demands: page0(), tasks: page0(), statusCounts: mw.src.created.statusCounts };
   else if (tab === "watched") mw.src.watched = { tasks: page0(), demands: page0(), plans: page0(), versions: page0(), docs: page0() };
 }
@@ -728,12 +755,16 @@ function loadTab(tab, opts) {
   var jobs = [];
   if (tab === "pending") {
     var tOff = append ? mw.src.pending.tasks.offset : 0;
+    var wOff = append ? mw.src.pending.waiting.offset : 0;
     var rOff = append ? mw.src.pending.review.offset : 0;
     var pOff = append ? mw.src.pending.plans.offset : 0;
     var msOff = append ? mw.src.pending.milestones.offset : 0;
     var sbOff = append ? mw.src.pending.submissions.offset : 0;
     if (!append || mw.src.pending.tasks.hasMore) {
       jobs.push({ key: "tasks", run: function () { return fetchTasks("pending", "open", tOff); } });
+    }
+    if (!append || mw.src.pending.waiting.hasMore) {
+      jobs.push({ key: "waiting", run: function () { return fetchTasks("waiting", "open", wOff); } });
     }
     if (!append || mw.src.pending.plans.hasMore) {
       jobs.push({ key: "plans", run: function () { return fetchTestPlans(pOff); } });
@@ -820,7 +851,7 @@ function runJobs(tab, jobs, append, seq) {
   var spaces = [];
   var tracked = jobs.map(function (j) {
     var p = j.run();
-    if (j.key === "tasks" || j.key === "createdTasks") p = p.then(function (res) {
+    if (j.key === "tasks" || j.key === "createdTasks" || j.key === "waiting") p = p.then(function (res) {
       if (res && res.spaces) spaces = spaces.concat(res.spaces);
       return res;
     });
@@ -903,7 +934,8 @@ function rowPass(r) {
   if (tab !== "watched" && mw.pri !== "all" && r.pri !== mw.pri) return false;
   if (mw.blocked && !r.blocked) return false;
   var chip = mw.chip[tab] || "all";
-  if (chip !== "all") {
+  /* 待我处理的 chips 只统计待办队列，已提测等待中的行不受 chip 过滤 */
+  if (chip !== "all" && r.viewRole !== "waiting") {
     if (tab === "pending") {
       if (chip === "overdue" && r.dueKind !== "overdue") return false;
       if (chip === "today" && r.dueKind !== "today") return false;
@@ -1194,6 +1226,17 @@ function testRow(r) {
   return '<div class="mw-row mw-g-test"' + rowAttrs(r, "pending") + '>' + titleCell(r) + '<div>' + progCell(r) +
     '</div><div>' + statusCell(r) + '</div><div>' + requestedCell(r) + '</div>' + endCell(dueCell(r), r) + '</div>';
 }
+function testOwnerCell(r) {
+  var raw = r.raw || {};
+  if (raw.testOwner) return '<span class="mw-wait-owner" title="测试负责人：' + esc(raw.testOwner) + '">' + esc(raw.testOwner) + '</span>';
+  if (raw.testOwnerUserId) return '<span class="mw-muted" title="已指派测试负责人">已指派</span>';
+  return '<span class="mw-warn-txt">未指派</span>';
+}
+function waitingRow(r) {
+  return '<div class="mw-row mw-g-waiting"' + rowAttrs(r, "pending") + '>' + titleCell(r) +
+    '<div>' + statusCell(r) + '</div><div>' + testOwnerCell(r) + '</div>' +
+    '<div>' + requestedCell(r) + '</div>' + endCell(dueCell(r), r) + '</div>';
+}
 function planProgCell(r) {
   var p = Math.max(0, Math.min(100, num(r.progress)));
   return '<span class="mw-prog"><span class="mw-bar' + (r.dueKind === "overdue" ? " warn" : "") + '">' +
@@ -1271,7 +1314,7 @@ function reminderStripHTML() {
 }
 /* 分区头：图标 + 标题是折叠开关；数量、口径与次要操作留在按钮外，收起时次要操作一并隐藏 */
 function secHeadHTML(key, def, countText, act) {
-  var folded = !!mw.fold[key];
+  var folded = isFolded(key);
   return '<div class="mw-shead">' +
     '<button class="mw-sfold" type="button" data-fold="' + key + '" aria-expanded="' + (folded ? "false" : "true") +
     '" aria-controls="mw-body-' + key + '" aria-label="' + (folded ? "展开" : "收起") + "「" + esc(def.title) + "」" +
@@ -1284,7 +1327,7 @@ function secHeadHTML(key, def, countText, act) {
     '<span class="mw-sact">' + (act || "") + '</span></div>';
 }
 function secOpen(key, def, countText, act) {
-  return '<section class="mw-sec' + (mw.fold[key] ? " is-folded" : "") + '">' + secHeadHTML(key, def, countText, act) +
+  return '<section class="mw-sec' + (isFolded(key) ? " is-folded" : "") + '">' + secHeadHTML(key, def, countText, act) +
     '<div class="mw-sbody" id="mw-body-' + key + '">';
 }
 function emptySection(key, def) {
@@ -1295,25 +1338,38 @@ function emptySection(key, def) {
   return html + '</div></section>';
 }
 function sectionHTML(key, def, rows, rowFn, view) {
-  var filtered = sortRows(rows.filter(rowPass), key === "dev");
   if (!rows.length) {
     if (hasFilter()) return "";
     return emptySection(key, def);
   }
+  var passed = rows.filter(rowPass);
+  var un = key === "waiting" ? passed.filter(testOwnerMissing).length : 0;
+  if (key === "waiting" && mw.waitAssignOnly && un > 0) passed = passed.filter(testOwnerMissing);
+  var filtered = sortRows(passed, key === "dev");
   if (!filtered.length) return "";
   var dim = groupDim("pending");
   var expanded = !!mw.expand[key];
-  /* 分组后由分组头承担收拢，分区本身不再截断为 4 行 */
-  var shown = dim !== "none" ? filtered : (expanded ? filtered : filtered.slice(0, 4));
+  /* 分组后由分组头承担收拢，分区本身不再截断为 4 行；已提测等待中展开即全量 */
+  var shown = (dim !== "none" || key === "waiting") ? filtered : (expanded ? filtered : filtered.slice(0, 4));
   var countText = filtered.length + " " + (def.unit || "项") + groupCountText(filtered, dim) +
     (filtered.length !== rows.length ? " / 共 " + rows.length : "");
+  if (key === "waiting") {
+    if (mw.waitAssignOnly && un > 0) countText += " · 仅未指派";
+    else if (un) countText += " · " + un + " 项未指派测试负责人";
+  }
   var act = "";
-  if (dim === "none" && filtered.length > 4) {
+  if (dim === "none" && key !== "waiting" && filtered.length > 4) {
     act = '<button class="mw-link" type="button" data-expand="' + key + '">' +
       (expanded ? "收起" : "查看全部 " + filtered.length) + ' ' + icon("chevronRight", 12) + '</button>';
   }
-  var html = secOpen(key, def, countText, act) +
-    '<div class="mw-thead ' + def.grid + '">' +
+  var html = secOpen(key, def, countText, act);
+  if (key === "waiting" && un > 0) {
+    html += '<div class="mw-claimline mw-claim-top"><span class="mw-warn-ic">' + icon("alert", 13) + '</span>' +
+      '<span>已提测等待中 <b>' + un + '</b> 项未指派测试负责人，可能没人接手测试</span>' +
+      '<button class="mw-link" type="button" data-wait-assign>' +
+      (mw.waitAssignOnly ? "显示全部等待项" : "只看未指派项") + ' ' + icon("chevronRight", 12) + '</button></div>';
+  }
+  html += '<div class="mw-thead ' + def.grid + '">' +
     def.head.map(function (h) { return '<span>' + esc(h) + '</span>'; }).join("") + '</div>';
   html += groupBodyHTML(shown, rowFn, dim, key);
   if (key === "test" && mw.claimable > 0) html += claimHTML();
@@ -1328,11 +1384,12 @@ function pendingData() {
     var rel = taskRelation(t);
     (rel === "test" ? test : dev).push(taskRow(t, rel));
   });
+  var waiting = (mw.src.pending.waiting.items || []).map(function (t) { return taskRow(t, "waiting"); });
   var review = (mw.src.pending.review.items || []).map(function (d) { return demandRow(d); });
   var plan = (mw.src.pending.plans.items || []).map(function (p) { return planRowModel(p); });
   var milestones = (mw.src.pending.milestones.items || []).map(function (m) { return milestoneRowModel(m); });
   var testSubmissions = (mw.src.pending.submissions.items || []).map(function (s) { return submissionRowModel(s); });
-  return { dev: dev, test: test, review: review, plan: plan, milestones: milestones, testSubmissions: testSubmissions };
+  return { dev: dev, test: test, waiting: waiting, review: review, plan: plan, milestones: milestones, testSubmissions: testSubmissions };
 }
 /* 每日沙签读的个人信号：只统计当前页已加载的待办行，数量口径与页签计数一致 */
 function publishFortuneSignals() {
@@ -1388,6 +1445,8 @@ function pendingHTML() {
   var data = pendingData();
   var order = sectionOrder().filter(function (k) {
     if (k === "review") return reviewAllowed();
+    if (k === "waiting" && !data.waiting.length
+      && !num(mw.counts && mw.counts.pending && mw.counts.pending.waiting)) return false;
     /* 没有被指派的计划就不出现这一块，避免给所有人多加一张空卡片 */
     if (k === "plan" && !data.plan.length && !num(mw.counts && mw.counts.pending && mw.counts.pending.plans)) return false;
     if (k === "milestones" && !data.milestones.length
@@ -1399,8 +1458,9 @@ function pendingHTML() {
   var html = "";
   order.forEach(function (key) {
     var def = PENDING_DEFS[key];
-    var fn = key === "dev" ? devRow : key === "test" ? testRow : key === "plan" ? planRow
-      : key === "milestones" ? milestoneRow : key === "testSubmissions" ? submissionRow : reviewRow;
+    var fn = key === "dev" ? devRow : key === "test" ? testRow : key === "waiting" ? waitingRow
+      : key === "plan" ? planRow : key === "milestones" ? milestoneRow
+      : key === "testSubmissions" ? submissionRow : reviewRow;
     html += sectionHTML(key, def, data[key], fn, "pending");
   });
   return reminderStripHTML() + html;
@@ -1442,10 +1502,10 @@ function watchedHTML() {
 function moreLine(tab) {
   var loaded = 0, total = 0;
   if (tab === "pending") {
-    loaded = mw.src.pending.tasks.items.length + mw.src.pending.review.items.length + mw.src.pending.plans.items.length
-      + mw.src.pending.milestones.items.length + mw.src.pending.submissions.items.length;
-    total = mw.src.pending.tasks.total + mw.src.pending.review.total + mw.src.pending.plans.total
-      + mw.src.pending.milestones.total + mw.src.pending.submissions.total;
+    loaded = mw.src.pending.tasks.items.length + mw.src.pending.waiting.items.length + mw.src.pending.review.items.length
+      + mw.src.pending.plans.items.length + mw.src.pending.milestones.items.length + mw.src.pending.submissions.items.length;
+    total = mw.src.pending.tasks.total + mw.src.pending.waiting.total + mw.src.pending.review.total
+      + mw.src.pending.plans.total + mw.src.pending.milestones.total + mw.src.pending.submissions.total;
   } else if (tab === "created") {
     loaded = mw.src.created.demands.items.length + mw.src.created.tasks.items.length;
     total = mw.src.created.demands.total + mw.src.created.tasks.total;
@@ -1477,15 +1537,24 @@ function briefHTML() {
     var data = pendingData();
     var items = data.dev.concat(data.test, data.plan, data.review, data.milestones, data.testSubmissions);
     var total = mw.counts ? tabCount("pending") : items.length;
+    var wTotal = pendingWaitingTotal();
     if (!total && !items.length) {
       if (noProjectYet()) {
         return '<span class="mw-txt"><strong>这个空间还没有项目</strong><span> · 先新建项目，指派给你的事项会汇总到这里。</span></span>' + metaHTML();
+      }
+      if (wTotal > 0) {
+        var unW = waitingUnassignedCount();
+        return '<span class="mw-bic">' + icon("clock", 15) + '</span><span class="mw-txt"><strong>' + wTotal +
+          ' 项已提测等待中</strong> · 已交接给测试，不占用待办计数' +
+          (unW ? '；其中 ' + unW + ' 项未指派测试负责人，建议尽快补人' : '；退回或被阻塞时会自动回到这里') +
+          '。</span>' + metaHTML();
       }
       return '<span class="mw-txt"><strong>今天没有需要你处理的事项</strong><span> · 可以去「我发起的」看看进展，或从关注列表挑一件推进。</span></span>' + metaHTML();
     }
     if (!items.length) {
       return '<span class="mw-bic">' + icon("infoCircle", 15) + '</span><span class="mw-txt"><strong>' + total +
-        ' 项待处理</strong> · 正在汇总逾期、今天到期与被阻塞。</span>' + metaHTML("按角色排序");
+        ' 项待处理</strong> · 正在汇总逾期、今天到期与被阻塞' +
+        (wTotal ? '；另有 ' + wTotal + ' 项已提测等待中' : '') + '。</span>' + metaHTML("按角色排序");
     }
     var overdue = 0, today = 0, blocked = 0;
     items.forEach(function (r) {
@@ -1502,7 +1571,8 @@ function briefHTML() {
     var tone = (overdue || blocked) ? " warn" : "";
     return '<span class="mw-bic">' + icon(overdue || blocked ? "alert" : "infoCircle", 15) + '</span>' +
       '<span class="mw-txt"><strong>' + total + ' 项待处理</strong> · ' + esc(parts.join("，") || "都在本周内") +
-      '；建议先处理「' + esc(first.title) + '」。</span>' + metaHTML("按角色排序").replace('class="mw-brief-meta"', 'class="mw-brief-meta' + tone + '"');
+      '；建议先处理「' + esc(first.title) + '」' + (wTotal ? '；另有 ' + wTotal + ' 项已提测等待中' : '') +
+      '。</span>' + metaHTML("按角色排序").replace('class="mw-brief-meta"', 'class="mw-brief-meta' + tone + '"');
   }
   if (tab === "created") {
     var rows = createdData();
@@ -1663,7 +1733,8 @@ function briefPanelHTML() {
       '<button class="mw-link mw-bp-ai" type="button" data-brief-ai>' + icon("ai", 12) + ' AI 解读</button></div>' +
       (rows.length
         ? '<div class="mw-bp-list">' + rows.map(briefItemHTML).join("") + '</div>'
-        : '<div class="mw-bp-empty">' + icon("check", 13) + ' 今天没有逾期或被阻塞的待办。</div>') +
+        : '<div class="mw-bp-empty">' + icon("check", 13) + ' 今天没有逾期或被阻塞的待办' +
+          (pendingWaitingTotal() > 0 ? '；已提测等待中的工作在下方折叠分区。' : '。') + '</div>') +
     '</div>' +
     '<div class="mw-bp-col mw-bp-wait">' +
       '<div class="mw-bp-h"><span class="mw-bp-title">在等你</span>' +
@@ -1962,8 +2033,8 @@ function resetTabData(tab) {
   mw.loading[tab] = true;
 }
 function tabHasData(tab) {
-  if (tab === "pending") return !!(mw.src.pending.tasks.items.length || mw.src.pending.review.items.length
-    || mw.src.pending.plans.items.length || mw.src.pending.milestones.items.length);
+  if (tab === "pending") return !!(mw.src.pending.tasks.items.length || mw.src.pending.waiting.items.length
+    || mw.src.pending.review.items.length || mw.src.pending.plans.items.length || mw.src.pending.milestones.items.length);
   if (tab === "created") return !!(mw.src.created.demands.items.length || mw.src.created.tasks.items.length);
   if (tab === "watched") return !!(mw.src.watched.tasks.items.length || mw.src.watched.demands.items.length
     || mw.src.watched.plans.items.length || mw.src.watched.versions.items.length || mw.src.watched.docs.items.length);
@@ -1971,9 +2042,10 @@ function tabHasData(tab) {
 }
 function tabRawEmpty(tab) {
   if (tabHasData(tab)) return false;
+  if (tab === "pending" && pendingWaitingTotal() > 0) return false;
   if (mw.counts) return num(tabCount(tab)) === 0;
-  if (tab === "pending") return !mw.src.pending.tasks.total && !mw.src.pending.review.total && !mw.src.pending.plans.total
-    && !mw.src.pending.milestones.total && !tabHasData(tab);
+  if (tab === "pending") return !mw.src.pending.tasks.total && !mw.src.pending.waiting.total && !mw.src.pending.review.total
+    && !mw.src.pending.plans.total && !mw.src.pending.milestones.total && !tabHasData(tab);
   if (tab === "created") return !mw.src.created.demands.total && !mw.src.created.tasks.total && !tabHasData(tab);
   if (tab === "watched") return !mw.src.watched.tasks.total && !mw.src.watched.demands.total && !mw.src.watched.plans.total
     && !mw.src.watched.versions.total && !tabHasData(tab);
@@ -2072,7 +2144,7 @@ function emptyHTML() {
 function noteText() {
   var tab = currentTab();
   var bits = [];
-  if (tab === "pending") bits.push("页签计数来自服务端；逾期、今天到期与被阻塞按已载入明细统计，继续加载会更新结论。「待我执行」只列执行人是你、尚未完成的测试计划；「待我接收的提测」只列收件人是你、尚未接收的版本提测单。工作项与测试计划可跨空间，评审需求与提测单限定当前空间。");
+  if (tab === "pending") bits.push("页签计数来自服务端；逾期、今天到期与被阻塞按已载入明细统计，继续加载会更新结论。「待我执行」只列执行人是你、尚未完成的测试计划；「待我接收的提测」只列收件人是你、尚未接收的版本提测单。工作项与测试计划可跨空间，评审需求与提测单限定当前空间。「已提测等待中」是你已交接给测试、尚未阻塞的工作项，默认折叠，不计入页签计数与「先做」；退回、被阻塞或指派你为测试负责人时会自动回到待办，未指派测试负责人的项会单独提示。");
   else if (tab === "created") bits.push("页签徽标只算进行中；已结束条目按工具条所选时间窗（近 7 / 14 / 30 / 60 / 90 天或全部）保留，按页签记在本机。需求按当前空间统计，工作项跨空间。类型 chips 与当前时间窗同源，搜索与优先级筛选只作用于已载入内容。");
   else bits.push("关注只接收提醒，不代表负责；页签徽标只算进行中，已结束条目按工具条所选时间窗保留。列表只读，取消关注不会删除对象；文档按收藏计入关注。工作项可跨空间，需求、发布计划与文档收藏限定当前空间。");
   bits.push("每类先载入 " + PAGE + " 条，继续加载会追加；搜索、筛选与分组只作用于已载入内容。");
@@ -2086,7 +2158,7 @@ function noteText() {
 function partialHTML(tab) {
   var info = mw.partialErr[tab];
   if (!info) return "";
-  var LABELS = { tasks: "工作项", review: "待我评审", plans: "测试计划", milestones: "待我确认", submissions: "待我接收的提测", reminders: "近期提醒", release: "关注的发布计划", docs: "收藏的文档", created: "我发起的需求", createdTasks: "我发起的工作项", demands: "关注的需求" };
+  var LABELS = { tasks: "工作项", waiting: "已提测等待中", review: "待我评审", plans: "测试计划", milestones: "待我确认", submissions: "待我接收的提测", reminders: "近期提醒", release: "关注的发布计划", docs: "收藏的文档", created: "我发起的需求", createdTasks: "我发起的工作项", demands: "关注的需求" };
   var names = info.keys.map(function (k) { return LABELS[k] || k; }).join("、");
   return '<div class="mw-partial"><span class="mw-partial-ico">' + icon("alertCircle", 14) + '</span>' +
     '<span>' + esc(names) + '加载失败：' + esc(info.msg || "网络异常") + '；其余内容已正常显示。</span>' +
@@ -2134,10 +2206,12 @@ function syncPageHead() {
     var rows = pendingData();
     var over = rows.dev.concat(rows.test, rows.review).filter(function (r) { return r.dueKind === "overdue"; }).length;
     var today = rows.dev.concat(rows.test, rows.review).filter(function (r) { return r.dueKind === "today"; }).length;
+    var waitingTotal = pendingWaitingTotal();
     var b = [];
     b.push(n ? n + " 项待处理" : "今天没有待处理");
     if (over) b.push(over + " 项逾期");
     if (today) b.push(today + " 项今天到期");
+    if (waitingTotal) b.push(waitingTotal + " 项已提测等待中");
     tail = b.join(" · ");
   } else if (currentTab() === "created") {
     tail = num(tabCount("created")) + " 个进行中的事项";
@@ -2389,10 +2463,16 @@ function wsNameById(id) {
   for (var i = 0; i < rt.allWorkspaces.length; i++) if (rt.allWorkspaces[i].id === id) return rt.allWorkspaces[i].name;
   return "该空间";
 }
+/* 发布计划 / 测试计划 / 版本 / 文档只有整页形态，无法像需求和工作项那样就地开抽屉；
+   跳转前记下来源，「返回」胶囊可一键回到我的工作继续处理其他条目 */
+function markMineReturn() {
+  setReturnOrigin({ view: "mine", label: "我的工作" });
+}
 function openRow(kind, id, ws, reqId, title, versionId) {
   if (!id) return;
   if (kind === "release") {
     if (!versionId) { toast("该计划缺少版本关联，请到发布计划查看", "warn"); return; }
+    markMineReturn();
     import("./release.js").then(function (m) {
       m.openReleasePage({ id: versionId, reqId: reqId, tab: "plan", planId: id });
     }).catch(function () { toast("发布计划打开失败", "bad"); });
@@ -2403,24 +2483,27 @@ function openRow(kind, id, ws, reqId, title, versionId) {
     import("../core/view-loader.js").then(function (m) {
       return m.loadView("testcases").then(function (mod) {
         mod.openPlanInProject(reqId, id);
+        markMineReturn();
         goView("testcases");
       });
     }).catch(function () { toast("测试计划打开失败", "bad"); });
     return;
   }
   if (kind === "demand") {
-    import("./demands.js").then(function (m) { m.openDemandDetailById(id); }).catch(function () {
+    loadView("demands").then(function (m) { m.openDemandDetailById(id); }).catch(function () {
       toast("需求详情打开失败", "bad");
     });
     return;
   }
   if (kind === "version") {
+    markMineReturn();
     import("./version.js").then(function (m) { m.openVersionDetail(reqId, id, "overview"); }).catch(function () {
       toast("版本详情打开失败", "bad");
     });
     return;
   }
   if (kind === "doc") {
+    markMineReturn();
     import("./requirements.js").then(function (m) {
       m.openReqDocSection(id, -1);
     }).catch(function () { toast("文档打开失败", "bad"); });
@@ -2428,15 +2511,16 @@ function openRow(kind, id, ws, reqId, title, versionId) {
   }
   if (kind === "submission") {
     if (!versionId) { toast("提测单缺少版本关联，请到版本页查看", "warn"); return; }
+    markMineReturn();
     import("./version.js").then(function (m) {
       m.openVersionDetail(reqId, versionId, "test");
     }).catch(function () { toast("版本测试打开失败", "bad"); });
     return;
   }
   if (kind === "milestone") {
-    /* 里程碑详情挂在项目驾驶舱：先打开弹层（会带出所属项目），再切到项目视图 */
+    /* 里程碑详情本身就是弹层，打开即可，不再顺带切到项目驾驶舱 */
     import("./project.js").then(function (m) {
-      return m.openMilestoneById(id).then(function () { goView("project"); });
+      return m.openMilestoneById(id);
     }).catch(function () { toast("里程碑打开失败", "bad"); });
     return;
   }
@@ -2598,7 +2682,10 @@ function dropPendingRow(r) {
     var removed = before - page.items.length;
     if (removed && page.total > 0) page.total -= removed;
   }
-  if (r.kind === "task") cut(p.tasks);
+  if (r.kind === "task") {
+    if (r.viewRole === "waiting") cut(p.waiting);
+    else cut(p.tasks);
+  }
   else if (r.kind === "demand") cut(p.review);
   else if (r.kind === "plan") cut(p.plans);
   else if (r.kind === "milestone") cut(p.milestones);
@@ -2787,6 +2874,7 @@ function switchTab(tab) {
   mw.pri = "all";
   mw.blocked = false;
   mw.expand = {};
+  mw.waitAssignOnly = false;
   mw.chip[tab] = "all";
   if (mineSearch) mineSearch.value = "";
   closeMinePops();
@@ -2817,6 +2905,7 @@ function focusMine(opts) {
   mw.pri = "all";
   mw.blocked = !!opts.blocked;
   mw.expand = {};
+  mw.waitAssignOnly = false;
   mw.chip[tab] = opts.chip || "all";
   if (opts.section) mw.fold[opts.section] = false;
   if (mineSearch) mineSearch.value = "";
@@ -3041,11 +3130,26 @@ function initEvents() {
     if (fold) {
       var fk = fold.dataset.fold;
       var keepFocus = fold.matches(":focus-visible");
-      mw.fold[fk] = !mw.fold[fk];
+      mw.fold[fk] = !isFolded(fk);
       safeSet(STORE_FOLD, JSON.stringify(mw.fold));
       render();
       var again = mineBody.querySelector('[data-fold="' + fk + '"]');
       if (again && keepFocus) again.focus({ preventScroll: true });
+      return;
+    }
+    var waitAssign = e.target.closest("[data-wait-assign]");
+    if (waitAssign) {
+      mw.waitAssignOnly = !mw.waitAssignOnly;
+      if (mw.waitAssignOnly) {
+        mw.fold.waiting = false;
+        safeSet(STORE_FOLD, JSON.stringify(mw.fold));
+      }
+      render();
+      if (mw.waitAssignOnly) {
+        var wb = document.getElementById("mw-body-waiting");
+        var wsec = wb && wb.closest ? wb.closest(".mw-sec") : null;
+        if (wsec) wsec.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
       return;
     }
     var exp = e.target.closest("[data-expand]");

@@ -1802,6 +1802,114 @@ function vdNormalizeImageBlocks(root) {
   });
   return n;
 }
+/* ---------- HTML 块（样式表格 / 分栏 / 折叠等）：只读预览，不让 Vditor 展开源码 ----------
+   Vditor 把 html-block 当源码块：点击预览、方向键、段首退格都会把源码 pre 设成
+   display:block 并把选区塞进源码，看起来就是表格变成一坨 HTML。这里统一把源码锁回隐藏，
+   并把落进块里的光标移到块外相邻文字块；只读态只锁源码、不移动光标 */
+const VD_HTML_BLOCK_SEL = '.vditor-wysiwyg__block[data-type="html-block"]';
+const VD_HTML_BLOCK_CTRL_SEL = "a,input,select,textarea,button,label,summary,video,audio,iframe,embed,object";
+function vdHtmlBlockSourcePre(block) {
+  if (!block) return null;
+  const kids = block.children;
+  for (let i = 0; i < kids.length; i++) {
+    const k = kids[i];
+    if (k.tagName === "PRE" && !k.classList.contains("vditor-wysiwyg__preview")) return k;
+  }
+  return null;
+}
+function vdHtmlBlockPreview(block) {
+  if (!block) return null;
+  const kids = block.children;
+  for (let i = 0; i < kids.length; i++) {
+    const k = kids[i];
+    if (k.tagName === "PRE" && k.classList.contains("vditor-wysiwyg__preview")) return k;
+  }
+  return null;
+}
+function vdHtmlBlockOf(node, root) {
+  if (!node || !root) return null;
+  const e = node.nodeType === 1 ? node : (node.parentElement || null);
+  if (!e || e === root || !root.contains(e)) return null;
+  const block = e.closest(VD_HTML_BLOCK_SEL);
+  if (!block || block === root || !root.contains(block)) return null;
+  return block;
+}
+function vdLockHtmlBlocks(root) {
+  if (!root || !root.querySelectorAll) return;
+  Array.prototype.forEach.call(root.querySelectorAll(VD_HTML_BLOCK_SEL), function(block) {
+    const src = vdHtmlBlockSourcePre(block);
+    if (src) {
+      if (src.style.display !== "none") src.style.display = "none";
+      if (src.getAttribute("contenteditable") !== "false") src.setAttribute("contenteditable", "false");
+    }
+    const preview = vdHtmlBlockPreview(block);
+    if (preview && preview.getAttribute("contenteditable") !== "false") preview.setAttribute("contenteditable", "false");
+  });
+}
+function vdHtmlBlockSelection(root) {
+  if (!root) return null;
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  if (!r || !root.contains(r.commonAncestorContainer)) return null;
+  const sb = vdHtmlBlockOf(r.startContainer, root);
+  const eb = vdHtmlBlockOf(r.endContainer, root);
+  if (!sb && !eb) return null;
+  return { block: sb || eb, collapsed: !!r.collapsed };
+}
+/* 光标落到 html-block 外最近的可编辑块；上下没有可落点就补一个空段落 */
+/* 放到相邻块首/块尾：块尾必须留在该块最后一个文本节点末尾，
+   不能用 pointAt 的默认行为跳到下一节点（下一节点可能是 HTML 块里隐藏的源码 pre） */
+function vdFocusCaretInBlockEdge(el, nb, edge) {
+  if (!el || !nb || !el.contains(nb)) return false;
+  try { if (el.focus) el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍按选区落点 */ }
+  const nodes = textNodes(el);
+  const br = vdBlockRange(nb, nodes);
+  if (br.start >= 0 && br.end >= br.start) {
+    const end = edge === "end";
+    const pt = pointAt(nodes, end ? br.end : br.start, end);
+    if (pt) {
+      try {
+        const range = document.createRange();
+        range.setStart(pt.node, pt.offset);
+        range.collapse(true);
+        const s = window.getSelection();
+        if (s) { s.removeAllRanges(); s.addRange(range); }
+        return true;
+      } catch (e) { /* 落到块内兜底 */ }
+    }
+  }
+  return vdFocusCaretIn(el, nb, null, edge);
+}
+function vdHtmlBlockCaretOutside(el, block, side) {
+  if (!el || !block || !el.contains(block)) return false;
+  const before = side !== "after";
+  const parent = block.parentNode;
+  if (!parent) return false;
+  const top = parent === el ? block : (vdTopBlockOf(el, block) || block);
+  const host = top.parentNode;
+  if (!host) return false;
+  let nb = before ? top.previousElementSibling : top.nextElementSibling;
+  while (nb) {
+    if (nb.nodeType === 1 && nb.tagName !== "HR"
+      && !(nb.classList && nb.classList.contains("vditor-wysiwyg__block"))
+      && !nb.hasAttribute("data-hg-cap")) {
+      if (vdFocusCaretInBlockEdge(el, nb, before ? "end" : "start")) return true;
+    }
+    nb = before ? nb.previousElementSibling : nb.nextElementSibling;
+  }
+  const p = vdMakeEmptyBlock("p");
+  host.insertBefore(p, before ? top : top.nextSibling);
+  try { if (el.focus) el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍按选区落点 */ }
+  return vdFocusCaretIn(el, p, null, "start");
+}
+function vdSettleHtmlBlocks(root) {
+  if (!root) return false;
+  vdLockHtmlBlocks(root);
+  const info = vdHtmlBlockSelection(root);
+  if (!info || !info.collapsed || !info.block || !info.block.isConnected) return false;
+  return vdHtmlBlockCaretOutside(root, info.block, "after");
+}
 /* DOM 上的图片宽度（每次 spin 都会被 lute 丢掉，靠内存表补回来） */
 function vdApplyImageWidths(root, widths) {
   if (!root || !widths || !widths.size) return;
@@ -5372,6 +5480,108 @@ export async function openVditorDocView(opts) {
   root.addEventListener("keydown", vdDetachCapsFor, true);
   root.addEventListener("keyup", vdDetachCapsFor, true);
   root.addEventListener("mousedown", vdDetachCapsFor, true);
+  /* HTML 块（样式表格 / 分栏 / 折叠等）只显示预览：Vditor 的点击 / 方向键 / 段首退格会
+     调用内部逻辑把源码 pre 设成 display:block 并选中源码，看起来就是表格变成一坨 HTML。
+     在根节点捕获阶段拦下这些路径：源码锁回隐藏，光标落到块外相邻文字块；只读态不移动光标 */
+  const VD_HTML_BLOCK_GUARD_KEYS = { ArrowDown: 1, ArrowRight: 1, ArrowLeft: 1, ArrowUp: 1, Backspace: 1 };
+  function vdHtmlBlockKeyDir(key) {
+    return key === "ArrowUp" || key === "ArrowLeft" || key === "Backspace" ? "before" : "after";
+  }
+  function vdHtmlBlockPointerHit(rootEvent) {
+    const el = contentEl();
+    if (!el || !rootEvent || !rootEvent.target || !el.contains(rootEvent.target)) return null;
+    const block = vdHtmlBlockOf(rootEvent.target, el);
+    return block ? { el: el, block: block } : null;
+  }
+  function vdHtmlBlockPointerGuard(rootEvent, isMouseDown) {
+    const hit = vdHtmlBlockPointerHit(rootEvent);
+    if (!hit) return;
+    vdLockHtmlBlocks(hit.el);
+    const ctrl = rootEvent.target.closest ? rootEvent.target.closest(VD_HTML_BLOCK_CTRL_SEL) : null;
+    if (ctrl) return;
+    rootEvent.stopPropagation();
+    if (readOnly) return;
+    rootEvent.preventDefault();
+    /* 按下时落光标；键盘 / 触摸触发 click 没有 mousedown 也补一次 */
+    if (!isMouseDown) {
+      const info = vdHtmlBlockSelection(hit.el);
+      if (info && info.collapsed) return;
+    }
+    const r = hit.block.getBoundingClientRect();
+    vdHtmlBlockCaretOutside(hit.el, hit.block, rootEvent.clientY < r.top + r.height / 2 ? "before" : "after");
+  }
+  function vdCaretAtTopBlockStart(el, top, r) {
+    const nodes = textNodes(el);
+    const br = vdBlockRange(top, nodes);
+    if (br.start < 0) {
+      if (r.startContainer === top) return r.startOffset === 0;
+      const st = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+      if (!st || !top.contains(st)) return false;
+      return offsetAtElementBoundary(nodes, r.startContainer, r.startOffset, "start") < 0;
+    }
+    let s = offsetAt(nodes, r.startContainer, r.startOffset);
+    if (s < 0 && r.startContainer.nodeType === 1) {
+      s = offsetAtElementBoundary(nodes, r.startContainer, r.startOffset, "start");
+    }
+    return s >= 0 && s === br.start;
+  }
+  function vdGuardHtmlBlockKeydown(e) {
+    const el = contentEl();
+    if (!el || !e.target || (e.target !== el && !el.contains(e.target))) return;
+    if (readOnly) return;
+    vdLockHtmlBlocks(el);
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    if (!r || !el.contains(r.commonAncestorContainer)) return;
+    const info = vdHtmlBlockSelection(el);
+    if (info && info.collapsed) {
+      vdHtmlBlockCaretOutside(el, info.block, vdHtmlBlockKeyDir(e.key));
+      if (e.key === "Backspace" || e.key === "Delete") {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
+    if (info && (e.key === "Backspace" || e.key === "Delete")) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    /* 段首退格紧挨着 HTML 块：Vditor 会把源码展开并删字，直接吞掉这次退格 */
+    if (e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey && r.collapsed) {
+      const st = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+      const top = st ? vdTopBlockOf(el, st) : null;
+      const prev = top ? top.previousElementSibling : null;
+      if (top && prev && prev.matches && prev.matches(VD_HTML_BLOCK_SEL) && vdCaretAtTopBlockStart(el, top, r)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+    }
+    if (info && VD_HTML_BLOCK_GUARD_KEYS[e.key]) e.stopPropagation();
+  }
+  function vdGuardHtmlBlockKeyup(e) {
+    if (!VD_HTML_BLOCK_GUARD_KEYS[e.key]) return;
+    const el = contentEl();
+    if (!el || !e.target || (e.target !== el && !el.contains(e.target))) return;
+    if (readOnly) return;
+    vdLockHtmlBlocks(el);
+    const info = vdHtmlBlockSelection(el);
+    if (!info) return;
+    /* 方向键把光标带进预览 / 粘贴后选区停在块边界：先移出块，再挡住 Vditor 的 keyup 展开源码 */
+    if (info.collapsed) vdHtmlBlockCaretOutside(el, info.block, vdHtmlBlockKeyDir(e.key));
+    e.stopPropagation();
+  }
+  root.addEventListener("mousedown", function(e) {
+    if (e.button !== 0) return;
+    vdHtmlBlockPointerGuard(e, true);
+  }, true);
+  root.addEventListener("click", function(e) {
+    vdHtmlBlockPointerGuard(e, false);
+  }, true);
+  root.addEventListener("keydown", vdGuardHtmlBlockKeydown, true);
+  root.addEventListener("keyup", vdGuardHtmlBlockKeyup, true);
   /* 代码块标题栏：折叠 + 语言下拉 + 复制 + 更多（语雀口径） */
   codeLang = vdBindCodeBar(root, contentEl, function() { return !readOnly; }, function() {
     if (opts.onDirty) opts.onDirty();
@@ -5454,10 +5664,13 @@ export async function openVditorDocView(opts) {
   function vdSyncLayers(collect, skipRestore) {
     const el = contentEl();
     if (!el) return;
+    const htmlSel = vdHtmlBlockSelection(el);
+    const htmlCaret = htmlSel && htmlSel.collapsed ? htmlSel.block : null;
+    vdLockHtmlBlocks(el);
     const nodes = textNodes(el);
     const sel = window.getSelection();
     let keep = null;
-    if (!skipRestore && sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+    if (!skipRestore && !htmlCaret && sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
       const r = sel.getRangeAt(0);
       const s = offsetAt(nodes, r.startContainer, r.startOffset);
       const e = offsetAt(nodes, r.endContainer, r.endOffset);
@@ -5486,6 +5699,11 @@ export async function openVditorDocView(opts) {
     vdSyncStyleSpans(el);
     vdApplyImageMeta(el, imgMeta);
     if (tableTools) tableTools.sync();
+    /* 粘贴 / 重建 DOM 后选区落在 html-block 内：移到块外，别停在那里等 Vditor 展开源码 */
+    if (htmlCaret) {
+      if (htmlCaret.isConnected) vdHtmlBlockCaretOutside(el, htmlCaret, "after");
+      return;
+    }
     if (!keep) return;
     const range = rangeAt(textNodes(el), keep.start, keep.end, keep.preferPrevious);
     if (!range) return;
@@ -5594,6 +5812,7 @@ export async function openVditorDocView(opts) {
       } catch (err) {
         try { vd.insertMD(plain); } catch (err2) { /* 插入失败由用户重试 */ }
       }
+      vdSettleHtmlBlocks(el);
       vdAdoptRawStyleSpans(el);
       vdSyncLayers(true);
       if (opts.onDirty) opts.onDirty();
@@ -5618,7 +5837,7 @@ export async function openVditorDocView(opts) {
     if (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
       try { saved = sel.getRangeAt(0).cloneRange(); } catch (err) { saved = null; }
     }
-    const convert = copied ? vdClipPayloadToMarkdown(copied) : htmlToMarkdownRich(html);
+    const convert = copied ? vdClipPayloadToMarkdown(copied) : htmlToMarkdownRich(html, { editableTables: true });
     convert.then(async function(md) {
       if (!root.isConnected) return;
       vdRestorePasteRange(saved);
@@ -5627,22 +5846,29 @@ export async function openVditorDocView(opts) {
          先摘掉，正文写完后再把文件传上去按顺序补图 */
       if (imageFiles.length) text = vdStripBlobImages(text);
       text = await vdResolveClipboardImages(text);
+      const pastedTables = copied ? null : vdTableStripMeta(text);
+      if (pastedTables) text = pastedTables.markdown;
       if (String(text || "").trim()) {
-        const beforeTables = copied && (copied.rows > 1 || copied.cols > 1)
+        const beforeTables = (copied && (copied.rows > 1 || copied.cols > 1))
+          || (pastedTables && pastedTables.metas.some(Boolean))
           ? new Set(Array.prototype.slice.call(el.querySelectorAll("table"))) : null;
         try {
           vd.insertMD(text);
         } catch (err) {
           try { vd.insertValue(text); } catch (err2) { /* 插入失败由用户重试 */ }
         }
+        vdSettleHtmlBlocks(el);
         vdAdoptRawStyleSpans(el);
         if (beforeTables) {
           const added = Array.prototype.filter.call(el.querySelectorAll("table"), function(t) {
             return !beforeTables.has(t) && !t.closest(".vditor-wysiwyg__preview") && !t.closest('[data-type="html-block"]');
           });
-          const target = added.length ? added[added.length - 1] : null;
-          if (target && tableTools && typeof tableTools.adoptTable === "function") {
-            tableTools.adoptTable(target, copied.meta);
+          if (tableTools && typeof tableTools.adoptTable === "function") {
+            if (copied && added.length) tableTools.adoptTable(added[added.length - 1], copied.meta);
+            else if (pastedTables) added.forEach(function(table, i) {
+              const meta = pastedTables.metas[i];
+              if (meta) tableTools.adoptTable(table, meta);
+            });
           }
         }
       }
@@ -5653,7 +5879,9 @@ export async function openVditorDocView(opts) {
       if (opts.onDirty) opts.onDirty();
     }).catch(function() {
       if (!plain || !root.isConnected) return;
+      const el = contentEl();
       try { vd.insertMD(plain); } catch (err) { /* 插入失败由用户重试 */ }
+      if (el) vdSettleHtmlBlocks(el);
       vdInsertPastedFiles(imageFiles).then(function() {
         return attach ? opts.onPasteAttachments(attachFiles) : null;
       }).then(function() {
@@ -5680,6 +5908,34 @@ export async function openVditorDocView(opts) {
     vdSyncLayers(true);
     if (opts.onDirty) opts.onDirty();
     return true;
+  }
+  /* 单块导出成剪贴板内容：纯文本给 Markdown，富文本给 HTML；不改正文 */
+  function blockClipboardPayload(block) {
+    const lute = vd.vditor && vd.vditor.lute;
+    if (!lute || typeof lute.VditorDOM2Md !== "function") return null;
+    const clone = cleanClone(block);
+    const holder = document.createElement("div");
+    holder.appendChild(clone);
+    let md = "";
+    let html = "";
+    try { md = lute.VditorDOM2Md(holder.innerHTML); } catch (e) { md = ""; }
+    try {
+      html = typeof lute.VditorDOM2HTML === "function" ? lute.VditorDOM2HTML(holder.innerHTML) : "";
+    } catch (e) { html = ""; }
+    md = String(md || "").replace(/\u00a0/g, " ").trim();
+    html = String(html || "").replace(/\u00a0/g, " ").trim();
+    if (block.tagName === "TABLE" && tableTools && typeof tableTools.getMetaList === "function") {
+      const host = contentEl();
+      const all = host ? Array.prototype.slice.call(host.querySelectorAll("table")).filter(function(t) {
+        return !t.closest(".vditor-wysiwyg__preview") && !t.closest('[data-type="html-block"]');
+      }) : [];
+      const idx = all.indexOf(block);
+      const metas = tableTools.getMetaList();
+      if (idx >= 0 && metas[idx]) md = vdTableInjectMeta(md, [metas[idx]]);
+    }
+    if (!md && !html) return null;
+    if (!html) html = clone.outerHTML;
+    return { md: md, html: html };
   }
   const view = {
     kind: "vditor",
@@ -5740,6 +5996,14 @@ export async function openVditorDocView(opts) {
         else top.parentNode.insertBefore(top, other.nextSibling);
         try { el.focus({ preventScroll: true }); } catch (e) { /* 焦点失败仍恢复选区 */ }
         if (!vdRestoreSel(el, snap, top)) vdFocusCaretIn(el, top, null, "start");
+      } else if (action === "copy") {
+        const payload = blockClipboardPayload(top);
+        if (!payload) return false;
+        vdClipCopyRich(payload.md, payload.html).then(function(ok) {
+          if (ok) UI.toast("已复制本块", "fs");
+          else UI.toast("复制失败，请检查剪贴板权限", "bad");
+        });
+        return true;
       } else if (action === "dup") {
         const copy = top.cloneNode(true);
         copy.removeAttribute("id");
