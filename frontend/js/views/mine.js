@@ -12,7 +12,7 @@ import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { fmtDateTime, openReminderModal } from "../core/reminders.js";
-import { showView } from "../core/router.js";
+import { setReturnOrigin, showView } from "../core/router.js";
 import { loadView } from "../core/view-loader.js";
 import { PRIORITIES, VERSION_STATUS_META, addDays, colName, dayDiff, fmtShortMD, fmtTs, parseDate } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
@@ -2463,10 +2463,16 @@ function wsNameById(id) {
   for (var i = 0; i < rt.allWorkspaces.length; i++) if (rt.allWorkspaces[i].id === id) return rt.allWorkspaces[i].name;
   return "该空间";
 }
+/* 发布计划 / 测试计划 / 版本 / 文档只有整页形态，无法像需求和工作项那样就地开抽屉；
+   跳转前记下来源，「返回」胶囊可一键回到我的工作继续处理其他条目 */
+function markMineReturn() {
+  setReturnOrigin({ view: "mine", label: "我的工作" });
+}
 function openRow(kind, id, ws, reqId, title, versionId) {
   if (!id) return;
   if (kind === "release") {
     if (!versionId) { toast("该计划缺少版本关联，请到发布计划查看", "warn"); return; }
+    markMineReturn();
     import("./release.js").then(function (m) {
       m.openReleasePage({ id: versionId, reqId: reqId, tab: "plan", planId: id });
     }).catch(function () { toast("发布计划打开失败", "bad"); });
@@ -2477,24 +2483,27 @@ function openRow(kind, id, ws, reqId, title, versionId) {
     import("../core/view-loader.js").then(function (m) {
       return m.loadView("testcases").then(function (mod) {
         mod.openPlanInProject(reqId, id);
+        markMineReturn();
         goView("testcases");
       });
     }).catch(function () { toast("测试计划打开失败", "bad"); });
     return;
   }
   if (kind === "demand") {
-    import("./demands.js").then(function (m) { m.openDemandDetailById(id); }).catch(function () {
+    loadView("demands").then(function (m) { m.openDemandDetailById(id); }).catch(function () {
       toast("需求详情打开失败", "bad");
     });
     return;
   }
   if (kind === "version") {
+    markMineReturn();
     import("./version.js").then(function (m) { m.openVersionDetail(reqId, id, "overview"); }).catch(function () {
       toast("版本详情打开失败", "bad");
     });
     return;
   }
   if (kind === "doc") {
+    markMineReturn();
     import("./requirements.js").then(function (m) {
       m.openReqDocSection(id, -1);
     }).catch(function () { toast("文档打开失败", "bad"); });
@@ -2502,15 +2511,16 @@ function openRow(kind, id, ws, reqId, title, versionId) {
   }
   if (kind === "submission") {
     if (!versionId) { toast("提测单缺少版本关联，请到版本页查看", "warn"); return; }
+    markMineReturn();
     import("./version.js").then(function (m) {
       m.openVersionDetail(reqId, versionId, "test");
     }).catch(function () { toast("版本测试打开失败", "bad"); });
     return;
   }
   if (kind === "milestone") {
-    /* 里程碑详情挂在项目驾驶舱：先打开弹层（会带出所属项目），再切到项目视图 */
+    /* 里程碑详情本身就是弹层，打开即可，不再顺带切到项目驾驶舱 */
     import("./project.js").then(function (m) {
-      return m.openMilestoneById(id).then(function () { goView("project"); });
+      return m.openMilestoneById(id);
     }).catch(function () { toast("里程碑打开失败", "bad"); });
     return;
   }

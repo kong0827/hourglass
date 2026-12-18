@@ -6,7 +6,6 @@
 import { API } from "./api.js";
 import { icon } from "./icons.js";
 import { UI, esc, toast } from "./ui.js";
-import { rt } from "./state.js";
 
 function str(v){ return v == null ? "" : String(v); }
 function nowISO(){ return new Date().toISOString(); }
@@ -41,6 +40,16 @@ function setHash(h){
   catch(e){ try{ window.location.hash = String(h).replace(/^#/, ""); }catch(err){ /* noop */ } }
 }
 
+/* 版本 / 文档只有整页形态，跳转前记下来源，详情页的「返回」胶囊可一键回到原页（如我的工作） */
+function markLeavingOrigin(r, targetView){
+  var from = r.activeView;
+  if(!from || from === targetView) return;
+  r.setReturnOrigin({
+    view: from,
+    label: (r.VIEWS[from] && r.VIEWS[from].title) || "上一页"
+  });
+}
+
 function navHref(href){
   if(!href) return;
   var raw = String(href).replace(/^#\//, "");
@@ -55,9 +64,11 @@ function navHref(href){
   });
   import("./router.js").then(function(r){
     if(view === "board" && params.task){
-      r.showView("board").then(function(){
-        import("./task-actions.js").then(function(a){ if(a.openTaskById) a.openTaskById(params.task); });
-      });
+      /* 任务抽屉是全局浮层：就地打开，不切走当前视图（我的工作简报 / 分诊 / 摘要都复用这里） */
+      import("./task-actions.js").then(function(a){
+        if(a.openTaskById) a.openTaskById(params.task);
+        else r.showView("board");
+      }).catch(function(){ r.showView("board"); });
       return;
     }
     if(view === "board" && (params.newTask === "1" || params.new === "1")){
@@ -67,9 +78,13 @@ function navHref(href){
       return;
     }
     if(view === "demands" && params.demand){
-      r.showView("demands").then(function(){
-        import("../views/demands.js").then(function(m){ if(m.openDemandDetailById) m.openDemandDetailById(params.demand); });
-      });
+      /* 需求详情也是全局抽屉：就地打开，处理完还能留在原页面继续看其他条目；
+         走 loadView 而非直接 import，确保首次就地打开时需求模块样式也一并加载 */
+      import("./view-loader.js").then(function(v){
+        return v.loadView("demands");
+      }).then(function(m){
+        if(m.openDemandDetailById) m.openDemandDetailById(params.demand);
+      }).catch(function(){ /* 抽屉打开失败时保持当前页 */ });
       return;
     }
     if(view === "testcases"){
@@ -88,6 +103,7 @@ function navHref(href){
       return;
     }
     if(view === "version" && params.releaseNote === "1"){
+      markLeavingOrigin(r, "version");
       setHash("#/" + raw);
       r.showView("version").then(function(){
         setTimeout(function(){
@@ -98,11 +114,13 @@ function navHref(href){
       return;
     }
     if(view === "version" && params.id){
+      markLeavingOrigin(r, "version");
       setHash("#/" + raw);
       r.showView("version");
       return;
     }
     if(view === "requirements" && params.doc){
+      markLeavingOrigin(r, "requirements");
       setHash("#/" + raw);
       r.showView("requirements");
       return;
