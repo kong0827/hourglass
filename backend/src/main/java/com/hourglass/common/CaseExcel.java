@@ -34,12 +34,19 @@ import java.awt.Color;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 测试用例 Excel（.xlsx）读写。
@@ -108,8 +115,68 @@ public final class CaseExcel {
         return writer.bytes();
     }
 
-    /** 读取第一个工作表：返回二维文本表；公式取缓存值，尾随空行忽略 */
+    /** 读出的表格内容 + 合并单元格元信息（供需要按纵向合并折叠多行的导入逻辑使用） */
+    public static final class Table {
+        private final List<List<String>> rows;
+        /** row + ":" + col：该格来自上方合并区域（非合并起点） */
+        private final Set<String> verticalContinuations;
+
+        Table(List<List<String>> rows, Set<String> verticalContinuations) {
+            this.rows = rows;
+            this.verticalContinuations = verticalContinuations;
+        }
+
+        public List<List<String>> getRows() {
+            return rows;
+        }
+
+        public boolean isVerticalContinuation(int row, int col) {
+            return verticalContinuations != null && verticalContinuations.contains(row + ":" + col);
+        }
+    }
+
+    /** 按扩展名读取表格：xlsx/xls 走 {@link #read}，csv 按 UTF-8（失败回退 GBK）解析 */
+    public static List<List<String>> readTable(byte[] data, String ext) {
+        return readTableWithMeta(data, ext).getRows();
+    }
+
+    /** 按扩展名读取表格并附带纵向合并元信息 */
+    public static Table readTableWithMeta(byte[] data, String ext) {
+        String e = ext == null ? "" : ext.trim().toLowerCase(Locale.ROOT);
+        if ("csv".equals(e)) {
+            if (data == null || data.length == 0) {
+                throw AppException.badRequest("导入内容为空");
+            }
+            return new Table(Csv.parse(decodeText(data)), Collections.<String>emptySet());
+        }
+        return readExcelTable(data);
+    }
+
+    /** 表格文本解码：优先 UTF-8（严格校验），国内 Excel 另存的 CSV 多为 GBK，校验失败时回退 */
+    public static String decodeText(byte[] data) {
+        if (data == null || data.length == 0) {
+            return "";
+        }
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(data)).toString();
+        } catch (Exception ignored) {
+            return new String(data, Charset.forName("GBK"));
+        }
+    }
+
+    /**
+     * 读取第一个工作表：返回二维文本表；公式取缓存值，尾随空行忽略。
+     * 合并单元格（表头跨列、同一条用例的编号/标题/前置条件纵向合并）按左上角的值回填到整个区域，
+     * 避免只有首行有值、后续行取不到列内容；纵向合并的延续格同时记录在元信息里。
+     */
     public static List<List<String>> read(byte[] data) {
+        return readExcelTable(data).getRows();
+    }
+
+    private static Table readExcelTable(byte[] data) {
         if (data == null || data.length == 0) {
             throw AppException.badRequest("导入内容为空");
         }
@@ -125,25 +192,50 @@ public final class CaseExcel {
             }
             DataFormatter fmt = new DataFormatter(Locale.CHINA);
             FormulaEvaluator evaluator = book.getCreationHelper().createFormulaEvaluator();
+            List<CellRangeAddress> merged = sheet.getMergedRegions();
+            int lastRow = sheet.getLastRowNum();
             int width = 0;
             for (Row row : sheet) {
                 if (row != null) {
                     width = Math.max(width, Math.min(60, row.getLastCellNum()));
                 }
             }
+            Map<String, String> mergedText = new HashMap<String, String>();
+            Set<String> verticalContinuations = new HashSet<String>();
+            for (CellRangeAddress region : merged) {
+                lastRow = Math.max(lastRow, region.getLastRow());
+                width = Math.max(width, Math.min(60, region.getLastColumn() + 1));
+                Row topRow = sheet.getRow(region.getFirstRow());
+                String value = topRow == null ? "" : text(fmt, evaluator, topRow, region.getFirstColumn());
+                for (int r = region.getFirstRow(); r <= region.getLastRow(); r++) {
+                    for (int c = region.getFirstColumn(); c <= region.getLastColumn() && c < 60; c++) {
+                        if (r > region.getFirstRow()) {
+                            verticalContinuations.add(r + ":" + c);
+                        }
+                        if (!value.isEmpty()) {
+                            mergedText.put(r + ":" + c, value);
+                        }
+                    }
+                }
+            }
+            width = Math.min(60, width);
             List<List<String>> out = new ArrayList<List<String>>();
-            for (int r = 0; r <= sheet.getLastRowNum(); r++) {
+            for (int r = 0; r <= lastRow; r++) {
                 Row row = sheet.getRow(r);
                 List<String> cells = new ArrayList<String>(width);
                 for (int c = 0; c < width; c++) {
-                    cells.add(row == null ? "" : text(fmt, evaluator, row, c));
+                    String value = mergedText.get(r + ":" + c);
+                    if (value == null) {
+                        value = row == null ? "" : text(fmt, evaluator, row, c);
+                    }
+                    cells.add(value);
                 }
                 out.add(cells);
             }
             while (!out.isEmpty() && blank(out.get(out.size() - 1))) {
                 out.remove(out.size() - 1);
             }
-            return out;
+            return new Table(out, verticalContinuations);
         } catch (AppException ex) {
             throw ex;
         } catch (Exception ex) {

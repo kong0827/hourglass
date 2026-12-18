@@ -25,6 +25,8 @@ import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.AiCapability;
 import com.hourglass.dto.AiCaseDraft;
+import com.hourglass.dto.AiImportItem;
+import com.hourglass.dto.AiTableImportResponse;
 import com.hourglass.dto.AiTestCaseResponse;
 import com.hourglass.dto.AiTaskBatchConfirmRequest;
 import com.hourglass.dto.AiTaskBatchConfirmResponse;
@@ -147,6 +149,7 @@ import com.hourglass.dto.DeliveryNoteSaveRequest;
 import com.hourglass.dto.DeliveryShareResponse;
 import com.hourglass.entity.ReleasePlanShare;
 import com.hourglass.mapper.AiAgentMapper;
+import com.hourglass.mapper.CategoryMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
@@ -5288,6 +5291,54 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void uploadedTableFileUsesDeterministicImportWithoutModelOrUsage() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        AiTestCaseService cases = mock(AiTestCaseService.class);
+        AiUsageService usage = mock(AiUsageService.class);
+        service.setAttachmentService(attach);
+        service.setAiTestCaseService(cases);
+        service.setUsageService(usage);
+        AiAssistantAttachmentService.Parsed parsed = parsedFile("用例表.xlsx", "表格文本摘要");
+        parsed.data = "a,b\n1,2".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsed));
+
+        AiCaseDraft draft = new AiCaseDraft();
+        draft.setTitle("导入的用例");
+        draft.setSourceRow(2);
+        AiTestCaseResponse gen = new AiTestCaseResponse();
+        gen.setSource("file");
+        gen.setSourceTitle("用例表.xlsx");
+        gen.setImportMode("table");
+        gen.setHeaderRow(1);
+        gen.setTotalRows(3);
+        gen.setSkippedRows(1);
+        gen.setIgnoredColumns(Arrays.asList("测试结果", "缺陷ID"));
+        gen.setCases(Arrays.asList(draft));
+        byte[] data = parsed.data;
+        when(cases.importTable(USER, WS, "P1", "用例表.xlsx", "xlsx", data)).thenReturn(gen);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("把用例表里的内容生成为测试用例", "用例表.xlsx"));
+
+        assertEquals("case_draft", res.getIntent());
+        assertSame(gen, res.getCaseDraft());
+        assertEquals("P1", gen.getReqId());
+        assertEquals("表格解析", res.getSourceLabel());
+        assertTrue(res.getAnswer().contains("按表头导入 1 条测试用例草稿"));
+        assertTrue(res.getAnswer().contains("跳过 1 行"));
+        assertTrue(res.getAnswer().contains("测试结果、缺陷ID"));
+        verify(cases).importTable(USER, WS, "P1", "用例表.xlsx", "xlsx", data);
+        verify(cases, never()).generateFromFile(anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(usage, never()).record(anyString(), anyString(), any(), anyBoolean(), anyLong());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
     void uploadedFileCaseRouteAsksProjectWhenAmbiguous() {
         member(USER);
         when(requirementService.list(WS, USER))
@@ -5339,6 +5390,324 @@ class AiAssistantServiceTest {
         verify(client).chat(any(AiConfig.class), anyString(), userPrompt.capture(), anyBoolean(), any());
         assertTrue(userPrompt.getValue().contains("FILES_BLOCK"));
         verify(cases, never()).generateFromFile(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    // ==================== 通用表格语义导入与多轮确认 ====================
+
+    @Test
+    void looksLikeTableImportIntentIsStrictAboutQuestions() {
+        assertTrue(AiAssistantService.looksLikeTableImportIntent("把这张表转成缺陷"));
+        assertTrue(AiAssistantService.looksLikeTableImportIntent("导入到项目里"));
+        assertTrue(AiAssistantService.looksLikeTableImportIntent("转成需求"));
+        assertTrue(AiAssistantService.looksLikeTableImportIntent("整理成文档"));
+        assertFalse(AiAssistantService.looksLikeTableImportIntent("这张表里写了什么"));
+        assertFalse(AiAssistantService.looksLikeTableImportIntent("怎么导入缺陷？"));
+        assertFalse(AiAssistantService.looksLikeTableImportIntent("支持导入文档吗"));
+        assertFalse(AiAssistantService.looksLikeTableImportIntent("分析一下这张表"));
+        assertFalse(AiAssistantService.looksLikeTableImportIntent(" "));
+        assertFalse(AiAssistantService.looksLikeTableImportIntent(null));
+    }
+
+    @Test
+    void uploadedNonTemplateDefectTableBuildsSemanticImportDraft() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        useTableImport();
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        String csv = "事项,说明,严重度,环境\n"
+                + "支付失败,点击支付无响应,致命,生产\n"
+                + "登录失败,验证码收不到,一般,预发\n";
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(csvFile("问题清单.csv", csv)));
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("把这张问题清单导入一下", "问题清单.csv"));
+
+        assertEquals("import_draft", res.getIntent());
+        assertTrue(res.getAnswer().contains("按表头语义识别出 2 条缺陷草稿"));
+        assertTrue(res.getAnswer().contains("项目甲"));
+        assertTrue(res.getAnswer().contains("确认台"));
+        assertTrue(res.getAnswer().contains("创建缺陷"));
+        assertEquals("表格语义解析", res.getSourceLabel());
+        assertNull(res.getPendingImportId());
+        AiTableImportResponse draft = res.getImportDraft();
+        assertNotNull(draft);
+        assertEquals("defect", draft.getTarget());
+        assertEquals("P1", draft.getReqId());
+        assertEquals(2, draft.getItems().size());
+        AiImportItem first = draft.getItems().get(0);
+        assertEquals("支付失败", first.getTitle());
+        assertEquals("点击支付无响应", first.getDescription());
+        assertEquals("blocker", first.getSeverity());
+        assertEquals("生产", first.getEnvironment());
+        assertEquals("P2", first.getPriority());
+        verify(attach).parse(anyList());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void ambiguousTableTargetClarifiesThenResumesWithPendingImportIdWithoutReupload() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        useTableImport();
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        String csv = "标题,备注,负责人\n"
+                + "登录失败,验证码收不到,张三\n"
+                + "支付失败,余额不足仍可提交,李四\n";
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(csvFile("清单.csv", csv)));
+
+        AiAssistantRequest firstReq = fileRequest("导入这个表格", "清单.csv");
+        AiAssistantResponse first = service.chat(USER, WS, WS_NAME, firstReq);
+
+        assertEquals("clarify", first.getIntent());
+        assertNotNull(first.getPendingImportId());
+        assertNull(first.getImportDraft());
+        assertTrue(first.getAnswer().contains("清单.csv"));
+        assertTrue(first.getAnswer().contains("标题、备注、负责人"));
+        assertEquals("这张表要导入成什么？", first.getQuestion());
+        assertEquals(1, first.getMissing().size());
+        AiAssistantMissing targetMissing = first.getMissing().get(0);
+        assertEquals("importTarget", targetMissing.getField());
+        assertEquals("导入目标", targetMissing.getLabel());
+        assertEquals(4, targetMissing.getOptions().size());
+        List<String> values = new ArrayList<String>();
+        for (AiAssistantOption opt : targetMissing.getOptions()) {
+            values.add(opt.getValue());
+        }
+        assertTrue(values.contains("转成缺陷"));
+        assertTrue(values.contains("转成需求"));
+        assertTrue(values.contains("整理成文档"));
+        assertTrue(values.contains("转成测试用例"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+
+        AiAssistantRequest secondReq = request("转成需求");
+        secondReq.setPendingImportId(first.getPendingImportId());
+        AiAssistantResponse second = service.chat(USER, WS, WS_NAME, secondReq);
+
+        assertEquals("import_draft", second.getIntent());
+        assertNull(second.getPendingImportId());
+        AiTableImportResponse draft = second.getImportDraft();
+        assertNotNull(draft);
+        assertEquals("demand", draft.getTarget());
+        assertEquals("P1", draft.getReqId());
+        assertEquals(2, draft.getItems().size());
+        AiImportItem item = draft.getItems().get(0);
+        assertEquals("登录失败", item.getTitle());
+        assertEquals("验证码收不到", item.getDescription());
+        assertEquals("P2", item.getPriority());
+        assertEquals("新功能", item.getItemKind());
+        assertTrue(second.getAnswer().contains("创建需求"));
+        verify(attach, times(1)).parse(anyList());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void tableImportClarifiesProjectWhenMultipleProjectsThenResumes() {
+        member(USER);
+        when(requirementService.list(WS, USER))
+                .thenReturn(Arrays.asList(project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        useTableImport();
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        String csv = "标题,严重度,复现步骤\n支付失败,严重,点击支付\n";
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(csvFile("缺陷.csv", csv)));
+
+        AiAssistantResponse first = service.chat(USER, WS, WS_NAME, fileRequest("转成缺陷", "缺陷.csv"));
+
+        assertEquals("clarify", first.getIntent());
+        assertNotNull(first.getPendingImportId());
+        assertEquals("要导入到哪个项目？", first.getQuestion());
+        assertEquals(1, first.getMissing().size());
+        AiAssistantMissing pm = first.getMissing().get(0);
+        assertEquals("project", pm.getField());
+        assertEquals(2, pm.getOptions().size());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+
+        AiAssistantRequest secondReq = request("导入到项目乙");
+        secondReq.setPendingImportId(first.getPendingImportId());
+        AiAssistantResponse second = service.chat(USER, WS, WS_NAME, secondReq);
+
+        assertEquals("import_draft", second.getIntent());
+        assertNull(second.getPendingImportId());
+        AiTableImportResponse draft = second.getImportDraft();
+        assertNotNull(draft);
+        assertEquals("defect", draft.getTarget());
+        assertEquals("P2", draft.getReqId());
+        assertEquals(1, draft.getItems().size());
+        assertEquals("支付失败", draft.getItems().get(0).getTitle());
+        assertEquals("critical", draft.getItems().get(0).getSeverity());
+        assertEquals("点击支付", draft.getItems().get(0).getReproduceSteps());
+        assertTrue(second.getAnswer().contains("项目乙"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void tableImportClarifiesTitleColumnWhenNoHeaderThenResumesWithColumnChoice() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        useTableImport();
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        String csv = "登录失败,验证码收不到\n支付失败,余额不足\n";
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(csvFile("无表头.csv", csv)));
+
+        AiAssistantResponse first = service.chat(USER, WS, WS_NAME, fileRequest("导入成缺陷", "无表头.csv"));
+
+        assertEquals("clarify", first.getIntent());
+        assertNotNull(first.getPendingImportId());
+        assertEquals("哪一列作为标题？", first.getQuestion());
+        AiAssistantMissing tm = first.getMissing().get(0);
+        assertEquals("titleColumn", tm.getField());
+        assertEquals(2, tm.getOptions().size());
+        assertEquals("第1列作为标题", tm.getOptions().get(0).getValue());
+        assertEquals("第1列", tm.getOptions().get(0).getLabel());
+        assertEquals("示例：登录失败", tm.getOptions().get(0).getHint());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+
+        AiAssistantRequest secondReq = request(tm.getOptions().get(0).getValue());
+        secondReq.setPendingImportId(first.getPendingImportId());
+        AiAssistantResponse second = service.chat(USER, WS, WS_NAME, secondReq);
+
+        assertEquals("import_draft", second.getIntent());
+        assertNull(second.getPendingImportId());
+        AiTableImportResponse draft = second.getImportDraft();
+        assertNotNull(draft);
+        assertEquals("defect", draft.getTarget());
+        assertEquals(2, draft.getItems().size());
+        assertEquals("登录失败", draft.getItems().get(0).getTitle());
+        assertEquals("支付失败", draft.getItems().get(1).getTitle());
+        assertEquals("major", draft.getItems().get(0).getSeverity());
+        assertEquals("P2", draft.getItems().get(0).getPriority());
+        assertNull(draft.getHeaderRow());
+        verify(attach, times(1)).parse(anyList());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void unknownPendingImportIdReturnsDegradedAnswerWithoutCallingModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        useTableImport();
+        AiAssistantRequest req = request("转成需求");
+        req.setPendingImportId("missing-token");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.isDegraded());
+        assertNull(res.getImportDraft());
+        assertTrue(res.getAnswer().contains("失效或不存在"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void pendingImportTokenIsScopedToUser() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        useTableImport();
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        String csv = "标题,备注,负责人\n登录失败,验证码收不到,张三\n";
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(csvFile("清单.csv", csv)));
+        AiAssistantResponse first = service.chat(USER, WS, WS_NAME, fileRequest("导入这个表格", "清单.csv"));
+        assertEquals("clarify", first.getIntent());
+        assertNotNull(first.getPendingImportId());
+
+        member("U2");
+        when(requirementService.list(WS, "U2")).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        AiAssistantRequest req = request("转成需求");
+        req.setPendingImportId(first.getPendingImportId());
+        AiAssistantResponse res = service.chat("U2", WS, WS_NAME, req);
+
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.isDegraded());
+        assertTrue(res.getAnswer().contains("不属于当前账号或空间"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void tableImportInfersCaseTargetAndDelegatesToCaseImportChannel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        AiTestCaseService cases = mock(AiTestCaseService.class);
+        service.setAttachmentService(attach);
+        service.setAiTestCaseService(cases);
+        useTableImport();
+        String csv = "用例标题,前置条件,测试步骤,预期结果\n登录成功,已注册账号,输入账号密码,进入首页\n";
+        AiAssistantAttachmentService.Parsed parsed = csvFile("用例.csv", csv);
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(parsed));
+        AiCaseDraft draft = new AiCaseDraft();
+        draft.setTitle("登录成功");
+        AiTestCaseResponse gen = new AiTestCaseResponse();
+        gen.setSource("file");
+        gen.setSourceTitle("用例.csv");
+        gen.setImportMode("table");
+        gen.setCases(Arrays.asList(draft));
+        when(cases.importTable(USER, WS, "P1", "用例.csv", "csv", parsed.data)).thenReturn(gen);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, fileRequest("导入到项目里", "用例.csv"));
+
+        assertEquals("case_draft", res.getIntent());
+        assertSame(gen, res.getCaseDraft());
+        assertNull(res.getImportDraft());
+        assertNull(res.getPendingImportId());
+        verify(cases).importTable(USER, WS, "P1", "用例.csv", "csv", parsed.data);
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void tableFileWithoutImportIntentStaysOnModelPath() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        useTableImport();
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        String csv = "事项,说明,严重度,环境\n支付失败,点击支付无响应,致命,生产\n";
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(csvFile("问题清单.csv", csv)));
+        when(attach.promptBlock(anyList())).thenReturn("FILES_BLOCK\n");
+        modelSays("{\"intent\":\"answer\",\"answer\":\"表里有 1 条支付问题\"}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                fileRequest("分析一下这张表", "问题清单.csv"));
+
+        assertEquals("answer", res.getIntent());
+        assertEquals("表里有 1 条支付问题", res.getAnswer());
+        assertNull(res.getImportDraft());
+        verify(client).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void defectImportAllowsReadOnlyProjectWithFileDefectCapability() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        when(projectAccess.can(WS, USER, "P1", AccessPolicyService.CAP_FILE_DEFECT)).thenReturn(true);
+        useTableImport();
+        AiAssistantAttachmentService attach = mock(AiAssistantAttachmentService.class);
+        service.setAttachmentService(attach);
+        String csv = "标题,严重度,复现步骤\n支付失败,严重,点击支付\n";
+        when(attach.parse(anyList())).thenReturn(Arrays.asList(csvFile("缺陷.csv", csv)));
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, fileRequest("转成缺陷", "缺陷.csv"));
+
+        assertEquals("import_draft", res.getIntent());
+        assertNotNull(res.getImportDraft());
+        assertEquals("P1", res.getImportDraft().getReqId());
+        assertEquals("defect", res.getImportDraft().getTarget());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
     @Test
@@ -5927,6 +6296,18 @@ class AiAssistantServiceTest {
         p.chars = text.length();
         p.text = text;
         return p;
+    }
+
+    private static AiAssistantAttachmentService.Parsed csvFile(String name, String csv) {
+        AiAssistantAttachmentService.Parsed p = parsedFile(name, csv);
+        p.ext = "csv";
+        p.data = csv.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return p;
+    }
+
+    private void useTableImport() {
+        service.setTableImportService(new AiTableImportService(taskService, demandService, docService,
+                mock(CategoryMapper.class)));
     }
 
     private void modelSays(String json) {

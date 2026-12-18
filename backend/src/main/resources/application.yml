@@ -177,8 +177,9 @@ app:
     assistant:
       rate-limit: ${AI_ASSISTANT_RATE_LIMIT:60}
       rate-window-minutes: ${AI_ASSISTANT_RATE_WINDOW_MINUTES:10}
-    # 单次上游请求的输出 token 上限；0 = 不传，交给厂商默认值。防止长回答失控与费用不可预期。
-    max-tokens: ${AI_MAX_TOKENS:4096}
+    # 单次上游请求的输出 token 上限；0 = 不传，交给厂商默认值。默认 8192 容纳较长的 JSON 草稿，
+    # 被上游以 finish_reason=length 截断时业务层还会缩小输入重试一次。防止长回答失控与费用不可预期。
+    max-tokens: ${AI_MAX_TOKENS:8192}
   git:
     # 出站超时（毫秒）：连接 / 读取；自建 GitLab 分页慢时可调大
     connect-timeout-ms: ${GIT_CONNECT_TIMEOUT_MS:5000}

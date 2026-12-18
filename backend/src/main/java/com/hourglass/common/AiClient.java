@@ -73,8 +73,8 @@ public class AiClient {
     private final Map<String, RestTemplate> timedTemplates = new ConcurrentHashMap<String, RestTemplate>();
     @Value("${app.ai.allow-private-network:false}")
     private boolean allowPrivateNetwork;
-    /** 输出 token 上限：0 = 不传；默认 4096，避免长回答与费用失控 */
-    @Value("${app.ai.max-tokens:4096}")
+    /** 输出 token 上限：0 = 不传；默认 8192，避免长回答与费用失控 */
+    @Value("${app.ai.max-tokens:8192}")
     private int maxTokens;
 
     public AiClient(@Qualifier("aiRestTemplate") RestTemplate rt, AiRuntimeSettings runtime) {
@@ -134,6 +134,8 @@ public class AiClient {
         public boolean jsonFallback;
         /** 本次消耗的是团队额度还是个人额度 */
         public String sourceLabel;
+        /** 上游 finish_reason：length 表示输出被 max_tokens 截断，调用方可缩小输入后重试 */
+        public String finishReason;
     }
 
     /**
@@ -150,6 +152,20 @@ public class AiClient {
      */
     public Reply chat(AiConfig cfg, String systemPrompt, String userPrompt, boolean wantJson,
                       List<String> imageDataUrls) {
+        return chatInternal(cfg, systemPrompt, userPrompt, wantJson, imageDataUrls, -1);
+    }
+
+    /**
+     * 与 {@link #chat(AiConfig, String, String, boolean)} 相同，但本次请求指定输出 token 上限。
+     * 供长 JSON 被 length 截断时用更大上限重试；override &lt;= 0 时沿用全局配置。
+     */
+    public Reply chatWithMaxTokens(AiConfig cfg, String systemPrompt, String userPrompt, boolean wantJson,
+                                   int maxTokensOverride) {
+        return chatInternal(cfg, systemPrompt, userPrompt, wantJson, null, maxTokensOverride);
+    }
+
+    private Reply chatInternal(AiConfig cfg, String systemPrompt, String userPrompt, boolean wantJson,
+                               List<String> imageDataUrls, int maxTokensOverride) {
         if (!cfg.usable()) {
             throw AppException.badRequest(cfg.shared()
                     ? cfg.getSourceLabel() + " 配置不完整：请联系平台管理员"
@@ -166,7 +182,7 @@ public class AiClient {
             throw new AppException(429, "AI 正忙（全平台同时最多 2 个生成任务，团队共用），请稍后再试");
         }
         try {
-            return call(cfg, url, systemPrompt, userPrompt, wantJson, imageDataUrls);
+            return call(cfg, url, systemPrompt, userPrompt, wantJson, imageDataUrls, maxTokensOverride);
         } finally {
             AI_SLOTS.release();
         }
@@ -316,6 +332,7 @@ public class AiClient {
         int promptTokens = 0;
         int completionTokens = 0;
         String model = cfg.getModel();
+        String finishReason = null;
         String line;
         while ((line = reader.readLine()) != null) {
             String t = line.trim();
@@ -355,6 +372,10 @@ public class AiClient {
                     }
                 }
             }
+            String fr = root.path("choices").path(0).path("finish_reason").asText(null);
+            if (fr != null && !fr.isEmpty()) {
+                finishReason = fr;
+            }
         }
         if (content.length() == 0) {
             throw new AppException(502, "AI 返回了空内容");
@@ -366,6 +387,7 @@ public class AiClient {
         r.completionTokens = completionTokens;
         r.jsonModeUsed = jsonMode;
         r.sourceLabel = cfg.usageLabel();
+        r.finishReason = finishReason;
         return r;
     }
 
@@ -388,6 +410,7 @@ public class AiClient {
             r.completionTokens = root.path("usage").path("completion_tokens").asInt(0);
             r.jsonModeUsed = jsonMode;
             r.sourceLabel = cfg.usageLabel();
+            r.finishReason = choice.path("finish_reason").asText(null);
             return r;
         } catch (AppException e) {
             throw e;
@@ -397,12 +420,12 @@ public class AiClient {
     }
 
     private Reply call(AiConfig cfg, String url, String systemPrompt, String userPrompt, boolean wantJson,
-                       List<String> imageDataUrls) {
+                       List<String> imageDataUrls, int maxTokensOverride) {
         long startedAt = System.currentTimeMillis();
         List<Map<String, Object>> messages = buildMessages(systemPrompt, userPrompt, imageDataUrls);
 
         try {
-            Reply reply = doCall(cfg, url, messages, wantJson);
+            Reply reply = doCall(cfg, url, messages, wantJson, maxTokensOverride);
             logReply(cfg, url, reply, false, System.currentTimeMillis() - startedAt);
             return reply;
         } catch (HttpStatusCodeException e) {
@@ -416,7 +439,7 @@ public class AiClient {
                     throw new AppException(504, "AI 首轮响应过慢（已用 " + (used / 1000)
                             + " 秒），为避免代理超时未再重试；请稍后重试或换更快的模型", e);
                 }
-                Reply r = doCall(cfg, url, messages, false);
+                Reply r = doCall(cfg, url, messages, false, maxTokensOverride);
                 r.jsonFallback = true;
                 logReply(cfg, url, r, true, System.currentTimeMillis() - startedAt);
                 return r;
@@ -454,20 +477,22 @@ public class AiClient {
         }
     }
 
-    private Reply doCall(AiConfig cfg, String url, List<Map<String, Object>> messages, boolean json) {
+    private Reply doCall(AiConfig cfg, String url, List<Map<String, Object>> messages, boolean json,
+                         int maxTokensOverride) {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         if (cfg.getApiKey() != null && !cfg.getApiKey().isEmpty()) {
             h.set("Authorization", "Bearer " + cfg.getApiKey());
         }
 
+        int tokenLimit = maxTokensOverride > 0 ? maxTokensOverride : maxTokens;
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("model", cfg.getModel());
         body.put("messages", messages);
         body.put("temperature", 0.2);
         body.put("stream", false);
-        if (maxTokens > 0) {
-            body.put("max_tokens", maxTokens);
+        if (tokenLimit > 0) {
+            body.put("max_tokens", tokenLimit);
         }
         if (json) {
             Map<String, Object> fmt = new LinkedHashMap<String, Object>();
@@ -490,6 +515,7 @@ public class AiClient {
             r.completionTokens = root.path("usage").path("completion_tokens").asInt(0);
             r.jsonModeUsed = json;
             r.sourceLabel = cfg.usageLabel();
+            r.finishReason = choice.path("finish_reason").asText(null);
             if (content == null || content.trim().isEmpty()) {
                 String why = choice.path("finish_reason").asText("");
                 throw new AppException(502, "length".equals(why)

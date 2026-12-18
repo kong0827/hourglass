@@ -7,6 +7,7 @@ import com.hourglass.dto.AiApplyRequest;
 import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiAuditResponse;
 import com.hourglass.dto.AiCaseApplyRequest;
+import com.hourglass.dto.AiCaseImportRequest;
 import com.hourglass.dto.AiCaseAuditResponse;
 import com.hourglass.dto.AiDefectAssignRequest;
 import com.hourglass.dto.AiDefectAssignResponse;
@@ -43,6 +44,7 @@ import com.hourglass.dto.AiSelectionRequest;
 import com.hourglass.dto.AiSelectionResponse;
 import com.hourglass.dto.AiSplitResponse;
 import com.hourglass.dto.AiTeamDraftResponse;
+import com.hourglass.dto.AiTableImportApplyRequest;
 import com.hourglass.dto.AiTestCaseRequest;
 import com.hourglass.dto.AiTestCaseResponse;
 import com.hourglass.dto.AiUsage;
@@ -64,6 +66,7 @@ import com.hourglass.service.AiPortfolioService;
 import com.hourglass.service.AiReqDocService;
 import com.hourglass.service.AiReviewService;
 import com.hourglass.service.AiSelectionService;
+import com.hourglass.service.AiTableImportService;
 import com.hourglass.service.AiTestCaseService;
 import com.hourglass.service.AiUsageService;
 import com.hourglass.service.WorkspaceService;
@@ -111,6 +114,13 @@ public class AiController {
     private final AiUsageService usageService;
     private final AiCapabilityGuard capabilityGuard;
     private final AiMessageDigestChatService messageDigestChatService;
+    /** 通用表格语义导入：可能由旧测试手动构造控制器时为 null */
+    private AiTableImportService tableImportService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTableImportService(AiTableImportService tableImportService) {
+        this.tableImportService = tableImportService;
+    }
 
     public AiController(AiConfigService configService, AiReqDocService reqDocService,
                         AiDemandSplitService demandSplitService, AiDraftAdjustService draftAdjustService,
@@ -368,6 +378,71 @@ public class AiController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         capabilityGuard.checkApply(ws.getId(), "reqdoc.testcases");
         return ApiResult.ok(testCaseService.applyCases(userId, ws.getId(), req));
+    }
+
+    /**
+     * 测试用例页直接上传表格转草稿（xlsx / xls / csv）：按表头确定性解析，不调用模型、不占 AI 额度；
+     * 权限与直接导入一致（CAP_MANAGE_CASE）。草稿不落库，确认台勾选/批量调整后再走 apply 接口创建。
+     */
+    @PostMapping("/api/ai/testcases/import-file")
+    public ApiResult<AiTestCaseResponse> importCaseFile(@Valid @RequestBody AiCaseImportRequest req,
+                                                        @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        String raw = req.getData() == null ? "" : req.getData().trim();
+        if (raw.startsWith("data:")) {
+            int comma = raw.indexOf(',');
+            if (comma >= 0) {
+                raw = raw.substring(comma + 1);
+            }
+        }
+        if (raw.length() > 12_000_000) {
+            throw new AppException(400, "文件过大（约 8MB 上限），请拆分文件");
+        }
+        byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(raw.replaceAll("\\s+", ""));
+        } catch (IllegalArgumentException e) {
+            throw new AppException(400, "文件内容解析失败，请重新选择文件");
+        }
+        if (bytes.length == 0) {
+            throw new AppException(400, "文件内容为空");
+        }
+        if (bytes.length > 8 * 1024 * 1024) {
+            throw new AppException(400, "文件过大（约 8MB 上限），请拆分文件");
+        }
+        String fileName = req.getFileName() == null ? "" : req.getFileName().trim();
+        String ext = "";
+        int dot = fileName.lastIndexOf('.');
+        if (dot >= 0 && dot < fileName.length() - 1) {
+            ext = fileName.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+        }
+        if (!"xlsx".equals(ext) && !"xls".equals(ext) && !"csv".equals(ext)) {
+            throw new AppException(400, "仅支持 .xlsx / .xls / .csv 表格文件");
+        }
+        AiTestCaseResponse res = testCaseService.importTable(userId, ws.getId(), req.getReqId(), fileName, ext, bytes);
+        if (res.getCases().isEmpty()) {
+            String msg = res.getWarnings().isEmpty() ? "没有从表格里识别出可导入的用例"
+                    : res.getWarnings().get(res.getWarnings().size() - 1);
+            throw new AppException(400, msg);
+        }
+        return ApiResult.ok(res);
+    }
+
+    /**
+     * 通用表格语义导入确认台落库：把勾选/修改后的缺陷、需求或文档草稿逐条创建。
+     * 不做外层事务，单条失败不影响其余；权限、编号、通知与审计沿用各自领域服务。
+     */
+    @PostMapping("/api/ai/table-import/apply")
+    public ApiResult<AiApplyResult> applyTableImport(@Valid @RequestBody AiTableImportApplyRequest req,
+                                                     @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        if (tableImportService == null) {
+            throw new AppException(503, "表格导入暂不可用，请稍后再试");
+        }
+        return ApiResult.ok(tableImportService.apply(userId, ws.getId(), req.getReqId(), req.getTarget(),
+                req.getItems()));
     }
 
     /**

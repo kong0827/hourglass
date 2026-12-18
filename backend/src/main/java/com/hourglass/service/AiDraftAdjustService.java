@@ -40,6 +40,8 @@ public class AiDraftAdjustService {
     private static final int MAX_DESC = 1000;
     private static final int MAX_STEPS = 30;
     private static final int MAX_CHANGES = 35;
+    /** 一次调整最多带多少条草稿：大表格草稿由前端只发勾选项并分批调整 */
+    private static final int MAX_ITEMS = 60;
     /** 调整比整篇生成轻，但仍按人限流，避免连点把额度打空 */
     private static final long RATE_WINDOW_MS = 10L * 60L * 1000L;
     private static final int RATE_LIMIT = 30;
@@ -66,6 +68,9 @@ public class AiDraftAdjustService {
         boolean attrKind = "attr".equals(req.getKind());
         if (req.getItems() == null || req.getItems().isEmpty()) {
             throw AppException.badRequest("没有可调整的草稿");
+        }
+        if (req.getItems().size() > MAX_ITEMS) {
+            throw AppException.badRequest("一次最多调整 " + MAX_ITEMS + " 条草稿，请勾选少量后分批调整");
         }
         /* 先在内存里做一个 index 索引，回包只认请求里的下标 */
         Map<Integer, AiDraftAdjustRequest.Item> byIndex = new HashMap<Integer, AiDraftAdjustRequest.Item>();

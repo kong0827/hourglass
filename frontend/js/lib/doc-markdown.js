@@ -243,35 +243,101 @@ function blockNeedsBox(el){
   for(var i = 0; i < decls.length; i += 1){
     var prop = decls[i][0];
     var value = String(decls[i][1]).trim().toLowerCase();
-    if(prop === "background-color") return true;
+    if(prop === "background-color" && !isNeutralBackground(value)) return true;
+    /* 默认保真模式（非可编辑表格）下，表格外层的中性底色容器仍按布局盒保留，
+       避免表格定位 / 留白在导入时被拆散；可编辑模式会先清掉这层中性包装 */
+    if(prop === "background-color" && el.querySelector && el.querySelector("table")) return true;
     if(prop === "display" && /^(?:inline-)?(?:flex|grid)$/.test(value)) return true;
   }
   return false;
 }
 /* 对齐 / 首行缩进无法靠行内 <span> 表达（span 上的 text-align 不生效），
-   这类块要整块保留 HTML；纯行内样式（颜色、字号、行高）仍走 span 包裹保持 Markdown 语义 */
+   这类块要整块保留 HTML；纯行内样式（颜色、字号、行高）仍走 span 包裹保持 Markdown 语义。
+   两端对齐（justify）是企微 / 公众号正文的默认排版噪声，不承载视觉差异，不拦可编辑转换；
+   首行缩进同理（编辑器无法表达缩进，丢掉缩进换可编辑比锁成只读 HTML 更有用） */
 function blockNeedsHtml(el){
   if(blockNeedsBox(el)) return true;
   var decls = parseTableStyleDecls(el.getAttribute("style") || "");
   for(var i = 0; i < decls.length; i += 1){
     var prop = decls[i][0];
     var value = String(decls[i][1]).trim().toLowerCase();
-    if(prop === "text-align" && /^(center|right|justify|end)$/.test(value)) return true;
-    if(prop === "text-indent"){
-      var n = parseFloat(value);
-      if(isFinite(n) && n !== 0) return true;
-    }
+    if(prop === "text-align" && /^(center|right|end)$/.test(value)) return true;
   }
   var align = String(el.getAttribute("align") || "").trim().toLowerCase();
-  return /^(center|right|justify)$/.test(align);
+  return /^(center|right)$/.test(align);
+}
+/* 整块只有非中性底色的段落 / 标题（如整段黄色高亮）：底色能落到行内 span，
+   按可编辑文本转换，不锁成只读 HTML 块；带 padding / border / 对齐等盒样式仍保留 HTML */
+function blockHighlightOnly(el){
+  if(!el || !/^(P|DIV|H[1-6]|BLOCKQUOTE)$/.test(el.nodeName)) return false;
+  if(el.querySelector && el.querySelector(RICH_BLOCK_DESCENDANTS)) return false;
+  var decls = parseTableStyleDecls(el.getAttribute("style") || "");
+  var hadBg = false;
+  for(var i = 0; i < decls.length; i += 1){
+    var prop = decls[i][0];
+    var value = String(decls[i][1]).trim().toLowerCase();
+    if(prop === "background-color"){
+      if(!isNeutralBackground(value)) hadBg = true;
+      continue;
+    }
+    if(/^(?:padding|border|margin|width|height|min-width|max-width|min-height|max-height|display|float|position|text-align|text-indent)(?:-.+)?$/.test(prop)) return false;
+  }
+  if(!hadBg) return false;
+  if(el.hasAttribute("align") && /^(center|right)$/i.test(String(el.getAttribute("align") || "").trim())) return false;
+  return true;
+}
+/* 只含一张图的块：对齐（左/中/右）转成图片自身的 align 属性，图片仍是可编辑、可拖拽、
+   可改对齐的图片块，不再因为 <p style="text-align:center"> 锁成只读 HTML */
+function imageOnlyBlockImage(el){
+  if(!el || !/^(P|DIV|SECTION|ARTICLE|H[1-6]|BLOCKQUOTE)$/.test(el.nodeName)) return null;
+  var img = null;
+  for(var n = el.firstChild; n; n = n.nextSibling){
+    if(n.nodeType === 3){
+      if(String(n.nodeValue || "").replace(/[\s\u00a0\u200b]+/g, "")) return null;
+      continue;
+    }
+    if(n.nodeType === 1){
+      if(n.nodeName === "IMG" && !img) img = n;
+      else if(n.nodeName === "BR") continue;
+      else return null;
+    }
+  }
+  return img;
+}
+function imageBlockAlign(el, img){
+  if(!el || !img) return null;
+  if(imageOnlyBlockImage(el) !== img) return null;
+  var decls = parseTableStyleDecls(el.getAttribute("style") || "");
+  var styleAlign = "";
+  for(var i = 0; i < decls.length; i += 1){
+    var prop = decls[i][0];
+    var value = String(decls[i][1]).trim().toLowerCase();
+    if(prop === "text-align"){
+      if(/^(center|right|end)$/.test(value)){
+        styleAlign = value === "end" ? "right" : value;
+        continue;
+      }
+      if(/^(left|start|justify)$/.test(value)) continue;
+      return null;
+    }
+    if(prop === "background-color"){
+      if(isNeutralBackground(value)) continue;
+      return null;
+    }
+    if(prop === "display" && /^(?:inline-)?(?:flex|grid)$/.test(value)) return null;
+  }
+  var alignAttr = String(el.getAttribute("align") || "").trim().toLowerCase();
+  if(alignAttr && !/^(left|center|right|justify)$/.test(alignAttr)) return null;
+  var align = styleAlign || (alignAttr === "center" || alignAttr === "right" ? alignAttr : "");
+  return { img: img, align: align };
 }
 function listNeedsHtml(list){
-  if(blockNeedsHtml(list)) return true;
+  if(blockNeedsHtml(list) && !blockHighlightOnly(list)) return true;
   var items = list.querySelectorAll("li, p, div, h1, h2, h3, h4, h5, h6");
   for(var i = 0; i < items.length; i += 1){
     var el = items[i];
     if(el.closest && el.closest("table")) continue;
-    if(blockNeedsHtml(el)) return true;
+    if(blockNeedsHtml(el) && !blockHighlightOnly(el)) return true;
   }
   return false;
 }
@@ -321,10 +387,10 @@ function wrapBlockStyles(box){
   for(var i = 0; i < blocks.length; i += 1){
     var el = blocks[i];
     if(el.closest && el.closest("table")) continue;
-    if(blockNeedsHtml(el)) continue;
+    if(blockNeedsHtml(el) && !blockHighlightOnly(el)) continue;
     var list = el.closest && el.closest("ul, ol");
     if(list && listNeedsHtml(list)) continue;
-    var st = pickRichStyle(el);
+    var st = pickRichStyle(el, true);
     if(!st) continue;
     var taskBox = taskBoxOf(el);
     if(el.querySelector(RICH_BLOCK_DESCENDANTS)){
@@ -928,6 +994,15 @@ function richSafeHref(href){
 }
 /* 粘贴 HTML 必须先在惰性文档里清洗：直接 innerHTML 进当前页面会让 <img onerror> 等在解析阶段就执行 */
 function sanitizeRichDom(box){
+  /* 公众号 / 懒加载页面的图片地址常放在 data-src 上，src 只是占位图；先把它扶正成 src */
+  Array.prototype.slice.call(box.querySelectorAll("img")).forEach(function(img){
+    var lazyNames = ["data-src", "data-original", "data-lazy-src", "data-actualsrc"];
+    for(var k = 0; k < lazyNames.length; k += 1){
+      if(!img.hasAttribute(lazyNames[k])) continue;
+      var lazySrc = richSafeImageSrc(img.getAttribute(lazyNames[k]) || "");
+      if(lazySrc){ img.setAttribute("src", lazySrc); break; }
+    }
+  });
   var drop = "script,style,link,meta,title,iframe,frame,frameset,object,embed,applet,base,svg,math,form,noscript,template";
   Array.prototype.slice.call(box.querySelectorAll(drop)).forEach(function(el){
     if(el.parentNode) el.parentNode.removeChild(el);
@@ -1101,6 +1176,11 @@ export function htmlToMarkdownRich(html, options){
     var box = parseHtmlInert(html);
     var styleTexts = [];
     box.querySelectorAll("style").forEach(function(el){ styleTexts.push(el.textContent || ""); });
+    /* 内联 SVG 图标先栅格化成 PNG data URL，后续走图片附件上传，不清洗掉就永远只剩空白；按需动态加载 */
+    var svgReady = /<svg[\s>]|data:image\/svg\+xml/i.test(String(html || ""))
+      ? import("./doc-paste-svg.js").then(function(m){ return m.rasterizePastedSvgs(box, imageSize); })
+      : Promise.resolve();
+    return svgReady.then(function(){
     sanitizeRichDom(box);
     box.querySelectorAll("script,style,link,meta,title").forEach(function(el){ el.remove(); });
     inlinePastedCss(box, styleTexts);
@@ -1145,6 +1225,9 @@ export function htmlToMarkdownRich(html, options){
         if(!/^(P|DIV|H[1-6]|BLOCKQUOTE)$/.test(node.nodeName)) return false;
         if(node.closest && node.closest("table")) return false;
         if(node.nodeName === "DIV" && node.querySelector(RICH_BLOCK_DESCENDANTS) && !blockNeedsBox(node)) return false;
+        /* 只改成可编辑的行内样式 span / 图片对齐属性，不再整块锁成 HTML */
+        if(blockHighlightOnly(node)) return false;
+        if(imageOnlyBlockImage(node) && imageBlockAlign(node, imageOnlyBlockImage(node))) return false;
         return blockNeedsHtml(node);
       },
       replacement: function(content, node){
@@ -1165,7 +1248,7 @@ export function htmlToMarkdownRich(html, options){
     td.addRule("hgMark", {
       filter: "mark",
       replacement: function(content, node){
-        var st = pickRichStyle(node);
+        var st = pickRichStyle(node, true);
         if(st.indexOf("background") < 0) st = "background-color:#FEF0C7" + (st ? ";" + st : "");
         return '<span style="' + richAttr(st) + '">' + content + "</span>";
       }
@@ -1194,10 +1277,10 @@ export function htmlToMarkdownRich(html, options){
       filter: function(node){
         if(node.nodeName !== "CODE") return false;
         if(node.parentNode && node.parentNode.nodeName === "PRE") return false;
-        return !!pickRichStyle(node);
+        return !!pickRichStyle(node, true);
       },
       replacement: function(content, node){
-        var st = pickRichStyle(node);
+        var st = pickRichStyle(node, true);
         if(!st) return "`" + content + "`";
         var text = String(node.textContent || "");
         if(!text) return "";
@@ -1210,12 +1293,12 @@ export function htmlToMarkdownRich(html, options){
     /* 带颜色的链接：链接仍走 Markdown 语法，颜色由外层样式 span 承载 */
     td.addRule("hgStyledLink", {
       filter: function(node){
-        return node.nodeName === "A" && !!node.getAttribute("href") && !!pickRichStyle(node);
+        return node.nodeName === "A" && !!node.getAttribute("href") && !!pickRichStyle(node, true);
       },
       replacement: function(content, node){
         var href = String(node.getAttribute("href") || "").trim();
         if(!href || /^\s*(?:javascript|vbscript|data):/i.test(href)) return content;
-        var st = pickRichStyle(node);
+        var st = pickRichStyle(node, true);
         var title = String(node.getAttribute("title") || "").replace(/"/g, "'");
         var link = "[" + content + "](" + href + (title ? ' "' + title + '"' : "") + ")";
         return st ? '<span style="' + richAttr(st) + '">' + link + "</span>" : link;
@@ -1224,10 +1307,10 @@ export function htmlToMarkdownRich(html, options){
     td.addRule("hgStyledInline", {
       filter: function(node){
         if(node.nodeName !== "SPAN" && node.nodeName !== "FONT") return false;
-        return !!pickRichStyle(node);
+        return !!pickRichStyle(node, true);
       },
       replacement: function(content, node){
-        var st = pickRichStyle(node);
+        var st = pickRichStyle(node, true);
         if(!content) return "";
         return '<span style="' + richAttr(st) + '">' + content + "</span>";
       }
@@ -1260,14 +1343,19 @@ export function htmlToMarkdownRich(html, options){
         if(!src) return "";
         var alt = String(node.getAttribute("alt") || "").replace(/[\[\]]/g, " ");
         var size = imageSize(node);
-        if(imgInInlineContext(node) || (!size.width && !size.height)) return "![" + alt + "](" + src + ")";
+        var inline = imgInInlineContext(node);
+        var blockAlign = inline ? null : imageBlockAlign(node.parentNode, node);
+        var align = blockAlign ? blockAlign.align : "";
+        if(inline || (!size.width && !size.height && !align)) return "![" + alt + "](" + src + ")";
         return '<img src="' + richAttr(src) + '" alt="' + richAttr(alt) + '"'
           + (size.width ? ' width="' + size.width + '"' : "")
-          + (size.height ? ' height="' + size.height + '"' : "") + '>';
+          + (size.height ? ' height="' + size.height + '"' : "")
+          + (align ? ' align="' + align + '"' : "") + '>';
       }
     });
     var md = td.turndown(box.innerHTML);
     return md.replace(/\n{3,}/g, "\n\n").trim() + "\n";
+    });
   });
 }
 

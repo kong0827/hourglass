@@ -8,6 +8,7 @@
  */
 import { API } from "./api.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "./ai-progress.js";
+import { applyCaseDraftsChunked } from "./ai-case-apply.js";
 import { mountDraftBoard } from "./ai-draft-board.js";
 import { $ } from "./dom.js";
 import { UI, esc, toast } from "./ui.js";
@@ -119,10 +120,8 @@ function applyDrafts(){
   applying = true;
   btn.disabled = true;
   btn.textContent = "新建中…";
-  API.post("/api/ai/testcases/apply", {
-    reqId: ctx.reqId,
-    demandId: null,
-    cases: picked
+  applyCaseDraftsChunked(ctx.reqId, null, picked, function(done, total){
+    btn.textContent = done < total ? "新建中 " + done + "/" + total + "…" : "处理中…";
   }).then(function(r){
     applying = false;
     UI.closeModal($("dlgRdAiCase"));
@@ -137,6 +136,10 @@ function applyDrafts(){
   }).catch(function(ex){
     applying = false;
     syncFoot(board ? board.selectedCount() : 0);
+    if(ex && ex.partial && ex.partial.created > 0){
+      toast("已创建 " + ex.partial.created + " 条，后续批次失败：" + ((ex && ex.message) || "请检查网络后重试"), "warn");
+      return;
+    }
     toast(ex && ex.message ? ex.message : "新建失败", "bad");
   });
 }

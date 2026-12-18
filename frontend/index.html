@@ -3311,6 +3311,7 @@
                 <div class="seg" id="aiCaseSourceSeg">
                   <button type="button" data-ai-src="doc" aria-pressed="true">需求文档</button>
                   <button type="button" data-ai-src="demand" aria-pressed="false">需求池条目</button>
+                  <button type="button" data-ai-src="file" aria-pressed="false">上传文件</button>
                 </div>
               </div>
               <div class="field" id="aiCaseDocField">
@@ -3321,7 +3322,12 @@
                 <label for="aiCaseDemandSel">选择需求 <span class="req">*</span></label>
                 <select id="aiCaseDemandSel"></select>
               </div>
-              <p class="foot-note">用例条数由 AI 按需求覆盖点自行决定：简单需求少给，复杂需求多给，生成后可逐条取舍。</p>
+              <div class="field" id="aiCaseFileField" hidden>
+                <label for="aiCaseFileInput">选择表格文件 <span class="req">*</span></label>
+                <input id="aiCaseFileInput" type="file" accept=".xlsx,.xls,.csv" />
+                <p class="foot-note">支持 xlsx / xls / csv，单个文件 ≤8MB。按表头识别列并直接解析成草稿，不消耗 AI 额度；大表格分批创建，生成后可批量修改再勾选确认。</p>
+              </div>
+              <p class="foot-note">AI 生成时条数由 AI 按需求覆盖点自行决定；上传表格时按表头逐行解析。生成后可逐条取舍、批量设置。</p>
               <p class="foot-note" id="aiCaseSourceHint">当前项目：—</p>
               <div class="row row-gap">
                 <button class="btn primary" type="button" id="btnAiCaseGenerate">生成用例草稿</button>

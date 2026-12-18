@@ -12,8 +12,8 @@ import java.util.List;
 @Data
 public class AiCaseApplyRequest {
 
-    /** 勾选创建的条数上限；生成也以此为上限，避免生成出来却提交不了 */
-    public static final int MAX_CASES = 20;
+    /** 单次提交创建的条数上限；大列表由前端分片多次提交，服务端仍逐条校验去重 */
+    public static final int MAX_CASES = 50;
 
     @NotBlank(message = "请选择所属项目")
     @Size(max = 32, message = "所属项目不合法")

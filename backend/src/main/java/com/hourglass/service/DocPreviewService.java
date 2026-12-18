@@ -11,6 +11,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
@@ -28,8 +29,11 @@ import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -281,7 +285,10 @@ public class DocPreviewService {
         }
     }
 
-    /** 表格按「行 → 单元格」展开，只取显示值，公式取缓存结果 */
+    /**
+     * 表格按「行 → 单元格」展开，只取显示值；空单元格保留制表符占位，
+     * 合并单元格（表头跨列、纵向合并）把左上角的值回填到整个区域，避免列错位或后续行取不到内容。
+     */
     private String sheetPlain(File file) throws Exception {
         try (Workbook wb = WorkbookFactory.create(file)) {
             DataFormatter fmt = new DataFormatter();
@@ -289,24 +296,80 @@ public class DocPreviewService {
             for (int s = 0; s < wb.getNumberOfSheets() && sb.length() < INDEX_MAX_CHARS; s++) {
                 Sheet sheet = wb.getSheetAt(s);
                 sb.append(sheet.getSheetName()).append('\n');
+                int width = 0;
                 for (Row row : sheet) {
+                    if (row != null) {
+                        width = Math.max(width, Math.min(60, row.getLastCellNum()));
+                    }
+                }
+                Map<String, String> merged = new HashMap<String, String>();
+                for (CellRangeAddress region : sheet.getMergedRegions()) {
+                    width = Math.max(width, Math.min(60, region.getLastColumn() + 1));
+                    Row top = sheet.getRow(region.getFirstRow());
+                    String v = top == null ? "" : safeText(fmt, top, region.getFirstColumn());
+                    if (v.isEmpty()) {
+                        continue;
+                    }
+                    for (int r = region.getFirstRow(); r <= region.getLastRow(); r++) {
+                        for (int c = region.getFirstColumn(); c <= region.getLastColumn() && c < width; c++) {
+                            merged.put(r + ":" + c, v);
+                        }
+                    }
+                }
+                width = Math.min(60, width);
+                List<List<String>> rows = new ArrayList<List<String>>();
+                int lastRow = sheet.getLastRowNum();
+                for (CellRangeAddress region : sheet.getMergedRegions()) {
+                    lastRow = Math.max(lastRow, region.getLastRow());
+                }
+                for (int r = 0; r <= lastRow; r++) {
+                    Row row = sheet.getRow(r);
+                    List<String> cells = new ArrayList<String>(width);
+                    for (int c = 0; c < width; c++) {
+                        String v = merged.get(r + ":" + c);
+                        if (v == null) {
+                            v = row == null ? "" : safeText(fmt, row, c);
+                        }
+                        cells.add(v);
+                    }
+                    rows.add(cells);
+                }
+                while (!rows.isEmpty() && allBlank(rows.get(rows.size() - 1))) {
+                    rows.remove(rows.size() - 1);
+                }
+                for (List<String> cells : rows) {
                     if (sb.length() >= INDEX_MAX_CHARS) {
                         break;
                     }
-                    for (int c = 0; c < row.getLastCellNum(); c++) {
-                        String v = fmt.formatCellValue(row.getCell(c));
-                        if (v != null && !v.isEmpty()) {
-                            if (sb.length() > 0) {
-                                sb.append('\t');
-                            }
-                            sb.append(v);
+                    for (int c = 0; c < cells.size(); c++) {
+                        if (c > 0) {
+                            sb.append('\t');
                         }
+                        sb.append(cells.get(c));
                     }
                     sb.append('\n');
                 }
             }
             return sb.toString();
         }
+    }
+
+    private static String safeText(DataFormatter fmt, Row row, int col) {
+        try {
+            String v = fmt.formatCellValue(row.getCell(col));
+            return v == null ? "" : v;
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static boolean allBlank(List<String> cells) {
+        for (String c : cells) {
+            if (c != null && !c.trim().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 截断但保留换行：超长正文只索引前段，避免大表 / 长文撑爆索引行 */

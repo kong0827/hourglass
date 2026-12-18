@@ -336,6 +336,10 @@ public class AiAssistantAttachmentService {
         p.chars = text.length();
         p.truncated = text.length() > MAX_FILE_CHARS;
         p.text = p.truncated ? text.substring(0, MAX_FILE_CHARS) : text;
+        /* 表格类保留原始字节：助手路由可走确定性表格导入，避免把整张表塞给模型导致输出截断 */
+        if ("xlsx".equals(ext) || "xls".equals(ext) || "csv".equals(ext)) {
+            p.data = bytes;
+        }
         return p;
     }
 
@@ -398,6 +402,8 @@ public class AiAssistantAttachmentService {
         int chars;
         String text;
         boolean truncated;
+        /** xlsx/xls/csv 的原始字节；其余类型为 null */
+        byte[] data;
 
         public String getName() {
             return name;
@@ -417,6 +423,10 @@ public class AiAssistantAttachmentService {
 
         public boolean isTruncated() {
             return truncated;
+        }
+
+        public byte[] getData() {
+            return data;
         }
     }
 }

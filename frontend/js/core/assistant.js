@@ -10,7 +10,7 @@
 
 import { API, csrfCookie } from "./api.js";
 import { icon } from "./icons.js";
-import { VIEWS, activeView, showProjectCockpit, showView } from "./router.js";
+import { VIEWS, activeView, refreshActiveView, showProjectCockpit, showView } from "./router.js";
 import { UI, copyToClipboard, esc, toast } from "./ui.js";
 import { projectOptionsHTML, projectRefsEnriched, rt, state } from "./state.js";
 import { currentFilterSummary } from "./filters.js";
@@ -25,6 +25,8 @@ import { initAiTrust, syncContext, packetFor, decorateResultCard, afterConfirmLe
 import { openReleaseSummary } from "./release-ai.js";
 import { openAttPreview } from "./att-preview.js";
 import { mountDraftBoard } from "./ai-draft-board.js";
+import { applyCaseDraftsChunked } from "./ai-case-apply.js";
+import { openImportDraftDialog, closeImportDraftDialog } from "./ai-import.js";
 import { aiUsageText, aiApplyFailText } from "./ai-progress.js";
 import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 import { ensureCss } from "./view-css.js";
@@ -64,6 +66,8 @@ var transcript = [];
 var draft = null;
 var requestId = "";
 var missing = [];
+/* 表格语义导入多轮确认令牌：只在服务端要求追问时下发，下一轮回复带上，出草稿/失败/新会话即清空 */
+var pendingImportId = "";
 /* 需求判已交付后的「补录工作项发布」确认卡：与服务器草稿分开，不占 requestId */
 var pubFollow = null;
 /* 多步计划卡：与单步草稿共用 #aiDraftSlot，同一会话只保留一张 */
@@ -328,7 +332,9 @@ function resetChat(){
   transcript = [];
   clearDraft();
   clearPubFollow();
+  pendingImportId = "";
   closeCaseDraftDialog();
+  closeImportDraftDialog();
   partialEl = null;
   lastBotActionsEl = null;
   clearAttachments();
@@ -390,7 +396,9 @@ function openSession(sid){
   persistSession();
   clearDraft();
   clearPubFollow();
+  pendingImportId = "";
   closeCaseDraftDialog();
+  closeImportDraftDialog();
   partialEl = null;
   sessionId = target.id;
   transcript = target.messages.slice(-MAX_HISTORY * 2).map(function(m){
@@ -433,6 +441,9 @@ function clearLocalHistory(){
   transcript = [];
   clearDraft();
   clearPubFollow();
+  pendingImportId = "";
+  closeCaseDraftDialog();
+  closeImportDraftDialog();
   partialEl = null;
   lastBotActionsEl = null;
   clearAttachments();
@@ -1200,6 +1211,9 @@ function send(text){
 
 function submitMessage(text, images, files, attachments){
   if(!els) return;
+  /* 新上传文件/图片开启新一轮分析，不再续接上一轮待确认的表格导入 */
+  if((files && files.length) || (images && images.length)) pendingImportId = "";
+  lockClarifyOptions();
   els.welcome.hidden = true;
   appendUser(text, images, files);
   /* 本机会话只留文件名与大小，不落文件内容与 base64 */
@@ -1244,6 +1258,7 @@ function requestChat(){
     }
   }
   if(draft) body.draft = copyDraft();
+  if(pendingImportId) body.pendingImportId = pendingImportId;
 
   streamChat(body, seq, typing, ctrl);
 }
@@ -1429,6 +1444,9 @@ function handleResponse(res){
   var answer = String(res.answer || "").trim();
   var question = String(res.question || "").trim();
   var links = res.links || [];
+  lockClarifyOptions();
+  /* 只有服务端仍要求追问时才保留令牌；草稿/失败/普通回答一律清空 */
+  pendingImportId = res.pendingImportId || "";
 
   if(!answer && !question){
     answer = "我没有找到明确的答案。可以打开帮助中心，或换个说法再问一次。";
@@ -1476,6 +1494,9 @@ function handleResponse(res){
     els.msgs.appendChild(q);
     scrollBottom();
   }
+  if(res.pendingImportId && res.missing && res.missing.length){
+    appendClarifyOptions(bot, res);
+  }
 
   if(res.intent === "plan" && res.plan && res.requestId){
     clearDraft();
@@ -1491,6 +1512,9 @@ function handleResponse(res){
   } else if(res.intent === "case_draft" && res.caseDraft && res.caseDraft.cases && res.caseDraft.cases.length){
     /* 上传文件转用例：草稿不落库，确认台里逐条勾选后再走 /api/ai/testcases/apply */
     appendCaseDraftEntry(bot, res.caseDraft);
+  } else if(res.intent === "import_draft" && res.importDraft && res.importDraft.items && res.importDraft.items.length){
+    /* 表格语义导入缺陷/需求/文档：草稿不落库，确认台里逐条勾选后再走 /api/ai/table-import/apply */
+    appendImportDraftEntry(bot, res.importDraft);
   } else if(res.requestId && res.draft){
     planState = null;
     planRequestId = "";
@@ -1510,6 +1534,105 @@ function handleResponse(res){
   if(transcript.length) persistSession();
 }
 
+/* ==================== 多轮澄清的快捷选项 ====================
+   选项值只来自服务端 missing.options（目标/项目/标题列），点一下等同于回复这句文本；
+   旧选项在下一次发送或新回答渲染时置灰，避免重复提交过期令牌。 */
+
+function lockClarifyOptions(){
+  if(!els || !els.msgs) return;
+  Array.prototype.forEach.call(els.msgs.querySelectorAll("[data-ai-import-opt]"), function(b){
+    b.disabled = true;
+  });
+}
+
+function appendClarifyOptions(bot, res){
+  var groups = (res.missing || []).filter(function(m){ return m && m.options && m.options.length; });
+  if(!groups.length) return;
+  var wrap = document.createElement("div");
+  wrap.className = "ai-opts";
+  groups.forEach(function(m){
+    var row = document.createElement("div");
+    row.className = "ai-opt-group";
+    if(m.label){
+      var lb = document.createElement("span");
+      lb.className = "ai-opt-label";
+      lb.textContent = m.label + "：";
+      row.appendChild(lb);
+    }
+    m.options.forEach(function(o){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "ai-opt" + (o.recommended ? " rec" : "");
+      b.setAttribute("data-ai-import-opt", "");
+      b.textContent = o.label || o.value || "";
+      if(o.hint) b.title = o.hint;
+      b.addEventListener("click", function(){
+        var v = String(o.value || o.label || "").trim();
+        if(v) send(v);
+      });
+      row.appendChild(b);
+    });
+    wrap.appendChild(row);
+  });
+  var actions = bot.querySelector(".ai-actions");
+  bot.insertBefore(wrap, actions || null);
+  scrollBottom();
+}
+
+/* ==================== 表格语义导入确认台（缺陷 / 需求 / 文档） ==================== */
+
+function appendImportDraftEntry(bot, draft){
+  var items = draft.items || [];
+  var target = draft.target === "demand" ? "demand" : (draft.target === "doc" ? "doc" : "defect");
+  var label = target === "demand" ? "需求" : (target === "doc" ? "文档" : "缺陷");
+  var title = draft.fileName || "上传文件";
+  var card = document.createElement("div");
+  card.className = "ai-case-card";
+  card.innerHTML =
+    '<div class="ai-case-card-head">' + icon("ai", 14)
+      + '<span>' + esc("表格导入 · " + title + " · " + items.length + " 条" + label + "草稿") + '</span></div>'
+    + '<div class="ai-case-card-hint">' + esc("按表头语义识别，未写入项目。打开确认台后可逐条修改、批量设置并勾选创建。") + '</div>'
+    + '<div class="ai-case-card-foot"><button class="btn sm primary" type="button" data-ai-import-open>打开确认台</button></div>';
+  card.querySelector("[data-ai-import-open]").addEventListener("click", function(){
+    openImportDialog(draft);
+  });
+  bot.insertBefore(card, bot.querySelector(".ai-actions"));
+  scrollBottom();
+  openImportDialog(draft);
+}
+
+function openImportDialog(draft){
+  openImportDraftDialog({
+    draft: draft,
+    projects: projectRefsEnriched(writableProjects()),
+    onNote: function(text){ appendNote(text); },
+    onApplied: function(res, target, reqId){ refreshAfterTableImport(target, reqId); }
+  });
+}
+
+function refreshAfterTableImport(target, reqId){
+  try{
+    if(activeView === "board"){
+      loadBoard({ silent: true });
+    } else if(activeView === "demands"){
+      loadView("demands").then(function(m){
+        if(m && typeof m.refreshDemandsInline === "function") m.refreshDemandsInline();
+      }).catch(function(){ /* 列表刷新失败不影响已创建结果 */ });
+    } else if(activeView === "requirements"){
+      loadView("requirements").then(function(m){
+        if(m && typeof m.loadReqDocs === "function") m.loadReqDocs(true);
+      }).catch(function(){ /* noop */ });
+    } else if(activeView === "testcases" && target === "defect"){
+      loadView("testcases").then(function(m){
+        if(m && typeof m.reloadCurrentTestCases === "function") m.reloadCurrentTestCases(reqId);
+      }).catch(function(){ /* noop */ });
+    } else {
+      refreshActiveView();
+    }
+    window.dispatchEvent(new CustomEvent("ds:refresh-mine"));
+  }catch(e){ /* 刷新失败不影响已创建结果 */ }
+}
+
 /* ==================== 上传文件转用例确认台 ====================
    草稿只在内存里；用户勾选并选定项目后才 POST /api/ai/testcases/apply。
    字段编辑、一句话调整与勾选复用 mountDraftBoard，与文档生成用例同一块确认台。 */
@@ -1517,12 +1640,16 @@ function handleResponse(res){
 function appendCaseDraftEntry(bot, draft){
   var cases = draft.cases || [];
   var title = draft.sourceTitle || "上传文件";
+  var tableMode = draft.importMode === "table";
+  var headText = (tableMode ? "表格导入 · " : "") + title + " · " + cases.length + " 条测试用例草稿";
   var card = document.createElement("div");
   card.className = "ai-case-card";
   card.innerHTML =
     '<div class="ai-case-card-head">' + icon("ai", 14)
-      + '<span>' + esc(title + " · " + cases.length + " 条测试用例草稿") + '</span></div>'
-    + '<div class="ai-case-card-hint">草稿还没有写入。打开确认台后可逐条修改、勾选，再创建到项目。</div>'
+      + '<span>' + esc(headText) + '</span></div>'
+    + '<div class="ai-case-card-hint">' + esc(tableMode
+        ? "按表头直接解析，未写入项目。打开确认台后可批量设置、逐条修改并勾选创建。"
+        : "草稿还没有写入。打开确认台后可逐条修改、勾选，再创建到项目。") + '</div>'
     + '<div class="ai-case-card-foot"><button class="btn sm primary" type="button" data-ai-case-open>打开确认台</button></div>';
   card.querySelector("[data-ai-case-open]").addEventListener("click", function(){
     openCaseDraftDialog(draft);
@@ -1586,15 +1713,33 @@ function openCaseDraftDialog(draft){
   if(!pid && projects.length === 1) pid = projects[0].id;
   var title = draft.sourceTitle || "上传文件";
   var srcLabel = draft.source === "file" ? "上传文件" : (draft.sourceTitle || "来源");
-  var msg = "从「" + srcLabel + "」《" + title + "》整理出 " + draft.cases.length + " 条测试用例草稿，创建后归属所选项目。"
-    + "标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能用一句话让 AI 调整；没勾的不会创建。";
-  if(draft.truncated) msg += " 文件内容较长，只读取了前 12000 字。";
-  m.querySelector("#aiCaseDraftTitle").textContent = "AI 生成用例 · " + title;
+  var tableMode = draft.importMode === "table";
+  var msg;
+  if(tableMode){
+    msg = "从「" + srcLabel + "」《" + title + "》按表头解析出 " + draft.cases.length + " 条测试用例草稿，创建后归属所选项目";
+    if(draft.totalRows) msg += "（数据行 " + draft.totalRows + " 行）";
+    if(draft.headerRow) msg += "，表头在第 " + draft.headerRow + " 行";
+    if(draft.skippedRows) msg += "，跳过 " + draft.skippedRows + " 行";
+    msg += "。标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能批量设置；没勾的不会创建。";
+    if(draft.ignoredColumns && draft.ignoredColumns.length){
+      msg += " 未导入的列：" + draft.ignoredColumns.slice(0, 6).join("、")
+        + (draft.ignoredColumns.length > 6 ? " 等 " + draft.ignoredColumns.length + " 列" : "") + "。";
+    }
+  } else {
+    msg = "从「" + srcLabel + "」《" + title + "》整理出 " + draft.cases.length + " 条测试用例草稿，创建后归属所选项目。"
+      + "标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能用一句话让 AI 调整；没勾的不会创建。";
+    if(draft.truncated) msg += " 文件内容较长，只读取了前 12000 字。";
+  }
+  var warns = (draft.warnings || []).filter(Boolean);
+  if(warns.length){
+    msg += " 提示：" + warns.slice(0, 3).join("；") + (warns.length > 3 ? " 等 " + warns.length + " 条" : "") + "。";
+  }
+  m.querySelector("#aiCaseDraftTitle").textContent = (tableMode ? "表格导入用例 · " : "AI 生成用例 · ") + title;
   m.querySelector("#aiCaseDraftMsg").textContent = msg;
   m.querySelector("#aiCaseDraftUsage").textContent = aiUsageText(draft.usage);
   m.querySelector("[data-ai-case-proj]").innerHTML =
     '<option value="">请选择项目</option>' + projectOptionsHTML(projects, pid);
-  caseDraftState = { draft: draft, reqId: pid, applying: false, board: null };
+  caseDraftState = { draft: draft, reqId: pid, applying: false, progress: "", board: null };
   var board = mountDraftBoard({
     kind: "case",
     root: m.querySelector("#aiCaseDraftList"),
@@ -1617,7 +1762,7 @@ function syncCaseDraftFoot(){
   var count = caseDraftState.board ? caseDraftState.board.selectedCount() : 0;
   if(caseDraftState.applying){
     btn.disabled = true;
-    btn.textContent = "创建中…";
+    btn.textContent = caseDraftState.progress || "创建中…";
     return;
   }
   btn.disabled = count === 0 || !caseDraftState.reqId;
@@ -1653,11 +1798,12 @@ function applyCaseDraftDialog(){
   if(!caseDraftState.reqId){ toast("请选择要创建到的项目", "warn"); return; }
   var reqId = caseDraftState.reqId;
   caseDraftState.applying = true;
+  caseDraftState.progress = "创建中…";
   syncCaseDraftFoot();
-  API.post("/api/ai/testcases/apply", {
-    reqId: reqId,
-    demandId: null,
-    cases: picked
+  applyCaseDraftsChunked(reqId, null, picked, function(done, total){
+    if(!caseDraftState) return;
+    caseDraftState.progress = done < total ? "创建中 " + done + "/" + total + "…" : "处理中…";
+    syncCaseDraftFoot();
   }).then(function(r){
     if(!caseDraftState) return;
     var msg = "已创建 " + r.created + " 条用例";
@@ -1670,7 +1816,15 @@ function applyCaseDraftDialog(){
   }).catch(function(ex){
     if(!caseDraftState) return;
     caseDraftState.applying = false;
+    caseDraftState.progress = "";
     syncCaseDraftFoot();
+    if(ex && ex.partial && ex.partial.created > 0){
+      var pmsg = "已创建 " + ex.partial.created + " 条，后续批次失败：" + ((ex && ex.message) || "请检查网络后重试");
+      toast(pmsg, "warn");
+      appendNote(pmsg + "。");
+      refreshTestCasesAfterCaseDraft(reqId);
+      return;
+    }
     toast((ex && ex.message) || "新建失败", "bad");
   });
 }

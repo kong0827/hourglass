@@ -19,4 +19,8 @@ public class AiAssistantRequest {
 
     /** 上一轮草稿，仅用于让模型继续补字段；确认创建时不使用这个字段 */
     private AiAssistantDraft draft;
+
+    /** 上一轮表格语义导入追问凭据；用户回复时带回，服务端据此续接多轮确认，不信任前端文件内容 */
+    @Size(max = 64, message = "导入会话凭据不合法")
+    private String pendingImportId;
 }

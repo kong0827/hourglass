@@ -43,6 +43,7 @@ import com.hourglass.dto.AiTaskBatchConfirmRequest;
 import com.hourglass.dto.AiTaskBatchConfirmResponse;
 import com.hourglass.dto.AiTaskBatchPreviewRequest;
 import com.hourglass.dto.AiTaskBatchPreviewResponse;
+import com.hourglass.dto.AiTableImportResponse;
 import com.hourglass.dto.AiTestCaseResponse;
 import com.hourglass.dto.AiToolSpec;
 import com.hourglass.dto.AiUsage;
@@ -383,6 +384,12 @@ public class AiAssistantService {
     private AiAssistantAttachmentService attachmentService;
     /** 上传文件转测试用例草稿；单元测试直接构造时为 null，该路由不生效 */
     private AiTestCaseService aiTestCaseService;
+    /** 通用表格语义导入（缺陷/需求/文档）；单元测试直接构造时为 null，该路由不生效 */
+    private AiTableImportService tableImportService;
+    /** 表格语义导入多轮确认会话：只存服务端内存，30 分钟过期，按用户与空间隔离 */
+    private final Map<String, PendingImport> pendingImports = new ConcurrentHashMap<String, PendingImport>();
+    private static final long PENDING_IMPORT_TTL_MS = 30L * 60L * 1000L;
+    private static final int PENDING_IMPORT_MAX = 200;
     /** 用量台账：对话里直接从文件生成用例时也计入 reqdoc.testcases 当日额度 */
     private AiUsageService usageService;
     /** 发布计划 / 用例评审 / 里程碑 / 分类的领域门面；测试构造可为 null，对应工具按未接入处理 */
@@ -543,6 +550,11 @@ public class AiAssistantService {
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTableImportService(AiTableImportService tableImportService) {
+        this.tableImportService = tableImportService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setUsageService(AiUsageService usageService) {
         this.usageService = usageService;
     }
@@ -627,6 +639,31 @@ public class AiAssistantService {
                     question, files);
             if (caseRoute != null) {
                 return caseRoute;
+            }
+        }
+
+        /* 上传单个表格且意图是导入/转换：服务端做表头语义识别与目标推断；
+           目标、项目或标题列不明确时不猜，缓存会话并下发选项多轮追问 */
+        if (hasFiles && tableImportService != null) {
+            AiAssistantAttachmentService.Parsed only = files.size() == 1 ? files.get(0) : null;
+            boolean tableFile = only != null && only.getData() != null && only.getData().length > 0
+                    && isTableExt(only.getExt());
+            boolean importIntent = Texts.trimToNull(question) == null || looksLikeTableImportIntent(question);
+            if (tableFile && importIntent) {
+                AiAssistantResponse importRoute = semanticImportRoute(userId, workspaceId, projects,
+                        contextProject, question, only);
+                if (importRoute != null) {
+                    return importRoute;
+                }
+            }
+        }
+
+        /* 上一轮表格语义导入追问的回答：按服务端缓存会话续接，前端无需重传文件 */
+        if (!hasFiles && images.isEmpty() && Texts.trimToNull(req.getPendingImportId()) != null) {
+            AiAssistantResponse resume = resumeImportRoute(userId, workspaceId, projects, contextProject,
+                    question, req.getPendingImportId().trim());
+            if (resume != null) {
+                return resume;
             }
         }
 
@@ -1135,10 +1172,33 @@ public class AiAssistantService {
         String title = files.size() == 1 ? files.get(0).getName()
                 : files.get(0).getName() + " 等 " + files.size() + " 个文件";
         long started = System.currentTimeMillis();
-        AiTestCaseResponse gen;
+        AiTestCaseResponse gen = null;
+        boolean tableMode = false;
         try {
-            gen = aiTestCaseService.generateFromFile(userId, workspaceId, reqId, title,
-                    attachmentService.combinedText(files));
+            /* 单个表格类附件优先走确定性表格导入：不调模型、不受 token 上限影响，表头不规范时再回退 AI */
+            if (files.size() == 1) {
+                AiAssistantAttachmentService.Parsed f = files.get(0);
+                if (f.getData() != null && f.getData().length > 0 && isTableExt(f.getExt())
+                        && aiTestCaseService != null) {
+                    try {
+                        AiTestCaseResponse tableGen = aiTestCaseService.importTable(userId, workspaceId, reqId,
+                                f.getName(), f.getExt(), f.getData());
+                        if (!tableGen.getCases().isEmpty()) {
+                            gen = tableGen;
+                            tableMode = true;
+                        }
+                    } catch (AppException tableError) {
+                        if (tableError.getCode() == 403) {
+                            throw tableError;
+                        }
+                        /* 表头无法识别/读取失败：继续走模型从抽取文本归纳 */
+                    }
+                }
+            }
+            if (gen == null) {
+                gen = aiTestCaseService.generateFromFile(userId, workspaceId, reqId, title,
+                        attachmentService.combinedText(files));
+            }
         } catch (AppException e) {
             if (usageService != null) {
                 usageService.record(workspaceId, AiIntents.REQDOC_TESTCASES, null, false,
@@ -1150,7 +1210,7 @@ public class AiAssistantService {
             res.setDegraded(true);
             return res;
         }
-        if (usageService != null) {
+        if (usageService != null && !tableMode) {
             usageService.record(workspaceId, AiIntents.REQDOC_TESTCASES, gen.getUsage(), true,
                     System.currentTimeMillis() - started);
         }
@@ -1160,19 +1220,40 @@ public class AiAssistantService {
         res.setIntent("case_draft");
         res.setCaseDraft(gen);
         res.setUsage(gen.getUsage());
-        res.setSourceLabel("AI 归纳");
+        res.setSourceLabel(tableMode ? "表格解析" : "AI 归纳");
         StringBuilder answer = new StringBuilder();
-        answer.append("已从「").append(title).append("」整理出 ").append(gen.getCases().size())
-                .append(" 条测试用例草稿");
+        if (tableMode) {
+            answer.append("已从「").append(title).append("」按表头导入 ")
+                    .append(gen.getCases().size()).append(" 条测试用例草稿");
+        } else {
+            answer.append("已从「").append(title).append("」整理出 ")
+                    .append(gen.getCases().size()).append(" 条测试用例草稿");
+        }
         if (project != null) {
             answer.append("，准备创建到项目「").append(project.name).append("」");
         }
         answer.append("。草稿还没有写入，请在下方确认台逐条勾选、修改后点「创建用例」。");
-        if (gen.isTruncated()) {
+        if (tableMode) {
+            if (gen.getSkippedRows() != null && gen.getSkippedRows() > 0) {
+                answer.append("已跳过 ").append(gen.getSkippedRows()).append(" 行（缺少标题或步骤格式有误）。");
+            }
+            if (gen.getIgnoredColumns() != null && !gen.getIgnoredColumns().isEmpty()) {
+                answer.append("执行结果/缺陷/版本等只读列不导入：")
+                        .append(String.join("、", gen.getIgnoredColumns())).append("。");
+            }
+            if (gen.isTruncated()) {
+                answer.append("表格行数超过单次导入上限，只保留了前一部分，请拆分文件后分批导入。");
+            }
+        } else if (gen.isTruncated()) {
             answer.append("文件内容较长，只读取了前 ").append(AiTestCaseService.MAX_SOURCE_CHARS).append(" 字参与生成。");
         }
         res.setAnswer(answer.toString());
         return res;
+    }
+
+    private static boolean isTableExt(String ext) {
+        return ext != null && ("xlsx".equalsIgnoreCase(ext) || "xls".equalsIgnoreCase(ext)
+                || "csv".equalsIgnoreCase(ext));
     }
 
     /** 用户话里点名了某个可写项目时优先用它（取最长名称匹配，避免短名误命中） */
@@ -1211,6 +1292,389 @@ public class AiAssistantService {
         }
         sb.append("，或先到测试用例页选中该项目后再上传。");
         return sb.toString();
+    }
+
+    /* ==================== 通用表格语义导入（缺陷 / 需求 / 文档） ==================== */
+
+    /**
+     * 上传了表格文件时，判断用户是否在要求导入/转换。
+     * 规则宁紧勿松：只问内容、怎么操作的文件问答仍退回通用文件问答（模型能看到文件全文）。
+     */
+    static boolean looksLikeTableImportIntent(String q) {
+        String s = q == null ? "" : q.replaceAll("\\s+", "");
+        if (s.isEmpty() || s.length() > 100) {
+            return false;
+        }
+        if (s.matches(".*(怎么|如何|怎样|在哪|哪里|为什么|什么是|是什么|支持|能不能|可不可以|有没有|是否|介绍|说明|教程|示例|写了什么|什么内容|分析|总结|看看|看一下|检查|解读).*")) {
+            return false;
+        }
+        if (s.matches(".*(导入|转成|转为|转换成|转换|变成|整理成|整理为|生成|创建|新建|做成|写成|录成|录入|落库|归入|写入|批量|提取|拆成|转一下|转一版).*")) {
+            return true;
+        }
+        if (s.matches(".*(?:转|变成|做成|弄成|存成|提|报|登记|记)[^，。；,.;]{0,8}(?:用例|缺陷|需求|文档|资料).*")) {
+            return true;
+        }
+        return false;
+    }
+
+    private AiAssistantResponse semanticImportRoute(String userId, String workspaceId, List<ProjectRef> projects,
+                                                    String contextProject, String question,
+                                                    AiAssistantAttachmentService.Parsed file) {
+        if (tableImportService == null || attachmentService == null) {
+            return null;
+        }
+        PendingImport p = new PendingImport();
+        p.id = java.util.UUID.randomUUID().toString().replace("-", "");
+        p.userId = userId;
+        p.workspaceId = workspaceId;
+        p.file = file;
+        p.originalQuestion = question == null ? "" : question;
+        p.createdAt = System.currentTimeMillis();
+        storePending(p);
+        return evaluateImportSession(p, projects, contextProject);
+    }
+
+    private AiAssistantResponse resumeImportRoute(String userId, String workspaceId, List<ProjectRef> projects,
+                                                  String contextProject, String answer, String pendingId) {
+        if (tableImportService == null) {
+            return null;
+        }
+        PendingImport p = pendingImports.get(pendingId);
+        if (p == null) {
+            return importExpiredAnswer("这次导入确认已失效或不存在，请重新上传表格文件。");
+        }
+        if (!userId.equals(p.userId) || !workspaceId.equals(p.workspaceId)) {
+            return importExpiredAnswer("这次导入确认不属于当前账号或空间，请重新上传表格文件。");
+        }
+        if (System.currentTimeMillis() - p.createdAt > PENDING_IMPORT_TTL_MS) {
+            pendingImports.remove(pendingId);
+            return importExpiredAnswer("这次导入确认已超过 30 分钟，请重新上传表格文件。");
+        }
+        synchronized (p) {
+            p.answers.add(answer == null ? "" : answer);
+            p.createdAt = System.currentTimeMillis();
+        }
+        return evaluateImportSession(p, projects, contextProject);
+    }
+
+    private static AiAssistantResponse importExpiredAnswer(String text) {
+        AiAssistantResponse res = new AiAssistantResponse();
+        res.setIntent("answer");
+        res.setAnswer(text);
+        res.setDegraded(true);
+        return res;
+    }
+
+    private void storePending(PendingImport p) {
+        long now = System.currentTimeMillis();
+        List<String> expired = new ArrayList<String>();
+        for (Map.Entry<String, PendingImport> en : pendingImports.entrySet()) {
+            if (now - en.getValue().createdAt > PENDING_IMPORT_TTL_MS) {
+                expired.add(en.getKey());
+            }
+        }
+        for (String k : expired) {
+            pendingImports.remove(k);
+        }
+        if (pendingImports.size() >= PENDING_IMPORT_MAX) {
+            String oldestKey = null;
+            long oldest = Long.MAX_VALUE;
+            for (Map.Entry<String, PendingImport> en : pendingImports.entrySet()) {
+                if (en.getValue().createdAt < oldest) {
+                    oldest = en.getValue().createdAt;
+                    oldestKey = en.getKey();
+                }
+            }
+            if (oldestKey != null) {
+                pendingImports.remove(oldestKey);
+            }
+        }
+        pendingImports.put(p.id, p);
+    }
+
+    /**
+     * 续接/评估一次表格导入会话：重新分析表头与合并后的对话文本，决定继续追问还是产出草稿。
+     * 只有需要追问时才保留 pendingImportId；产出草稿、转用例通道或失败时立即清理会话。
+     */
+    private AiAssistantResponse evaluateImportSession(PendingImport p, List<ProjectRef> projects,
+                                                      String contextProject) {
+        String text;
+        synchronized (p) {
+            StringBuilder sb = new StringBuilder(p.originalQuestion == null ? "" : p.originalQuestion);
+            for (String ans : p.answers) {
+                if (Texts.trimToNull(ans) == null) {
+                    continue;
+                }
+                sb.append('\n').append(ans.trim());
+            }
+            text = sb.toString().trim();
+        }
+        AiTableImportService.Analysis a;
+        try {
+            a = tableImportService.analyze(p.file.getData(), p.file.getExt(), text);
+        } catch (AppException e) {
+            pendingImports.remove(p.id);
+            AiAssistantResponse res = new AiAssistantResponse();
+            res.setIntent("answer");
+            res.setAnswer(Texts.trimToNull(e.getMessage()) == null ? "表格读取失败，请检查文件格式" : e.getMessage());
+            res.setDegraded(true);
+            return res;
+        } catch (RuntimeException e) {
+            log.warn("表格语义导入分析失败：{}", e.getMessage());
+            pendingImports.remove(p.id);
+            AiAssistantResponse res = new AiAssistantResponse();
+            res.setIntent("answer");
+            res.setAnswer("表格读取失败，请检查文件格式或稍后重试。");
+            res.setDegraded(true);
+            return res;
+        }
+        String target = a.getTarget();
+        if (AiTableImportService.TARGET_CASE.equals(target)) {
+            pendingImports.remove(p.id);
+            AiAssistantResponse caseResp = fileCaseRoute(p.userId, p.workspaceId, projects, contextProject,
+                    text, Collections.singletonList(p.file));
+            if (caseResp != null) {
+                return caseResp;
+            }
+            return importExpiredAnswer("测试用例导入暂不可用，请稍后再试。");
+        }
+        if (a.needsTarget()) {
+            return clarifyImportTarget(p, a);
+        }
+        String reqId = projectMentionedForTarget(text, projects, target, p.userId, p.workspaceId);
+        if (reqId == null) {
+            reqId = projectGuessForTarget(projects, contextProject, target, p.userId, p.workspaceId);
+        }
+        if (reqId == null) {
+            return clarifyImportProject(p, a, projects);
+        }
+        if (a.needsTitleColumn()) {
+            return clarifyImportTitleColumn(p, a);
+        }
+        ProjectRef importProject = findById(projects, reqId);
+        AiTableImportResponse draft;
+        try {
+            draft = tableImportService.buildDrafts(a, reqId, p.file.getName(), p.file.getExt());
+            if (importProject != null) {
+                draft.setReqName(importProject.name);
+            }
+        } catch (AppException e) {
+            pendingImports.remove(p.id);
+            AiAssistantResponse res = new AiAssistantResponse();
+            res.setIntent("answer");
+            res.setAnswer(Texts.trimToNull(e.getMessage()) == null ? "生成导入草稿失败" : e.getMessage());
+            res.setDegraded(true);
+            return res;
+        }
+        pendingImports.remove(p.id);
+        if (draft.getItems().isEmpty()) {
+            AiAssistantResponse res = new AiAssistantResponse();
+            res.setIntent("answer");
+            String tail = draft.getWarnings().isEmpty() ? "" : draft.getWarnings().get(draft.getWarnings().size() - 1);
+            res.setAnswer("没有从「" + p.file.getName() + "」里整理出可导入的"
+                    + AiTableImportService.targetLabel(target) + "草稿。" + tail);
+            res.setDegraded(true);
+            return res;
+        }
+        AiAssistantResponse res = new AiAssistantResponse();
+        res.setIntent("import_draft");
+        res.setImportDraft(draft);
+        res.setSourceLabel("表格语义解析");
+        res.setAnswer(importDraftAnswer(p.file.getName(), draft, importProject));
+        return res;
+    }
+
+    private AiAssistantResponse clarifyImportTarget(PendingImport p, AiTableImportService.Analysis a) {
+        AiAssistantMissing m = new AiAssistantMissing();
+        m.setField("importTarget");
+        m.setLabel("导入目标");
+        m.setHint("还没确定要导入成什么；请选择目标，或直接回复「转成缺陷」「导入成需求」「整理成文档」");
+        String inferred = a.getInferredTarget();
+        m.getOptions().add(new AiAssistantOption("转成缺陷", "缺陷", "defect".equals(inferred),
+                "问题/缺陷记录：严重度、发现环境、复现步骤"));
+        m.getOptions().add(new AiAssistantOption("转成需求", "需求", "demand".equals(inferred),
+                "需求池条目：需求类型、来源、验收标准"));
+        m.getOptions().add(new AiAssistantOption("整理成文档", "文档", "doc".equals(inferred),
+                "文档库正文：标题、正文、文档分类"));
+        m.getOptions().add(new AiAssistantOption("转成测试用例", "测试用例", "case".equals(inferred),
+                "测试用例草稿：前置条件、步骤、预期结果"));
+        AiAssistantResponse res = new AiAssistantResponse();
+        res.setIntent("clarify");
+        res.setPendingImportId(p.id);
+        res.getMissing().add(m);
+        res.setQuestion("这张表要导入成什么？");
+        res.setAnswer("已读取「" + p.file.getName() + "」" + importHeaderBrief(a)
+                + "，还不能确定要导入成哪类对象。请选一个目标；确认前不会写入任何数据。");
+        res.setSourceLabel("表格语义解析");
+        return res;
+    }
+
+    private static String importHeaderBrief(AiTableImportService.Analysis a) {
+        if (!a.isHeaderFound()) {
+            return "，但没有识别到表头行";
+        }
+        StringBuilder sb = new StringBuilder("，识别到的列有：");
+        int shown = 0;
+        for (String h : a.getHeaders()) {
+            if (Texts.trimToNull(h) == null || h.matches("^第\\d+列$")) {
+                continue;
+            }
+            if (shown >= 6) {
+                sb.append(" 等");
+                break;
+            }
+            if (shown > 0) {
+                sb.append("、");
+            }
+            sb.append(h);
+            shown++;
+        }
+        return shown == 0 ? "" : sb.toString();
+    }
+
+    private AiAssistantResponse clarifyImportProject(PendingImport p, AiTableImportService.Analysis a,
+                                                     List<ProjectRef> projects) {
+        AiAssistantMissing m = new AiAssistantMissing();
+        m.setField("project");
+        m.setLabel("所属项目");
+        m.setHint("表格要导入到哪个项目？请回复项目名称，或先到对应页面选中项目后再上传");
+        for (ProjectRef pr : projects) {
+            if (m.getOptions().size() >= MAX_PROJECTS) {
+                break;
+            }
+            if (projectAllowedForTarget(pr, a.getTarget(), p.userId, p.workspaceId)) {
+                m.getOptions().add(new AiAssistantOption(pr.name, pr.name, false, null));
+            }
+        }
+        if (m.getOptions().isEmpty()) {
+            pendingImports.remove(p.id);
+            AiAssistantResponse res = new AiAssistantResponse();
+            res.setIntent("answer");
+            res.setAnswer(AiTableImportService.TARGET_DEFECT.equals(a.getTarget())
+                    ? "你当前没有可提交缺陷的项目，请先让管理员开通项目权限。" : NO_WRITABLE_ANSWER);
+            res.setDegraded(true);
+            return res;
+        }
+        AiAssistantResponse res = new AiAssistantResponse();
+        res.setIntent("clarify");
+        res.setPendingImportId(p.id);
+        res.getMissing().add(m);
+        res.setQuestion("要导入到哪个项目？");
+        res.setAnswer("「" + p.file.getName() + "」已按「" + AiTableImportService.targetLabel(a.getTarget())
+                + "」识别，还需要确认创建到哪个项目。请选择或直接回复项目名称；确认前不会写入任何数据。");
+        res.setSourceLabel("表格语义解析");
+        return res;
+    }
+
+    private AiAssistantResponse clarifyImportTitleColumn(PendingImport p, AiTableImportService.Analysis a) {
+        AiAssistantMissing m = new AiAssistantMissing();
+        m.setField("titleColumn");
+        m.setLabel("标题列");
+        m.setHint("没找到标题列，也没有可提取标题的描述/正文列；请指定哪一列作为标题，例如「第2列作为标题」");
+        int limit = Math.min(a.getHeaders().size(), 8);
+        for (int c = 0; c < limit; c++) {
+            String label = a.headerLabel(c);
+            String sample = a.columnSample(c, 18);
+            String optLabel = label.matches("^第\\d+列$") ? label : "第" + (c + 1) + "列 · " + label;
+            m.getOptions().add(new AiAssistantOption("第" + (c + 1) + "列作为标题", optLabel, false,
+                    sample == null ? null : "示例：" + sample));
+        }
+        AiAssistantResponse res = new AiAssistantResponse();
+        res.setIntent("clarify");
+        res.setPendingImportId(p.id);
+        res.getMissing().add(m);
+        res.setQuestion("哪一列作为标题？");
+        res.setAnswer("已按「" + AiTableImportService.targetLabel(a.getTarget()) + "」读取「" + p.file.getName()
+                + "」，但没识别到标题列，也没有能提取标题的描述/正文列。请指定用哪一列作为标题；确认前不会写入任何数据。");
+        res.setSourceLabel("表格语义解析");
+        return res;
+    }
+
+    private static String importDraftAnswer(String fileName, AiTableImportResponse draft, ProjectRef project) {
+        String label = AiTableImportService.targetLabel(draft.getTarget());
+        StringBuilder sb = new StringBuilder();
+        sb.append("已从「").append(fileName == null ? "上传文件" : fileName).append("」按表头语义识别出 ")
+                .append(draft.getItems().size()).append(" 条").append(label).append("草稿");
+        if (project != null) {
+            sb.append("，准备创建到项目「").append(project.name).append("」");
+        }
+        sb.append("。草稿还没有写入，请在下方确认台逐条勾选、修改或批量调整后点「创建").append(label).append("」。");
+        if (draft.getSkippedRows() != null && draft.getSkippedRows() > 0) {
+            sb.append("已跳过 ").append(draft.getSkippedRows()).append(" 行。");
+        }
+        if (draft.getIgnoredColumns() != null && !draft.getIgnoredColumns().isEmpty()) {
+            sb.append("未映射的列不导入：").append(String.join("、", draft.getIgnoredColumns())).append("。");
+        }
+        if (draft.isTruncated()) {
+            sb.append("表格超过单次导入上限，只保留了前 ").append(AiTableImportService.MAX_ITEMS)
+                    .append(" 条，请拆分后分批导入。");
+        }
+        boolean defaulted = false;
+        for (String w : draft.getWarnings()) {
+            if (w.contains("默认按") || w.contains("自动从") || w.contains("文件名生成") || w.contains("拼接")) {
+                defaulted = true;
+                break;
+            }
+        }
+        if (defaulted) {
+            sb.append("缺失或不规范的列已按默认值补齐，具体见确认台提示。");
+        }
+        return sb.toString();
+    }
+
+    private boolean projectAllowedForTarget(ProjectRef p, String target, String userId, String workspaceId) {
+        if (p.writable) {
+            return true;
+        }
+        return AiTableImportService.TARGET_DEFECT.equals(target) && projectAccess != null
+                && projectAccess.can(workspaceId, userId, p.id, AccessPolicyService.CAP_FILE_DEFECT);
+    }
+
+    private String projectMentionedForTarget(String text, List<ProjectRef> projects, String target,
+                                             String userId, String workspaceId) {
+        String q = text == null ? "" : text;
+        String bestId = null;
+        int bestLen = 0;
+        for (ProjectRef p : projects) {
+            if (!projectAllowedForTarget(p, target, userId, workspaceId) || p.name == null) {
+                continue;
+            }
+            String name = p.name.trim();
+            if (name.length() > bestLen && q.contains(name)) {
+                bestLen = name.length();
+                bestId = p.id;
+            }
+        }
+        return bestId;
+    }
+
+    private String projectGuessForTarget(List<ProjectRef> projects, String contextProject, String target,
+                                         String userId, String workspaceId) {
+        if (contextProject != null) {
+            ProjectRef ctx = findById(projects, contextProject);
+            if (ctx != null && projectAllowedForTarget(ctx, target, userId, workspaceId)) {
+                return ctx.id;
+            }
+        }
+        ProjectRef only = null;
+        int count = 0;
+        for (ProjectRef p : projects) {
+            if (projectAllowedForTarget(p, target, userId, workspaceId)) {
+                count++;
+                only = p;
+            }
+        }
+        return count == 1 ? only.id : null;
+    }
+
+    private static final class PendingImport {
+        String id;
+        String userId;
+        String workspaceId;
+        String originalQuestion;
+        AiAssistantAttachmentService.Parsed file;
+        final List<String> answers = new ArrayList<String>();
+        long createdAt;
     }
 
     // ==================== 页面能力路由 ====================

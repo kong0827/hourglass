@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
+import com.hourglass.common.CaseExcel;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiCaseApplyRequest;
@@ -44,9 +45,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AiTestCaseService {
 
     public static final int MAX_SOURCE_CHARS = 12000;
-    /* 条数由模型按需求覆盖点自行决定，上限与勾选创建共用，避免生成出来却提交不了 */
-    private static final int MAX_CASES = AiCaseApplyRequest.MAX_CASES;
+    /** 模型单次生成的草稿条数上限（确认后由前端分片多次提交） */
+    private static final int MAX_CASES = 20;
+    /** 表格确定性导入一次最多转出的草稿条数：比模型大得多，覆盖几百上千行的外部用例表 */
+    private static final int TABLE_MAX_CASES = 2000;
+    /** 草稿步骤上限：模型生成控制在 12 步，表格导入保留外部表最多 30 步 */
     private static final int MAX_STEPS = 12;
+    private static final int MAX_DRAFT_STEPS = 30;
+    private static final int MAX_WARNINGS = 30;
     private static final int MODULE_HINT_LIMIT = 80;
     /** 整篇生成较重且按次计费：单人 10 分钟内最多 10 次 */
     private static final long RATE_WINDOW_MS = 10L * 60L * 1000L;
@@ -96,14 +102,240 @@ public class AiTestCaseService {
         return generateFor(userId, workspaceId, cfg, s, "file", "");
     }
 
+    /**
+     * 表格确定性导入：把 xlsx / xls / csv 按表头逐行转成用例草稿（不调用模型），
+     * 交给确认台勾选、批量修改后再走 {@link #applyCases} 落库。
+     * 与 {@code /api/test-cases/import} 共用表头识别口径，但只产出草稿，支持上千行与合并单元格。
+     */
+    public AiTestCaseResponse importTable(String userId, String workspaceId, String reqId, String fileName,
+                                          String ext, byte[] data) {
+        String rid = caseService.assertCanManageCase(workspaceId, userId, reqId);
+        String e = ext == null ? "" : ext.trim().toLowerCase(Locale.ROOT);
+        if (!"xlsx".equals(e) && !"xls".equals(e) && !"csv".equals(e)) {
+            throw AppException.badRequest("表格导入仅支持 xlsx / xls / csv 文件");
+        }
+        CaseExcel.Table table = CaseExcel.readTableWithMeta(data, e);
+        List<List<String>> rows = table.getRows();
+        if (rows.isEmpty()) {
+            throw AppException.badRequest("文件里没有可读取的内容");
+        }
+        int headerIndex = TestCaseService.findHeaderRow(rows);
+        boolean headerMode = headerIndex >= 0;
+        if (!headerMode) {
+            TestCaseService.requireTitleInHeaderLikeFirstRow(rows.get(0));
+        }
+        int start = headerMode ? headerIndex + 1 : 0;
+        Map<String, Integer> cols = headerMode ? TestCaseService.mapHeader(rows.get(headerIndex))
+                : new java.util.HashMap<String, Integer>();
+        int titleCol = headerMode ? (cols.containsKey("title") ? cols.get("title") : -1) : 0;
+
+        AiTestCaseResponse res = new AiTestCaseResponse();
+        res.setReqId(rid);
+        res.setSource("file");
+        res.setSourceTitle(Texts.trimToNull(fileName) == null ? "上传文件" : Texts.cut(fileName.trim(), 120));
+        res.setSourceChars(data == null ? 0 : data.length);
+        res.setImportMode("table");
+        res.setHeaderRow(headerMode ? headerIndex + 1 : null);
+        if (headerMode) {
+            res.setIgnoredColumns(TestCaseService.ignoredColumns(rows.get(headerIndex)));
+            addUnrecognizedColumnWarnings(rows.get(headerIndex), res.getWarnings());
+        } else {
+            res.getWarnings().add("未找到表头行，已按旧位置格式解析（标题, 模块, 优先级, 前置条件, 步骤）");
+        }
+
+        int totalRows = 0;
+        int skippedRows = 0;
+        int emptyStepsRows = 0;
+        for (int i = start; i < rows.size(); i++) {
+            List<String> r = rows.get(i);
+            if (blankRow(r)) {
+                continue;
+            }
+            totalRows++;
+            if (res.getCases().size() >= TABLE_MAX_CASES) {
+                res.setTruncated(true);
+                addRowWarning(res, "表格超过 " + TABLE_MAX_CASES + " 行上限，仅保留前 " + TABLE_MAX_CASES
+                        + " 条，其余请拆分文件后导入");
+                break;
+            }
+            /* 标题列纵向合并的延续行属于上一条用例：把该行的步骤/预期并入上一条，不再新建草稿 */
+            if (titleCol >= 0 && table.isVerticalContinuation(i, titleCol) && !res.getCases().isEmpty()) {
+                AiCaseDraft last = res.getCases().get(res.getCases().size() - 1);
+                int stepCol = headerMode ? (cols.containsKey("steps") ? cols.get("steps") : -1) : 4;
+                int expCol = headerMode ? (cols.containsKey("expected") ? cols.get("expected") : -1) : -1;
+                boolean stepContinued = stepCol >= 0 && table.isVerticalContinuation(i, stepCol);
+                if (!stepContinued) {
+                    try {
+                        String stepCell = stepCol >= 0 ? TestCaseService.cell(r, stepCol) : null;
+                        String expectedCell = expCol >= 0 ? TestCaseService.cell(r, expCol) : null;
+                        if (stepCell != null) {
+                            List<TestCaseSaveRequest.StepItem> extra = expectedCell != null
+                                    ? TestCaseService.pairSteps(stepCell, expectedCell)
+                                    : TestCaseService.parseStepsCell(stepCell);
+                            appendSteps(last, extra);
+                        } else if (expectedCell != null && !last.getSteps().isEmpty()) {
+                            AiCaseStep lastStep = last.getSteps().get(last.getSteps().size() - 1);
+                            String prev = lastStep.getExpected();
+                            String merged = prev == null || prev.isEmpty() ? expectedCell : prev + "\n" + expectedCell;
+                            lastStep.setExpected(Texts.cut(merged, 500));
+                        }
+                    } catch (AppException ex) {
+                        skippedRows++;
+                        addRowWarning(res, "第 " + (i + 1) + " 行（合并行）：" + ex.getMessage());
+                    }
+                }
+                continue;
+            }
+            String title = headerMode ? TestCaseService.cell(r, cols.get("title"))
+                    : TestCaseService.cell(r, 0);
+            if (title == null) {
+                skippedRows++;
+                addRowWarning(res, "第 " + (i + 1) + " 行缺少用例标题，已跳过");
+                continue;
+            }
+            try {
+                AiCaseDraft d = new AiCaseDraft();
+                d.setTitle(Texts.cut(title, 100));
+                d.setPrecondition(cutCell(headerMode ? cellAt(r, cols, "precondition") : null, 1000));
+                d.setTestData(cutCell(headerMode ? cellAt(r, cols, "data") : null, 1000));
+                String module = headerMode ? cellAt(r, cols, "module") : TestCaseService.cell(r, 1);
+                d.setModule(cutCell(module, 50));
+                String pri = headerMode ? cellAt(r, cols, "priority") : TestCaseService.cell(r, 2);
+                d.setPriority(Texts.trimToNull(pri) == null ? null : AiReqDocService.normalizePriority(pri));
+                if (headerMode) {
+                    d.setCaseType(emptyToNull(normalizeCaseType(cellAt(r, cols, "caseType"))));
+                    d.setStage(emptyToNull(normalizeStage(cellAt(r, cols, "stage"))));
+                }
+                List<TestCaseSaveRequest.StepItem> items = null;
+                if (headerMode) {
+                    String stepCell = cellAt(r, cols, "steps");
+                    String expectedCell = cellAt(r, cols, "expected");
+                    if (expectedCell != null) {
+                        items = TestCaseService.pairSteps(stepCell, expectedCell);
+                    } else if (stepCell != null) {
+                        items = TestCaseService.parseStepsCell(stepCell);
+                    }
+                } else {
+                    items = TestCaseService.parseStepsCell(TestCaseService.cell(r, 4));
+                }
+                if (items != null) {
+                    appendSteps(d, items);
+                }
+                if (d.getSteps().isEmpty()) {
+                    emptyStepsRows++;
+                }
+                d.setSourceRow(i + 1);
+                d.setDraftIndex(res.getCases().size());
+                res.getCases().add(d);
+            } catch (AppException ex) {
+                skippedRows++;
+                addRowWarning(res, "第 " + (i + 1) + " 行：" + ex.getMessage());
+            }
+        }
+        res.setTotalRows(totalRows);
+        res.setSkippedRows(skippedRows);
+        if (emptyStepsRows > 0) {
+            res.getWarnings().add("有 " + emptyStepsRows + " 行没有测试步骤，确认时请补全步骤或取消勾选");
+        }
+        if (res.getCases().isEmpty()) {
+            res.getWarnings().add("没有从表格里识别出可导入的用例，请确认表头包含「用例名称/标题」列且数据行有内容");
+        }
+        return res;
+    }
+
+    private static void appendSteps(AiCaseDraft d, List<TestCaseSaveRequest.StepItem> items) {
+        if (items == null) {
+            return;
+        }
+        for (TestCaseSaveRequest.StepItem item : items) {
+            if (d.getSteps().size() >= MAX_DRAFT_STEPS) {
+                return;
+            }
+            String action = Texts.trimToNull(item.getAction());
+            if (action == null) {
+                continue;
+            }
+            AiCaseStep step = new AiCaseStep();
+            step.setAction(Texts.cut(action, 200));
+            String expected = Texts.trimToNull(item.getExpected());
+            step.setExpected(expected == null ? null : Texts.cut(expected, 500));
+            d.getSteps().add(step);
+        }
+    }
+
+    private static String cellAt(List<String> row, Map<String, Integer> cols, String key) {
+        if (!cols.containsKey(key)) {
+            return null;
+        }
+        return TestCaseService.cell(row, cols.get(key));
+    }
+
+    private static String cutCell(String value, int max) {
+        String s = Texts.trimToNull(value);
+        return s == null ? null : Texts.cut(s, max);
+    }
+
+    private static String emptyToNull(String s) {
+        return s == null || s.isEmpty() ? null : s;
+    }
+
+    private static boolean blankRow(List<String> row) {
+        if (row == null) {
+            return true;
+        }
+        for (String c : row) {
+            if (c != null && !c.trim().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void addUnrecognizedColumnWarnings(List<String> header, List<String> warnings) {
+        if (header == null || header.isEmpty()) {
+            return;
+        }
+        List<String> ignored = TestCaseService.ignoredColumns(header);
+        List<String> unknown = new ArrayList<String>();
+        for (String h : header) {
+            if (h == null) {
+                continue;
+            }
+            String s = h.trim();
+            if (s.isEmpty() || TestCaseService.headerKind(s) != null || ignored.contains(s)) {
+                continue;
+            }
+            if (unknown.size() < 10 && !unknown.contains(s)) {
+                unknown.add(s);
+            }
+        }
+        if (!unknown.isEmpty()) {
+            StringBuilder sb = new StringBuilder("以下列无法识别，已忽略：");
+            for (int i = 0; i < unknown.size(); i++) {
+                if (i > 0) {
+                    sb.append("、");
+                }
+                sb.append(unknown.get(i));
+            }
+            warnings.add(sb.toString());
+        }
+    }
+
+    private static void addRowWarning(AiTestCaseResponse res, String message) {
+        if (res.getWarnings().size() < MAX_WARNINGS) {
+            res.getWarnings().add(message);
+        }
+    }
+
     private AiTestCaseResponse generateFor(String userId, String workspaceId, AiConfig cfg, Source source,
                                            String sourceKey, String sourceId) {
         if (source.text.trim().isEmpty()) {
             throw AppException.badRequest("来源内容还是空的，先补充内容再生成");
         }
 
+        int firstLimit = Math.min(source.text.length(), MAX_SOURCE_CHARS);
         boolean truncated = source.text.length() > MAX_SOURCE_CHARS;
-        String body = truncated ? source.text.substring(0, MAX_SOURCE_CHARS) : source.text;
+        String body = source.text.substring(0, firstLimit);
 
         Set<String> existingTitles = new HashSet<String>();
         for (String title : caseMapper.selectTitlesByReq(workspaceId, source.reqId)) {
@@ -112,11 +344,95 @@ public class AiTestCaseService {
             }
         }
         List<String> modules = allModules(workspaceId, source.reqId);
+        String system = systemPrompt(source, modules);
+
+        /* 校验与来源解析都可能失败；只有真正要调模型了才占限流额度 */
+        rateLimit(userId);
+        String prompt = buildUserPrompt(source, body, truncated, firstLimit, modules, existingTitles, false);
+        AiClient.Reply reply = client.chat(cfg, system, prompt, true);
+        JsonNode root = null;
+        boolean needRetry = false;
+        if ("length".equals(reply.finishReason)) {
+            /* 输出达到 max_tokens：正文大概率是半截 JSON，直接缩小来源重试一次 */
+            needRetry = true;
+        } else {
+            try {
+                root = AiClient.extractJson(om, reply.content);
+            } catch (AppException e) {
+                needRetry = true;
+            }
+        }
+        boolean retriedAfterTruncation = false;
+        if (needRetry) {
+            int retryLimit = Math.max(600, firstLimit / 2);
+            if (retryLimit >= firstLimit) {
+                retryLimit = Math.max(200, firstLimit - 1);
+            }
+            String retryBody = source.text.substring(0, Math.min(source.text.length(), retryLimit));
+            String retryPrompt = buildUserPrompt(source, retryBody, true, retryLimit, modules, existingTitles, true);
+            reply = client.chat(cfg, system, retryPrompt, true);
+            boolean stillLength = "length".equals(reply.finishReason);
+            try {
+                root = AiClient.extractJson(om, reply.content);
+            } catch (AppException e) {
+                if (stillLength) {
+                    throw new AppException(502, "AI 输出超出了模型单次 token 上限，已自动缩短来源篇幅重试仍未完整返回；"
+                            + "请拆分来源内容或联系管理员调大 AI_MAX_TOKENS 后再试", e);
+                }
+                throw e;
+            }
+            if (stillLength) {
+                throw new AppException(502, "AI 输出仍超出模型单次 token 上限（已缩短来源重试）；"
+                        + "请拆分来源内容或联系管理员调大 AI_MAX_TOKENS 后再试");
+            }
+            retriedAfterTruncation = true;
+        }
+
+        AiTestCaseResponse res = new AiTestCaseResponse();
+        res.setReqId(source.reqId);
+        res.setSource(sourceKey);
+        res.setSourceId(sourceId);
+        res.setSourceTitle(source.title);
+        res.setSourceChars(source.text.length());
+        res.setTruncated(truncated);
+        res.setImportMode("ai");
+        res.setUsage(AiUsage.of(reply));
+        if (retriedAfterTruncation) {
+            res.getWarnings().add("上轮输出超出模型 token 上限，已自动缩小来源篇幅重试并成功");
+        }
+
+        JsonNode arr = root.path("cases");
+        if (!arr.isArray()) {
+            throw new AppException(502, "AI 返回的结构里没有 cases 数组，请重试");
+        }
+        Set<String> generated = new HashSet<String>();
+        for (JsonNode n : arr) {
+            if (res.getCases().size() >= MAX_CASES) {
+                break;
+            }
+            AiCaseDraft draft = parseDraft(n);
+            if (draft == null) {
+                continue;
+            }
+            String key = draft.getTitle().toLowerCase(Locale.ROOT);
+            if (existingTitles.contains(key) || !generated.add(key)) {
+                continue;
+            }
+            draft.setDraftIndex(res.getCases().size());
+            res.getCases().add(draft);
+        }
+        if (res.getCases().isEmpty()) {
+            throw new AppException(502, "AI 没有生成可用的用例，可能是来源信息太少，补充细节后再试");
+        }
+        return res;
+    }
+
+    private String systemPrompt(Source source, List<String> modules) {
         String moduleRule = modules.isEmpty()
                 ? "6. 项目还没有测试分类，请给一个不超过 10 字的新分类名。\n"
                 : "6. module 必须从给定分类名里原样挑一个（一字不改地复制）；只有确实都不合适时才给一个不超过 10 字的新分类名。\n";
 
-        String system = "你是资深测试工程师，负责把一份中文" + source.label + "转成可执行的测试用例。\n"
+        return "你是资深测试工程师，负责把一份中文" + source.label + "转成可执行的测试用例。\n"
                 + sourceGuideline(source.kind)
                 + "硬性要求：\n"
                 + "1. 只覆盖来源里明确写了的行为，绝不臆造来源没提到的功能。来源没写清的边界不要当成确定结论。\n"
@@ -133,12 +449,18 @@ public class AiTestCaseService {
                 + "10. 用例条数按需求覆盖点自行决定，不设固定条数：简单需求 1~2 条即可，复杂需求按验证点展开，最多不超过 "
                 + MAX_CASES + " 条；宁少勿滥，已有用例已经覆盖的行为不要重复生成。\n"
                 + "只输出 JSON，不要任何解释文字。";
+    }
 
+    private static String buildUserPrompt(Source source, String body, boolean truncated, int keptChars,
+                                          List<String> modules, Set<String> existingTitles, boolean retryNote) {
         StringBuilder u = new StringBuilder();
         u.append("来源类型：").append(source.label).append("\n");
         u.append("来源标题：").append(source.title).append("\n");
+        if (retryNote) {
+            u.append("（上轮输出被截断，本次已进一步缩短来源内容）\n");
+        }
         if (truncated) {
-            u.append("（内容过长，以下只保留了前 ").append(MAX_SOURCE_CHARS).append(" 字）\n");
+            u.append("（内容过长，以下只保留了前 ").append(keptChars).append(" 字）\n");
         }
         u.append("\n来源内容：\n---\n").append(body).append("\n---\n");
         if (!modules.isEmpty()) {
@@ -168,45 +490,7 @@ public class AiTestCaseService {
         u.append("\n请输出 JSON：{\"cases\":[{\"title\":\"\",\"precondition\":\"\",\"testData\":\"\",\"module\":\"\","
                 + "\"priority\":\"P2\",\"caseType\":\"functional\",\"stage\":\"regress\",\"reason\":\"\","
                 + "\"steps\":[{\"action\":\"\",\"expected\":\"\"}]}]}");
-
-        /* 校验与来源解析都可能失败；只有真正要调模型了才占限流额度 */
-        rateLimit(userId);
-        AiClient.Reply reply = client.chat(cfg, system, u.toString(), true);
-        JsonNode root = AiClient.extractJson(om, reply.content);
-
-        AiTestCaseResponse res = new AiTestCaseResponse();
-        res.setReqId(source.reqId);
-        res.setSource(sourceKey);
-        res.setSourceId(sourceId);
-        res.setSourceTitle(source.title);
-        res.setSourceChars(source.text.length());
-        res.setTruncated(truncated);
-        res.setUsage(AiUsage.of(reply));
-
-        JsonNode arr = root.path("cases");
-        if (!arr.isArray()) {
-            throw new AppException(502, "AI 返回的结构里没有 cases 数组，请重试");
-        }
-        Set<String> generated = new HashSet<String>();
-        for (JsonNode n : arr) {
-            if (res.getCases().size() >= MAX_CASES) {
-                break;
-            }
-            AiCaseDraft draft = parseDraft(n);
-            if (draft == null) {
-                continue;
-            }
-            String key = draft.getTitle().toLowerCase(Locale.ROOT);
-            if (existingTitles.contains(key) || !generated.add(key)) {
-                continue;
-            }
-            draft.setDraftIndex(res.getCases().size());
-            res.getCases().add(draft);
-        }
-        if (res.getCases().isEmpty()) {
-            throw new AppException(502, "AI 没有生成可用的用例，可能是来源信息太少，补充细节后再试");
-        }
-        return res;
+        return u.toString();
     }
 
     /** 勾选的草稿逐条创建：单条失败不影响其余，同名用例跳过 */
@@ -254,7 +538,8 @@ public class AiTestCaseService {
         save.setPrecondition(trim(d.getPrecondition(), 1000));
         save.setTestData(trim(d.getTestData(), 1000));
         save.setModule(trim(d.getModule(), 50));
-        save.setPriority(AiReqDocService.normalizePriority(d.getPriority()));
+        save.setPriority(Texts.trimToNull(d.getPriority()) == null ? null
+                : AiReqDocService.normalizePriority(d.getPriority()));
         save.setCaseType(normalizeCaseType(d.getCaseType()));
         save.setStage(normalizeStage(d.getStage()));
         List<TestCaseSaveRequest.StepItem> steps = new ArrayList<TestCaseSaveRequest.StepItem>();
@@ -268,7 +553,7 @@ public class AiTestCaseService {
                 item.setAction(action);
                 item.setExpected(trim(s.getExpected(), 500));
                 steps.add(item);
-                if (steps.size() >= MAX_STEPS) {
+                if (steps.size() >= MAX_DRAFT_STEPS) {
                     break;
                 }
             }

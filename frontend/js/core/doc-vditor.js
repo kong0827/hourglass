@@ -4774,7 +4774,7 @@ function vdBindImageResize(root, getEl, meta, onChange) {
    普通富文本（标题、加粗、列表、代码块、无合并表格）仍交给 Vditor 原生粘贴。 */
 function vdNeedsRichPaste(html) {
   if (!html) return false;
-  if (!/rowspan|colspan|<mark[\s>]|<u[\s>]|<font[\s>]|<table[\s>]|<style[\s>]|style\s*=|width\s*=|height\s*=|bgcolor\s*=|align\s*=|valign\s*=|cellspacing\s*=|cellpadding\s*=|colgroup/i.test(html)) return false;
+  if (!/rowspan|colspan|<mark[\s>]|<u[\s>]|<font[\s>]|<table[\s>]|<style[\s>]|style\s*=|width\s*=|height\s*=|bgcolor\s*=|align\s*=|valign\s*=|cellspacing\s*=|cellpadding\s*=|colgroup|<svg[\s>]|data:image\/svg\+xml|data-src\s*=|data-original\s*=|data-lazy-src\s*=|data-actualsrc\s*=/i.test(html)) return false;
   let box;
   try {
     const doc = new DOMParser().parseFromString(html, "text/html");
@@ -4787,6 +4787,13 @@ function vdNeedsRichPaste(html) {
   if (box.querySelector("mark, u, font[color]")) return true;
   /* 图片自带宽高（企微 / 网页排版）：原生粘贴会把尺寸一起丢掉 */
   if (box.querySelector("img[width], img[height], img[style]")) return true;
+  /* 公众号 / 懒加载网页图片：真实地址在 data-src，直接粘贴只剩空图 */
+  if (box.querySelector("img[data-src], img[data-original], img[data-lazy-src], img[data-actualsrc]")) return true;
+  /* 内联 SVG 图标在原生粘贴里会整块丢失，走富粘贴栅格化成图片附件 */
+  if (box.querySelector("svg")) return true;
+  if (Array.prototype.some.call(box.querySelectorAll("img"), function(img) {
+    return /^\s*data:image\/svg\+xml/i.test(img.getAttribute("src") || "");
+  })) return true;
   /* <style> 规则可能作用在正文段落 / 列表上，不只表格 */
   if (box.querySelector("style")) return true;
   if (box.querySelector("p[align], div[align], h1[align], h2[align], h3[align], h4[align], h5[align], h6[align], li[align]")) return true;
@@ -4805,7 +4812,7 @@ function vdNeedsRichPaste(html) {
     })) return true;
   }
   return Array.prototype.some.call(box.querySelectorAll("[style]"), function(el) {
-    return /(^|;)\s*(color|background(-color)?|font-size|font-family|font-weight|font-style|text-decoration(-line)?|text-align|text-indent|line-height|letter-spacing|text-transform|white-space|vertical-align)\s*:/i.test(el.getAttribute("style") || "");
+    return /(^|;)\s*(color|background(-color)?|font-size|font-family|font-weight|font-style|text-decoration(-line)?|text-align|text-indent|line-height|letter-spacing|text-transform|white-space|vertical-align|display)\s*:/i.test(el.getAttribute("style") || "");
   });
 }
 /* 行内反引号包住的文字原样保留，别把代码示例里的 <mark> 也当标记处理 */

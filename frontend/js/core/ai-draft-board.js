@@ -28,6 +28,11 @@ var ICO = {
 };
 
 var seq = 0;
+/* 草稿较多（如整表导入上百条）时分页渲染，勾选/批量仍作用于全部条目 */
+var PAGE_SIZE = 20;
+/* 一句话调整单次最多发送的条数：超过时只发勾选项，且总数封顶 */
+var NL_MAX_ITEMS = 60;
+var NL_ALL_LIMIT = 60;
 
 /**
  * @param {Object} opts
@@ -58,6 +63,7 @@ export function mountDraftBoard(opts) {
     snapshot: null,
     nlText: "",
     batchOpen: false,
+    page: 0,
     busy: false
   };
   var options = mergeOptions(opts.options);
@@ -113,6 +119,7 @@ export function mountDraftBoard(opts) {
     return {
       key: "c" + (++seq),
       index: d.draftIndex == null ? i : Number(d.draftIndex),
+      sourceRow: d.sourceRow == null ? null : Number(d.sourceRow),
       selected: d.selected !== false,
       isNew: false,
       removed: false,
@@ -216,14 +223,23 @@ export function mountDraftBoard(opts) {
     return state.items.filter(function (it) { return !it.removed && it.selected; }).length;
   }
 
+  function pageCount() {
+    return Math.max(1, Math.ceil(state.items.length / PAGE_SIZE));
+  }
+
   function render() {
     if (destroyed || !root) return;
+    var pages = pageCount();
+    if (state.page >= pages) state.page = pages - 1;
+    if (state.page < 0) state.page = 0;
+    var start = state.page * PAGE_SIZE;
+    var slice = state.items.slice(start, start + PAGE_SIZE);
     root.innerHTML = '<div class="aib" data-kind="' + kind + '">'
       + nlHTML() + batchHTML()
       + (state.items.length
-        ? '<div class="aib-items">' + state.items.map(function (it) {
+        ? pagerHTML() + '<div class="aib-items">' + slice.map(function (it) {
             return kind === "case" ? caseCard(it) : (kind === "attr" ? attrCard(it) : taskCard(it));
-          }).join("") + "</div>"
+          }).join("") + "</div>" + pagerHTML()
         : '<div class="aib-empty">草稿都删掉了，关闭后重新生成即可。</div>')
       + "</div>";
     fitTitles();
@@ -233,6 +249,31 @@ export function mountDraftBoard(opts) {
     if (typeof opts.onChange === "function") {
       opts.onChange(selectedCount(), visible().length);
     }
+  }
+
+  function pagerHTML() {
+    var total = state.items.length;
+    if (total <= PAGE_SIZE) return "";
+    var pages = pageCount();
+    var p = state.page;
+    var from = p * PAGE_SIZE + 1;
+    var to = Math.min(total, (p + 1) * PAGE_SIZE);
+    return '<div class="aib-pager">'
+      + '<span class="aib-page-info">第 ' + from + "–" + to + " 条 / 共 " + total + " 条 · " + (p + 1) + "/" + pages + " 页</span>"
+      + '<span class="aib-page-btns">'
+      + '<button class="btn ghost xs" type="button" data-act="page-prev"' + (p <= 0 ? " disabled" : "") + ">上一页</button>"
+      + '<button class="btn ghost xs" type="button" data-act="page-next"' + (p >= pages - 1 ? " disabled" : "") + ">下一页</button>"
+      + "</span></div>";
+  }
+
+  function gotoPage(p) {
+    var pages = pageCount();
+    var next = Math.max(0, Math.min(pages - 1, p));
+    if (next === state.page) return;
+    state.page = next;
+    render();
+    var pg = root.querySelector(".aib-pager");
+    if (pg) { try { pg.scrollIntoView({ block: "nearest" }); } catch (e) { /* noop */ } }
   }
 
   function fitTitles() {
@@ -266,6 +307,7 @@ export function mountDraftBoard(opts) {
       : (kind === "attr"
         ? "用一句话说怎么调整，例如：置信度低的先不关联；第 2 条关联到登录改造"
         : "用一句话说怎么调整，例如：第 2 条再拆细一点；开发类都指给第一位成员");
+    var many = visible().length > NL_ALL_LIMIT;
     return '<div class="aib-nl' + (state.busy ? " is-busy" : "") + '">'
       + '<div class="aib-nl-row">'
       +   '<span class="aib-nl-ico">' + ICO.spark + "</span>"
@@ -276,7 +318,9 @@ export function mountDraftBoard(opts) {
       + "</div>"
       + '<div class="aib-nl-hint">' + (state.busy
           ? "AI 正在按你的描述改草稿，改完会标出来…"
-          : "只说想改什么，<b>AI 只调整草稿</b>，不会创建或写库；调整后可撤销。") + "</div>"
+          : (many
+            ? "草稿较多（" + visible().length + " 条）：一句话调整只作用于<b>已勾选</b>的条目（最多 " + NL_MAX_ITEMS + " 条）；整批修改请用「批量设置」。"
+            : "只说想改什么，<b>AI 只调整草稿</b>，不会创建或写库；调整后可撤销。")) + "</div>"
       + '<div class="aib-chips">' + chips + "</div>"
       + applied
       + "</div>";
@@ -317,8 +361,19 @@ export function mountDraftBoard(opts) {
       focusNl();
       return;
     }
-    if (!visible().length) {
+    var vis = visible();
+    if (!vis.length) {
       toast("没有可调整的草稿", "warn");
+      return;
+    }
+    var many = vis.length > NL_ALL_LIMIT;
+    var targets = many ? vis.filter(function (it) { return it.selected; }) : vis;
+    if (many && !targets.length) {
+      toast("草稿超过 " + NL_ALL_LIMIT + " 条，先勾选要调整的条目再让 AI 调整", "warn");
+      return;
+    }
+    if (targets.length > NL_MAX_ITEMS) {
+      toast("一次最多调整 " + NL_MAX_ITEMS + " 条，当前 " + targets.length + " 条，请减少勾选后分批调整", "warn");
       return;
     }
     state.busy = true;
@@ -328,7 +383,7 @@ export function mountDraftBoard(opts) {
       kind: kind,
       text: text,
       sourceTitle: (opts.context && opts.context.sourceTitle) || "",
-      items: visible().map(toAdjustItem),
+      items: targets.map(toAdjustItem),
       options: serializeOptions()
     }, ctrl.signal).then(function (d) {
       if (destroyed) return;
@@ -340,7 +395,7 @@ export function mountDraftBoard(opts) {
       }
       state.nlText = "";
       render();
-      toast("已按你的描述调整", "fs");
+      toast(many ? "已按你的描述调整选中的 " + targets.length + " 条" : "已按你的描述调整", "fs");
     }).catch(function (ex) {
       if (destroyed) return;
       if (ex && ex.name === "AbortError") return;
@@ -533,7 +588,8 @@ export function mountDraftBoard(opts) {
 
   function markAll(it) {
     Object.keys(it).forEach(function (k) {
-      if (k === "chg" || k === "steps" || k === "key" || k === "index" || k === "selected" || k === "isNew" || k === "removed") return;
+      if (k === "chg" || k === "steps" || k === "key" || k === "index" || k === "selected"
+        || k === "isNew" || k === "removed" || k === "removedBy" || k === "sourceRow" || k === "reason") return;
       it.chg[k] = true;
     });
     if (it.steps && it.steps.length) {
@@ -566,6 +622,12 @@ export function mountDraftBoard(opts) {
       if (it.isNew || (it.chg && Object.keys(it.chg).length)) { hit = it; break; }
     }
     if (!hit) return;
+    var idx = state.items.indexOf(hit);
+    var page = Math.max(0, Math.floor(idx / PAGE_SIZE));
+    if (state.page !== page) {
+      state.page = page;
+      render();
+    }
     var el = root.querySelector('[data-key="' + hit.key + '"]');
     if (!el) return;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -601,6 +663,7 @@ export function mountDraftBoard(opts) {
             + idOptions(attrOwnerList(), "", "", "不改", true) + "</select></label>";
       } else if (kind === "case") {
         rows = '<label class="aib-bp-row"><span>优先级</span><select data-bp="priority"><option value="">不改</option>' + priOptions("") + "</select></label>"
+          + '<label class="aib-bp-row"><span>用例类型</span><select data-bp="caseType"><option value="">不改</option>' + plainOptions(CASE_TYPES, "", "") + "</select></label>"
           + '<label class="aib-bp-row"><span>分类</span><input data-bp="module" list="' + boardId + 'Mods" placeholder="例如 登录认证"></label>'
           + '<label class="aib-bp-row"><span>阶段</span><select data-bp="stage"><option value="">不改</option>' + plainOptions(CASE_STAGES, "", "") + "</select></label>";
       } else {
@@ -889,6 +952,7 @@ export function mountDraftBoard(opts) {
       + '<div class="aib-main">'
       +   '<div class="aib-title-row">'
       +     '<textarea class="aib-title" rows="1" maxlength="100" data-k="title" aria-label="用例标题" title="可直接修改标题">' + esc(it.title) + "</textarea>"
+      +     (it.sourceRow ? '<span class="aib-tag src" title="来自表格第 ' + it.sourceRow + ' 行">第 ' + it.sourceRow + " 行</span>" : "")
       +     (it.isNew ? '<span class="aib-tag new">新生成</span>' : "")
       +     (hasChg(it) && !it.isNew ? '<span class="aib-tag chg" title="AI 刚调整过这条">已调整</span>' : "")
       +   "</div>"
@@ -1092,6 +1156,8 @@ export function mountDraftBoard(opts) {
       return;
     }
     if (act === "adjust") { applyNl(); return; }
+    if (act === "page-prev") { gotoPage(state.page - 1); return; }
+    if (act === "page-next") { gotoPage(state.page + 1); return; }
     if (act === "undo") { undo(); return; }
     if (act === "review") { review(); return; }
     if (act === "batch-open") { state.batchOpen = !state.batchOpen; render(); return; }

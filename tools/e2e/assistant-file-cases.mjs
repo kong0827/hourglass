@@ -127,6 +127,34 @@ const draftP1 = () => ({
   }
 });
 
+const draftTable = () => ({
+  intent: "case_draft",
+  answer: "已从「ai用例.csv」按表头导入 2 条测试用例草稿，准备创建到项目「支付平台」。",
+  sourceLabel: "表格解析",
+  caseDraft: {
+    reqId: "P1",
+    importMode: "table",
+    source: "file",
+    sourceId: "",
+    sourceTitle: "ai用例.csv",
+    sourceChars: 0,
+    truncated: false,
+    headerRow: 1,
+    totalRows: 4,
+    skippedRows: 2,
+    ignoredColumns: ["测试结果", "缺陷ID", "Build版本", "测试人员", "测试日期", "备注", "额外列"],
+    warnings: ["第 2 行没有标题，已跳过", "第 4 行没有步骤，已跳过", "分类为空", "缺少前置条件"],
+    cases: [
+      { draftIndex: 0, sourceRow: 2, title: "表格导入一", precondition: "已注册", testData: "",
+        priority: "P1", caseType: "functional", stage: "smoke", module: "登录",
+        steps: [{ action: "打开登录页", expected: "显示表单" }], reason: "表格第 2 行" },
+      { draftIndex: 1, sourceRow: 3, title: "表格导入二", precondition: "", testData: "",
+        priority: "P2", caseType: "api", stage: "regress", module: "登录",
+        steps: [{ action: "调用接口", expected: "返回成功" }], reason: "表格第 3 行" }
+    ]
+  }
+});
+
 const draftNoProject = () => ({
   intent: "case_draft",
   answer: "文件内容较长，已整理出 1 条测试用例草稿。",
@@ -465,6 +493,32 @@ try{
   await waitFor(`!document.querySelector(".ai-draft-card")`, "确认后文档草稿卡片收起");
   await waitFor(`[...document.querySelectorAll("#toastWrap .toast .tmsg")].some(el => el.textContent.includes("已完成"))`, "提示文档操作已完成");
   await shot("04-file-doc");
+
+  console.log("\n[9] 上传表格按表头解析：卡片/确认台展示表格统计与来源行，可直接确认创建");
+  await attachFile(csvPath);
+  await waitFor(`document.querySelectorAll(".ai-attach-file").length === 1`, "再次附上 CSV 表格");
+  await evaluate(`window.__aiFiles.queue.push(${JSON.stringify(draftTable())}); true`);
+  await sendPrompt("把该表格里的用例导入到资金通");
+  await waitFor(`window.__aiFiles.chats.length === 5`, "第五次对话请求到达");
+  await waitFor(`!!document.querySelector("#dlgAiCaseDraft.open") && document.querySelector("#aiCaseDraftTitle").textContent.includes("表格导入用例")`, "表格草稿打开确认台");
+  const lastCaseCard = await evaluate(`(() => { const cards = document.querySelectorAll(".ai-case-card"); return cards.length ? cards[cards.length - 1].innerText : ""; })()`);
+  assert(lastCaseCard.includes("表格导入") && lastCaseCard.includes("ai用例.csv") && lastCaseCard.includes("2 条测试用例草稿"), "草稿卡片标明表格导入与条数");
+  assert((await dialogTitle()) === "表格导入用例 · ai用例.csv", "确认台标题为表格导入用例");
+  const tmsg = await dialogMsg();
+  assert(tmsg.includes("按表头解析出 2 条测试用例草稿") && tmsg.includes("数据行 4 行") && tmsg.includes("表头在第 1 行") && tmsg.includes("跳过 2 行"), "说明展示条数/数据行/表头行/跳过行");
+  assert(tmsg.includes("未导入的列：测试结果、缺陷ID、Build版本、测试人员、测试日期、备注 等 7 列"), "说明列出未导入列并截断计数");
+  assert(tmsg.includes("提示：") && tmsg.includes("等 4 条"), "说明带解析提示并截断条数");
+  assert(!(await evaluate(`document.querySelector("#aiCaseDraftUsage").textContent`)).includes("tokens"), "表格解析不展示模型用量");
+  assert((await evaluate(`document.querySelector("#aiCaseDraftList .aib-tag.src").textContent`)).trim() === "第 2 行", "草稿卡片显示来源行号");
+  assert((await applyBtn()).text === "创建选中 2 条用例" && (await applyBtn()).disabled === false, "表格模式默认全选可创建");
+  await shot("05-table-dialog");
+  await click("[data-ai-case-apply]");
+  await waitFor(`window.__aiFiles.applies.length === 2`, "表格草稿提交 apply");
+  const applyTable = await lastApply();
+  assert(applyTable.reqId === "P1" && applyTable.cases.length === 2, "创建载荷带默认项目与 2 条草稿");
+  assert(applyTable.cases[1].caseType === "api" && applyTable.cases[1].steps[0].action === "调用接口", "草稿字段进入载荷");
+  await waitFor(`!document.querySelector("#dlgAiCaseDraft.open")`, "表格草稿创建后关闭确认台");
+  await waitFor(`[...document.querySelectorAll("#toastWrap .toast .tmsg")].some(el => el.textContent.includes("已创建 2 条用例"))`, "提示已创建 2 条用例");
 
   await shot("02-final");
   assert(cdp.exceptions.length === 0, "无未捕获页面异常" + (cdp.exceptions.length ? "：" + cdp.exceptions.join(" | ") : ""));

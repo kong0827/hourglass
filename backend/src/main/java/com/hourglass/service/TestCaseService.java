@@ -2425,10 +2425,16 @@ public class TestCaseService {
      *    步骤列按换行分步、"操作 => 预期"。
      * 执行结果、截图、缺陷等列无法还原成执行流水，明确忽略并在结果里回报。
      */
+    /** 校验项目存在且当前用户在该项目有「管理用例」权限，返回规范化后的 reqId；供导入与 AI 草稿导入复用 */
+    public String assertCanManageCase(String workspaceId, String userId, String rawReqId) {
+        String rid = ensureProject(workspaceId, rawReqId);
+        projectAccess.assertCapability(workspaceId, userId, rid, AccessPolicyService.CAP_MANAGE_CASE);
+        return rid;
+    }
+
     @Transactional
     public Map<String, Object> importCsv(String userId, String workspaceId, String reqId, String text) {
-        String rid = ensureProject(workspaceId, reqId);
-        projectAccess.assertCapability(workspaceId, userId, rid, AccessPolicyService.CAP_MANAGE_CASE);
+        String rid = assertCanManageCase(workspaceId, userId, reqId);
         return importRows(userId, workspaceId, rid,
                 com.hourglass.common.Csv.parse(text == null ? "" : text));
     }
@@ -2436,8 +2442,7 @@ public class TestCaseService {
     /** 导入 Excel（.xlsx / .xls）：只读第一个工作表，逐行口径与 CSV 完全一致 */
     @Transactional
     public Map<String, Object> importExcel(String userId, String workspaceId, String reqId, byte[] data) {
-        String rid = ensureProject(workspaceId, reqId);
-        projectAccess.assertCapability(workspaceId, userId, rid, AccessPolicyService.CAP_MANAGE_CASE);
+        String rid = assertCanManageCase(workspaceId, userId, reqId);
         return importRows(userId, workspaceId, rid, com.hourglass.common.CaseExcel.read(data));
     }
 
@@ -2525,7 +2530,7 @@ public class TestCaseService {
      * 表头行定位：首行含「标题」即认；否则在前 10 行里找同时含标题与至少两类列的标题行，
      * 兼容外部表格在表头上方放一行说明/标题。
      */
-    private static int findHeaderRow(List<List<String>> rows) {
+    static int findHeaderRow(List<List<String>> rows) {
         if (rows == null || rows.isEmpty()) {
             return -1;
         }
@@ -2543,7 +2548,7 @@ public class TestCaseService {
     }
 
     /** 列名 → 语义键；未知列返回 null，调用方只取认识的列 */
-    private static Map<String, Integer> mapHeader(List<String> header) {
+    static Map<String, Integer> mapHeader(List<String> header) {
         Map<String, Integer> map = new java.util.HashMap<String, Integer>();
         if (header == null) {
             return map;
@@ -2557,7 +2562,7 @@ public class TestCaseService {
         return map;
     }
 
-    private static String headerKind(String raw) {
+    static String headerKind(String raw) {
         if (raw == null) {
             return null;
         }
@@ -2585,6 +2590,12 @@ public class TestCaseService {
                 || "level".equals(s) || "severity".equals(s)) {
             return "priority";
         }
+        if (s.contains("用例类型") || "类型".equals(s) || "casetype".equals(s) || "type".equals(s)) {
+            return "caseType";
+        }
+        if (s.contains("适用阶段") || "阶段".equals(s) || "stage".equals(s)) {
+            return "stage";
+        }
         if (s.contains("前置") || s.contains("前提") || s.contains("预置")
                 || s.contains("precondition") || s.contains("pre-condition")
                 || s.contains("prerequisite") || "setup".equals(s)) {
@@ -2611,8 +2622,8 @@ public class TestCaseService {
                 || "owner".equals(s) || "executor".equals(s) || "tester".equals(s)) {
             return "owner";
         }
-        if (s.contains("执行时间") || s.contains("测试时间") || s.contains("完成时间")
-                || "executedat".equals(s) || "executetime".equals(s)) {
+        if (s.contains("执行时间") || s.contains("测试时间") || s.contains("完成时间") || s.contains("测试日期")
+                || s.contains("执行日期") || "executedat".equals(s) || "executetime".equals(s)) {
             return "executedAt";
         }
         if (s.contains("备注") || "note".equals(s) || "notes".equals(s)
@@ -2627,7 +2638,7 @@ public class TestCaseService {
      * 说明这是「没有标题列的表头」，继续按位置口径会把表头本身当用例导入，
      * 直接报错让用户修正表头。
      */
-    private static void requireTitleInHeaderLikeFirstRow(List<String> first) {
+    static void requireTitleInHeaderLikeFirstRow(List<String> first) {
         Map<String, Integer> cols = mapHeader(first);
         if (!cols.isEmpty() && !cols.containsKey("title") && cols.size() >= 2) {
             throw AppException.badRequest("第 1 行看起来是表头，但没有可识别的「标题」列；"
@@ -2636,8 +2647,8 @@ public class TestCaseService {
         }
     }
 
-    /** 引用了但无法落库的列：执行结果、执行人/时间、备注、截图与缺陷 */
-    private static List<String> ignoredColumns(List<String> header) {
+    /** 引用了但无法落库的列：执行结果、执行人/时间、备注、截图、缺陷与版本信息 */
+    static List<String> ignoredColumns(List<String> header) {
         List<String> out = new ArrayList<String>();
         if (header == null) {
             return out;
@@ -2653,7 +2664,9 @@ public class TestCaseService {
             String kind = headerKind(s);
             boolean ignore = "status".equals(kind) || "owner".equals(kind) || "executedAt".equals(kind)
                     || "note".equals(kind) || s.contains("截图") || s.contains("缺陷")
-                    || s.contains("附件") || s.contains("证据");
+                    || s.contains("附件") || s.contains("证据")
+                    || s.contains("版本") || "build".equalsIgnoreCase(s)
+                    || s.toLowerCase().startsWith("build");
             if (ignore && !out.contains(s)) {
                 out.add(s);
             }
@@ -2661,7 +2674,7 @@ public class TestCaseService {
         return out;
     }
 
-    private static void applyPriority(TestCaseSaveRequest req, String pri) {
+    static void applyPriority(TestCaseSaveRequest req, String pri) {
         if (pri == null) {
             return;
         }
@@ -2713,7 +2726,7 @@ public class TestCaseService {
      * 某步没有预期时保留空位，不把后续预期错配到前一步。
      * 行数不一致时以操作为准，多出的期望行并入最后一步，避免内容丢失。
      */
-    private List<TestCaseSaveRequest.StepItem> pairSteps(String stepsRaw, String expectedRaw) {
+    static List<TestCaseSaveRequest.StepItem> pairSteps(String stepsRaw, String expectedRaw) {
         List<String> actions = splitLinesKeep(stepsRaw);
         List<String> expects = splitLinesKeep(expectedRaw);
         boolean hasAction = false;
@@ -2778,7 +2791,7 @@ public class TestCaseService {
         return items;
     }
 
-    private static String cell(List<String> row, int idx) {
+    static String cell(List<String> row, int idx) {
         if (row == null || idx >= row.size()) {
             return null;
         }
@@ -2787,7 +2800,7 @@ public class TestCaseService {
     }
 
     /** 步骤列 → StepItem 列表：按换行分步，"操作 => 预期"；超过 30 步截断并报错 */
-    private List<TestCaseSaveRequest.StepItem> parseStepsCell(String raw) {
+    static List<TestCaseSaveRequest.StepItem> parseStepsCell(String raw) {
         if (raw == null) {
             return null;
         }

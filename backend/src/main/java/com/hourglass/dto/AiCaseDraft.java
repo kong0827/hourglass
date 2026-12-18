@@ -39,6 +39,9 @@ public class AiCaseDraft {
     /** 草稿在原结果里的下标；确认弹窗调整时用于对齐，不落库 */
     private Integer draftIndex;
 
+    /** 表格导入时来源行号（Excel/CSV 的物理行号，1 起）；AI 生成时为 null，不落库 */
+    private Integer sourceRow;
+
     @Valid
     @Size(max = 30, message = "步骤最多 30 条")
     private List<AiCaseStep> steps = new ArrayList<AiCaseStep>();

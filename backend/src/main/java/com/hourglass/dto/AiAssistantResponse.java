@@ -38,6 +38,10 @@ public class AiAssistantResponse {
     private AiAssistantUiAction uiAction;
     /** intent=case_draft：从上传文件生成的测试用例草稿，前端在确认台勾选后走 /api/ai/testcases/apply 创建 */
     private AiTestCaseResponse caseDraft;
+    /** intent=import_draft：表格语义导入生成的缺陷/需求/文档草稿，前端确认台勾选后走 /api/ai/table-import/apply 创建 */
+    private AiTableImportResponse importDraft;
+    /** 表格语义导入还需追问时下发；用户回复时带回请求，服务端据此续接（30 分钟有效） */
+    private String pendingImportId;
     /** 服务端盘点的缺失字段，绝不采用模型自报的选项 */
     private List<AiAssistantMissing> missing = new ArrayList<AiAssistantMissing>();
     private String question;

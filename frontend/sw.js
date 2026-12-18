@@ -116,6 +116,7 @@ var SHELL = [
   "js/lib/company.js",
   "js/lib/delivery-doc.js",
   "js/lib/doc-markdown.js",
+  "js/lib/doc-paste-svg.js",
   "js/lib/download.js",
   "js/lib/format.js",
   "js/lib/gantt-shared.js",

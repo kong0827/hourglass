@@ -6,6 +6,7 @@ import { openAssistantLazy, readAiPref } from "../core/ai-entry.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { attachmentAccept } from "../core/app-limits.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "../core/ai-progress.js";
+import { applyCaseDraftsChunked } from "../core/ai-case-apply.js";
 import { mountDraftBoard } from "../core/ai-draft-board.js";
 import { previewable } from "../core/att-preview.js";
 import { createAttachKit, bindFileDrop, uploadAttachment, openAttachment, attachmentChipHTML, validateFiles, reportRejected } from "../core/attach-kit.js";
@@ -239,6 +240,7 @@ var aiCaseApplyReqId = null;
 var aiCaseBoard = null;
 var aiCaseGenerating = false;
 var aiCaseApplying = false;
+var aiCaseTableMode = false;   /* 本次确认台来自上传表格（按表头解析，不走模型） */
 var aiCaseDocs = { reqId: null, list: [], error: null };
 
 /* ---------- 缺陷 tab：任务即缺陷，按项目拉全量后在前端派生状态 ---------- */
@@ -10184,7 +10186,12 @@ function openAiCaseSource(keepState, preset){
   if(!caseReqId){ toast("先在上方选择一个项目，再生成用例", "warn"); if($("tcReq")) $("tcReq").focus(); return; }
   if(!isWritable()){ toast("当前项目只读，无法生成用例", "warn"); return; }
   aiCaseSourceReqId = caseReqId;
-  if(!keepState) aiCaseSource = preset && preset.source === "demand" ? "demand" : "doc";
+  if(!keepState){
+    aiCaseSource = preset && preset.source === "file" ? "file"
+      : (preset && preset.source === "demand" ? "demand" : "doc");
+    var fi = $("aiCaseFileInput");
+    if(fi) fi.value = "";
+  }
   aiCaseDocs = { reqId: null, list: [], error: null };
   syncAiCaseSource();
   var req = null;
@@ -10194,7 +10201,9 @@ function openAiCaseSource(keepState, preset){
   $("aiCaseSourceHint").textContent = "当前项目：" + (req ? req.name : caseReqId);
   loadAiCaseDocs(caseReqId);
   var demandsReady = loadAiCaseDemands(caseReqId);
-  UI.openModal($("dlgAiCaseSource"), preset && preset.demandId ? "#aiCaseDemandSel" : "#aiCaseDocSel");
+  var focusSel = preset && preset.demandId ? "#aiCaseDemandSel"
+    : (aiCaseSource === "file" ? "#aiCaseFileInput" : "#aiCaseDocSel");
+  UI.openModal($("dlgAiCaseSource"), focusSel);
   if(preset && preset.demandId){
     demandsReady.then(function(){
       var sel = $("aiCaseDemandSel");
@@ -10210,6 +10219,10 @@ function syncAiCaseSource(){
   });
   $("aiCaseDocField").hidden = aiCaseSource !== "doc";
   $("aiCaseDemandField").hidden = aiCaseSource !== "demand";
+  var fileField = $("aiCaseFileField");
+  if(fileField) fileField.hidden = aiCaseSource !== "file";
+  var go = $("btnAiCaseGenerate");
+  if(go) go.textContent = aiCaseSource === "file" ? "解析文件生成草稿" : "生成用例草稿";
 }
 function loadAiCaseDocs(reqId){
   aiCaseDocs = { reqId: reqId, list: [], error: null };
@@ -10256,6 +10269,7 @@ function generateAiCases(){
     toast("项目已切换，请重新打开生成入口", "warn");
     return;
   }
+  if(aiCaseSource === "file"){ generateAiCasesFromFile(aiCaseSourceReqId); return; }
   var sel = aiCaseSource === "doc" ? $("aiCaseDocSel") : $("aiCaseDemandSel");
   if(!sel.value){
     toast(aiCaseSource === "doc" ? "先选择来源文档" : "先选择来源需求", "warn");
@@ -10282,6 +10296,41 @@ function generateAiCases(){
       aiCaseDrafts = d.cases || [];
       aiCaseApplyReqId = reqId;
       aiCaseDemandId = demandId;
+      aiCaseTableMode = d.importMode === "table";
+      renderAiCaseResult(d);
+      UI.openModal($("dlgAiCaseResult"));
+    },
+    onCancel: function(){ openAiCaseSource(true); }
+  }).then(function(){ aiCaseGenerating = false; });
+}
+/* 上传表格：按表头直接解析成草稿（不调用模型），大表格也能走确认台 */
+function generateAiCasesFromFile(reqId){
+  var input = $("aiCaseFileInput");
+  var file = input && input.files && input.files[0];
+  if(!file){ toast("先选择要导入的表格文件", "warn"); if(input) input.focus(); return; }
+  if(!/\.(xlsx|xls|csv)$/i.test(file.name || "")){ toast("只支持 xlsx / xls / csv 表格文件", "warn"); return; }
+  if(file.size > 8 * 1024 * 1024){ toast("文件超过 8MB 上限，请拆分后重试", "warn"); return; }
+  aiCaseGenerating = true;
+  UI.closeModal($("dlgAiCaseSource"));
+  AIProgress.run({
+    title: "解析表格用例",
+    desc: "正在读「" + file.name + "」，按表头解析成用例草稿…",
+    hint: "表格越大解析越久，可以随时取消",
+    errorText: aiErrorText,
+    request: function(signal){
+      return readFileBase64(file).then(function(b64){
+        return API.postWithSignal("/api/ai/testcases/import-file", {
+          reqId: reqId,
+          fileName: file.name,
+          data: b64
+        }, signal);
+      });
+    },
+    onSuccess: function(d){
+      aiCaseDrafts = d.cases || [];
+      aiCaseApplyReqId = reqId;
+      aiCaseDemandId = "";
+      aiCaseTableMode = d.importMode === "table";
       renderAiCaseResult(d);
       UI.openModal($("dlgAiCaseResult"));
     },
@@ -10306,13 +10355,32 @@ function aiCaseModuleNames(){
   return out.sort(function(a, b){ return a.localeCompare(b, "zh-Hans-CN"); });
 }
 function renderAiCaseResult(d){
-  $("aiCaseResultTitle").textContent = "AI 生成用例 · " + (d.sourceTitle || "");
+  var isTable = d.importMode === "table";
+  $("aiCaseResultTitle").textContent = (isTable ? "表格导入用例 · " : "AI 生成用例 · ") + (d.sourceTitle || "");
   var mods = aiCaseModuleNames();
-  var msg = "从「" + (d.sourceTitle || "所选来源") + "」生成 " + aiCaseDrafts.length + " 条草稿"
-    + (aiCaseDemandId ? "，创建后关联该需求" : "")
-    + "。标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能用一句话让 AI 调整；没勾的不会创建。";
-  if(mods.length) msg += " 分类下拉是项目里已有的分类，写新名字会在创建时新建目录。";
-  if(d.truncated) msg += " 来源共 " + (d.sourceChars || 0) + " 字，AI 只读取了前 12000 字。";
+  var msg;
+  if(isTable){
+    msg = "从「" + (d.sourceTitle || "表格") + "」按表头解析出 " + aiCaseDrafts.length + " 条用例草稿";
+    if(aiCaseDemandId) msg += "，创建后关联该需求";
+    if(d.totalRows) msg += "（数据行 " + d.totalRows + " 行）";
+    if(d.headerRow) msg += "，表头在第 " + d.headerRow + " 行";
+    if(d.skippedRows) msg += "，跳过 " + d.skippedRows + " 行";
+    msg += "。标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能批量设置；没勾的不会导入。";
+    if(d.ignoredColumns && d.ignoredColumns.length){
+      msg += " 未导入的列：" + d.ignoredColumns.slice(0, 6).join("、")
+        + (d.ignoredColumns.length > 6 ? " 等 " + d.ignoredColumns.length + " 列" : "") + "。";
+    }
+  } else {
+    msg = "从「" + (d.sourceTitle || "所选来源") + "」生成 " + aiCaseDrafts.length + " 条草稿"
+      + (aiCaseDemandId ? "，创建后关联该需求" : "")
+      + "。标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能用一句话让 AI 调整；没勾的不会创建。";
+    if(mods.length) msg += " 分类下拉是项目里已有的分类，写新名字会在创建时新建目录。";
+    if(d.truncated) msg += " 来源共 " + (d.sourceChars || 0) + " 字，AI 只读取了前 12000 字。";
+  }
+  var warns = (d.warnings || []).filter(Boolean);
+  if(warns.length){
+    msg += " 提示：" + warns.slice(0, 3).join("；") + (warns.length > 3 ? " 等 " + warns.length + " 条" : "") + "。";
+  }
   $("aiCaseResultMsg").textContent = msg;
   $("aiCaseUsage").textContent = aiUsageText(d.usage);
   if(aiCaseBoard){ aiCaseBoard.destroy(); aiCaseBoard = null; }
@@ -10320,7 +10388,7 @@ function renderAiCaseResult(d){
     kind: "case",
     root: $("aiCaseList"),
     drafts: aiCaseDrafts,
-    context: { sourceTitle: d.sourceTitle || "", sourceLabel: "来源", showDemand: false },
+    context: { sourceTitle: d.sourceTitle || "", sourceLabel: isTable ? "表格解析" : "来源", showDemand: false },
     options: { modules: mods },
     onSelectionChange: syncAiCaseFoot
   });
@@ -10332,7 +10400,9 @@ function syncAiCaseFoot(n){
   if(!btn) return;
   var count = Number(n) || 0;
   btn.disabled = count === 0;
-  btn.textContent = count ? "新建选中 " + count + " 条用例" : "新建选中用例";
+  if(aiCaseApplying) return;
+  var verb = aiCaseTableMode ? "导入" : "新建";
+  btn.textContent = count ? verb + "选中 " + count + " 条用例" : verb + "选中用例";
 }
 function collectAiCaseDrafts(){
   if(!aiCaseBoard) return [];
@@ -10361,17 +10431,17 @@ function applyAiCases(){
   if(!picked.length){ toast("至少选一条要创建的用例", "warn"); return; }
   var reqId = aiCaseApplyReqId || caseReqId;
   var btn = $("dlgAiCaseResultOk");
+  var verb = aiCaseTableMode ? "导入" : "新建";
   aiCaseApplying = true;
   btn.disabled = true;
-  btn.textContent = "新建中…";
-  API.post("/api/ai/testcases/apply", {
-    reqId: reqId,
-    demandId: aiCaseDemandId || null,
-    cases: picked
+  btn.textContent = verb + "中…";
+  applyCaseDraftsChunked(reqId, aiCaseDemandId || null, picked, function(done, total){
+    if(!aiCaseApplying) return;
+    btn.textContent = done < total ? verb + "中 " + done + "/" + total + "…" : "处理中…";
   }).then(function(r){
     aiCaseApplying = false;
     btn.disabled = false;
-    btn.textContent = "新建选中用例";
+    btn.textContent = verb + "选中用例";
     UI.closeModal($("dlgAiCaseResult"));
     if(aiCaseBoard){ aiCaseBoard.destroy(); aiCaseBoard = null; }
     var msg = "已创建 " + r.created + " 条用例";
@@ -10385,9 +10455,17 @@ function applyAiCases(){
   }).catch(function(ex){
     aiCaseApplying = false;
     btn.disabled = false;
-    btn.textContent = "新建选中用例";
+    var partial = ex && ex.partial;
+    if(partial && partial.created > 0){
+      toast("已创建 " + partial.created + " 条，后续批次失败：" + ((ex && ex.message) || "请检查网络后重试"), "warn");
+      if(reqId === caseReqId){
+        if(tcMode === "coverage") loadCoverage();
+        else loadCases();
+      }
+    } else {
+      toast((ex && ex.message) || "新建失败", "bad");
+    }
     syncAiCaseFoot(aiCaseBoard ? aiCaseBoard.selectedCount() : 0);
-    toast(ex.message || "新建失败", "bad");
   });
 }
 /* 助手从上传文件创建的用例：若正停在对应项目的用例列表或覆盖率，就地刷新 */
@@ -17185,7 +17263,8 @@ $("aiCaseSourceSeg").addEventListener("click", function(e){
   if(!b) return;
   aiCaseSource = b.dataset.aiSrc;
   syncAiCaseSource();
-  var sel = aiCaseSource === "doc" ? $("aiCaseDocSel") : $("aiCaseDemandSel");
+  var sel = aiCaseSource === "doc" ? $("aiCaseDocSel")
+    : (aiCaseSource === "file" ? $("aiCaseFileInput") : $("aiCaseDemandSel"));
   if(sel) sel.focus();
 });
 $("dlgAiCaseSourceX").addEventListener("click", function(){ UI.closeModal($("dlgAiCaseSource")); });
