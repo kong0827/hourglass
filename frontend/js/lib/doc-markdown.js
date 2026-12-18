@@ -953,7 +953,88 @@ function parseHtmlInert(html){
     return box;
   }
 }
-export function htmlToMarkdownRich(html){
+function pastedTableIsEditable(table){
+  if(tableHasMergedCells(table) || table.querySelector("table,caption,tfoot,pre,ul,ol,details")) return false;
+  if(Array.prototype.some.call(table.querySelectorAll("div,section,article"), blockNeedsBox)) return false;
+  // Lute 保存管道表时会吞掉行内代码中竖线前的反斜线。
+  if(Array.prototype.some.call(table.querySelectorAll("code"), function(code){ return /\\\|/.test(code.textContent || ""); })) return false;
+  var rows = Array.prototype.slice.call(table.rows || []);
+  if(!rows.length || !rows[0].cells.length) return false;
+  var count = rows[0].cells.length;
+  return rows.every(function(row){ return row.cells.length === count; });
+}
+
+function prepareEditablePaste(box){
+  box.querySelectorAll("div,section,article").forEach(function(el){
+    if(!el.querySelector("table") || el.closest("table")) return;
+    for(var parent = el.parentElement; parent && parent !== box; parent = parent.parentElement){
+      if(blockNeedsBox(parent)) return;
+    }
+    var decls = parseTableStyleDecls(el.getAttribute("style") || "");
+    var neutral = decls.every(function(d){
+      if(d[0] === "display" && /flex|grid/i.test(d[1])) return false;
+      if(d[0] !== "background-color") return true;
+      return /^(?:transparent|white|#fff|#ffffff|rgba?\(\s*255\s*,\s*255\s*,\s*255(?:\s*,\s*1)?\s*\)|rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(d[1]);
+    });
+    if(!neutral) return;
+    var kept = decls.filter(function(d){
+      return !/^(?:height|min-height|max-height|width|min-width|max-width|margin(?:-.+)?|padding(?:-.+)?|background-color)$/.test(d[0]);
+    });
+    if(kept.length) el.setAttribute("style", declsToText(kept));
+    else el.removeAttribute("style");
+  });
+}
+
+function editablePastedTable(table, td){
+  var rows = Array.prototype.slice.call(table.rows);
+  var lines = [];
+  rows.forEach(function(row, r){
+    var values = Array.prototype.map.call(row.cells, function(cell){
+      var box = cell.ownerDocument.createElement("div");
+      box.innerHTML = cell.innerHTML;
+      box.querySelectorAll(RICH_BLOCK_TAGS).forEach(function(el){
+        var style = pickRichStyle(el);
+        if(style) el.setAttribute("style", style);
+        else el.removeAttribute("style");
+        el.removeAttribute("align");
+        el.style.removeProperty("background-color");
+        var bg = pickRichStyle(el);
+        if(style !== bg && style) wrapInlineRuns(el, style, null);
+      });
+      var st = pickRichStyle(cell);
+      if(st) wrapInlineRuns(box, st, null);
+      wrapBlockStyles(box);
+      return td.turndown(box.innerHTML).trim().replace(/\r\n?/g, "\n")
+        .replace(/\\[\s\S]|\|/g, function(s){ return s === "|" ? "\\|" : s; })
+        .replace(/\n{2,}/g, "\n").replace(/\n/g, "<br>");
+    });
+    lines.push("| " + values.join(" | ") + " |");
+    if(r === 0){
+      lines.push("| " + Array.prototype.map.call(row.cells, function(cell){
+        var align = cell.style.textAlign || cell.getAttribute("align") || "";
+        return align === "center" ? ":---:" : align === "right" ? "---:" : "---";
+      }).join(" | ") + " |");
+    }
+  });
+  var cols = Array.prototype.slice.call(table.querySelectorAll("col"));
+  var widths = rows[0].cells;
+  var useCols = cols.length === widths.length && cols.every(function(col){ return col.span === 1; });
+  var relative = [];
+  var sizes = Array.prototype.map.call(widths, function(cell, i){
+    var source = useCols ? cols[i] : cell;
+    var value = source.style.width || source.getAttribute("width") || "";
+    var match = /^(\d+(?:\.\d+)?)(px|pt|%)?$/i.exec(value);
+    relative.push(!!match && match[2] === "%");
+    return match ? Number(match[1]) * (/pt$/i.test(value) ? 4 / 3 : 1) : 0;
+  });
+  if(sizes.every(function(v){ return v > 0; }) && relative.every(function(v){ return v === relative[0]; })){
+    lines.unshift("<!-- hg-table:" + JSON.stringify({ cols: sizes, rows: [], merges: [] }) + " -->");
+  }
+  return "\n\n" + lines.join("\n") + "\n\n";
+}
+
+export function htmlToMarkdownRich(html, options){
+  var editableTables = !!(options && options.editableTables);
   return loadTurndown().then(function(){
     var box = parseHtmlInert(html);
     var styleTexts = [];
@@ -963,6 +1044,7 @@ export function htmlToMarkdownRich(html){
     inlinePastedCss(box, styleTexts);
     convertTableFonts(box);
     inheritPastedStyles(box);
+    if(editableTables) prepareEditablePaste(box);
     wrapBlockStyles(box);
     var td = new window.TurndownService({
       headingStyle: "atx",
@@ -982,11 +1064,19 @@ export function htmlToMarkdownRich(html){
     /* 带样式 / 布局信息或合并单元格的表格无法用 pipe table 表达：
        整张表清洗后原样落成 HTML 块，背景、颜色、边框、列宽、行列合并都保住 */
     td.addRule("hgStyledTable", {
-      filter: function(node){ return node.nodeName === "TABLE" && tableNeedsHtml(node); },
+      filter: function(node){
+        return node.nodeName === "TABLE" && (tableNeedsHtml(node) || (editableTables && !pastedTableIsEditable(node)));
+      },
       replacement: function(content, node){
         return "\n\n" + serializePastedTable(node) + "\n\n";
       }
     });
+    if(editableTables){
+      td.addRule("hgEditableTable", {
+        filter: function(node){ return node.nodeName === "TABLE" && pastedTableIsEditable(node); },
+        replacement: function(content, node){ return editablePastedTable(node, td); }
+      });
+    }
     /* 带对齐 / 首行缩进的段落、标题、引用无法用 Markdown 表达，整块保留 HTML */
     td.addRule("hgStyledBlock", {
       filter: function(node){

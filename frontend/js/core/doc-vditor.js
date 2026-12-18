@@ -5837,7 +5837,7 @@ export async function openVditorDocView(opts) {
     if (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
       try { saved = sel.getRangeAt(0).cloneRange(); } catch (err) { saved = null; }
     }
-    const convert = copied ? vdClipPayloadToMarkdown(copied) : htmlToMarkdownRich(html);
+    const convert = copied ? vdClipPayloadToMarkdown(copied) : htmlToMarkdownRich(html, { editableTables: true });
     convert.then(async function(md) {
       if (!root.isConnected) return;
       vdRestorePasteRange(saved);
@@ -5846,8 +5846,11 @@ export async function openVditorDocView(opts) {
          先摘掉，正文写完后再把文件传上去按顺序补图 */
       if (imageFiles.length) text = vdStripBlobImages(text);
       text = await vdResolveClipboardImages(text);
+      const pastedTables = copied ? null : vdTableStripMeta(text);
+      if (pastedTables) text = pastedTables.markdown;
       if (String(text || "").trim()) {
-        const beforeTables = copied && (copied.rows > 1 || copied.cols > 1)
+        const beforeTables = (copied && (copied.rows > 1 || copied.cols > 1))
+          || (pastedTables && pastedTables.metas.some(Boolean))
           ? new Set(Array.prototype.slice.call(el.querySelectorAll("table"))) : null;
         try {
           vd.insertMD(text);
@@ -5860,9 +5863,12 @@ export async function openVditorDocView(opts) {
           const added = Array.prototype.filter.call(el.querySelectorAll("table"), function(t) {
             return !beforeTables.has(t) && !t.closest(".vditor-wysiwyg__preview") && !t.closest('[data-type="html-block"]');
           });
-          const target = added.length ? added[added.length - 1] : null;
-          if (target && tableTools && typeof tableTools.adoptTable === "function") {
-            tableTools.adoptTable(target, copied.meta);
+          if (tableTools && typeof tableTools.adoptTable === "function") {
+            if (copied && added.length) tableTools.adoptTable(added[added.length - 1], copied.meta);
+            else if (pastedTables) added.forEach(function(table, i) {
+              const meta = pastedTables.metas[i];
+              if (meta) tableTools.adoptTable(table, meta);
+            });
           }
         }
       }
