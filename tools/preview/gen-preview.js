@@ -173,6 +173,9 @@ const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js
     /* 表情面板的 const PANEL_W 与日期下拉的 var PANEL_W 同名：平铺后整包 SyntaxError，
        预览稿完全不启动。真实 ESM 各文件独立作用域，没有这个问题 */
     "core/emoji-kit.js",
+    /* 日期选择器顶层 buildPanel 与 select-picker / release-ai 的同名：平铺后后面模块的版本
+       覆盖它，点日期输入直接抛 forEach of null，面板打不开。真实 ESM 各自独立作用域 */
+    "core/date-picker.js",
     /* 这两个模块顶层各有一个自己的 var state，平铺后会覆盖 core/state 的全局筛选状态，
        所有筛选计数都开始读不存在的字段。真实 ESM 各文件独立作用域，没有这个问题 */
     "core/release-ai.js", "core/similar-hints.js",
