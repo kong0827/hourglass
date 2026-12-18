@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.LeadRegistrationMapper">
+
+  <sql id="cols">
+    id, workspace_id, name, email, note, lead_id, status, user_id, username,
+    handled_by, handled_by_name, handled_at, handle_note, mail_sent, created_at, updated_at
+  </sql>
+
+  <insert id="insert">
+    INSERT INTO lead_registration (id, workspace_id, name, email, note, lead_id, status,
+                                   created_at, updated_at)
+    VALUES (#{id}, #{workspaceId}, #{name}, #{email}, #{note}, #{leadId}, #{status},
+            COALESCE(#{createdAt}, CURRENT_TIMESTAMP), COALESCE(#{updatedAt}, CURRENT_TIMESTAMP))
+  </insert>
+
+  <select id="selectById" resultType="com.hourglass.entity.LeadRegistration">
+    SELECT <include refid="cols"/> FROM lead_registration
+    WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </select>
+
+  <select id="selectByIdForUpdate" resultType="com.hourglass.entity.LeadRegistration">
+    SELECT <include refid="cols"/> FROM lead_registration
+    WHERE workspace_id = #{workspaceId} AND id = #{id}
+    FOR UPDATE
+  </select>
+
+  <select id="selectPendingByEmail" resultType="com.hourglass.entity.LeadRegistration">
+    SELECT <include refid="cols"/> FROM lead_registration
+    WHERE workspace_id = #{workspaceId} AND email = #{email} AND status = 'pending'
+    ORDER BY created_at ASC
+    LIMIT 1
+  </select>
+
+  <sql id="pageCond">
+    workspace_id = #{workspaceId}
+    <if test="status != null and status != ''"> AND status = #{status} </if>
+  </sql>
+
+  <select id="selectPage" resultType="com.hourglass.entity.LeadRegistration">
+    SELECT <include refid="cols"/> FROM lead_registration
+    WHERE <include refid="pageCond"/>
+    ORDER BY created_at DESC, id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countPage" resultType="int">
+    SELECT COUNT(*) FROM lead_registration
+    WHERE <include refid="pageCond"/>
+  </select>
+
+  <select id="countPending" resultType="int">
+    SELECT COUNT(*) FROM lead_registration
+    WHERE workspace_id = #{workspaceId} AND status = 'pending'
+  </select>
+
+  <update id="updateLeadId">
+    UPDATE lead_registration SET lead_id = #{leadId}
+    WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </update>
+
+  <update id="updateApproved">
+    UPDATE lead_registration
+    SET status = 'approved', user_id = #{userId}, username = #{username},
+        handled_by = #{handledBy}, handled_by_name = #{handledByName}, handled_at = #{handledAt},
+        mail_sent = #{mailSent}
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND status = 'pending'
+  </update>
+
+  <update id="updateRejected">
+    UPDATE lead_registration
+    SET status = 'rejected', handled_by = #{handledBy}, handled_by_name = #{handledByName},
+        handled_at = #{handledAt}, handle_note = #{handleNote}
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND status = 'pending'
+  </update>
+
+  <delete id="deleteByWorkspace">
+    DELETE FROM lead_registration WHERE workspace_id = #{workspaceId}
+  </delete>
+
+</mapper>

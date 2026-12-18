@@ -311,6 +311,10 @@
       </button>
 
       <span class="nav-sec">规划</span>
+      <button class="nav-item" type="button" data-view="leadpool" title="线索池">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 11.4 4.5 5.6h11l1.7 5.8v3.4a1.6 1.6 0 0 1-1.6 1.6H4.4a1.6 1.6 0 0 1-1.6-1.6Z"/><path d="M2.8 11.4h3.8l1 1.7h4.8l1-1.7h4.6"/><path d="M10 3.2v4.2M8.3 5.6 10 7.3l1.7-1.7"/></svg>
+        <span class="nl">线索池</span>
+      </button>
       <button class="nav-item" type="button" data-view="demands" title="需求池">
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 4.2h13.2v8.4l-3.2 3.2H3.4Z"/><path d="M13.4 15.8v-3.2h3.2"/><path d="M6.6 8h6.8M6.6 11.2h4.4"/></svg>
         <span class="nl">需求池</span>
@@ -1463,6 +1467,60 @@
       <!-- ===== 交付：一页式交付报告（从版本卡 / 发布记录下钻） ===== -->
       <section class="view" id="view-delivery" aria-label="一页式交付报告">
         <div class="view-page" id="deliveryBody"></div>
+      </section>
+
+      <!-- ===== 线索池 ===== -->
+      <section class="view" id="view-leadpool" aria-label="线索池">
+        <div class="view-page lp-page" id="leadPoolPage">
+          <div class="page-toolbar lp-toolbar">
+            <div class="lp-tabs" id="lpTabs" role="tablist" aria-label="线索状态"></div>
+            <span class="lp-tab-meter" id="lpToday" aria-live="polite"></span>
+            <div class="toolbar-right lp-tools">
+              <select id="lpSource" class="mini-select" aria-label="按来源筛选">
+                <option value="">全部来源</option>
+                <option value="内部">内部</option>
+                <option value="销售">销售</option>
+                <option value="客服">客服</option>
+                <option value="实施">实施</option>
+                <option value="公开提交">公开提交</option>
+                <option value="其他">其他</option>
+              </select>
+              <label class="lp-search">
+                <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="5.4"/><path d="m13.2 13.2 3.6 3.6"/></svg>
+                <input id="lpSearch" type="search" placeholder="搜索标题、客户、提交人、编号" aria-label="搜索线索" autocomplete="off" />
+              </label>
+              <button class="icon-btn sm" type="button" id="lpRefresh" title="刷新" aria-label="刷新">
+                <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.2 10a6.2 6.2 0 1 1-1.8-4.4"/><path d="M16.4 3.6v3.2h-3.2"/></svg>
+              </button>
+              <button class="btn sm soft" type="button" id="lpCopyLink" title="复制公开收集链接：未登录的业务方也可提交线索或申请账号">
+                <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.4 11.6a3.4 3.4 0 0 0 4.8 0l2.4-2.4a3.4 3.4 0 0 0-4.8-4.8l-1 1"/><path d="M11.6 8.4a3.4 3.4 0 0 0-4.8 0l-2.4 2.4a3.4 3.4 0 0 0 4.8 4.8l1-1"/></svg>
+                复制收集链接
+              </button>
+              <button class="btn sm primary" type="button" id="lpNew">
+                <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M10 4.4v11.2M4.4 10h11.2"/></svg>
+                登记线索
+              </button>
+            </div>
+          </div>
+          <div class="lp-bulk" id="lpBulk" hidden>
+            <label class="lp-sel-all"><input type="checkbox" id="lpSelAll" /> 全选本页待梳理线索</label>
+            <span class="lp-sel-count" id="lpSelCount">已选 <b>0</b> 条</span>
+            <span class="lp-bulk-acts">
+              <span class="lp-bulk-tip">勾选两条以上，可合并重复线索</span>
+              <button class="btn sm ghost" type="button" id="lpBulkClear" disabled>清空选择</button>
+              <button class="btn sm primary" type="button" id="lpBulkMerge" disabled>合并所选…</button>
+            </span>
+          </div>
+          <div class="lp-reg-bar" id="lpRegBar" hidden>
+            <div class="lp-reg-tabs" id="lpRegTabs" role="tablist" aria-label="申请状态"></div>
+            <span class="lp-reg-note">通过后会为申请人创建账号并生成初始密码，账号信息发送到申请邮箱</span>
+          </div>
+          <div class="lp-body" id="lpBody"></div>
+          <div class="lp-foot" id="lpFoot" hidden>
+            <span class="lp-count" id="lpCount"></span>
+            <button class="btn ghost sm" type="button" id="lpMore">加载更多</button>
+          </div>
+        </div>
       </section>
 
       <!-- ===== 需求池 ===== -->

@@ -32,7 +32,7 @@ import { mountSingleScope, openProjectScope } from "../core/project-scope-select
 import { decorateSelect as decorateOptionSelect, options as dictOptions, promptAdd as promptAddOption } from "../core/option-dict.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { aiMentionAsk, openReminderModal, offerReminderSuggestion } from "../core/reminders.js";
-import { activeView, setReturnOrigin } from "../core/router.js";
+import { activeView, setReturnOrigin, showView } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCache } from "../core/task-drawer.js";
 import { canEditReq, canManageCase, canTestProject, catNameById, catTag, memberNameById, projectGroups, projectOptionsHTML, reqNameById, reqSetId, rt, setNameById } from "../core/state.js";
@@ -10453,6 +10453,7 @@ function renderDemandDetail(d, opts){
           }).join("")
       +   relChip("docs", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h6l4 4v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Z"/><path d="M11 3.5v4h4"/></svg>', "文档")
       +   relChip("atts", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 9.5l-5 5a3 3 0 0 1-4.2-4.2l6-6a2 2 0 0 1 2.8 2.8l-6 6"/></svg>', "附件")
+      +   '<div class="rf rf-meta lp-src-slot" id="demandSourceLeadSlot" hidden></div>'
       + '</div>'
       + '</div>';
   }
@@ -10712,6 +10713,25 @@ function renderDemandDetail(d, opts){
     onTask: function(commentId, text){ demandCommentToTask(layer, id, commentId); },
     onRerender: function(){ loadDemandComments(layer, id); }
   });
+  /* 来源线索反向入口：线索转入/关联到本需求后，在属性条尾部回链线索池（数据按需异步拉取，缓存在 layer 上） */
+  function fillDemandSourceLeads(){
+    var info = layer.__sourceLeads;
+    var list = (info && info.items) || [];
+    var slots = layer.querySelectorAll("#demandSourceLeadSlot");
+    if(!slots.length) return;
+    slots.forEach(function(slot){
+      if(!list.length){ slot.hidden = true; slot.innerHTML = ""; return; }
+      var html = list.slice(0, 3).map(function(l){
+        var code = l.leadCode || ("XS-" + String(l.leadNo || "").padStart(3, "0"));
+        return '<button type="button" class="lp-src-chip" data-demand-lead="' + esc(l.id) + '" title="查看来源线索：' + esc(l.title || "") + '">'
+          + '<span class="lp-src-k">来源线索</span><b>' + esc(code) + '</b><span class="lp-src-t">' + esc(l.title || "") + '</span></button>';
+      }).join("");
+      var totalCnt = (info && info.total) || list.length;
+      if(totalCnt > 3) html += '<span class="lp-src-more">共 ' + totalCnt + ' 条</span>';
+      slot.innerHTML = html;
+      slot.hidden = false;
+    });
+  }
   function syncReadViews(){
     var titleEl = layer.querySelector("#demandDetailTitle");
     if(titleEl && !titleEl.isContentEditable) titleEl.textContent = d.title || "";
@@ -10734,6 +10754,7 @@ function renderDemandDetail(d, opts){
           if(again){ try{ again.focus({ preventScroll:true }); }catch(err){ try{ again.focus(); }catch(e2){ /* noop */ } } }
         }
       }
+      fillDemandSourceLeads();
     }
     var sub = layer.querySelector(".demand-head .head-sub");
     if(sub) sub.textContent = headMetaText();
@@ -10916,6 +10937,21 @@ function renderDemandDetail(d, opts){
     }
     var go = e.target.closest("[data-demand-goto]");
     if(go){ setDemandTab(go.dataset.demandGoto); return; }
+    var srcLead = e.target.closest("[data-demand-lead]");
+    if(srcLead){
+      var srcLeadId = srcLead.getAttribute("data-demand-lead");
+      /* 记下来源：在线索池左下角留「返回 需求 DM-xxx」，点返回可重开本需求详情 */
+      setReturnOrigin({
+        view: "demands",
+        label: "需求 " + (demandNoText(d.demandNo) || d.title),
+        restore: function(){ showDemandDetail(id, opts); }
+      });
+      showView("leadpool").then(function(m){
+        if(m && m.openLeadById) m.openLeadById(srcLeadId);
+        else return import("./leadpool.js").then(function(mm){ mm.openLeadById(srcLeadId); });
+      }).catch(function(){ toast("无法打开线索详情，请稍后重试", "bad"); });
+      return;
+    }
     var relJump = e.target.closest("[data-dem-rel-jump]");
     if(relJump){
       setDemandTab("rel");
@@ -11170,6 +11206,11 @@ function renderDemandDetail(d, opts){
   });
   loadDemandDocs(layer, id, d.reqId, writable);
   loadDemandAttachments(layer, id, writable);
+  /* 来源线索：线索池转入/关联过本需求的线索，用于属性条上的反向跳转入口 */
+  API.get("/api/leads", { demandId: id, limit: 5 }).then(function(page){
+    layer.__sourceLeads = { items: (page && page.items) || [], total: (page && page.total) || 0 };
+    fillDemandSourceLeads();
+  }).catch(function(){ /* 线索池不可用时静默隐藏入口 */ });
   loadDemandJudgements(layer, id);
   loadDemandComments(layer, id);
   loadDemandOverviewComments(layer, id);

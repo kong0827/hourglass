@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.DemandLeadMapper">
+
+  <sql id="cols">
+    id, workspace_id, lead_no, title, description, scene, source_type, source_name, customer,
+    submitter_user_id, submitter_name, submitter_email, submitter_role, status,
+    linked_demand_id, merged_into_id, reject_reason, reject_note, created_by, created_at, updated_at
+  </sql>
+
+  <sql id="pageCond">
+    workspace_id = #{workspaceId}
+    <if test="status != null and status != ''"> AND status = #{status} </if>
+    <if test="leadNo != null"> AND lead_no = #{leadNo} </if>
+    <if test="sourceType != null and sourceType != ''"> AND source_type = #{sourceType} </if>
+    <if test="demandId != null and demandId != ''"> AND linked_demand_id = #{demandId} </if>
+    <if test="mineUserId != null and mineUserId != ''">
+      AND (submitter_user_id = #{mineUserId} OR created_by = #{mineUserId})
+    </if>
+    <if test="q != null and q != ''">
+      AND (title LIKE CONCAT('%', #{q}, '%')
+        OR description LIKE CONCAT('%', #{q}, '%')
+        OR customer LIKE CONCAT('%', #{q}, '%')
+        OR submitter_name LIKE CONCAT('%', #{q}, '%')
+        OR source_name LIKE CONCAT('%', #{q}, '%')
+        OR scene LIKE CONCAT('%', #{q}, '%'))
+    </if>
+  </sql>
+
+  <insert id="insert">
+    INSERT INTO demand_lead (id, workspace_id, lead_no, title, description, scene, source_type, source_name,
+                             customer, submitter_user_id, submitter_name, submitter_email, submitter_role,
+                             status, linked_demand_id, merged_into_id, reject_reason, reject_note, created_by,
+                             created_at, updated_at)
+    VALUES (#{id}, #{workspaceId}, #{leadNo}, #{title}, #{description}, #{scene}, #{sourceType}, #{sourceName},
+            #{customer}, #{submitterUserId}, #{submitterName}, #{submitterEmail}, #{submitterRole},
+            #{status}, #{linkedDemandId}, #{mergedIntoId}, #{rejectReason}, #{rejectNote}, #{createdBy},
+            COALESCE(#{createdAt}, CURRENT_TIMESTAMP), COALESCE(#{updatedAt}, CURRENT_TIMESTAMP))
+  </insert>
+
+  <select id="selectById" resultType="com.hourglass.entity.DemandLead">
+    SELECT <include refid="cols"/> FROM demand_lead
+    WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </select>
+
+  <select id="selectByIdForUpdate" resultType="com.hourglass.entity.DemandLead">
+    SELECT <include refid="cols"/> FROM demand_lead
+    WHERE workspace_id = #{workspaceId} AND id = #{id}
+    FOR UPDATE
+  </select>
+
+  <select id="selectPage" resultType="com.hourglass.entity.DemandLead">
+    SELECT <include refid="cols"/> FROM demand_lead
+    WHERE <include refid="pageCond"/>
+    ORDER BY created_at DESC, id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countPage" resultType="int">
+    SELECT COUNT(*) FROM demand_lead
+    WHERE <include refid="pageCond"/>
+  </select>
+
+  <select id="countByStatus" resultType="int">
+    SELECT COUNT(*) FROM demand_lead
+    WHERE workspace_id = #{workspaceId}
+    <if test="status != null and status != ''"> AND status = #{status} </if>
+  </select>
+
+  <select id="countMine" resultType="int">
+    SELECT COUNT(*) FROM demand_lead
+    WHERE workspace_id = #{workspaceId}
+      AND (submitter_user_id = #{userId} OR created_by = #{userId})
+  </select>
+
+  <select id="countToday" resultType="int">
+    SELECT COUNT(*) FROM demand_lead
+    WHERE workspace_id = #{workspaceId} AND created_at &gt;= CURDATE()
+  </select>
+
+  <select id="selectOpenTriage" resultType="com.hourglass.entity.DemandLead">
+    SELECT id, workspace_id, lead_no, title, description, scene, status, created_at
+    FROM demand_lead
+    WHERE workspace_id = #{workspaceId} AND status = 'triage'
+    ORDER BY created_at DESC, id DESC
+    LIMIT #{limit}
+  </select>
+
+  <update id="updateConverted">
+    UPDATE demand_lead
+    SET status = 'converted', linked_demand_id = #{demandId}
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND status = 'triage'
+  </update>
+
+  <update id="updateMerged">
+    UPDATE demand_lead
+    SET status = 'merged', merged_into_id = #{targetId}
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND status = 'triage'
+  </update>
+
+  <update id="updateRejected">
+    UPDATE demand_lead
+    SET status = 'rejected', reject_reason = #{reason}, reject_note = #{note}
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND status = 'triage'
+  </update>
+
+  <update id="backfillSubmitterUser">
+    UPDATE demand_lead
+    SET submitter_user_id = #{userId}
+    WHERE workspace_id = #{workspaceId}
+      AND submitter_user_id IS NULL
+      AND submitter_email IS NOT NULL AND submitter_email &lt;&gt; ''
+      AND submitter_email = #{email}
+  </update>
+
+  <delete id="deleteByWorkspace">
+    DELETE FROM demand_lead WHERE workspace_id = #{workspaceId}
+  </delete>
+
+</mapper>

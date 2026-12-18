@@ -43,6 +43,7 @@ export const CSS_ORDER = [
   "css/views-review.css",
   "css/catchup.css",
   "css/reminders.css",
+  "css/leadpool.css",
   "css/chain-health.css",
   "css/ai-proactive.css"
 ];
@@ -52,6 +53,7 @@ export const CSS_ORDER = [
    已迁入首屏同步样式（assistant.css / views-drawer-blocks.css / views-workitems.css），
    这里仍保留它给流程体检、分支管理、AI 草稿板等视图。 */
 const VIEW_CSS = {
+  leadpool: ["css/leadpool.css"],
   list: ["css/smart-table.css", "css/gantt.css", "css/views-projects-settings.css"],
   workcolumn: ["css/workcolumn.css"],
   canceled: ["css/workcolumn.css"],

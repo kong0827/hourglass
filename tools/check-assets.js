@@ -35,7 +35,7 @@ for (const url of shell) {
   if (!fs.existsSync(path.join(STATIC, rel))) missing.push(url);
 }
 
-const pages = ["index.html", "share.html", "login.html", "join.html"];
+const pages = ["index.html", "share.html", "login.html", "join.html", "intake.html"];
 const referenced = new Set();
 for (const page of pages) {
   const file = path.join(STATIC, page);

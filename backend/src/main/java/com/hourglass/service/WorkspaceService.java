@@ -98,6 +98,13 @@ public class WorkspaceService {
     private com.hourglass.mapper.WorkspaceOptionMapper workspaceOptions;
     /** 任务/项目/文档/分支/依赖/附件等清空清单统一收口在 TaskCascade */
     private final TaskCascade cascade;
+    /** 业务线索池三表：空间清空/删除时一并清理（单测未注入时跳过） */
+    @Autowired(required = false)
+    private com.hourglass.mapper.DemandLeadMapper demandLeadMapper;
+    @Autowired(required = false)
+    private com.hourglass.mapper.DemandLeadLogMapper demandLeadLogMapper;
+    @Autowired(required = false)
+    private com.hourglass.mapper.LeadRegistrationMapper leadRegistrationMapper;
     /** 配置审计日志 */
     private final com.hourglass.service.ActivityService activityService;
     /** 成员关系缓存（单实例进程内，TTL 60 秒，写入口主动失效） */
@@ -507,6 +514,9 @@ public class WorkspaceService {
         if (projectSetMemberMapper != null) projectSetMemberMapper.deleteAllByWorkspace(workspaceId);
         projectSetMapper.deleteAllByWorkspace(workspaceId);
         projectSplitMapMapper.deleteAllByWorkspace(workspaceId);
+        if (demandLeadLogMapper != null) demandLeadLogMapper.deleteByWorkspace(workspaceId);
+        if (demandLeadMapper != null) demandLeadMapper.deleteByWorkspace(workspaceId);
+        if (leadRegistrationMapper != null) leadRegistrationMapper.deleteByWorkspace(workspaceId);
         CacheSync.evictAfterCommitOrNow(() -> metaCache.evict(workspaceId));
     }
 
@@ -889,6 +899,25 @@ public class WorkspaceService {
         projectMemberMapper.seedAssignedNone(workspaceId);
         activityService.logConfig(workspaceId, userId, "通过邀请链接加入空间");
         /* 退出后再次通过邀请加入：清掉可能残留的旧视图，加入后立即可用 */
+        CacheSync.evictAfterCommitOrNow(() -> memberCache.evict(workspaceId, userId));
+    }
+
+    /**
+     * 线索注册申请审批通过后加入共享空间（不校验操作者角色，由 LeadIntakeService 校验空间主/管理员）。
+     * 已是成员时不重复插入，仅返回；与邀请加入同一套默认权限：普通成员 + 新成员默认不参与任何项目。
+     */
+    @Transactional
+    public void joinApprovedMember(String workspaceId, String userId, String operatorId) {
+        Workspace ws = workspaceMapper.selectById(workspaceId);
+        if (ws == null || !"shared".equals(ws.getType())) {
+            throw AppException.badRequest("申请对应的空间不存在或不是共享空间");
+        }
+        if (memberMapper.selectMember(workspaceId, userId) != null) {
+            return;
+        }
+        addMemberInternal(workspaceId, userId, "member", ProjectAccessService.MODE_ASSIGNED);
+        projectMemberMapper.seedAssignedNone(workspaceId);
+        activityService.logConfig(workspaceId, operatorId, "审批通过线索注册申请，加入空间");
         CacheSync.evictAfterCommitOrNow(() -> memberCache.evict(workspaceId, userId));
     }
 

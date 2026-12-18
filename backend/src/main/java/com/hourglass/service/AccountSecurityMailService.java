@@ -75,6 +75,52 @@ public class AccountSecurityMailService {
         notifyUser(user, emailOf(user), WELCOME_SUBJECT, WELCOME_BODY);
     }
 
+    /**
+     * 线索注册申请审批通过：把登录名、初始密码（新建账号时）与登录地址发到申请邮箱。
+     * @param initialPassword 已有账号时为 null（提示用原密码登录）
+     * @return 是否真的写入了 outbox（SMTP 未启用或邮箱为空时为 false，由调用方一次性展示初始密码）
+     */
+    public boolean leadRegistrationApproved(String name, String username, String recipientEmail,
+                                            String initialPassword, String workspaceName,
+                                            String referenceId, String workspaceId) {
+        String who = Texts.trimToNull(name);
+        String ws = Texts.trimToNull(workspaceName);
+        String space = ws == null ? "团队空间" : "「" + ws + "」";
+        StringBuilder body = new StringBuilder();
+        body.append(who == null ? "你好" : who + "，你好").append("：\n\n");
+        body.append("你申请加入").append(space).append("的账号已审批通过。");
+        if (initialPassword != null) {
+            body.append("\n\n登录名：").append(username)
+                .append("\n初始密码：").append(initialPassword)
+                .append("\n\n请使用以上账号登录，并在登录后尽快到「个人设置」修改为自己的密码。");
+        } else {
+            body.append("\n\n你的邮箱已有账号，登录名：").append(username)
+                .append("\n请使用原有密码登录，登录后切换到该空间即可。");
+        }
+        String subject = "你申请加入" + space + "的账号已通过";
+        return mailDeliveryService.enqueue(recipientEmail, subject, body + loginLink(),
+                EVENT_TYPE, referenceId, workspaceId);
+    }
+
+    /** 线索注册申请被拒绝：邮件告知申请人（可选），不创建任何账号。 */
+    public boolean leadRegistrationRejected(String name, String recipientEmail, String workspaceName,
+                                            String note, String referenceId, String workspaceId) {
+        String who = Texts.trimToNull(name);
+        String ws = Texts.trimToNull(workspaceName);
+        String space = ws == null ? "团队空间" : "「" + ws + "」";
+        StringBuilder body = new StringBuilder();
+        body.append(who == null ? "你好" : who + "，你好").append("：\n\n");
+        body.append("你申请加入").append(space).append("的账号申请暂未通过。");
+        String reason = Texts.trimToNull(note);
+        if (reason != null) {
+            body.append("\n\n说明：").append(reason);
+        }
+        body.append("\n\n如有疑问，请直接联系邀请你提交线索的联系人。");
+        String subject = "你申请加入" + space + "的账号暂未通过";
+        return mailDeliveryService.enqueue(recipientEmail, subject, body.toString(),
+                EVENT_TYPE, referenceId, workspaceId);
+    }
+
     private String loginLink() {
         String base = Texts.trimToNull(mailBaseUrl);
         if (base == null) {

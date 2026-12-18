@@ -58,6 +58,8 @@ public class SecurityConfig {
                 .antMatchers(HttpMethod.GET, "/api/share/**").permitAll()
                 // 交付说明密码解锁与下载留痕：同样凭 token，不碰账号数据
                 .antMatchers(HttpMethod.POST, "/api/share/**").permitAll()
+                // 线索收集页公开接口：访客可看共享空间名并匿名提交线索 / 注册申请（写接口仍受 CSRF 保护）
+                .antMatchers("/api/public/**").permitAll()
                 // 管理接口不接受令牌（令牌不能提权到管理员）
                 .antMatchers("/api/admin/**").access("hasRole('ADMIN') and !hasAuthority('API_TOKEN')")
                 // 令牌管理自身只能会话操作，防止令牌自续期 / 自撤销

@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>沙漏 · 提交线索</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+<link rel="shortcut icon" href="favicon.ico" />
+<link rel="stylesheet" href="css/tokens.css" />
+<link rel="stylesheet" href="css/base.css" />
+<link rel="stylesheet" href="css/components.css" />
+<link rel="stylesheet" href="css/auth.css" />
+<link rel="stylesheet" href="css/intake.css" />
+<script src="config.js"></script>
+</head>
+<body class="auth-body">
+<div class="auth-card ik-card">
+
+  <!-- 状态一：加载中 -->
+  <div id="ikLoading" class="ik-skel" aria-label="加载中">
+    <div class="skel ik-skel-ava"></div>
+    <div class="skel skel-line ik-skel-l1"></div>
+    <div class="skel skel-line ik-skel-l2"></div>
+    <div class="skel skel-line ik-skel-l3"></div>
+  </div>
+
+  <!-- 状态二：链接无效 -->
+  <div id="ikError" class="ik-pad" hidden>
+    <div class="join-hero invalid">
+      <span class="hero-ic">
+        <svg width="24" height="24" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="8"/><path d="M10 5.8v5"/><path d="M10 14h.01"/></svg>
+      </span>
+      <h2 id="ikErrTitle">线索收集链接无效</h2>
+      <p id="ikErrMsg">请向发送链接的项目组索取新的收集链接。</p>
+    </div>
+    <p class="auth-tip ik-center"><a href="./">返回沙漏</a></p>
+  </div>
+
+  <!-- 状态三：有效 -->
+  <div id="ikMain" hidden>
+    <header class="ik-head">
+      <span class="ik-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 5.4a1.6 1.6 0 0 1 1.6-1.6h11.2a1.6 1.6 0 0 1 1.6 1.6v9.2a1.6 1.6 0 0 1-1.6 1.6H4.4a1.6 1.6 0 0 1-1.6-1.6Z"/><path d="M2.8 11.2h4.4l1.2 1.8h3.2l1.2-1.8h4.4"/></svg>
+      </span>
+      <div class="ik-head-main">
+        <h1>提交线索</h1>
+        <p class="ik-sub">向 <b id="ikWsName">—</b> 反馈需求、问题或建议 · 无需登录</p>
+      </div>
+    </header>
+
+    <div class="ik-tabs" role="tablist" aria-label="提交类型">
+      <button type="button" role="tab" class="on" id="ikTabLead" data-ik-tab="lead" aria-selected="true" tabindex="0">提交线索</button>
+      <button type="button" role="tab" id="ikTabReg" data-ik-tab="reg" aria-selected="false" tabindex="-1">仅申请账号</button>
+    </div>
+
+    <!-- ============ 提交线索 ============ -->
+    <form id="fLead" class="ik-form" novalidate autocomplete="on">
+      <div class="auth-err" id="leadErr" role="alert" hidden>
+        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="7.6"/><path d="M10 6.2v4.2"/><path d="M10 13.6h.01"/></svg>
+        <span id="leadErrMsg"></span>
+      </div>
+
+      <div class="field" id="fIkTitle">
+        <label for="ikTitle">标题 <span class="req">*</span></label>
+        <input id="ikTitle" type="text" maxlength="120" placeholder="一句话说清需求或问题" />
+        <span class="err">请填写标题（不超过 120 字）</span>
+      </div>
+
+      <div class="field">
+        <label for="ikDesc">详细说明</label>
+        <textarea id="ikDesc" maxlength="4000" placeholder="背景、现状、期望结果…"></textarea>
+      </div>
+
+      <div class="ik-row">
+        <div class="field">
+          <label for="ikScene">使用场景</label>
+          <input id="ikScene" type="text" maxlength="200" placeholder="例如：版本排期、测试执行、客户现场" />
+        </div>
+        <div class="field">
+          <label for="ikCustomer">客户 / 提出方</label>
+          <input id="ikCustomer" type="text" maxlength="120" placeholder="客户名称或部门" />
+        </div>
+      </div>
+
+      <div class="ik-row three">
+        <div class="field">
+          <label for="ikSource">来源</label>
+          <select id="ikSource">
+            <option value="销售">销售</option>
+            <option value="客服">客服</option>
+            <option value="实施">实施</option>
+            <option value="内部" selected>内部</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <div class="field" id="fIkSubmitter">
+          <label for="ikSubmitter">你的姓名 <span class="req">*</span></label>
+          <input id="ikSubmitter" type="text" maxlength="64" autocomplete="name" placeholder="怎么称呼你" />
+          <span class="err">请填写你的姓名</span>
+        </div>
+        <div class="field">
+          <label for="ikRole">你的角色 / 岗位</label>
+          <input id="ikRole" type="text" maxlength="64" placeholder="如：售前、客服" />
+        </div>
+      </div>
+
+      <div class="ik-row">
+        <div class="field" id="fIkEmail">
+          <label for="ikEmail">邮箱 <span class="req" id="ikEmailReq" hidden>*</span></label>
+          <input id="ikEmail" type="email" maxlength="254" autocomplete="email" placeholder="用于回告进展或开通账号" />
+          <span class="err">邮箱格式不正确</span>
+        </div>
+        <div class="field">
+          <label for="ikSourceName">来源人（可选）</label>
+          <input id="ikSourceName" type="text" maxlength="64" placeholder="线索最初是谁提出的" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="ikNote">备注</label>
+        <input id="ikNote" type="text" maxlength="500" placeholder="其他需要说明的信息" />
+      </div>
+
+      <label class="ik-check" id="ikReqAccountWrap" for="ikReqAccount">
+        <input type="checkbox" id="ikReqAccount" />
+        <span>同时申请开通沙漏账号
+          <small>审批通过后，登录名与初始密码会发送到上面的邮箱</small>
+        </span>
+      </label>
+
+      <div class="ik-actions">
+        <button class="btn primary lg" type="submit" id="ikLeadSubmit">提交线索</button>
+        <span class="ik-actions-note">提交后会进入该团队的业务线索池，由产品统一梳理</span>
+      </div>
+    </form>
+
+    <div id="leadDone" class="ik-done" hidden>
+      <span class="ik-done-ic" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.6 10.4 3.4 3.4 7.4-7.8"/></svg>
+      </span>
+      <h2 id="leadDoneTitle" tabindex="-1">线索已提交</h2>
+      <p>编号 <b class="ik-code" id="leadDoneCode">XS-000</b></p>
+      <div class="ik-done-note" id="leadDoneNote" hidden></div>
+      <div class="ik-done-acts">
+        <button class="btn primary" type="button" id="leadAgain">再提交一条</button>
+      </div>
+    </div>
+
+    <!-- ============ 仅申请账号 ============ -->
+    <form id="fReg" class="ik-form" novalidate hidden autocomplete="on">
+      <div class="auth-err" id="regErr" role="alert" hidden>
+        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="7.6"/><path d="M10 6.2v4.2"/><path d="M10 13.6h.01"/></svg>
+        <span id="regErrMsg"></span>
+      </div>
+
+      <div class="ik-row">
+        <div class="field" id="fIkRegName">
+          <label for="ikRegName">姓名 <span class="req">*</span></label>
+          <input id="ikRegName" type="text" maxlength="64" autocomplete="name" placeholder="真实姓名" />
+          <span class="err">请填写姓名</span>
+        </div>
+        <div class="field" id="fIkRegEmail">
+          <label for="ikRegEmail">邮箱 <span class="req">*</span></label>
+          <input id="ikRegEmail" type="email" maxlength="254" autocomplete="email" placeholder="登录名与初始密码会发送到这里" />
+          <span class="err">请填写正确的邮箱</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="ikRegNote">备注</label>
+        <input id="ikRegNote" type="text" maxlength="500" placeholder="所属团队 / 申请原因（可选）" />
+      </div>
+
+      <div class="ik-actions">
+        <button class="btn primary lg" type="submit" id="ikRegSubmit">提交申请</button>
+        <span class="ik-actions-note">由空间主或管理员审批，通过后账号信息发送到申请邮箱</span>
+      </div>
+    </form>
+
+    <div id="regDone" class="ik-done" hidden>
+      <span class="ik-done-ic" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.6 10.4 3.4 3.4 7.4-7.8"/></svg>
+      </span>
+      <h2 id="regDoneTitle" tabindex="-1">申请已提交，等待审批</h2>
+      <p>空间主审批通过后，登录名与初始密码会发送到 <b id="regDoneEmail">—</b></p>
+      <div class="ik-done-acts">
+        <button class="btn" type="button" id="regBackLead">也提交一条线索</button>
+        <button class="btn primary" type="button" id="regAgain">再提交一份申请</button>
+      </div>
+    </div>
+
+    <div class="ik-foot">由 <a href="./">沙漏 Hourglass</a> 提供 · 信息仅用于线索受理与账号审批</div>
+  </div>
+</div>
+
+<script type="module">
+import { API } from "./js/core/api.js";
+(function () {
+  "use strict";
+
+  function $(id) { return document.getElementById(id); }
+  var ws = "";
+  try { ws = new URLSearchParams(window.location.search).get("ws") || ""; } catch (e) { /* 忽略 */ }
+
+  var stLoading = $("ikLoading"), stError = $("ikError"), stMain = $("ikMain");
+  var ikErrTitle = $("ikErrTitle"), ikErrMsg = $("ikErrMsg");
+  var fLead = $("fLead"), fReg = $("fReg");
+  var leadDone = $("leadDone"), regDone = $("regDone");
+  var tabLead = $("ikTabLead"), tabReg = $("ikTabReg");
+  var leadErr = $("leadErr"), leadErrMsg = $("leadErrMsg");
+  var regErr = $("regErr"), regErrMsg = $("regErrMsg");
+  var btnLead = $("ikLeadSubmit"), btnReg = $("ikRegSubmit");
+  var reqAccount = $("ikReqAccount"), reqAccountWrap = $("ikReqAccountWrap");
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  function fail(title, msg) {
+    stLoading.hidden = true;
+    stMain.hidden = true;
+    stError.hidden = false;
+    ikErrTitle.textContent = title || "线索收集链接无效";
+    ikErrMsg.textContent = msg || "请向发送链接的项目组索取新的收集链接。";
+  }
+
+  function ensureCsrfToken() {
+    if (/(?:^|;\s*)XSRF-TOKEN=/.test(document.cookie)) return Promise.resolve();
+    return API.get("/api/health").catch(function () { /* 由提交请求统一提示 */ });
+  }
+
+  function showErr(el, msgEl, text) {
+    msgEl.textContent = text;
+    el.hidden = false;
+  }
+  function markInvalid(id, on) {
+    var input = $(id);
+    if (!input) return;
+    var f = input.closest(".field");
+    if (f) f.classList.toggle("invalid", !!on);
+    if (on) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+  }
+  /* 输入时清除该字段的校验态 */
+  function clearOnInput(ids, errEl) {
+    ids.forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener("input", function () {
+        el.closest(".field").classList.remove("invalid");
+        el.removeAttribute("aria-invalid");
+        errEl.hidden = true;
+      });
+    });
+  }
+  clearOnInput(["ikTitle", "ikSubmitter", "ikEmail"], leadErr);
+  clearOnInput(["ikRegName", "ikRegEmail"], regErr);
+  function syncReqAccount(focusEmail) {
+    var em = $("ikEmail");
+    var req = $("ikEmailReq");
+    var on = !!reqAccount.checked;
+    reqAccountWrap.classList.toggle("is-on", on);
+    if (req) req.hidden = !on;
+    if (on && focusEmail && !em.value.trim()) em.focus();
+  }
+  reqAccount.addEventListener("change", function () { syncReqAccount(true); });
+
+  /* ---------- 页签切换 ---------- */
+  var activeTab = "lead";
+  function setTab(next) {
+    activeTab = next;
+    var isLead = next === "lead";
+    tabLead.classList.toggle("on", isLead);
+    tabReg.classList.toggle("on", !isLead);
+    tabLead.setAttribute("aria-selected", isLead ? "true" : "false");
+    tabReg.setAttribute("aria-selected", isLead ? "false" : "true");
+    tabLead.tabIndex = isLead ? 0 : -1;
+    tabReg.tabIndex = isLead ? -1 : 0;
+    fLead.hidden = !isLead || !leadDone.hidden;
+    leadDone.hidden = true;
+    fReg.hidden = isLead || !regDone.hidden;
+    regDone.hidden = true;
+    leadErr.hidden = true;
+    regErr.hidden = true;
+  }
+  tabLead.addEventListener("click", function () { setTab("lead"); });
+  tabReg.addEventListener("click", function () { setTab("reg"); });
+  document.querySelector(".ik-tabs").addEventListener("keydown", function (e) {
+    var key = e.key;
+    if (key !== "ArrowLeft" && key !== "ArrowRight" && key !== "Home" && key !== "End") return;
+    e.preventDefault();
+    var toReg = key === "ArrowRight" || key === "End";
+    setTab(toReg ? "reg" : "lead");
+    (toReg ? tabReg : tabLead).focus();
+  });
+
+  /* ---------- 提交线索 ---------- */
+  function resetLeadForm() {
+    fLead.reset();
+    syncReqAccount(false);
+    markInvalid("ikTitle", false);
+    markInvalid("ikSubmitter", false);
+    markInvalid("ikEmail", false);
+    leadErr.hidden = true;
+  }
+  fLead.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (btnLead.disabled) return;
+    leadErr.hidden = true;
+    var title = $("ikTitle").value.trim();
+    var submitter = $("ikSubmitter").value.trim();
+    var email = $("ikEmail").value.trim();
+    var wantsAccount = !!reqAccount.checked;
+    var ok = true;
+    markInvalid("ikTitle", !title); ok = ok && !!title;
+    markInvalid("ikSubmitter", !submitter); ok = ok && !!submitter;
+    var emailBad = false;
+    if (wantsAccount && !email) {
+      emailBad = true;
+      showErr(leadErr, leadErrMsg, "申请账号需要填写邮箱，审批通过后账号信息将发送到该邮箱");
+    } else if (email && !EMAIL_RE.test(email)) {
+      emailBad = true;
+    }
+    markInvalid("ikEmail", emailBad); ok = ok && !emailBad;
+    if (!ok) {
+      if (!leadErr.hidden) return;
+      showErr(leadErr, leadErrMsg, "请检查标红的必填项");
+      return;
+    }
+    btnLead.disabled = true;
+    btnLead.classList.add("loading");
+    btnLead.textContent = "提交中…";
+    var payload = {
+      title: title,
+      description: $("ikDesc").value.trim(),
+      scene: $("ikScene").value.trim(),
+      sourceType: $("ikSource").value || "内部",
+      sourceName: $("ikSourceName").value.trim(),
+      customer: $("ikCustomer").value.trim(),
+      submitterName: submitter,
+      submitterEmail: email,
+      submitterRole: $("ikRole").value.trim(),
+      note: $("ikNote").value.trim(),
+      requestAccount: wantsAccount
+    };
+    ensureCsrfToken().then(function () {
+      return API.post("/api/public/intake/workspaces/" + encodeURIComponent(ws) + "/leads", payload);
+    }).then(function (res) {
+      btnLead.disabled = false;
+      btnLead.classList.remove("loading");
+      btnLead.textContent = "提交线索";
+      $("leadDoneCode").textContent = res.leadCode || "XS-???";
+      var noteEl = $("leadDoneNote");
+      var noteHtml = "";
+      if (res.registration) {
+        noteHtml = "账号申请已提交（待审批）。空间主审批通过后，登录名与初始密码会发送到邮箱 <b>" + esc(email) + "</b>。";
+      } else if (res.registrationSkipped === "already_member") {
+        noteHtml = "该邮箱已是空间成员，无需重复申请账号，可直接登录。";
+      } else if (email) {
+        noteHtml = "如审批有进展，会通过邮箱 <b>" + esc(email) + "</b> 联系你。";
+      }
+      noteEl.innerHTML = noteHtml;
+      noteEl.hidden = !noteHtml;
+      fLead.hidden = true;
+      leadDone.hidden = false;
+      try { $("leadDoneTitle").focus(); } catch (e) { /* 忽略 */ }
+    }).catch(function (ex) {
+      btnLead.disabled = false;
+      btnLead.classList.remove("loading");
+      btnLead.textContent = "提交线索";
+      showErr(leadErr, leadErrMsg, (ex && ex.message) || "提交失败，请稍后重试");
+    });
+  });
+  $("leadAgain").addEventListener("click", function () {
+    resetLeadForm();
+    leadDone.hidden = true;
+    fLead.hidden = false;
+    $("ikTitle").focus();
+  });
+
+  /* ---------- 仅申请账号 ---------- */
+  function resetRegForm() {
+    fReg.reset();
+    markInvalid("ikRegName", false);
+    markInvalid("ikRegEmail", false);
+    regErr.hidden = true;
+  }
+  fReg.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (btnReg.disabled) return;
+    regErr.hidden = true;
+    var name = $("ikRegName").value.trim();
+    var email = $("ikRegEmail").value.trim();
+    var ok = true;
+    markInvalid("ikRegName", !name); ok = ok && !!name;
+    var emailBad = !email || !EMAIL_RE.test(email);
+    markInvalid("ikRegEmail", emailBad); ok = ok && !emailBad;
+    if (!ok) {
+      showErr(regErr, regErrMsg, !name ? "请填写姓名" : "请填写正确的邮箱");
+      return;
+    }
+    btnReg.disabled = true;
+    btnReg.classList.add("loading");
+    btnReg.textContent = "提交中…";
+    ensureCsrfToken().then(function () {
+      return API.post("/api/public/intake/workspaces/" + encodeURIComponent(ws) + "/registrations", {
+        name: name, email: email, note: $("ikRegNote").value.trim()
+      });
+    }).then(function (res) {
+      btnReg.disabled = false;
+      btnReg.classList.remove("loading");
+      btnReg.textContent = "提交申请";
+      $("regDoneEmail").textContent = (res && res.email) || email;
+      fReg.hidden = true;
+      regDone.hidden = false;
+      try { $("regDoneTitle").focus(); } catch (e) { /* 忽略 */ }
+    }).catch(function (ex) {
+      btnReg.disabled = false;
+      btnReg.classList.remove("loading");
+      btnReg.textContent = "提交申请";
+      showErr(regErr, regErrMsg, (ex && ex.message) || "提交失败，请稍后重试");
+    });
+  });
+  $("regAgain").addEventListener("click", function () {
+    resetRegForm();
+    regDone.hidden = true;
+    fReg.hidden = false;
+    $("ikRegName").focus();
+  });
+  $("regBackLead").addEventListener("click", function () {
+    resetRegForm();
+    resetLeadForm();
+    regDone.hidden = true;
+    setTab("lead");
+    $("ikTitle").focus();
+  });
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  /* ---------- 载入空间信息 ---------- */
+  if (!ws) {
+    fail("链接缺少空间参数", "请使用完整的线索收集链接，或向发送方重新索取。");
+    return;
+  }
+  fetch(API.url("/api/public/intake/workspaces/" + encodeURIComponent(ws)), { credentials: "same-origin" })
+    .then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (json) {
+        return { status: res.status, json: json };
+      });
+    })
+    .then(function (r) {
+      var json = r.json;
+      if (!json || json.code !== 0) {
+        fail("线索收集链接无效", (json && json.message) || ("请求失败（HTTP " + r.status + "）"));
+        return;
+      }
+      $("ikWsName").textContent = (json.data && json.data.name) || "共享空间";
+      stLoading.hidden = true;
+      stMain.hidden = false;
+    })
+    .catch(function () {
+      fail("无法校验收集链接", "网络异常，请稍后重试，或联系发送方。");
+    });
+})();
+</script>
+</body>
+</html>

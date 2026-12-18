@@ -375,6 +375,12 @@ public class AuditService {
             case "user_disable": return "禁用账号";
             case "user_enable": return "启用账号";
             case "password_reset": return "重置密码";
+            case "lead_create": return "登记线索";
+            case "lead_convert": return "线索转需求";
+            case "lead_merge": return "合并线索";
+            case "lead_reject": return "线索不采纳";
+            case "lead_registration_approve": return "通过注册申请";
+            case "lead_registration_reject": return "拒绝注册申请";
             default: return action;
         }
     }

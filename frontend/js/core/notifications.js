@@ -1646,6 +1646,10 @@ function routeNotificationLink(kind, refId, type, sub, anchor){
     go("demands", function(m){ m.openDemandDetailById(refId, anchor || undefined); });
     return true;
   }
+  if(kind === "lead"){
+    go("leadpool", function(m){ if(m.openLeadById) m.openLeadById(refId); });
+    return true;
+  }
   if(kind === "case"){
     /* 通知只带用例 ID：先读用例换出所属项目，再落到用例抽屉的「评论」页签 */
     API.get("/api/test-cases/" + encodeURIComponent(refId)).then(function(c){

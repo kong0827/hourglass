@@ -198,6 +198,31 @@ public class UserService implements UserDetailsService {
                 "user", Texts.trimToNull(email), false);
     }
 
+    /** 生成默认初始密码（线索注册申请审批通过时使用）；12 位去混淆字符，只展示一次 / 邮件下发。 */
+    public String generateInitialPassword() {
+        return randomPassword();
+    }
+
+    /** 仅由线索注册申请审批调用：邮箱来自申请，平台角色固定为普通用户。 */
+    @Transactional
+    public AppUser createForApprovedRegistration(String username, String rawPassword,
+                                                 String displayName, String email) {
+        String un = Texts.trimToNull(username);
+        if (un == null) {
+            throw AppException.badRequest("请填写登录名");
+        }
+        String mail = Texts.trimToNull(email);
+        if (mail == null) {
+            throw AppException.badRequest("申请邮箱不能为空");
+        }
+        if (userMapper.selectByUsername(un) != null) {
+            throw new AppException(409, "登录名已存在：" + un);
+        }
+        String name = Texts.trimToNull(displayName);
+        return createAccount(un, rawPassword, name == null ? un : Texts.cut(name, 32),
+                "user", Texts.cut(mail, 254), false);
+    }
+
     /** 修改自己的显示名（与管理员改名同规则；不触碰角色；同步更新任务负责人名） */
     @Transactional
     public AppUser updateProfile(String id, ProfileUpdateRequest req) {

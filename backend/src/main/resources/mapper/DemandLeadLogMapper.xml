@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.DemandLeadLogMapper">
+
+  <sql id="cols">
+    id, workspace_id, lead_id, action, actor_id, actor_name, detail, created_at
+  </sql>
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO demand_lead_log (workspace_id, lead_id, action, actor_id, actor_name, detail, created_at)
+    VALUES (#{workspaceId}, #{leadId}, #{action}, #{actorId}, #{actorName}, #{detail},
+            COALESCE(#{createdAt}, CURRENT_TIMESTAMP))
+  </insert>
+
+  <select id="countByLead" resultType="int">
+    SELECT COUNT(*) FROM demand_lead_log
+    WHERE workspace_id = #{workspaceId} AND lead_id = #{leadId}
+  </select>
+
+  <select id="selectPage" resultType="com.hourglass.entity.DemandLeadLog">
+    SELECT <include refid="cols"/> FROM demand_lead_log
+    WHERE workspace_id = #{workspaceId} AND lead_id = #{leadId}
+    ORDER BY id ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <delete id="deleteByWorkspace">
+    DELETE FROM demand_lead_log WHERE workspace_id = #{workspaceId}
+  </delete>
+
+</mapper>

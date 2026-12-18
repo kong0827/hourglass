@@ -40,9 +40,23 @@ var STATUS_OPTIONS = {
 var inputEl, resultsEl, scopeEl, filtersEl;
 var typeEl, projectEl, versionEl, statusEl, ownerEl, fromEl, toEl, clearBtn, saveBtn, quickEl;
 var taskScope = "";
-var modeEls, modeRowEl, captureWrap, parseBarEl, capPreviewEl, capExamplesEl, capSuccessEl, capClearEl;
+var modeEls, modeRowEl, captureWrap, parseBarEl, capPreviewEl, capExamplesEl, capSuccessEl, capClearEl, capTargetEl;
 var footSearchEl, footCaptureEl, capSaveEl;
 var captureMode = false;
+/* 记一条的落点：reminder=定时提醒（默认）/ lead=业务线索（记入线索池待梳理） */
+var capTarget = "reminder";
+var CAP_EXAMPLES = {
+  reminder: [
+    ["提醒我", "明天下午三点提醒我问张三要测试报告"],
+    ["提醒同事", "下周一 9 点提醒张三看支付回调文档"],
+    ["不写时间", "记一条 把发布检查清单补完"]
+  ],
+  lead: [
+    ["客户诉求", "客户反馈导出报表超过 5 万行会超时，希望支持分批导出"],
+    ["销售线索", "销售反馈客户希望按项目集查看工时汇总"],
+    ["内部建议", "建议需求评审支持一键催办"]
+  ]
+};
 var capBusy = false;
 var timer = null;
 var seq = 0;
@@ -742,12 +756,46 @@ function capFireAt(d){
   return d.getFullYear() + "-" + capPad(d.getMonth() + 1) + "-" + capPad(d.getDate())
     + " " + capPad(d.getHours()) + ":" + capPad(d.getMinutes());
 }
+function leadTitleOf(text){
+  var first = String(text || "").split(/\r?\n/)[0].trim() || String(text || "").trim();
+  return first.length > 120 ? first.slice(0, 120) : first;
+}
+function renderCapExamples(){
+  if(!capExamplesEl) return;
+  var list = CAP_EXAMPLES[capTarget] || CAP_EXAMPLES.reminder;
+  capExamplesEl.innerHTML = '<span>试试：</span>' + list.map(function(pair){
+    return '<button class="ex" type="button" data-ex="' + esc(pair[1]) + '">' + esc(pair[0]) + '</button>';
+  }).join("");
+}
+function syncCapTarget(){
+  if(capTargetEl){
+    capTargetEl.querySelectorAll("[data-cap-target]").forEach(function(b){
+      b.setAttribute("aria-pressed", b.getAttribute("data-cap-target") === capTarget ? "true" : "false");
+    });
+  }
+  if(inputEl && captureMode){
+    inputEl.placeholder = capTarget === "lead" ? "记一条线索：客户诉求、改进建议…" : "记一条，或搜需求、工作项、文档…";
+  }
+  renderCapExamples();
+}
 function renderCapture(){
   if(!captureMode || !parseBarEl || !capPreviewEl) return;
   var text = inputEl ? String(inputEl.value || "").trim() : "";
+  var isLead = capTarget === "lead";
   if(!text){
     parseBarEl.innerHTML = '<span class="parse-label">识别结果</span><span class="parse-chip muted">输入一句话</span>';
-    capPreviewEl.innerHTML = '回车保存到「定时提醒」；不写时间默认今天 18:00。';
+    capPreviewEl.innerHTML = isLead
+      ? '回车登记为「业务线索」，进入线索池待梳理；之后可转为需求或关联已有需求。'
+      : '回车保存到「定时提醒」；不写时间默认今天 18:00。';
+    return;
+  }
+  if(isLead){
+    var lt = leadTitleOf(text);
+    parseBarEl.innerHTML = '<span class="parse-label">识别为</span>'
+      + '<span class="parse-chip">业务线索</span>'
+      + '<span class="parse-chip muted">待梳理</span>';
+    capPreviewEl.innerHTML = '将登记为线索：<b>' + esc(lt) + '</b>'
+      + (text.length > lt.length ? '<span class="cap-more">（超出 120 字，完整原文一并存入补充说明）</span>' : '');
     return;
   }
   var r = parseCapture(text);
@@ -763,6 +811,7 @@ function resetCaptureSuccess(){
   if(parseBarEl) parseBarEl.hidden = false;
   if(capPreviewEl) capPreviewEl.hidden = false;
   if(capExamplesEl) capExamplesEl.hidden = false;
+  if(capTargetEl) capTargetEl.hidden = false;
   if(modeRowEl) modeRowEl.hidden = false;
   var dlg = $("dlgSearch");
   if(dlg) dlg.classList.remove("cap-done");
@@ -773,25 +822,43 @@ function resetCaptureSuccess(){
 }
 function showCaptureSuccess(r){
   if(!capSuccessEl) return;
-  capSuccessEl.innerHTML =
-    '<div class="success-ic" aria-hidden="true">'
-      + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>'
-    + '</div>'
-    + '<h2>记下了</h2>'
-    + '<p class="cap-success-title">' + esc(r.title) + '</p>'
-    + '<div class="cap-success-meta">'
-      + '<span class="parse-chip">' + esc(r.timeLabel) + '</span>'
-      + '<span class="parse-chip">提醒 ' + esc(r.who) + '</span>'
-      + '<span class="parse-chip muted">站内</span>'
-    + '</div>'
-    + '<div class="cap-success-acts">'
-      + '<button class="btn primary sm" type="button" data-cap-go>去定时提醒</button>'
-      + '<button class="btn sm" type="button" data-cap-again>再记一条</button>'
-    + '</div>';
+  if(r && r.target === "lead"){
+    capSuccessEl.innerHTML =
+      '<div class="success-ic" aria-hidden="true">'
+        + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>'
+      + '</div>'
+      + '<h2>记下线索 ' + esc(r.code || "") + '</h2>'
+      + '<p class="cap-success-title">' + esc(r.title) + '</p>'
+      + '<div class="cap-success-meta">'
+        + '<span class="parse-chip">业务线索</span>'
+        + '<span class="parse-chip muted">待梳理</span>'
+      + '</div>'
+      + '<div class="cap-success-acts">'
+        + '<button class="btn primary sm" type="button" data-cap-go="leadpool">去线索池</button>'
+        + '<button class="btn sm" type="button" data-cap-again>再记一条</button>'
+      + '</div>';
+  }else{
+    capSuccessEl.innerHTML =
+      '<div class="success-ic" aria-hidden="true">'
+        + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>'
+      + '</div>'
+      + '<h2>记下了</h2>'
+      + '<p class="cap-success-title">' + esc(r.title) + '</p>'
+      + '<div class="cap-success-meta">'
+        + '<span class="parse-chip">' + esc(r.timeLabel) + '</span>'
+        + '<span class="parse-chip">提醒 ' + esc(r.who) + '</span>'
+        + '<span class="parse-chip muted">站内</span>'
+      + '</div>'
+      + '<div class="cap-success-acts">'
+        + '<button class="btn primary sm" type="button" data-cap-go>去定时提醒</button>'
+        + '<button class="btn sm" type="button" data-cap-again>再记一条</button>'
+      + '</div>';
+  }
   capSuccessEl.hidden = false;
   if(parseBarEl) parseBarEl.hidden = true;
   if(capPreviewEl) capPreviewEl.hidden = true;
   if(capExamplesEl) capExamplesEl.hidden = true;
+  if(capTargetEl) capTargetEl.hidden = true;
   if(footCaptureEl) footCaptureEl.hidden = true;
   if(capClearEl) capClearEl.hidden = true;
   /* 成功态是独立的结果卡：模式行也收起，否则卡片上方残留「记一条 / 搜索」显得没收干净 */
@@ -814,6 +881,32 @@ function saveCapture(again){
   if(capBusy) return;
   var text = inputEl ? String(inputEl.value || "").trim() : "";
   if(!text){ toast("先写点什么，再保存", "warn"); try{ inputEl.focus(); }catch(e){ /* noop */ } return; }
+  var target = capTarget;
+  if(target === "lead"){
+    var title = leadTitleOf(text);
+    var desc = "";
+    if(text.length > title.length){
+      var nl = text.indexOf("\n");
+      if(nl >= 0) desc = text.slice(nl + 1).trim();
+      /* 超长单行被截断时，完整原文放进补充说明，避免后半句丢失 */
+      if(!desc && text.length > 120) desc = text;
+    }
+    capBusy = true;
+    if(capSaveEl) capSaveEl.disabled = true;
+    API.post("/api/leads", { title: title, description: desc, sourceType: "内部" }).then(function(lead){
+      capBusy = false;
+      if(capSaveEl) capSaveEl.disabled = false;
+      var code = (lead && lead.leadCode) || "XS";
+      toast("已记下线索 " + code + "：" + title, "ok");
+      if(again){ resetCapture(); return; }
+      showCaptureSuccess({ target: "lead", code: code, title: title });
+    }).catch(function(ex){
+      capBusy = false;
+      if(capSaveEl) capSaveEl.disabled = false;
+      toast(ex.message || "登记线索失败，请稍后重试", "bad");
+    });
+    return;
+  }
   var r = parseCapture(text);
   if(r.title === "（未命名提醒）"){
     toast("再补一句要提醒什么", "warn");
@@ -857,6 +950,7 @@ function setMode(mode){
   if(inputEl) inputEl.placeholder = next ? "记一条，或搜需求、工作项、文档…" : "搜索项目、工作项、文档、需求、用例";
   resetCaptureSuccess();
   if(next){
+    syncCapTarget();
     renderCapture();
   } else if(inputEl && String(inputEl.value || "").trim()){
     query(inputEl.value);
@@ -1028,6 +1122,7 @@ function init(){
   capExamplesEl = $("capExamples");
   capSuccessEl = $("capSuccess");
   capClearEl = $("capClear");
+  capTargetEl = $("capTarget");
   footSearchEl = $("paletteFootSearch");
   footCaptureEl = $("paletteFootCapture");
   capSaveEl = $("capSave");
@@ -1049,6 +1144,16 @@ function init(){
       m.openAssistantWith("", { send: false });
     }).catch(function(){ /* 助手按需加载失败：保留搜索关闭即可 */ });
   });
+  if(capTargetEl) capTargetEl.addEventListener("click", function(e){
+    var b = e.target.closest("[data-cap-target]");
+    if(!b) return;
+    var next = b.getAttribute("data-cap-target");
+    if(next === capTarget) return;
+    capTarget = next;
+    syncCapTarget();
+    renderCapture();
+    try{ inputEl.focus(); }catch(err){ /* noop */ }
+  });
   if(capSaveEl) capSaveEl.addEventListener("click", function(){ saveCapture(false); });
   if(capClearEl) capClearEl.addEventListener("click", function(){ resetCapture(); });
   if(capExamplesEl) capExamplesEl.addEventListener("click", function(e){
@@ -1060,9 +1165,12 @@ function init(){
   });
   if(capSuccessEl) capSuccessEl.addEventListener("click", function(e){
     if(e.target.closest("[data-cap-again]")){ resetCapture(); return; }
-    if(e.target.closest("[data-cap-go]")){
+    var goBtn = e.target.closest("[data-cap-go]");
+    if(goBtn){
+      var target = goBtn.getAttribute("data-cap-go");
       close();
-      showView("reminders");
+      if(target === "leadpool") showView("leadpool", { tab: "triage" });
+      else showView("reminders");
     }
   });
   inputEl.addEventListener("input", function(){

@@ -83,6 +83,7 @@ var VIEWS = {
   release:  { title:"发布计划", sub:"跨项目统一排期；计划存意图，实际结果以发布记录为准", enter:lazyEnter("release", "enterReleaseView") },
   "plan-wizard": { title:"新建发布计划", sub:"计划描述「打算什么时候、交付哪些内容」；实际交付以发布记录为准", enter:lazyEnter("plan-wizard", "enterPlanWizardView") },
   delivery: { title:"交付报告", sub:"面向使用方的变更说明", enter:lazyEnter("delivery", "enterDeliveryView") },
+  leadpool: { title:"线索池", sub:"业务方零散诉求的收件层：查重、归并后转入需求池", enter:lazyEnter("leadpool", "enterLeadPoolView") },
   demands:  { title:"需求池", sub:"未进入版本的需求与来源", enter:lazyEnter("demands", "enterDemandsView") },
   requirements: { title:"文档", sub:"空间文档、分类与协作记录", enter:enterRequirementsLazy },
   dochistory: { title:"文档历史", sub:"历史版本的正文与修订", enter:enterDocHistoryLazy },
@@ -105,7 +106,7 @@ var VIEWS = {
 /* 视图 → 侧栏一级入口。多个视图共用一个入口时，靠页内子导航切换 */
 var NAV_OF = {
   mine:"mine", reminders:"reminders", catchup:"mine", review:"review", messages:"messages",
-  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", health:"phase", "set-versions":"phase", "release-feed":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
+  leadpool:"leadpool", demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", health:"phase", "set-versions":"phase", "release-feed":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
   board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems", trash:"workitems",
   requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"branches",
   analysis:"insight", report:"insight", investment:"insight",
@@ -113,7 +114,7 @@ var NAV_OF = {
 };
 /* 点击一级入口落到的默认视图；workitems / insight 记住上次用过的视图 */
 var NAV_HOME = {
-  mine:"mine", reminders:"reminders", review:"review", messages:"messages", demands:"demands", projects:"portfolio", phase:"set-versions",
+  mine:"mine", reminders:"reminders", review:"review", messages:"messages", leadpool:"leadpool", demands:"demands", projects:"portfolio", phase:"set-versions",
   workitems:"board", requirements:"requirements", testcases:"testcases", branches:"branches",
   insight:"analysis", workload:"workload", risks:"risks", settings:"settings"
 };
@@ -165,7 +166,7 @@ var NAV_GROUPS = [
 var TAB_OF = {
   mine: "mine", reminders: "mine", catchup: "mine", review: "mine",
   board: "board", list: "board", calendar: "board", gantt: "board", branches: "projects", workcolumn: "board", canceled: "board", trash: "board",
-  projects: "projects", requirements: "projects", dochistory: "projects", demands: "projects", testcases: "projects",
+  projects: "projects", requirements: "projects", dochistory: "projects", leadpool: "projects", demands: "projects", testcases: "projects",
   portfolio: "projects", project: "projects", phase: "projects", health: "projects", "set-versions": "projects", "release-feed": "projects", "version-guide": "projects", version: "projects", delivery: "projects",
   messages: "messages",
   settings: "me", profile: "me"

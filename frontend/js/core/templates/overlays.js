@@ -434,6 +434,10 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
       <button class="palette-mode-clear" type="button" id="capClear" hidden>清空</button>
     </div>
     <div class="palette-capture" id="paletteCapture" hidden>
+      <div class="cap-target" id="capTarget" role="group" aria-label="记到哪里">
+        <button type="button" data-cap-target="reminder" aria-pressed="true">定时提醒</button>
+        <button type="button" data-cap-target="lead" aria-pressed="false">业务线索</button>
+      </div>
       <div class="parse-bar" id="parseBar"></div>
       <div class="cap-preview" id="capPreview"></div>
       <div class="cap-examples" id="capExamples">

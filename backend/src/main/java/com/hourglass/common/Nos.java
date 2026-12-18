@@ -19,6 +19,8 @@ public final class Nos {
     private static final Pattern RELEASE_PLAN = Pattern.compile("^(?:PL-?)?(\\d{1,7})$", Pattern.CASE_INSENSITIVE);
     /** 用例编号：TC-001 / tc1 / 纯数字 */
     private static final Pattern CASE = Pattern.compile("^(?:TC-?)?(\\d{1,7})$", Pattern.CASE_INSENSITIVE);
+    /** 线索编号：XS-001 / xs1 / 纯数字 */
+    private static final Pattern LEAD = Pattern.compile("^(?:XS-?)?(\\d{1,7})$", Pattern.CASE_INSENSITIVE);
 
     private Nos() {
     }
@@ -44,6 +46,10 @@ public final class Nos {
         return no == null || no <= 0 ? "" : String.format("TC-%03d", no);
     }
 
+    public static String lead(Integer no) {
+        return no == null || no <= 0 ? "" : String.format("XS-%03d", no);
+    }
+
     /** 不是编号形态的搜索词返回 null，走原有文本匹配 */
     public static Integer parseWorkItem(String text) {
         return parse(WORK_ITEM, text);
@@ -59,6 +65,10 @@ public final class Nos {
 
     public static Integer parseCase(String text) {
         return parse(CASE, text);
+    }
+
+    public static Integer parseLead(String text) {
+        return parse(LEAD, text);
     }
 
     private static Integer parse(Pattern pattern, String text) {

@@ -1,6 +1,6 @@
 -- ============================================================================
 -- sql/baseline/01_schema_full.sql · 沙漏 Hourglass 完整基线 DDL（MySQL 8，utf8mb4）
--- Updated 2026-12-17: full schema after migrations 01-220 (161 tables；107/108/130 为数据回填、110/116/117/118/122/124/126/127/128/129/132/137/138/139/140/143/144/152/153 为列变更，均不改表数；123 新增周五补记承接表、131 新增文档收藏表、133 新增 AI 用量日聚合表、134 新增交付说明计划草稿表并扩展快照范围列、135 新增文档引用表、136 新增发布计划分享表、141 新增 API 个人访问令牌表、142 新增企业微信多企业免登与消息 5 张表、146 新增项目风险登记表、145 新增企业微信群机器人表、147 新增版本提测单与收件人 2 张表、152 新增文档分享访问明细表；138 发布计划名称列、139 用例集示例包标记列、140 需求业务提出日期列、143 通知企微开关列、144 发布准备按人企微入队时间列、152 文档分享密码/水印/次数列、153 用例类型/适用阶段/标签列；154 新增用例评论表；155 新增附件正文索引表、156 新增文档章节索引表、157 新增用例评审列（不改表数）；158 新增测试计划用例分派列（不改表数）；159 新增 AI 助手运行、步骤轨迹、治理策略、分级授权、触发器与显式偏好六表；161 增加团队 AI 超时三列（不改表数）、162 新增平台运行参数表；163 邀请增加定向邮箱/账号与接受记录列（不改表数）、164 需求描述放宽为 mediumtext 富文本（不改表数）、165 新增测试计划批量执行幂等两表、166 账号邮箱唯一索引（不改表数）、167 通知引用类型放宽到 32 字符（不改表数）、168 文档评论引用字符区间锚点列（不改表数）、169 个人 AI 启用默认列（不改表数）、170 新增关联治理忽略与批次 3 张表、171 新增团队周回顾草稿表、172 新增 AI 能力域设置表、173 增加关联治理周扫四列（不改表数）、174 新增仓库关联项目表、175 新增版本成员手动名单表、176 新增里程碑提醒档位列与提醒去重表、177 新增需求待确认稍后提醒表；178 放宽发布制品摘要为可空、179 通知增加文档评论落点子对象列（均不改表数）；180 新增版本覆盖项目与发布实际覆盖项目两表；181 新增项目集级成员授权表（`project_set_member`）；182 给文档评论增编辑时间与表情回应列（不改表数）；183 新增登录会话两表（`SPRING_SESSION` / `SPRING_SESSION_ATTRIBUTES`）；185 新增版本评论表（`version_comment`）；186 新增文档关注表（`req_doc_watch`）；188 新增对象级定时提醒两表（`reminder` / `reminder_recipient`）；189 提醒目标通用化与个人提醒（不新增表）；190 新增发布计划自动排期需求表（`version_release_plan_auto_demand`）；191 新增「我的工作」一键稍后表（`work_snooze`）；192 新增空间级执行环境候选表（`workspace_env_option`）；193 新增空间级字段候选字典表（`workspace_option`）；194 新增版本关注表（`version_watch`）；195 新增版本—文档显式关联表（`version_doc_link`）、196 新增用例执行缺陷追溯关联表（`test_bug_link`）、197 给站内通知增加评论聚合两列、198 需求改为可恢复软删除、199 给需求增冻结与暂缓列、200 新增需求搜索导出任务表（`export_task`）、201 定时提醒增加相对规则列、202 给通知增稍后提醒列、203 给工作项增删除人与删除原因列及回收站分页索引、204 给任务时间线增写入来源列、205 给空间增文档页签配置 JSON 列、206 新增 AI 草稿架、助手会话、AI 操作台账、版本提测起草 4 表、207 新增 AI 洞察处理记录与简报投递记录 2 表（`ai_insight_state` / `ai_brief_delivery`）、208 给文档历史快照增可见范围 / 发布态 / 变更摘要三列（不改表数）、209 新增文档关注提示状态表（`req_doc_watch_prompt`）、210 给文档增正文来源类型与来源文件清单两列（不改表数），除 200/209 外均不改表数，表数增至 155；211 新增语义检索索引、索引状态、CI 结果回传与自然语言自动化规则四表（`ai_knowledge_chunk` / `ai_knowledge_index_state` / `ci_test_result` / `ai_automation_rule`）并给 `ai_draft_item` 增反馈原因列（`feedback_reason`，不改表数），表数增至 159；220 新增「我发出的提及」记录与收件人两表（`mention_record` / `mention_record_recipient`），表数增至 161）。
+-- Updated 2026-12-18: full schema after migrations 01-222 (164 tables；107/108/130 为数据回填、110/116/117/118/122/124/126/127/128/129/132/137/138/139/140/143/144/152/153 为列变更，均不改表数；123 新增周五补记承接表、131 新增文档收藏表、133 新增 AI 用量日聚合表、134 新增交付说明计划草稿表并扩展快照范围列、135 新增文档引用表、136 新增发布计划分享表、141 新增 API 个人访问令牌表、142 新增企业微信多企业免登与消息 5 张表、146 新增项目风险登记表、145 新增企业微信群机器人表、147 新增版本提测单与收件人 2 张表、152 新增文档分享访问明细表；138 发布计划名称列、139 用例集示例包标记列、140 需求业务提出日期列、143 通知企微开关列、144 发布准备按人企微入队时间列、152 文档分享密码/水印/次数列、153 用例类型/适用阶段/标签列；154 新增用例评论表；155 新增附件正文索引表、156 新增文档章节索引表、157 新增用例评审列（不改表数）；158 新增测试计划用例分派列（不改表数）；159 新增 AI 助手运行、步骤轨迹、治理策略、分级授权、触发器与显式偏好六表；161 增加团队 AI 超时三列（不改表数）、162 新增平台运行参数表；163 邀请增加定向邮箱/账号与接受记录列（不改表数）、164 需求描述放宽为 mediumtext 富文本（不改表数）、165 新增测试计划批量执行幂等两表、166 账号邮箱唯一索引（不改表数）、167 通知引用类型放宽到 32 字符（不改表数）、168 文档评论引用字符区间锚点列（不改表数）、169 个人 AI 启用默认列（不改表数）、170 新增关联治理忽略与批次 3 张表、171 新增团队周回顾草稿表、172 新增 AI 能力域设置表、173 增加关联治理周扫四列（不改表数）、174 新增仓库关联项目表、175 新增版本成员手动名单表、176 新增里程碑提醒档位列与提醒去重表、177 新增需求待确认稍后提醒表；178 放宽发布制品摘要为可空、179 通知增加文档评论落点子对象列（均不改表数）；180 新增版本覆盖项目与发布实际覆盖项目两表；181 新增项目集级成员授权表（`project_set_member`）；182 给文档评论增编辑时间与表情回应列（不改表数）；183 新增登录会话两表（`SPRING_SESSION` / `SPRING_SESSION_ATTRIBUTES`）；185 新增版本评论表（`version_comment`）；186 新增文档关注表（`req_doc_watch`）；188 新增对象级定时提醒两表（`reminder` / `reminder_recipient`）；189 提醒目标通用化与个人提醒（不新增表）；190 新增发布计划自动排期需求表（`version_release_plan_auto_demand`）；191 新增「我的工作」一键稍后表（`work_snooze`）；192 新增空间级执行环境候选表（`workspace_env_option`）；193 新增空间级字段候选字典表（`workspace_option`）；194 新增版本关注表（`version_watch`）；195 新增版本—文档显式关联表（`version_doc_link`）、196 新增用例执行缺陷追溯关联表（`test_bug_link`）、197 给站内通知增加评论聚合两列、198 需求改为可恢复软删除、199 给需求增冻结与暂缓列、200 新增需求搜索导出任务表（`export_task`）、201 定时提醒增加相对规则列、202 给通知增稍后提醒列、203 给工作项增删除人与删除原因列及回收站分页索引、204 给任务时间线增写入来源列、205 给空间增文档页签配置 JSON 列、206 新增 AI 草稿架、助手会话、AI 操作台账、版本提测起草 4 表、207 新增 AI 洞察处理记录与简报投递记录 2 表（`ai_insight_state` / `ai_brief_delivery`）、208 给文档历史快照增可见范围 / 发布态 / 变更摘要三列（不改表数）、209 新增文档关注提示状态表（`req_doc_watch_prompt`）、210 给文档增正文来源类型与来源文件清单两列（不改表数），除 200/209 外均不改表数，表数增至 155；211 新增语义检索索引、索引状态、CI 结果回传与自然语言自动化规则四表（`ai_knowledge_chunk` / `ai_knowledge_index_state` / `ci_test_result` / `ai_automation_rule`）并给 `ai_draft_item` 增反馈原因列（`feedback_reason`，不改表数），表数增至 159；220 新增「我发出的提及」记录与收件人两表（`mention_record` / `mention_record_recipient`），表数增至 161；222 新增业务线索池与注册申请三表（`demand_lead` / `demand_lead_log` / `lead_registration`），表数增至 164）。
 --
 -- 完整结构与 sql/01-70、71-89 增量链等效（含 64 测试流程、65 计划-版本关联、66 新成员默认不参与、68 成员公司与项目角色标注、69 成员职能与标签选项、70 项目手动排序、71 富文本描述、74 用例编号、76 需求人工交付判定、77 测试负责人、78 版本终态、79 承诺基线、80 项目里程碑、81 交付说明、82 工作项编号、83 发布条目编号、84 需求编号、85 发布计划编号、86 快照需求编号、87 编号序列、88 用例-工作项追溯、89 发布测试检查策略、93 模块目录层级与用例集、94 文档分类树与空间级文档、95 团队共享 AI 配置、96 动态分组与指定成员可见、97 子任务排序、98 项目多仓库 Git 只读同步、99 文档可见范围、100 用例目录合并与嵌套分组、101 文档分类默认可见范围、102 工作项历史发布人工标记、103 需求池评论、104 需求关注人、105 需求已完成主状态、106 项目集与项目拆分、109 工作项终态已取消、110 评论正文放宽 2000 字、113 需求评审人、114 测试计划执行人、115 发布准备与计划关注、116 推送补充说明、117 企业微信群发送结果、118 保存视图参数放宽、119 交付说明分享补强、120 周五补记、121 轻量自动化与定时报告、123 周五补记未处理项承接、124 工作项创建人、125 文档表格格式、126 发布制品摘要选填、127 发布维护权限范围、128 文档回收站与分享复制开关、129 人工标记发布的空间可配置、130 已有列偏好补入发布态列、131 文档收藏、132 用例执行逐步结果、133 AI 用量日聚合、134 交付说明按发布计划生成、135 文档引用与反链、136 发布计划只读分享、137 本轮提测时间、140 需求业务提出日期、141 API 个人访问令牌、142 企业微信多企业免登与消息五表、145 企业微信群机器人、146 项目风险登记、147 版本提测单与收件人、148 版本已发布事实回填、149 缺陷关闭权限列、150 项目档位能力列、151 成员部门列、152 文档分享密码与访问明细、153 用例类型/适用阶段/标签列、154 用例评论表、155 附件正文索引、156 文档章节索引、157 用例评审列、158 测试计划用例分派列、159 AI 助手六表、161 团队 AI 超时三列、162 平台运行参数表、163 定向邀请列、164 需求描述富文本、165 测试计划批量执行幂等两表、166 账号邮箱唯一索引、167 通知引用类型放宽到 32 字符、168 文档评论引用字符区间锚点列、170 关联治理三表、171 周回顾草稿表、172 AI 能力域设置表、173 关联治理周扫四列、174 仓库关联项目表、175 版本成员手动名单表、176 里程碑提醒档位与去重表、177 需求待确认稍后提醒表、178 发布制品摘要可空、179 通知子对象落点列、180 版本覆盖项目与发布实际覆盖项目两表、181 项目集级成员授权表、182 文档评论编辑时间与表情回应列、183 登录会话落库两表、192 空间级执行环境候选表、193 空间级字段候选字典表、194 版本关注表、207 空间新建文档格式配置列、210 文档正文来源两列、211 语义检索与 CI 回传及自动化规则四表）；不包含历史业务数据回填。
 -- 全新部署执行本文件即可，无需再跑 sql/ 目录；已有库的日常升级仍使用 sql/ 增量脚本。
@@ -3216,6 +3216,82 @@ CREATE TABLE `mention_record_recipient` (
   UNIQUE KEY `uk_mrr_mention_recipient` (`mention_id`,`recipient_id`),
   KEY `idx_mrr_ws_recipient` (`workspace_id`,`recipient_id`,`mention_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='我发出的 @ 提及的被 @ 人';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `demand_lead`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `demand_lead` (
+  `id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '线索ID（L + 随机串）',
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '归属空间ID',
+  `lead_no` int NOT NULL COMMENT '空间内线索序号：展示为 XS-001（number_seq kind = lead）',
+  `title` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '线索标题（业务方原话）',
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT '补充说明',
+  `scene` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '使用场景',
+  `source_type` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '内部' COMMENT '来源：销售 / 客服 / 实施 / 内部',
+  `source_name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '来源人',
+  `customer` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '客户 / 提出方',
+  `submitter_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '提交人账号ID（匿名提交为空，审批通过后按邮箱回填）',
+  `submitter_name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '提交人显示名',
+  `submitter_email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '提交人邮箱（匿名提交用于回告）',
+  `submitter_role` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '提交人角色 / 岗位',
+  `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'triage' COMMENT '状态：triage 待梳理 / converted 已转需求 / merged 已合并 / rejected 不采纳',
+  `linked_demand_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '转出或关联到的需求ID',
+  `merged_into_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '被合并到的目标线索ID',
+  `reject_reason` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '不采纳原因分类',
+  `reject_note` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '不采纳说明',
+  `created_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '记录人账号ID（匿名提交为空）',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_demand_lead_no` (`workspace_id`,`lead_no`),
+  KEY `idx_lead_ws_status` (`workspace_id`,`status`,`created_at`),
+  KEY `idx_lead_ws_created` (`workspace_id`,`created_at`),
+  KEY `idx_lead_submitter` (`workspace_id`,`submitter_user_id`),
+  KEY `idx_lead_demand` (`workspace_id`,`linked_demand_id`),
+  KEY `idx_lead_email` (`workspace_id`,`submitter_email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='业务线索池（需求池前的轻量收件层）';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `demand_lead_log`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `demand_lead_log` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '归属空间ID',
+  `lead_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '线索ID',
+  `action` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '动作：create / convert / merge / reject',
+  `actor_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '操作者账号ID（匿名提交为空）',
+  `actor_name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '操作者显示名',
+  `detail` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '处理摘要',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_lead_log_lead` (`workspace_id`,`lead_id`,`id`),
+  KEY `idx_lead_log_time` (`workspace_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='线索处理记录';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `lead_registration`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `lead_registration` (
+  `id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '申请ID（R + 随机串）',
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '申请加入的空间ID',
+  `name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '申请人姓名',
+  `email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '申请邮箱（审批结果与账号信息发往此邮箱）',
+  `note` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '申请说明（公司 / 岗位 / 来意）',
+  `lead_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '随线索提交时的线索ID',
+  `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending' COMMENT '状态：pending 待审批 / approved 已通过 / rejected 已拒绝',
+  `user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '通过后创建的账号ID（或命中的已有账号ID）',
+  `username` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '通过后生成的登录名',
+  `handled_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '审批人账号ID',
+  `handled_by_name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '审批人显示名',
+  `handled_at` datetime DEFAULT NULL COMMENT '审批时间',
+  `handle_note` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '审批说明（拒绝原因等）',
+  `mail_sent` tinyint(1) NOT NULL DEFAULT 0 COMMENT '账号信息邮件是否已入队：1=已发（或已由邮件系统接收）',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '申请时间',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_lead_reg_ws_status` (`workspace_id`,`status`,`created_at`),
+  KEY `idx_lead_reg_email` (`workspace_id`,`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='业务方账号注册申请（线索收集页匿名提交）';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
