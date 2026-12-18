@@ -2546,9 +2546,10 @@ html[data-theme="dark"] .rrd-vditor .hljs-meta{color:#8b949e;}
 .rrd-vditor .vditor-reset code[data-type="html-inline"]{display:none!important;}
 /* 带样式的行内代码落在样式显示层里：颜色 / 底色 / 字体沿用外层 span 的样式 */
 .rrd-vditor .vditor-reset span[data-hg-style] code{color:inherit;background-color:inherit;font-family:inherit;}
-/* HTML 块（分栏 / 折叠块 / 样式表格等）默认只显示预览；源码 pre 点击预览后由 Vditor 写内联 display:block 展开，
-   没有这层隐藏时编辑态源码灰框会和预览上下叠显 */
-.rrd-vditor .vditor-reset .vditor-wysiwyg__block[data-type="html-block"]>pre:not(.vditor-wysiwyg__preview){display:none;}
+/* HTML 块（分栏 / 折叠块 / 样式表格等）只显示预览；源码 pre 是 Vditor 内部编辑态用的，
+   点击 / 方向键 / 粘贴后 Vditor 会把它写成内联 display:block，宿主脚本同步锁回隐藏，
+   CSS 再加 !important 兜底，避免任何路径下源码灰框和预览叠显 */
+.rrd-vditor .vditor-reset .vditor-wysiwyg__block[data-type="html-block"]>pre:not(.vditor-wysiwyg__preview){display:none!important;}
 /* 图片选中框与四角把手只存在于编辑层，不参与正文序列化 */
 .rrd-vditor{position:relative;}
 .hg-img-frame{position:absolute;z-index:6;box-sizing:border-box;border:2px solid var(--primary);pointer-events:none;}
