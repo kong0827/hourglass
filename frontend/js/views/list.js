@@ -16,7 +16,6 @@ import { canActDefectTest, canCloseBug, canCreateNow, canEditReq, canEditTask, c
 import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { copyTask, moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
-import { openDocComposeDialog } from "../core/ai-doc-compose.js";
 import { apply as aiApplyCapabilities } from "../core/ai-actions.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
@@ -2151,7 +2150,7 @@ if(listBulkBar){
         projectId = dt.reqId;
       }
       if(why){ toast(why, "warn"); return; }
-      openDocComposeDialog(docIds, refreshAfterBulkWrite);
+      import("../core/ai-doc-compose.js").then(function(m){ m.openDocComposeDialog(docIds, refreshAfterBulkWrite); }).catch(function(){ toast("文档整理组件加载失败，请重试", "bad"); });
       return;
     }
     if(kind === "tag"){
